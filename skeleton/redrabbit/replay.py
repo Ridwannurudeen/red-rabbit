@@ -49,7 +49,27 @@ def _resolve_commit(repo: Path, commit: str) -> str:
     return sha
 
 
-def _load_rabbits(diff_folder: Path) -> list[tuple[Rabbit, str]]:
+def _patch_id(repo: Path, diff_text: str, name: str) -> str:
+    """First field of ``git patch-id --stable`` for the diff, computed on its exact bytes."""
+    proc = subprocess.run(
+        ["git", "patch-id", "--stable"],
+        cwd=str(repo),
+        shell=False,
+        input=diff_text.encode("utf-8"),
+        capture_output=True,
+        text=False,
+    )
+    fields = proc.stdout.decode("utf-8", errors="replace").split()
+    if proc.returncode != 0 or not fields:
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(
+            f"{name}: git patch-id produced no id; the diff must be in 'git diff' "
+            f"format with a 'diff --git' header {stderr}".rstrip()
+        )
+    return fields[0]
+
+
+def _load_rabbits(diff_folder: Path, repo: Path) -> list[tuple[Rabbit, str]]:
     if not diff_folder.is_dir():
         raise ValueError(f"diff folder does not exist: {diff_folder}")
     loaded: list[tuple[Rabbit, str]] = []
@@ -65,7 +85,14 @@ def _load_rabbits(diff_folder: Path) -> list[tuple[Rabbit, str]]:
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{json_path.name}: invalid JSON: {exc}") from exc
         if isinstance(data, dict):
-            data = {**data, "patch": diff_text}
+            patch_id = _patch_id(repo, diff_text, diff_path.name)
+            declared = data.get("patch_id")
+            if isinstance(declared, str) and declared and declared != patch_id:
+                raise ValueError(
+                    f"{json_path.name}: patch_id {declared!r} does not match "
+                    f"git patch-id {patch_id!r} of {diff_path.name}"
+                )
+            data = {**data, "patch": diff_text, "patch_id": patch_id}
         loaded.append((rabbit_from_dict(data), diff_text))
     return loaded
 
@@ -82,11 +109,11 @@ def _git_version(repo: Path) -> str:
     return proc.stdout.strip() or "unknown"
 
 
-def _cleanup(ledger: DrillLedger) -> None:
+def _cleanup(ledger: DrillLedger, repo: Path) -> None:
+    """Remove and prune every worktree the drill created, even one already deleted on disk."""
     manager = WorktreeManager()
     for p in ledger.worktree_paths:
-        if Path(p).exists():
-            manager.remove(Path(p))
+        manager.remove(Path(p), repo)
 
 
 def replay(
@@ -101,7 +128,7 @@ def replay(
     out = Path(out)
 
     sha = _resolve_commit(repo, base_commit)
-    rabbits = _load_rabbits(diff_folder)
+    rabbits = _load_rabbits(diff_folder, repo)
 
     started_at = datetime.now(timezone.utc).isoformat()
     ledger = DrillLedger()
@@ -113,13 +140,24 @@ def replay(
                 for rabbit_id, answer in results.items():
                     answers[(rabbit_id, arm, seed)] = answer
     finally:
-        _cleanup(ledger)
+        _cleanup(ledger, repo)
 
+    # No spec file exists in a replay: spec_file is the diff folder and spec_hash is
+    # the SHA-256 of the diff texts in lexicographic file-name order, joined by "\n".
     spec_hash = hashlib.sha256(
         "\n".join(text for _, text in rabbits).encode("utf-8")
     ).hexdigest()
-    # Every rabbit loaded from the folder is one planted record; the ledger's own
-    # counter is per mutant worktree, so it grows with arms and seeds.
+    # planted_count is the number of distinct rabbits whose patch really applied.
+    # A rabbit whose patch failed stays in ``rabbits`` and is listed in plant_errors,
+    # so the headcount sees the gap. Rabbits skipped by a red baseline are listed
+    # separately because they were never meant to be planted.
+    skipped = [
+        r.rabbit_id
+        for r, _ in rabbits
+        if r.rabbit_id in ledger.skipped_ids
+        and r.rabbit_id not in ledger.planted_ids
+        and r.rabbit_id not in ledger.plant_errors
+    ]
     record = DrillRecord(
         base_commit=sha,
         spec_file=str(diff_folder),
@@ -128,7 +166,7 @@ def replay(
         answers=answers,
         baseline_answers=dict(ledger.baseline_answers),
         worktree_paths=list(ledger.worktree_paths),
-        planted_count=len(rabbits),
+        planted_count=ledger.planted_count,
         started_at=started_at,
         ended_at=datetime.now(timezone.utc).isoformat(),
         commands=[list(c) for c in ledger.commands],
@@ -137,6 +175,8 @@ def replay(
         hypothesis_version=_version("hypothesis"),
         git_version=_git_version(repo),
         reviewer_answers_present=False,
+        plant_errors=dict(ledger.plant_errors),
+        skipped_rabbit_ids=skipped,
     )
 
     out.parent.mkdir(parents=True, exist_ok=True)

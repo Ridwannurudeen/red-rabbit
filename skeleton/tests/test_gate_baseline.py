@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 import pytest
 
-from _gitutil import git, make_repo
+from _gitutil import git, make_repo, remove_tree
 from redrabbit.drill import DrillLedger, run_gate_with_baseline
 from redrabbit.gate import SeededPytestGate
 from redrabbit.records import Rabbit
@@ -21,6 +20,7 @@ RED_FILES = {
     "test_red.py": "def test_red():\n    assert False\n",
 }
 PATCH_CAUGHT = "--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n"
+PATCH_BROKEN = "--- a/missing.py\n+++ b/missing.py\n@@ -1 +1 @@\n-x\n+y\n"
 PATCH_ESCAPED = "--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 1  # same\n"
 
 
@@ -29,7 +29,7 @@ def rabbit(rabbit_id: str) -> Rabbit:
         rabbit_id=rabbit_id,
         promise_id="1",
         patch="",
-        patch_id="",
+        patch_id="0" * 40,
         claim="c",
         situation="s",
         status="planted",
@@ -47,7 +47,7 @@ def make():
 
     yield build
     for repo in repos:
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(repo)
 
 
 @pytest.fixture
@@ -72,6 +72,8 @@ def test_red_baseline_skips_every_mutant(make, gate_calls):
     assert set(answers) == {"r1", "r2"}
     assert all(a.verdict == "DID_NOT_RUN" for a in answers.values())
     assert ledger.planted_count == 0
+    assert ledger.planted_ids == set()
+    assert ledger.skipped_ids == {"r1", "r2"}
     assert len(gate_calls) == 1  # the baseline only
     assert len(ledger.worktree_paths) == 1
 
@@ -157,3 +159,47 @@ def test_mutant_worktree_is_removed_when_gate_raises(make, monkeypatch):
     assert len(ledger.worktree_paths) == 2
     assert not any(Path(p).exists() for p in ledger.worktree_paths)
     assert git(repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
+
+
+def test_planted_count_is_distinct_rabbits_not_worktrees(make):
+    repo, sha = make(GREEN_FILES)
+    ledger = DrillLedger()
+    rabbits = [(rabbit("r1"), PATCH_CAUGHT), (rabbit("r2"), PATCH_ESCAPED)]
+    for arm in ("examples", "full"):
+        run_gate_with_baseline(repo, sha, arm, 0, rabbits, ledger)
+    assert ledger.planted_ids == {"r1", "r2"}
+    assert ledger.planted_count == 2
+    assert len(ledger.worktree_paths) == 2 * 3  # baseline + two mutants per arm
+
+
+def test_patch_that_does_not_apply_is_recorded_and_not_planted(make):
+    repo, sha = make(GREEN_FILES)
+    ledger = DrillLedger()
+    rabbits = [(rabbit("good"), PATCH_CAUGHT), (rabbit("bad"), PATCH_BROKEN)]
+    answers = run_gate_with_baseline(repo, sha, "examples", 0, rabbits, ledger)
+    assert answers["good"].verdict == "CAUGHT"
+    assert answers["bad"].verdict == "DID_NOT_RUN"
+    assert ledger.planted_ids == {"good"}
+    assert ledger.planted_count == 1
+    assert set(ledger.plant_errors) == {"bad"}
+    assert "git apply failed" in ledger.plant_errors["bad"]
+    assert not any(Path(p).exists() for p in ledger.worktree_paths)
+    assert git(repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
+
+
+def test_non_patch_worktree_errors_are_not_swallowed(make, monkeypatch):
+    from redrabbit.worktree import WorktreeError, WorktreeManager
+
+    repo, sha = make(GREEN_FILES)
+    real_create = WorktreeManager.create
+
+    def failing(self, repo_arg, commit, patch=None):
+        if patch is not None:
+            raise WorktreeError("worktree add failed")
+        return real_create(self, repo_arg, commit, patch)
+
+    monkeypatch.setattr(WorktreeManager, "create", failing)
+    with pytest.raises(WorktreeError, match="worktree add failed"):
+        run_gate_with_baseline(
+            repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], DrillLedger()
+        )

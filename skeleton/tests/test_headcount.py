@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from _gitutil import git, make_repo
+import _gitutil
+from _gitutil import git, make_repo, remove_tree
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
 from redrabbit.records import DrillRecord, Rabbit
 from redrabbit.worktree import WorktreeManager
@@ -20,7 +22,7 @@ NEW_FILE_PATCH = "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+rabbit\n"
 def repo():
     path, _sha = make_repo({"f.txt": "one\n"})
     yield path
-    shutil.rmtree(path, ignore_errors=True)
+    remove_tree(path)
 
 
 def make_rabbit(rabbit_id: str = "r1", patch: str = PATCH) -> Rabbit:
@@ -28,7 +30,7 @@ def make_rabbit(rabbit_id: str = "r1", patch: str = PATCH) -> Rabbit:
         rabbit_id=rabbit_id,
         promise_id="1",
         patch=patch,
-        patch_id="x",
+        patch_id="0" * 40,
         claim="c",
         situation="s",
         status="planted",
@@ -109,7 +111,8 @@ def test_branch_reaching_rabbit_raises(repo):
 def test_count_mismatch_raises_with_both_numbers(repo):
     with pytest.raises(HeadcountError) as exc:
         run_headcount(repo, make_drill([make_rabbit()], planted=5))
-    assert "5" in str(exc.value) and "1" in str(exc.value)
+    assert "planted_count=5" in str(exc.value)
+    assert "counted back=1" in str(exc.value)
 
 
 def test_zero_rabbits(repo):
@@ -128,7 +131,7 @@ def test_registered_but_missing_on_disk_raises(repo):
     mgr = WorktreeManager()
     path = mgr.create(repo, "HEAD", None)
     try:
-        shutil.rmtree(path)
+        remove_tree(path)
         drill = make_drill([], paths=[str(path)])
         with pytest.raises(HeadcountError) as exc:
             run_headcount(repo, drill)
@@ -227,3 +230,43 @@ def test_error_and_report_carry_both_counts(repo):
     assert "counted back=2" in str(exc.value)
     report = run_headcount(repo, make_drill([make_rabbit(), make_rabbit("r2")]))
     assert (report.planted_count, report.counted_back_count) == (2, 2)
+
+
+def test_temp_index_is_private_directory_and_mktemp_is_unused(repo, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("tempfile.mktemp must not be used")
+
+    monkeypatch.setattr(tempfile, "mktemp", forbidden)
+    seen: list[Path] = []
+    real_run = _gitutil._real_run
+    def spy(*args, **kwargs):
+        env = kwargs.get("env")
+        if env and "GIT_INDEX_FILE" in env:
+            seen.append(Path(env["GIT_INDEX_FILE"]))
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    run_headcount(repo, make_drill([make_rabbit()]))
+    assert seen
+    for index in seen:
+        assert index.name == "index"
+        assert index.parent.name.startswith("redrabbit-index-")
+        assert not index.parent.exists()  # the private directory is gone afterwards
+
+
+def test_red_baseline_skipped_rabbits_are_not_expected_planted(repo):
+    drill = make_drill([make_rabbit("r1"), make_rabbit("r2")], planted=0)
+    drill.skipped_rabbit_ids = ["r1", "r2"]
+    report = run_headcount(repo, drill)
+    assert (report.planted_count, report.counted_back_count) == (0, 0)
+
+
+def test_unplanted_rabbit_that_is_not_skipped_fails_and_names_the_error(repo):
+    drill = make_drill([make_rabbit("r1"), make_rabbit("r2")], planted=1)
+    drill.plant_errors = {"r2": "git apply failed: patch does not apply"}
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, drill)
+    message = str(exc.value)
+    assert "planted_count=1" in message
+    assert "counted back=2" in message
+    assert "rabbit r2 was not planted: git apply failed: patch does not apply" in message

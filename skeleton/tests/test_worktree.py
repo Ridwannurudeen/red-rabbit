@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from redrabbit.worktree import WorktreeError, WorktreeManager
+from _gitutil import remove_tree
+from redrabbit.worktree import PatchApplyError, WorktreeError, WorktreeManager
 
 _real_run = subprocess.run
 
@@ -43,7 +43,7 @@ def make_repo(files: dict[str, bytes] | None = None) -> tuple[Path, str]:
 def repo():
     r, sha = make_repo()
     yield r, sha
-    shutil.rmtree(r, ignore_errors=True)
+    remove_tree(r)
 
 
 def worktree_list(repo: Path) -> str:
@@ -127,10 +127,10 @@ def test_failed_patch_raises_and_cleans_up(repo):
 
 def test_subprocess_calls_use_shell_false_and_utf8(repo, monkeypatch):
     r, sha = repo
-    calls: list[dict] = []
+    calls: list[tuple[tuple, dict]] = []
 
     def spy(*args, **kwargs):
-        calls.append(kwargs)
+        calls.append((args, kwargs))
         return _real_run(*args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", spy)
@@ -138,11 +138,48 @@ def test_subprocess_calls_use_shell_false_and_utf8(repo, monkeypatch):
     path = mgr.create(r, sha, PATCH)
     mgr.remove(path)
     assert calls
-    for kw in calls:
+    for args, kw in calls:
         assert kw.get("shell") is False
-        assert kw.get("encoding") == "utf-8"
-        assert kw.get("errors") == "replace"
+        assert isinstance(args[0], list)
+        if isinstance(kw.get("input"), bytes):
+            # Patch bytes go through binary mode: no text decoding on this call.
+            assert kw.get("text") is False
+            assert "encoding" not in kw
+        else:
+            assert kw.get("encoding") == "utf-8"
+            assert kw.get("errors") == "replace"
 
+
+def test_patch_bytes_are_piped_to_git_apply_unchanged(repo, monkeypatch):
+    r, sha = repo
+    patch = "--- a/a.txt\r\n+++ b/a.txt\r\n@@ -1 +1 @@\r\n-one\r\n+t\u00e9\u00f1\r\n"
+    applies: list[dict] = []
+
+    def spy(*args, **kwargs):
+        if "apply" in args[0]:
+            applies.append({"argv": args[0], **kwargs})
+            return subprocess.CompletedProcess(args[0], 0, b"", b"")
+        return _real_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha, patch)
+    mgr.remove(path)
+    assert len(applies) == 1
+    call = applies[0]
+    assert call["argv"] == ["git", "-c", "core.autocrlf=false", "apply"]
+    assert call["input"] == patch.encode("utf-8")
+    assert call["text"] is False
+    assert Path(call["cwd"]) == path
+    # No temporary patch file is involved any more.
+    assert not list(Path(tempfile.gettempdir()).glob("redrabbit-patch-*"))
+
+
+def test_failed_patch_raises_patch_apply_error(repo):
+    r, sha = repo
+    bad = "--- a/nope.txt\n+++ b/nope.txt\n@@ -1 +1 @@\n-x\n+y\n"
+    with pytest.raises(PatchApplyError, match="git apply failed"):
+        WorktreeManager().create(r, sha, bad)
 
 def test_crlf_patch_applies_with_autocrlf_false():
     r, sha = make_repo({"w.txt": b"one\r\ntwo\r\n"})
@@ -156,7 +193,7 @@ def test_crlf_patch_applies_with_autocrlf_false():
         finally:
             mgr.remove(path)
     finally:
-        shutil.rmtree(r, ignore_errors=True)
+        remove_tree(r)
 
 
 def test_diff_file_read_with_newline_empty_keeps_crlf(tmp_path):
@@ -176,7 +213,7 @@ def test_diff_file_read_with_newline_empty_keeps_crlf(tmp_path):
         finally:
             mgr.remove(path)
     finally:
-        shutil.rmtree(r, ignore_errors=True)
+        remove_tree(r)
 
 
 def test_onedrive_temp_dir_is_rejected(repo, monkeypatch, tmp_path):
@@ -195,3 +232,48 @@ def test_onedrive_temp_dir_is_rejected(repo, monkeypatch, tmp_path):
         WorktreeManager().create(r, sha, None)
     assert started == []
     assert list(fake_tmp.iterdir()) == []
+
+
+@pytest.mark.parametrize("folder", ["OneDrive - Org", "OneDrive", "OneDriveTemp"])
+def test_onedrive_prefixed_folder_is_rejected(repo, monkeypatch, tmp_path, folder):
+    r, sha = repo
+    fake_tmp = tmp_path / folder / "Temp"
+    fake_tmp.mkdir(parents=True)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_tmp))
+    with pytest.raises(WorktreeError, match="OneDrive"):
+        WorktreeManager().create(r, sha, None)
+    assert list(fake_tmp.iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["repo_itself", "inside_repo"])
+def test_temp_root_in_the_repository_is_rejected(repo, monkeypatch, where):
+    r, sha = repo
+    temp_root = r if where == "repo_itself" else r / "tmp"
+    temp_root.mkdir(exist_ok=True)
+    before = sorted(p.name for p in temp_root.iterdir())
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temp_root))
+    started: list[object] = []
+
+    def spy(*args, **kwargs):
+        started.append(args)
+        return _real_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    with pytest.raises(WorktreeError, match="repository"):
+        WorktreeManager().create(r, sha, None)
+    assert started == []
+    assert sorted(p.name for p in temp_root.iterdir()) == before
+    assert worktree_list(r).count("worktree ") == 1
+
+
+def test_worktree_is_created_inside_the_resolved_temp_root(repo, monkeypatch, tmp_path):
+    r, sha = repo
+    custom = tmp_path / "custom-temp"
+    custom.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(custom))
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha, None)
+    try:
+        assert path.resolve().parent == custom.resolve()
+    finally:
+        mgr.remove(path)

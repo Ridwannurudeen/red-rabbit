@@ -1,7 +1,8 @@
 """Headcount: the end-of-drill safety check.
 
 Verifies that every worktree is gone, that no ref in the repository reaches a
-rabbit, and that the number of rabbit records equals the planted counter.
+rabbit, and that the number of rabbit records (minus any recorded as skipped because the baseline
+was red) equals the planted counter.
 """
 
 from __future__ import annotations
@@ -109,11 +110,11 @@ def _reachable(repo: Path, sha: str) -> list[str]:
 
 def _matching_rabbits(repo: Path, commit: str, patch_files: list[tuple[str, Path]]) -> list[str]:
     """Return rabbit ids whose patch applies in reverse against the commit's tree."""
-    index_file = tempfile.mktemp(suffix=".idx")
-    env = dict(os.environ)
-    env["GIT_INDEX_FILE"] = index_file
     matches: list[str] = []
-    try:
+    # A private directory holds the index, so no other process can claim its name.
+    with tempfile.TemporaryDirectory(prefix="redrabbit-index-") as index_dir:
+        env = dict(os.environ)
+        env["GIT_INDEX_FILE"] = str(Path(index_dir) / "index")
         read = _git(["read-tree", f"{commit}^{{tree}}"], repo, env=env)
         if read.returncode != 0:
             return matches
@@ -123,11 +124,6 @@ def _matching_rabbits(repo: Path, commit: str, patch_files: list[tuple[str, Path
             )
             if check.returncode == 0:
                 matches.append(rabbit_id)
-    finally:
-        try:
-            os.unlink(index_file)
-        except OSError:
-            pass
     return matches
 
 
@@ -166,9 +162,12 @@ def _leaked_refs(repo: Path, drill: DrillRecord) -> list[tuple[str, str]]:
 def run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport:
     """Run every headcount check; return the report or raise ``HeadcountError``."""
     repo = Path(repo)
+    # Rabbits recorded as skipped (red baseline) were never expected to be planted.
+    recorded = {r.rabbit_id for r in drill.rabbits}
+    skipped = len(set(drill.skipped_rabbit_ids) & recorded)
     report = HeadcountReport(
         planted_count=drill.planted_count,
-        counted_back_count=len(drill.rabbits),
+        counted_back_count=len(drill.rabbits) - skipped,
         leftover_worktrees=_leftover_worktrees(repo, drill),
         rabbit_refs=_leaked_refs(repo, drill),
     )
@@ -186,6 +185,8 @@ def run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport:
             f"rabbit count mismatch: planted_count={report.planted_count}, "
             f"counted back={report.counted_back_count}"
         )
+        for rabbit_id, reason in drill.plant_errors.items():
+            problems.append(f"rabbit {rabbit_id} was not planted: {reason}")
     if problems:
         raise HeadcountError("headcount failed: " + "; ".join(problems))
     return report

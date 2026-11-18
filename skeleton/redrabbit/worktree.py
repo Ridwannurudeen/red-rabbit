@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,6 +16,24 @@ from pathlib import Path
 
 class WorktreeError(OSError):
     """Raised when a worktree cannot be created or the temp location is unsafe."""
+
+
+class PatchApplyError(WorktreeError):
+    """Raised when the worktree was created but the patch does not apply to it."""
+
+
+def _clear_readonly_and_retry(func, path, _exc) -> None:
+    """``shutil.rmtree`` onexc handler: clear the read-only bit (Windows) and retry."""
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        func(path)
+    except OSError:
+        pass
+
+
+def _remove_tree(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path, onexc=_clear_readonly_and_retry)
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -29,10 +48,15 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
 
 
 def _under_onedrive(path: Path) -> bool:
-    parts = path.parts
+    """True when any path component is named like OneDrive ("OneDrive - Org" too)."""
     if os.name == "nt":
-        return any(p.lower() == "onedrive" for p in parts)
-    return any(p == "OneDrive" for p in parts)
+        return any(p.lower().startswith("onedrive") for p in path.parts)
+    return any(p.startswith("OneDrive") for p in path.parts)
+
+
+def _is_inside(path: Path, parent: Path) -> bool:
+    """True when ``path`` equals ``parent`` or lies anywhere beneath it."""
+    return path == parent or parent in path.parents
 
 
 class WorktreeManager:
@@ -60,8 +84,13 @@ class WorktreeManager:
             raise WorktreeError(
                 f"temp directory {temp_root} is under OneDrive; refusing to create a worktree"
             )
+        if _is_inside(temp_root, repo.resolve()):
+            raise WorktreeError(
+                f"temp directory {temp_root} is the repository {repo.resolve()} or inside it; "
+                "refusing to create a worktree"
+            )
 
-        path = Path(tempfile.mkdtemp(prefix="redrabbit-wt-"))
+        path = Path(tempfile.mkdtemp(prefix="redrabbit-wt-", dir=str(temp_root)))
         added = False
         try:
             proc = _git(
@@ -81,27 +110,25 @@ class WorktreeManager:
             if added:
                 self.remove(path)
             else:
-                shutil.rmtree(path, ignore_errors=True)
+                _remove_tree(path)
             raise
         return path
 
     @staticmethod
     def _apply(worktree: Path, patch: str) -> None:
-        # The patch goes through a binary file so no newline translation can
-        # touch it (a text-mode pipe would turn "\n" into "\r\n" on Windows).
-        fd, patch_file = tempfile.mkstemp(prefix="redrabbit-patch-", suffix=".diff")
-        try:
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(patch.encode("utf-8"))
-            proc = _git(["-c", "core.autocrlf=false", "apply", patch_file], worktree)
-        finally:
-            try:
-                os.unlink(patch_file)
-            except OSError:
-                pass
+        # The patch is piped as bytes so no newline translation can touch it
+        # (a text-mode pipe would turn "\n" into "\r\n" on Windows).
+        proc = subprocess.run(
+            ["git", "-c", "core.autocrlf=false", "apply"],
+            cwd=str(worktree),
+            shell=False,
+            input=patch.encode("utf-8"),
+            capture_output=True,
+            text=False,
+        )
         if proc.returncode != 0:
-            raise WorktreeError(f"git apply failed: {proc.stderr.strip()}")
-
+            stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise PatchApplyError(f"git apply failed: {stderr}")
     def remove(self, path: Path, repo: Path | None = None) -> None:
         """Remove a worktree. Safe to call more than once for the same path."""
         path = Path(path)
@@ -110,16 +137,5 @@ class WorktreeManager:
             if path.exists():
                 _git(["worktree", "remove", "--force", str(path)], repo)
             _git(["worktree", "prune"], repo)
-        if path.exists():
-            shutil.rmtree(path, ignore_errors=True)
-        if path.exists():
-            # Retry for read-only files (Windows).
-            def _onerror(func, p, _exc):
-                try:
-                    os.chmod(p, 0o700)
-                    func(p)
-                except OSError:
-                    pass
-
-            shutil.rmtree(path, onerror=_onerror)
+        _remove_tree(path)
         self._active.discard(path)

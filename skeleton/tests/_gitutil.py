@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 _real_run = subprocess.run
@@ -20,6 +25,33 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
+def _clear_readonly_and_retry(func, path, _exc) -> None:
+    """``shutil.rmtree`` onexc handler: clear the read-only bit and retry the call."""
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+    func(path)
+
+
+def remove_tree(path: Path | str, attempts: int = 5) -> None:
+    """Delete a temporary tree, including git's read-only object files on Windows.
+
+    Clears read-only bits through ``shutil.rmtree(onexc=...)`` and retries a few
+    times in case another process still holds a handle. Raises if the tree is
+    still there afterwards, so a leak is never silent.
+    """
+    path = Path(path)
+    for attempt in range(attempts):
+        if not path.exists():
+            return
+        try:
+            shutil.rmtree(path, onexc=_clear_readonly_and_retry)
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.2 * (attempt + 1))
+    if path.exists():
+        raise OSError(f"could not remove temporary tree {path}")
+
+
 def make_repo(files: dict[str, str | bytes]) -> tuple[Path, str]:
     """Create a repo in the system temp dir with one commit; return (path, sha)."""
     repo = Path(tempfile.mkdtemp(prefix="rr-test-repo-"))
@@ -34,3 +66,36 @@ def make_repo(files: dict[str, str | bytes]) -> tuple[Path, str]:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "init")
     return repo, git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def patch_id_of(diff: str | bytes) -> str:
+    """First field of ``git patch-id --stable`` for a diff, computed on its exact bytes."""
+    data = diff if isinstance(diff, bytes) else diff.encode("utf-8")
+    proc = _real_run(["git", "patch-id", "--stable"], input=data, capture_output=True, check=True)
+    return proc.stdout.decode("utf-8").split()[0]
+
+
+def write_rabbit(
+    folder: Path,
+    name: str,
+    diff: str | bytes,
+    promise_id: str = "1",
+    patch_id: str | None = None,
+) -> None:
+    """Write ``<name>.diff`` and a matching ``<name>.json`` rabbit record.
+
+    ``patch_id`` defaults to the real ``git patch-id --stable`` of the diff.
+    """
+    data = diff if isinstance(diff, bytes) else diff.encode("utf-8")
+    (folder / f"{name}.diff").write_bytes(data)
+    record = {
+        "rabbit_id": name,
+        "promise_id": promise_id,
+        "patch": "",
+        "patch_id": patch_id if patch_id is not None else patch_id_of(data),
+        "claim": "claim",
+        "situation": "situation",
+        "status": "planted",
+    }
+    with open(folder / f"{name}.json", "w", encoding="utf-8") as fh:
+        json.dump(record, fh)

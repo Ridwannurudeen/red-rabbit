@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
-import shutil
+import re
 import string
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
 from hypothesis import given, settings, strategies as st
 
+from _gitutil import git, make_repo, remove_tree, write_rabbit
 from redrabbit.parser import parse_requirements
-from redrabbit.gate import verdict_for
-from redrabbit.headcount import run_headcount
+from redrabbit.gate import SeededPytestGate
+from redrabbit.headcount import HeadcountError, run_headcount
 from redrabbit.worktree import WorktreeManager
 from redrabbit.records import (
     DrillRecord,
@@ -28,14 +31,21 @@ from redrabbit.records import (
 
 # Surrogates cannot be encoded as UTF-8 and never occur in real records.
 _text = st.text(alphabet=st.characters(blacklist_categories=("Cs",)), max_size=40)
+# A claim is one line; a patch id is lowercase hex; a commit is a 40-hex SHA.
+_claims = st.text(
+    alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\r\n"), max_size=40
+)
+_hex = "0123456789abcdef"
+_patch_ids = st.text(alphabet=_hex, min_size=1, max_size=40)
+_shas = st.text(alphabet=_hex, min_size=40, max_size=40)
 
 _rabbits = st.builds(
     Rabbit,
     rabbit_id=_text,
     promise_id=_text,
     patch=_text,
-    patch_id=_text,
-    claim=_text,
+    patch_id=_patch_ids,
+    claim=_claims,
     situation=_text,
     status=st.sampled_from(["planted", "witnessed", "failed"]),
 )
@@ -75,7 +85,7 @@ def _drill_records(draw) -> DrillRecord:
         key: draw(_answers) for key in draw(st.sets(st.tuples(_arms, _seeds), max_size=3))
     }
     return DrillRecord(
-        base_commit=draw(_text),
+        base_commit=draw(_shas),
         spec_file=draw(_text),
         spec_hash=draw(_text),
         rabbits=rabbits,
@@ -91,6 +101,8 @@ def _drill_records(draw) -> DrillRecord:
         hypothesis_version=draw(_text),
         git_version=draw(_text),
         reviewer_answers_present=draw(st.booleans()),
+        plant_errors=draw(st.dictionaries(_text, _text, max_size=2)),
+        skipped_rabbit_ids=draw(st.lists(_text, max_size=2)),
     )
 
 
@@ -114,32 +126,41 @@ def test_p8_answers_keyed_by_rabbit_id(dr: DrillRecord):
     assert back == dr
 
 # P-5: Parser never raises and reports valid source lines
-_parser_text = st.lists(
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+_parser_lines = st.lists(
     st.one_of(
         st.text(alphabet=string.printable.replace("\n", "").replace("\r", ""), max_size=30),
-        st.sampled_from(["## Acceptance Criteria", "1. item", "  continued", "## Other", ""]),
+        st.sampled_from(
+            ["## Acceptance Criteria", "1. item", "  continued", "## Other", "### Sub", "---", ""]
+        ),
     ),
     max_size=20,
-).map("\n".join)
+)
+# Lines are joined with CRLF, CR or LF so the oracle is not tied to one convention.
+_parser_text = st.tuples(_parser_lines, st.sampled_from(["\n", "\r\n", "\r"])).map(
+    lambda pair: pair[1].join(pair[0])
+)
 
 
 @given(_parser_text)
 def test_p5_parser_total_and_lines_valid(text: str):
-    lines = text.splitlines()
+    # The oracle splits on CRLF, CR and LF only. str.splitlines would also break on
+    # \x0b, \x0c and Unicode separators, which the parser does not treat as line ends.
+    lines = _LINE_BREAK.split(text)
     result = parse_requirements(text)
     for promise in result.promises:
         assert 1 <= promise.source_line <= len(lines)
-        assert promise.text.splitlines()[0] == lines[promise.source_line - 1]
-        count = len(promise.text.split("\n"))
-        assert promise.text.split("\n") == lines[promise.source_line - 1 : promise.source_line - 1 + count]
+        pieces = _LINE_BREAK.split(promise.text)
+        start = promise.source_line - 1
+        assert pieces[0] == lines[start]
+        assert pieces == lines[start : start + len(pieces)]
 
 
 @given(st.text(alphabet=string.printable, max_size=200))
 def test_p5_parser_arbitrary_printable(text: str):
-    lines = text.splitlines()
+    lines = _LINE_BREAK.split(text)
     for promise in parse_requirements(text).promises:
         assert 1 <= promise.source_line <= len(lines)
-
 
 # P-6: WorktreeManager creates and removes cleanly
 @settings(max_examples=10, deadline=None)
@@ -179,22 +200,50 @@ def test_p6_worktree_create_remove_clean(contents: list[str], data):
         assert str(path.resolve()).replace("\\", "/") not in listed
         assert listed.count("worktree ") == 1
     finally:
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(repo)
 
 
-# P-7: Gate verdict is consistent with exit code
+# P-7: Gate verdict is consistent with exit code, driven by real gate runs
+_SUITE_FILES = {
+    "pass": "def test_pass():\n    assert True\n",
+    "fail": "def test_fail():\n    assert False\n",
+    "skip": "import pytest\n\n\n@pytest.mark.skip(reason='x')\ndef test_skip():\n    assert False\n",
+    "hyp_pass": "import pytest\n\n\n@pytest.mark.hypothesis\ndef test_hyp_pass():\n    pass\n",
+    "hyp_fail": "import pytest\n\n\n@pytest.mark.hypothesis\ndef test_hyp_fail():\n    assert False\n",
+    "broken": "def test_broken(:\n    pass\n",
+}
+
+
+def _expected_outcome(kinds: list[str], arm: str) -> tuple[str, int | None]:
+    """What pytest must do for this suite, worked out from how the suite was built."""
+    if "broken" in kinds:
+        return "DID_NOT_RUN", 2  # collection error
+    runs = [k for k in kinds if k in ("pass", "fail") or (k.startswith("hyp_") and arm == "full")]
+    if not runs:
+        return "DID_NOT_RUN", None  # exit code 0 (all skipped) or 5 (nothing selected)
+    failing = any(k in ("fail", "hyp_fail") for k in runs)
+    return ("CAUGHT", 1) if failing else ("ESCAPED", 0)
+
+
+@settings(max_examples=10, deadline=None)
 @given(
-    exit_code=st.one_of(st.none(), st.integers(min_value=0, max_value=5)),
-    tests_executed=st.integers(min_value=0, max_value=1000),
-    answer=_answers,
+    kinds=st.lists(st.sampled_from(sorted(_SUITE_FILES)), unique=True, max_size=3),
+    arm=_arms,
+    seed=st.integers(min_value=0, max_value=3),
 )
-def test_p7_verdict_consistent_with_exit_code(exit_code, tests_executed, answer: GateAnswer):
-    answer.exit_code = exit_code
-    answer.tests_executed = tests_executed
-    answer.verdict = verdict_for(exit_code, tests_executed)
-    if exit_code == 0 and tests_executed > 0:
+def test_p7_verdict_consistent_with_exit_code(kinds: list[str], arm: str, seed: int):
+    suite = Path(tempfile.mkdtemp(prefix="rr-p7-"))
+    try:
+        for kind in kinds:
+            (suite / f"test_{kind}.py").write_text(_SUITE_FILES[kind], encoding="utf-8")
+        answer = SeededPytestGate().run(suite, arm, seed, timeout=120)
+    finally:
+        remove_tree(suite)
+
+    # The invariants, checked on what the gate really returned.
+    if answer.exit_code == 0 and answer.tests_executed > 0:
         assert answer.verdict == "ESCAPED"
-    if exit_code == 1 and tests_executed > 0:
+    if answer.exit_code == 1 and answer.tests_executed > 0:
         assert answer.verdict == "CAUGHT"
     if answer.verdict == "DID_NOT_RUN":
         assert (
@@ -202,13 +251,20 @@ def test_p7_verdict_consistent_with_exit_code(exit_code, tests_executed, answer:
             or answer.exit_code in {2, 3, 4, 5}
             or answer.exit_code is None
         )
+    # And the outcome the suite's construction predicts.
+    verdict, exit_code = _expected_outcome(kinds, arm)
+    assert answer.verdict == verdict
+    if exit_code is not None:
+        assert answer.exit_code == exit_code
+
 
 # P-1 / P-2: headcount accounts for every planted rabbit and finds no leaked ref
 _words = st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=8)
 
 
-def _headcount_scenario(words: list[str]):
-    from _gitutil import git, make_repo
+@contextmanager
+def _planted_repo(words: list[str]):
+    """Plant one rabbit per word in throwaway worktrees, remove them, yield the drill."""
     from test_headcount import make_drill, make_rabbit
 
     repo, sha = make_repo({"f.txt": "base\n"})
@@ -225,17 +281,17 @@ def _headcount_scenario(words: list[str]):
                 assert (path / "f.txt").read_text(encoding="utf-8") == f"{word}{i}\n"
             finally:
                 mgr.remove(path)
-        drill = make_drill(rabbits, paths=paths)
-        return run_headcount(repo, drill), rabbits
+        yield repo, make_drill(rabbits, paths=paths)
     finally:
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(repo)
 
 
 @settings(max_examples=10, deadline=None)
 @given(st.lists(_words, max_size=3))
 def test_p1_headcount_accounts_for_every_rabbit(words: list[str]):
-    report, rabbits = _headcount_scenario(words)
-    assert report.planted_count == report.counted_back_count == len(rabbits)
+    with _planted_repo(words) as (repo, drill):
+        report = run_headcount(repo, drill)
+    assert report.planted_count == report.counted_back_count == len(words)
     assert report.leftover_worktrees == []
     assert report.rabbit_refs == []
 
@@ -243,8 +299,18 @@ def test_p1_headcount_accounts_for_every_rabbit(words: list[str]):
 @settings(max_examples=10, deadline=None)
 @given(st.lists(_words, min_size=1, max_size=3))
 def test_p2_no_ref_reaches_rabbit_after_cleanup(words: list[str]):
-    report, _ = _headcount_scenario(words)
-    assert report.rabbit_refs == []
+    with _planted_repo(words) as (repo, drill):
+        assert run_headcount(repo, drill).rabbit_refs == []
+
+        # Now commit rabbit r0 on a branch: the headcount must see it.
+        git(repo, "checkout", "-q", "-b", "leaky")
+        (repo / "f.txt").write_text(f"{words[0]}0\n", encoding="utf-8", newline="")
+        git(repo, "commit", "-q", "-am", "leak")
+        git(repo, "checkout", "-q", "-")
+        with pytest.raises(HeadcountError) as exc:
+            run_headcount(repo, drill)
+        assert "leaky" in str(exc.value)
+        assert "rabbit r0" in str(exc.value)
 
 
 # P-4: replay reproduces the answers stored in a drill record
@@ -258,39 +324,40 @@ def _comparable(answer: GateAnswer):
     )
 
 
+# One example test plus one Hypothesis test, so the "full" arm really depends on the seed.
+_P4_FILES = {
+    "mod.py": "VALUE = 1\n",
+    "test_mod.py": (
+        "import mod\n"
+        "from hypothesis import given, settings, strategies as st\n\n\n"
+        "def test_value():\n    assert mod.VALUE == 1\n\n\n"
+        "@settings(max_examples=5, deadline=None)\n"
+        "@given(st.integers(min_value=1, max_value=9))\n"
+        "def test_scaled(n):\n    assert mod.VALUE * n == n\n"
+    ),
+}
+
+
 @settings(max_examples=10, deadline=None)
-@given(
-    values=st.lists(st.sampled_from(["2", "3", "1  # same"]), min_size=1, max_size=2),
-    seeds=st.lists(st.integers(min_value=0, max_value=1), min_size=1, max_size=2, unique=True),
-)
-def test_p4_replay_matches_stored_record(values: list[str], seeds: list[int]):
-    from _gitutil import make_repo
+@given(value=st.sampled_from(["2", "1  # same"]))  # one CAUGHT and one ESCAPED rabbit
+def test_p4_replay_matches_stored_record(value: str):
     from redrabbit.replay import replay
 
-    repo, sha = make_repo(
-        {
-            "mod.py": "VALUE = 1\n",
-            "test_mod.py": "import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n",
-        }
-    )
+    seeds = [0, 1]
+    repo, sha = make_repo(_P4_FILES)
     work = Path(tempfile.mkdtemp(prefix="rr-p4-"))
     try:
         folder = work / "diffs"
         folder.mkdir()
-        for i, value in enumerate(values):
-            patch = f"--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = {value}\n"
-            (folder / f"r{i}.diff").write_bytes(patch.encode("utf-8"))
-            with open(folder / f"r{i}.json", "w", encoding="utf-8") as fh:
-                json.dump(
-                    {
-                        "rabbit_id": f"r{i}", "promise_id": "1", "patch": "",
-                        "patch_id": "", "claim": "c", "situation": "s", "status": "planted",
-                    },
-                    fh,
-                )
+        patch = (
+            "diff --git a/mod.py b/mod.py\n"
+            f"--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = {value}\n"
+        )
+        write_rabbit(folder, "r0", patch)
         replay(repo, sha, folder, seeds, work / "first.json")
         with open(work / "first.json", encoding="utf-8") as fh:
             stored = drill_record_from_dict(json.load(fh))
+        assert {k[2] for k in stored.answers} == set(seeds)
         again, _ = replay(
             repo, stored.base_commit, folder,
             sorted({k[2] for k in stored.answers}), work / "second.json",
@@ -299,5 +366,5 @@ def test_p4_replay_matches_stored_record(values: list[str], seeds: list[int]):
         for key, old in stored.answers.items():
             assert _comparable(again.answers[key]) == _comparable(old)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(work)
+        remove_tree(repo)

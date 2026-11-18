@@ -2,7 +2,7 @@
 
 Runs a project's own pytest suite inside a worktree with a fixed Hypothesis
 seed and turns the outcome into a ``GateAnswer``. The gate never raises for a
-suite failure; every outcome is encoded in the verdict. Baselines are owned by
+suite failure (only ``ValueError`` for an unknown arm); every outcome is encoded in the verdict. Baselines are owned by
 ``redrabbit.drill``, not by the gate.
 """
 
@@ -21,6 +21,8 @@ from pathlib import Path
 from redrabbit.records import GateAnswer, SeedWarning
 
 __all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
+
+ARMS = ("examples", "full")
 
 _NODE_ID = re.compile(r"^\S+\.py::\S.*$")
 
@@ -41,13 +43,27 @@ def verdict_for(exit_code: int | None, tests_executed: int) -> str:
     return "DID_NOT_RUN"
 
 
-def _package_root(worktree: Path) -> Path:
-    """First ancestor (starting at the worktree) holding pyproject.toml or setup.py."""
-    for candidate in (worktree, *worktree.parents):
-        if (candidate / "pyproject.toml").exists() or (candidate / "setup.py").exists():
-            return candidate
-    return worktree
+_SKIP_DIRS = frozenset(
+    {".git", "__pycache__", "node_modules", ".venv", "venv", ".tox",
+     ".pytest_cache", ".mypy_cache", ".hypothesis"}
+)
 
+
+def _import_roots(worktree: Path) -> list[Path]:
+    """Every directory inside the worktree that holds a pyproject.toml or setup.py.
+
+    The worktree root comes first when it qualifies, then shallower directories
+    before deeper ones. A worktree with none falls back to its own root. Only
+    directories inside the worktree qualify, so the original checkout (which a
+    ``.pth`` file in the venv may expose) can never shadow the mutated copy.
+    """
+    roots: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(worktree):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        if "pyproject.toml" in filenames or "setup.py" in filenames:
+            roots.append(Path(dirpath))
+    roots.sort(key=lambda p: (len(p.parts), str(p)))
+    return roots or [worktree]
 
 def _normalise_node_id(node_id: str) -> str:
     """Rewrite a pytest node id in JUnit ``classname.name`` form."""
@@ -153,6 +169,8 @@ class SeededPytestGate:
         seed: int,
         timeout: float | None = None,
     ) -> GateAnswer:
+        if arm not in ARMS:
+            raise ValueError(f"unknown arm {arm!r}; expected one of {ARMS}")
         worktree = Path(worktree)
         started = time.perf_counter()
         arm_flags = ["-m", "not hypothesis"] if arm == "examples" else []
@@ -170,10 +188,10 @@ class SeededPytestGate:
         ]
 
         env = dict(os.environ)
-        root = str(_package_root(worktree.resolve()))
-        env["PYTHONPATH"] = (
-            root + os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else root
-        )
+        import_paths = [str(p) for p in _import_roots(worktree.resolve())]
+        if env.get("PYTHONPATH"):
+            import_paths.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(import_paths)
 
         commands: list[list[str]] = [collect_cmd]
         selected_ids: list[str] = []

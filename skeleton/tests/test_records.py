@@ -209,3 +209,44 @@ def test_malformed_values_raise_value_error():
     bad["rabbits"][0]["status"] = "bogus"
     with pytest.raises(ValueError):
         drill_record_from_dict(bad)
+
+
+@pytest.mark.parametrize("bad", ["", "ABC123", "xyz", "abc 123", "abc\n", "0x1f"])
+def test_rabbit_from_dict_rejects_patch_id_that_is_not_lowercase_hex(bad):
+    d = rabbit_to_dict(make_rabbit())
+    d["patch_id"] = bad
+    with pytest.raises(ValueError, match="patch_id"):
+        rabbit_from_dict(d)
+
+
+@pytest.mark.parametrize("bad", ["two\nlines", "carriage\rreturn", "crlf\r\nend", "\n"])
+def test_rabbit_from_dict_rejects_multiline_claim(bad):
+    d = rabbit_to_dict(make_rabbit())
+    d["claim"] = bad
+    with pytest.raises(ValueError, match="claim"):
+        rabbit_from_dict(d)
+
+
+@pytest.mark.parametrize("bad", ["", "a" * 39, "a" * 41, "A" * 40, "g" * 40, "a" * 39 + "\n"])
+def test_drill_record_from_dict_rejects_base_commit_that_is_not_40_hex(bad):
+    d = drill_record_to_dict(make_drill())
+    d["base_commit"] = bad
+    with pytest.raises(ValueError, match="base_commit"):
+        drill_record_from_dict(d)
+
+
+def test_plant_errors_and_skipped_ids_roundtrip():
+    dr = make_drill()
+    dr.plant_errors = {"r1": "git apply failed: nope"}
+    dr.skipped_rabbit_ids = ["r2"]
+    back = roundtrip(dr)
+    assert back.plant_errors == {"r1": "git apply failed: nope"}
+    assert back.skipped_rabbit_ids == ["r2"]
+    assert back == dr
+
+
+def test_malformed_plant_errors_raise_value_error():
+    d = drill_record_to_dict(make_drill())
+    d["plant_errors"] = {"r1": 5}
+    with pytest.raises(ValueError, match="plant_errors"):
+        drill_record_from_dict(d)

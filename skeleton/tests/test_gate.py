@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import shutil
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from _gitutil import make_repo
-from redrabbit.gate import SeededPytestGate, SeedWarning, verdict_for
+from _gitutil import make_repo, remove_tree
+from redrabbit.gate import SeededPytestGate, SeedWarning, _import_roots, verdict_for
 from redrabbit.worktree import WorktreeManager
 
 
@@ -32,7 +31,7 @@ def suite():
     for mgr, path in managers:
         mgr.remove(path)
     for repo in repos:
-        shutil.rmtree(repo, ignore_errors=True)
+        remove_tree(repo)
 
 
 def run(worktree: Path, arm: str = "examples", seed: int = 0):
@@ -280,24 +279,45 @@ def test_arm_examples_excludes_hypothesis_tests_and_full_includes_them(suite):
     assert examples.tests_executed != full.tests_executed
 
 
-def test_gate_imports_module_from_worktree_not_original_repo(suite):
+def test_gate_imports_package_from_worktree_subfolder_not_shadow_copy(
+    suite, tmp_path, monkeypatch
+):
+    """The package lives in a subfolder (like skeleton/redrabbit) and a shadow copy
+    of it is importable through a .pth file, as the venv does for the original
+    checkout. The mutant must win."""
+    shadow_pkg = tmp_path / "shadow" / "shadowpkg"
+    shadow_pkg.mkdir(parents=True)
+    (shadow_pkg / "__init__.py").write_text("VALUE = 'shadow'\n", encoding="utf-8")
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    (site_dir / "shadow.pth").write_text(str(tmp_path / "shadow") + "\n", encoding="utf-8")
+    # A child interpreter only processes .pth files in site directories, so a
+    # sitecustomize on PYTHONPATH registers ours (this puts it at the END of sys.path).
+    hook_dir = tmp_path / "hook"
+    hook_dir.mkdir()
+    (hook_dir / "sitecustomize.py").write_text(
+        f"import site\nsite.addsitedir({str(site_dir)!r})\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(hook_dir))
+
     wt = suite(
         {
-            "pyproject.toml": "[project]\nname = 'mod'\nversion = '0'\n",
-            "mod_under_test.py": "VALUE = 1\n",
-            "test_where.py": """
+            "proj/pyproject.toml": "[project]\nname = 'shadowpkg'\nversion = '0'\n",
+            "proj/shadowpkg/__init__.py": "VALUE = 'worktree'\n",
+            "proj/tests/test_where.py": """
             from pathlib import Path
 
-            import mod_under_test
+            import shadowpkg
 
-            def test_file_is_inside_worktree():
-                here = Path(mod_under_test.__file__).resolve()
+            def test_imported_from_worktree():
+                assert shadowpkg.VALUE == 'worktree'
+                here = Path(shadowpkg.__file__).resolve()
                 assert Path(r'''WORKTREE''').resolve() in here.parents
             """,
         }
     )
     # The expected location is only known once the worktree exists.
-    test_file = wt / "test_where.py"
+    test_file = wt / "proj" / "tests" / "test_where.py"
     with open(test_file, encoding="utf-8") as fh:
         source = fh.read()
     with open(test_file, "w", encoding="utf-8") as fh:
@@ -305,6 +325,44 @@ def test_gate_imports_module_from_worktree_not_original_repo(suite):
     answer = run(wt)
     assert answer.verdict == "ESCAPED", answer
 
+
+def test_import_roots_lists_every_project_dir_root_first(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "b" / "deep").mkdir(parents=True)
+    (tmp_path / "b" / "deep" / "setup.py").write_text("", encoding="utf-8")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "pyproject.toml").write_text("", encoding="utf-8")
+    assert _import_roots(tmp_path) == [tmp_path, tmp_path / "a", tmp_path / "b" / "deep"]
+
+
+def test_import_roots_falls_back_to_worktree(tmp_path):
+    assert _import_roots(tmp_path) == [tmp_path]
+
+
+def test_gate_prepends_import_roots_before_existing_pythonpath(suite, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "existing-entry")
+    wt = suite(
+        {
+            "proj/pyproject.toml": "[project]\nname = 'p'\nversion = '0'\n",
+            "proj/test_env.py": """
+            import os
+
+            def test_env():
+                entries = os.environ["PYTHONPATH"].split(os.pathsep)
+                assert entries[-1] == "existing-entry"
+                assert entries[0].endswith("proj")
+            """,
+        }
+    )
+    assert run(wt).verdict == "ESCAPED"
+
+
+@pytest.mark.parametrize("arm", ["example", "FULL", "", "all", None])
+def test_unknown_arm_is_rejected(tmp_path, arm):
+    with pytest.raises(ValueError, match="arm"):
+        SeededPytestGate().run(tmp_path, arm, 0)  # type: ignore[arg-type]
 
 @pytest.mark.parametrize(
     "exit_code, executed, expected",

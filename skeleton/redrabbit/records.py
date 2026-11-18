@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
+
+_HEX_RE = re.compile(r"[0-9a-f]+\Z")
+_SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 
 RabbitStatus = Literal["planted", "witnessed", "failed"]
 Verdict = Literal["CAUGHT", "ESCAPED", "DID_NOT_RUN"]
@@ -81,6 +85,11 @@ class DrillRecord:
     hypothesis_version: str
     git_version: str
     reviewer_answers_present: bool
+    # rabbit_id -> why its patch could not be planted (e.g. "git apply failed: ...").
+    plant_errors: dict[str, str] = field(default_factory=dict)
+    # Rabbits never planted because every baseline they met was red. The
+    # headcount does not expect these to be planted.
+    skipped_rabbit_ids: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -145,12 +154,18 @@ def rabbit_from_dict(d: dict) -> Rabbit:
     status = _typed(d, "status", what, str)
     if status not in _RABBIT_STATUSES:
         raise ValueError(f"{what}: invalid status {status!r}")
+    patch_id = _typed(d, "patch_id", what, str)
+    if not _HEX_RE.match(patch_id):
+        raise ValueError(f"{what}: patch_id {patch_id!r} is not a lowercase hex string")
+    claim = _typed(d, "claim", what, str)
+    if "\r" in claim or "\n" in claim:
+        raise ValueError(f"{what}: claim must be a single line")
     return Rabbit(
         rabbit_id=_typed(d, "rabbit_id", what, str),
         promise_id=_typed(d, "promise_id", what, str),
         patch=_typed(d, "patch", what, str),
-        patch_id=_typed(d, "patch_id", what, str),
-        claim=_typed(d, "claim", what, str),
+        patch_id=patch_id,
+        claim=claim,
         situation=_typed(d, "situation", what, str),
         status=status,  # type: ignore[arg-type]
     )
@@ -243,12 +258,20 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "hypothesis_version": dr.hypothesis_version,
         "git_version": dr.git_version,
         "reviewer_answers_present": dr.reviewer_answers_present,
+        "plant_errors": dict(dr.plant_errors),
+        "skipped_rabbit_ids": list(dr.skipped_rabbit_ids),
     }
 
 
 def drill_record_from_dict(d: dict) -> DrillRecord:
     what = "drill record"
     base_commit = _typed(d, "base_commit", what, str)
+    if not _SHA_RE.match(base_commit):
+        raise ValueError(f"{what}: base_commit {base_commit!r} is not 40 lowercase hex characters")
+
+    plant_errors = _typed(d, "plant_errors", what, dict)
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in plant_errors.items()):
+        raise ValueError(f"{what}: key 'plant_errors' must map strings to strings")
 
     rabbits = [rabbit_from_dict(r) for r in _typed(d, "rabbits", what, list)]
 
@@ -286,4 +309,6 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         hypothesis_version=_typed(d, "hypothesis_version", what, str),
         git_version=_typed(d, "git_version", what, str),
         reviewer_answers_present=_typed(d, "reviewer_answers_present", what, bool),
+        plant_errors=dict(plant_errors),
+        skipped_rabbit_ids=_str_list(d, "skipped_rabbit_ids", what),
     )
