@@ -7,6 +7,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -66,6 +67,57 @@ def make_repo(files: dict[str, str | bytes]) -> tuple[Path, str]:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "init")
     return repo, git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def find_sh() -> str:
+    """Path of a POSIX ``sh`` usable from tests.
+
+    Linux: ``sh``. Windows: Git for Windows' bundled ``sh.exe``, found relative
+    to ``git --exec-path`` (only ``Git\\cmd`` is normally on PATH).
+    """
+    if sys.platform != "win32":
+        return "sh"
+    proc = _real_run(
+        ["git", "--exec-path"], capture_output=True, encoding="utf-8", errors="replace", check=True
+    )
+    exec_path = Path(proc.stdout.strip())
+    candidates = [
+        exec_path / ".." / ".." / "bin" / "sh.exe",
+        exec_path / ".." / ".." / "usr" / "bin" / "sh.exe",
+        # Git for Windows 64-bit: exec-path is <Git>\mingw64\libexec\git-core.
+        exec_path / ".." / ".." / ".." / "bin" / "sh.exe",
+        exec_path / ".." / ".." / ".." / "usr" / "bin" / "sh.exe",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate.resolve())
+    tried = ", ".join(str(c) for c in candidates)
+    raise RuntimeError(f"could not find sh.exe from git --exec-path {exec_path}; tried: {tried}")
+
+
+def make_bare_remote(repo: Path, name: str = "origin") -> Path:
+    """Create a bare repository under the system temp dir and add it as remote ``name``."""
+    bare = Path(tempfile.mkdtemp(prefix="rr-test-remote-"))
+    _real_run(
+        ["git", "init", "-q", "--bare", str(bare)],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
+    git(repo, "remote", "add", name, str(bare))
+    return bare
+
+
+def install_containment(repo: Path) -> None:
+    """Install containment (hooks and live folder) in ``repo``.
+
+    Needs ``redrabbit.containment`` (task 4.1); imported lazily so this module
+    loads before that task is done.
+    """
+    from redrabbit import containment
+
+    containment.install(repo)
 
 
 def patch_id_of(diff: str | bytes) -> str:

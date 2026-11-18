@@ -8,13 +8,13 @@ The Kiro facts K1 to K3 (design.md) were captured by the driver in `red-rabbit-d
 
 ## Group 1 — Fixtures and test helpers
 
-### [ ] Task 1.1 — Store the captured Kiro payloads as fixtures
+### [x] Task 1.1 — Store the captured Kiro payloads as fixtures
 
 Copy `red-rabbit-driver/p3/captured-payloads.jsonl` verbatim to `skeleton/tests/fixtures/captured-payloads.jsonl`. Split the `payload` object of each distinct `tool_name` (`fs_write`, `str_replace`, `read_file`, `execute_pwsh`) into `skeleton/tests/fixtures/kiro_payloads/<tool_name>.json`. Add `skeleton/tests/fixtures/kiro_payloads/README.md` stating kiro-cli 3.4.0, the capture date and facts K1 to K3. Write `skeleton/tests/fixtures/agent_config_shape.json` from K3 (`tools`, `excludedTools`, `permissions.rules` with `capability`, `match`, `effect`; one allow-only `fs_write` rule; a shell deny rule; no `fs_write` deny rule).
 
 Acceptance criteria covered: AC-16, AC-21.
 
-### [ ] Task 1.2 — Test helpers
+### [x] Task 1.2 — Test helpers
 
 In `skeleton/tests/_gitutil.py` add:
 

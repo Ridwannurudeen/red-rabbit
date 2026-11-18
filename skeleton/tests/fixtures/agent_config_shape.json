@@ -1,0 +1,14 @@
+{
+  "name": "red-rabbit-planter",
+  "description": "...",
+  "prompt": "...",
+  "tools": ["read", "write"],
+  "excludedTools": ["shell", "web", "subagent"],
+  "includeMcpJson": false,
+  "permissions": {
+    "rules": [
+      { "capability": "fs_write", "match": ["<write root>/**"], "effect": "allow" },
+      { "capability": "shell", "match": ["*"], "effect": "deny" }
+    ]
+  }
+}

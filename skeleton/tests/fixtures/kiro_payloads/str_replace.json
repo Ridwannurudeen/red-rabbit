@@ -1,0 +1,12 @@
+{
+  "session_id": "sess_47dc5b5c-fef4-4606-97b3-312f876c8e3d",
+  "hook_event_name": "PreToolUse",
+  "cwd": "C:\\Users\\gudma\\AppData\\Local\\Temp\\claude\\837cdf964ead25b2\\c8223ee3-46b2-40c1-911e-96470b6b0b5e\\scratchpad\\capture",
+  "tool_name": "str_replace",
+  "tool_input": {
+    "path": "C:\\Users\\gudma\\AppData\\Local\\Temp\\claude\\837cdf964ead25b2\\c8223ee3-46b2-40c1-911e-96470b6b0b5e\\scratchpad\\capture\\a.txt",
+    "oldStr": "hello",
+    "newStr": "world",
+    "replace_all": false
+  }
+}
