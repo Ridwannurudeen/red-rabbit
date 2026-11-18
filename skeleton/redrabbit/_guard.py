@@ -1,11 +1,12 @@
-"""Standalone guard script run by the git hooks (and, from task 5.1, the Kiro hook).
+"""Standalone guard script run by the git hooks and the Kiro hook.
 
 Stdlib only and no import from ``redrabbit``, so a broken or moved package
 cannot make the guard fail open. Run it as::
 
     python -I _guard.py git <hook-name> --live-dir <abs> [--baseline <abs>] [hook args...]
+    python -I _guard.py kiro --live-dir <abs> --heartbeat <abs> [--write-root <abs>]
 
-Git mode exits 0 to allow and 1 to refuse. Every unexpected error refuses.
+Git mode exits 0 to allow and 1 to refuse. Kiro mode exits 0 to allow and 2 to refuse.\nEvery unexpected error refuses.
 """
 
 from __future__ import annotations
@@ -153,11 +154,111 @@ def git_main(argv: list[str], stdin_bytes: bytes) -> int:
             pass
         return 1
 
+ALLOWED_TOOLS = frozenset({"read_file", "fs_write", "str_replace"})
+WRITE_TOOLS = frozenset({"fs_write", "str_replace"})
+
+
+def _kiro_args(argv: list[str]) -> dict[str, str]:
+    """Parse ``--live-dir``, ``--heartbeat`` and ``--write-root`` pairs; ignore anything else."""
+    out: dict[str, str] = {}
+    i = 0
+    while i + 1 < len(argv):
+        if argv[i] in ("--live-dir", "--heartbeat", "--write-root"):
+            out[argv[i][2:]] = argv[i + 1]
+            i += 2
+        else:
+            i += 1
+    return out
+
+
+def _beat(path: str | None) -> None:
+    """Write the heartbeat file. Best effort: a failure never changes the decision."""
+    if not path:
+        return
+    try:
+        import time
+
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(f"{time.time()}\n")
+    except BaseException:  # noqa: BLE001
+        pass
+
+
+def _norm(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _inside(root: str, path: str) -> bool:
+    root_n, path_n = _norm(root), _norm(path)
+    try:
+        return os.path.commonpath([root_n, path_n]) == root_n
+    except ValueError:  # different drives, or a mix of absolute and relative
+        return False
+
+
+def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
+    """``argv`` is ``[--live-dir X, --heartbeat Y, [--write-root Z]]``. Exit 0 allow, 2 refuse.
+
+    Order: heartbeat, parse payload, live list, allowlist, path check. Nothing in
+    ``tool_input`` other than ``path`` is read, and never ``command``.
+    """
+    try:
+        args = _kiro_args(argv)
+        _beat(args.get("heartbeat"))
+        import json
+
+        payload = json.loads(stdin_bytes.decode("utf-8"))
+        if not isinstance(payload, dict) or not isinstance(payload.get("tool_name"), str):
+            print("red-rabbit: payload has no string tool_name", file=sys.stderr)
+            return 2
+        tool = payload["tool_name"]
+        state, items = read_live(args.get("live-dir"))
+        if state == "unreadable":
+            print(f"red-rabbit: live list unreadable: {items[0]}", file=sys.stderr)
+            return 2
+        if state == "empty":
+            return 0
+        if tool not in ALLOWED_TOOLS:
+            print(f"red-rabbit: tool {tool!r} is not allowed while a rabbit is live", file=sys.stderr)
+            return 2
+        if tool in WRITE_TOOLS:
+            root = args.get("write-root")
+            tool_input = payload.get("tool_input")
+            target = tool_input.get("path") if isinstance(tool_input, dict) else None
+            if not root or not isinstance(target, str) or not target:
+                print("red-rabbit: write without a write root or a path", file=sys.stderr)
+                return 2
+            if not os.path.isabs(target):
+                cwd = payload.get("cwd")
+                if not isinstance(cwd, str) or not os.path.isabs(cwd):
+                    print("red-rabbit: relative path without an absolute cwd", file=sys.stderr)
+                    return 2
+                target = os.path.join(cwd, target)
+            if not _inside(root, target):
+                print(f"red-rabbit: write outside {root}: {target}", file=sys.stderr)
+                return 2
+        return 0
+    except BaseException as exc:  # noqa: BLE001 - every error refuses
+        try:
+            print(f"red-rabbit: guard error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        except BaseException:  # noqa: BLE001
+            pass
+        return 2
+
 
 def _main() -> int:
     argv = sys.argv[1:]
     if argv and argv[0] == "git":
         return git_main(argv[1:], sys.stdin.buffer.read())
+    if argv and argv[0] == "kiro":
+        try:
+            data = sys.stdin.buffer.read()
+        except BaseException:  # noqa: BLE001
+            return 2
+        return kiro_main(argv[1:], data)
     print(f"red-rabbit: unknown guard mode {argv[:1]!r}", file=sys.stderr)
     return 1
 
@@ -166,5 +267,5 @@ if __name__ == "__main__":
     try:
         code = _main()
     except BaseException:  # noqa: BLE001
-        code = 1
+        code = 2 if sys.argv[1:2] == ["kiro"] else 1
     sys.exit(code)

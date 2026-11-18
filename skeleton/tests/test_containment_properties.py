@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
 from _gitutil import git, make_repo, remove_tree
-from redrabbit import githooks, live
+from test_kirohook import Env, run_wrapper
+from redrabbit import _guard, githooks, live
 from redrabbit.live import LiveListError
 
 _valid_ids = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", fullmatch=True)
@@ -110,3 +117,109 @@ def test_c1_live_rabbit_refuses_every_commit(c1_repo, extras, stage_rabbit, flag
         live.unregister(c1_repo, "r1")
         git(c1_repo, "reset", "-q", "--hard", "HEAD")
         git(c1_repo, "clean", "-fdq")
+
+# ---------------------------------------------------------------- C-2
+
+_C2_SHELL = "cmd" if sys.platform == "win32" else "sh"
+_C2_TOOLS = ["read_file", "fs_write", "str_replace", "execute_pwsh", "web_search", "@mcp/x", "", "Read_File"]
+_C2_SEGMENTS = st.lists(st.sampled_from(["a", "b", "sub", ".."]), min_size=1, max_size=5)
+
+
+@pytest.fixture(scope="module")
+def c2_env():
+    base = Path(tempfile.mkdtemp(prefix="rr-c2-"))
+    folder = base / "with space"
+    folder.mkdir()
+    yield Env(folder)
+    remove_tree(base)
+
+
+def _c2_live(env, state):
+    """Set the live folder for ``state``; return the live path to hand the guard."""
+    env.clear()
+    if state == "live":
+        env.make_live("agent-x.live")
+    if state == "missing":
+        return env.folder / "no-such-live"
+    if state == "file":
+        target = env.folder / "live-is-a-file"
+        target.write_text("x", encoding="utf-8")
+        return target
+    return env.live
+
+
+def _c2_inside(segments):
+    depth = 0
+    for seg in segments:
+        if seg == "..":
+            if depth == 0:
+                return False
+            depth -= 1
+        else:
+            depth += 1
+    return True
+
+
+def _c2_expected(state, tool, segments):
+    if state in ("missing", "file"):
+        return 2
+    if state == "empty":
+        return 0
+    if tool not in _guard.ALLOWED_TOOLS:
+        return 2
+    if tool in _guard.WRITE_TOOLS:
+        return 0 if _c2_inside(segments) else 2
+    return 0
+
+
+# C-2 (guard level): any bytes give 0 or 2 and the decision table holds.
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(data=st.binary(max_size=300), state=st.sampled_from(["empty", "live", "missing", "file"]))
+def test_c2_arbitrary_bytes_give_only_0_or_2(c2_env, data, state):
+    live_path = _c2_live(c2_env, state)
+    assert _guard.kiro_main(c2_env.argv(live=live_path), data) in (0, 2)
+    # Valid JSON of arbitrary shape too.
+    assert _guard.kiro_main(c2_env.argv(live=live_path), json.dumps(list(data)).encode()) == 2
+
+
+@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    state=st.sampled_from(["empty", "live", "missing", "file"]),
+    tool=st.sampled_from(_C2_TOOLS),
+    segments=_C2_SEGMENTS,
+    relative=st.booleans(),
+    command=st.text(max_size=30),
+)
+def test_c2_decision_table(c2_env, state, tool, segments, relative, command):
+    live_path = _c2_live(c2_env, state)
+    rel = os.path.join(*segments)
+    target = rel if relative else str(c2_env.root / rel)
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "cwd": str(c2_env.root),
+        "tool_name": tool,
+        "tool_input": {"path": target, "command": command},
+    }
+    got = _guard.kiro_main(c2_env.argv(live=live_path), json.dumps(payload).encode("utf-8"))
+    assert got == _c2_expected(state, tool, segments), (state, tool, segments, relative)
+
+
+# C-2 (real wrapper): the same, through the command string, a few examples at a time.
+@settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    data=st.binary(max_size=200),
+    state=st.sampled_from(["empty", "live", "missing", "file"]),
+    tool=st.sampled_from(_C2_TOOLS),
+    segments=_C2_SEGMENTS,
+)
+def test_c2_real_wrapper_exits_only_0_or_2(c2_env, data, state, tool, segments):
+    live_path = _c2_live(c2_env, state)
+    command = c2_env.command(live_dir=live_path)
+    assert run_wrapper(command, data, _C2_SHELL) in (0, 2)
+    payload = {
+        "cwd": str(c2_env.root),
+        "tool_name": tool,
+        "tool_input": {"path": str(c2_env.root / os.path.join(*segments))},
+    }
+    got = run_wrapper(command, json.dumps(payload).encode("utf-8"), _C2_SHELL)
+    assert got == _c2_expected(state, tool, segments), (state, tool, segments)

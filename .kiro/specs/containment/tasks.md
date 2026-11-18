@@ -143,7 +143,7 @@ Acceptance criteria covered: AC-13, AC-14, AC-34.
 
 ## Group 5 — Kiro hook
 
-### [ ] Task 5.1 — `_guard.py` kiro mode and `kirohook.py`
+### [x] Task 5.1 — `_guard.py` kiro mode and `kirohook.py`
 
 Implement kiro mode in `_guard.py` as designed (heartbeat first, parse, live list before allowlist, allowlist, path check for `fs_write` and `str_replace`). Implement `kirohook.build_command` (the `sh -c` and `cmd /d /c` wrapper forms), `write` (into an agent worktree only), `exclude` (appends exact patterns to the file from `git rev-parse --git-path info/exclude`), and `preflight`.
 
@@ -163,7 +163,7 @@ Write `skeleton/tests/test_kirohook.py` against the fixtures from task 1.1:
 
 Acceptance criteria covered: AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-43.
 
-### [ ] Task 5.2 — Property C-2
+### [x] Task 5.2 — Property C-2
 
 Write property C-2 in `test_containment_properties.py`: arbitrary bytes on stdin to `kiro_main` and, with `max_examples=10`, to the real wrapper command give only 0 or 2; the decision table holds for generated live states and generated `path` values against a fixed write root.
 
