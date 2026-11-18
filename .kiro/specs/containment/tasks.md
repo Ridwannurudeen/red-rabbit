@@ -30,7 +30,7 @@ Acceptance criteria covered: AC-31.
 
 ## Group 2 — Live list
 
-### [ ] Task 2.1 — Implement `live.py` and its tests
+### [x] Task 2.1 — Implement `live.py` and its tests
 
 Implement `skeleton/redrabbit/live.py` as designed: `live_dir`, `ensure_live_dir`, `register`, `unregister`, `read_live`, `snapshot_baseline`, `clear_baseline`, `live_rabbit`, `entry_worktree`, `LiveListError`, with the id rule from AC-2.
 
@@ -48,7 +48,7 @@ Write property C-6 in `skeleton/tests/test_containment_properties.py`.
 
 Acceptance criteria covered: AC-1, AC-2, AC-3, AC-4.
 
-### [ ] Task 2.2 — `live list` and `live remove` (human-only recovery)
+### [x] Task 2.2 — `live list` and `live remove` (human-only recovery)
 
 Add `python -m redrabbit live list <repo>` and `live remove <repo> <id>` to `__main__.py`. `remove` validates the id strictly (AC-2 rule, no `.live` suffix, no wildcard or separator), reads the entry's worktree path, and refuses while that path exists or `git worktree list --porcelain` names it. An unreadable entry also refuses.
 
@@ -56,13 +56,13 @@ Tests in `test_live.py`: `list` prints entry names; `remove` removes one entry a
 
 Acceptance criteria covered: AC-6.
 
-### [ ] Task 2.3 — Validate rabbit ids when rabbits are loaded
+### [x] Task 2.3 — Validate rabbit ids when rabbits are loaded
 
 In `skeleton/redrabbit/records.py`, where `rabbit_id` is read (the rabbit loader), require `re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", id)` and raise the loader's existing error type otherwise.
 
 Tests in `test_records.py`: ids with `/`, `\`, space, `*`, `..`, a leading dot and an empty string are rejected; `AC-3`, `r1.2_x` and a 128-character id load. Existing record tests keep passing.
 
-### [ ] Task 2.4 - `remote_snapshot` on `DrillRecord`
+### [x] Task 2.4 - `remote_snapshot` on `DrillRecord`
 
 In `skeleton/redrabbit/records.py` add `remote_snapshot: dict[str, dict[str, str]] = field(default_factory=dict)` to `DrillRecord` (remote name -> ref -> sha, from `git ls-remote` at drill start). Write it in `drill_record_to_dict`; read it in `drill_record_from_dict`, raising `ValueError` unless it is a dict of dicts with string keys and values, and loading a record with no `remote_snapshot` key as `{}`.
 

@@ -38,10 +38,12 @@ _claims = st.text(
 _hex = "0123456789abcdef"
 _patch_ids = st.text(alphabet=_hex, min_size=1, max_size=40)
 _shas = st.text(alphabet=_hex, min_size=40, max_size=40)
+_rabbit_ids = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", fullmatch=True)
+_remote_snapshots = st.dictionaries(_text, st.dictionaries(_text, _text, max_size=3), max_size=3)
 
 _rabbits = st.builds(
     Rabbit,
-    rabbit_id=_text,
+    rabbit_id=_rabbit_ids,
     promise_id=_text,
     patch=_text,
     patch_id=_patch_ids,
@@ -103,6 +105,7 @@ def _drill_records(draw) -> DrillRecord:
         reviewer_answers_present=draw(st.booleans()),
         plant_errors=draw(st.dictionaries(_text, _text, max_size=2)),
         skipped_rabbit_ids=draw(st.lists(_text, max_size=2)),
+        remote_snapshot=draw(_remote_snapshots),
     )
 
 

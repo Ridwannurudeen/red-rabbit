@@ -250,3 +250,51 @@ def test_malformed_plant_errors_raise_value_error():
     d["plant_errors"] = {"r1": 5}
     with pytest.raises(ValueError, match="plant_errors"):
         drill_record_from_dict(d)
+
+# --- rabbit id validation (AC-46) ---------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["a/b", "a\\b", "a b", "a*", "..", ".hidden", "", "-x", "a" * 129])
+def test_rabbit_from_dict_rejects_bad_ids(bad):
+    d = rabbit_to_dict(make_rabbit())
+    d["rabbit_id"] = bad
+    with pytest.raises(ValueError):
+        rabbit_from_dict(d)
+
+
+@pytest.mark.parametrize("good", ["AC-3", "r1.2_x", "a" * 128, "0"])
+def test_rabbit_from_dict_accepts_good_ids(good):
+    d = rabbit_to_dict(make_rabbit())
+    d["rabbit_id"] = good
+    assert rabbit_from_dict(d).rabbit_id == good
+
+
+# --- remote_snapshot (AC-40) --------------------------------------------------
+
+
+def test_remote_snapshot_two_remotes_roundtrip():
+    dr = make_drill()
+    dr.remote_snapshot = {
+        "origin": {"refs/heads/main": "a" * 40, "refs/tags/v1": "b" * 40},
+        "backup": {"refs/heads/main": "c" * 40},
+    }
+    assert roundtrip(dr) == dr
+    assert roundtrip(dr).remote_snapshot == dr.remote_snapshot
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [[], "origin", {"origin": []}, {"origin": "x"}, {"origin": {"refs/heads/m": 5}},
+     {"origin": {"refs/heads/m": None}}],
+)
+def test_remote_snapshot_malformed_raises_value_error(bad):
+    d = drill_record_to_dict(make_drill())
+    d["remote_snapshot"] = bad
+    with pytest.raises(ValueError):
+        drill_record_from_dict(d)
+
+
+def test_record_without_remote_snapshot_loads_empty():
+    d = drill_record_to_dict(make_drill())
+    del d["remote_snapshot"]
+    assert drill_record_from_dict(d).remote_snapshot == {}

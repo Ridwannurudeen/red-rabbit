@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 _HEX_RE = re.compile(r"[0-9a-f]+\Z")
 _SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
+_RABBIT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 RabbitStatus = Literal["planted", "witnessed", "failed"]
 Verdict = Literal["CAUGHT", "ESCAPED", "DID_NOT_RUN"]
@@ -90,7 +91,8 @@ class DrillRecord:
     # Rabbits never planted because every baseline they met was red. The
     # headcount does not expect these to be planted.
     skipped_rabbit_ids: list[str] = field(default_factory=list)
-
+    # remote name -> ref -> sha, from ``git ls-remote`` at drill start.
+    remote_snapshot: dict[str, dict[str, str]] = field(default_factory=dict)
 
 # ---------------------------------------------------------------------------
 # Validation helpers
@@ -160,8 +162,13 @@ def rabbit_from_dict(d: dict) -> Rabbit:
     claim = _typed(d, "claim", what, str)
     if "\r" in claim or "\n" in claim:
         raise ValueError(f"{what}: claim must be a single line")
+    rabbit_id = _typed(d, "rabbit_id", what, str)
+    if _RABBIT_ID_RE.fullmatch(rabbit_id) is None:
+        raise ValueError(
+            f"{what}: rabbit_id {rabbit_id!r} must match [A-Za-z0-9][A-Za-z0-9._-]{{0,127}}"
+        )
     return Rabbit(
-        rabbit_id=_typed(d, "rabbit_id", what, str),
+        rabbit_id=rabbit_id,
         promise_id=_typed(d, "promise_id", what, str),
         patch=_typed(d, "patch", what, str),
         patch_id=patch_id,
@@ -260,6 +267,7 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "reviewer_answers_present": dr.reviewer_answers_present,
         "plant_errors": dict(dr.plant_errors),
         "skipped_rabbit_ids": list(dr.skipped_rabbit_ids),
+        "remote_snapshot": {name: dict(refs) for name, refs in dr.remote_snapshot.items()},
     }
 
 
@@ -274,6 +282,20 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         raise ValueError(f"{what}: key 'plant_errors' must map strings to strings")
 
     rabbits = [rabbit_from_dict(r) for r in _typed(d, "rabbits", what, list)]
+
+    remote_snapshot = d.get("remote_snapshot", {})
+    if not isinstance(remote_snapshot, dict):
+        raise ValueError(f"{what}: key 'remote_snapshot' must be an object")
+    for name, refs in remote_snapshot.items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(refs, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in refs.items())
+        ):
+            raise ValueError(
+                f"{what}: key 'remote_snapshot' must map remote names to objects of "
+                "ref -> sha strings"
+            )
 
     answers: dict[tuple[str, str, int], GateAnswer] = {}
     for entry in _typed(d, "answers", what, list):
@@ -311,4 +333,5 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         reviewer_answers_present=_typed(d, "reviewer_answers_present", what, bool),
         plant_errors=dict(plant_errors),
         skipped_rabbit_ids=_str_list(d, "skipped_rabbit_ids", what),
+        remote_snapshot={name: dict(refs) for name, refs in remote_snapshot.items()},
     )
