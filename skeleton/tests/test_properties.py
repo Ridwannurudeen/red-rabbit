@@ -245,3 +245,59 @@ def test_p1_headcount_accounts_for_every_rabbit(words: list[str]):
 def test_p2_no_ref_reaches_rabbit_after_cleanup(words: list[str]):
     report, _ = _headcount_scenario(words)
     assert report.rabbit_refs == []
+
+
+# P-4: replay reproduces the answers stored in a drill record
+def _comparable(answer: GateAnswer):
+    return (
+        answer.verdict,
+        answer.exit_code,
+        answer.tests_selected,
+        answer.tests_executed,
+        sorted(answer.failing_test_ids),
+    )
+
+
+@settings(max_examples=10, deadline=None)
+@given(
+    values=st.lists(st.sampled_from(["2", "3", "1  # same"]), min_size=1, max_size=2),
+    seeds=st.lists(st.integers(min_value=0, max_value=1), min_size=1, max_size=2, unique=True),
+)
+def test_p4_replay_matches_stored_record(values: list[str], seeds: list[int]):
+    from _gitutil import make_repo
+    from redrabbit.replay import replay
+
+    repo, sha = make_repo(
+        {
+            "mod.py": "VALUE = 1\n",
+            "test_mod.py": "import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n",
+        }
+    )
+    work = Path(tempfile.mkdtemp(prefix="rr-p4-"))
+    try:
+        folder = work / "diffs"
+        folder.mkdir()
+        for i, value in enumerate(values):
+            patch = f"--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = {value}\n"
+            (folder / f"r{i}.diff").write_bytes(patch.encode("utf-8"))
+            with open(folder / f"r{i}.json", "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "rabbit_id": f"r{i}", "promise_id": "1", "patch": "",
+                        "patch_id": "", "claim": "c", "situation": "s", "status": "planted",
+                    },
+                    fh,
+                )
+        replay(repo, sha, folder, seeds, work / "first.json")
+        with open(work / "first.json", encoding="utf-8") as fh:
+            stored = drill_record_from_dict(json.load(fh))
+        again, _ = replay(
+            repo, stored.base_commit, folder,
+            sorted({k[2] for k in stored.answers}), work / "second.json",
+        )
+        assert set(again.answers) == set(stored.answers)
+        for key, old in stored.answers.items():
+            assert _comparable(again.answers[key]) == _comparable(old)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(repo, ignore_errors=True)

@@ -174,7 +174,7 @@ Acceptance criteria covered: AC-24, AC-25, AC-26.
 
 ## Group 6 — Replay command
 
-### Task 6.1 — Implement `replay.py` and its tests
+### [x] Task 6.1 — Implement `replay.py` and its tests
 
 Implement `skeleton/redrabbit/replay.py` with `replay(repo, base_commit, diff_folder, seeds, out) -> tuple[DrillRecord, HeadcountReport]` and the `argparse`-based CLI shim `main()`, and `skeleton/redrabbit/__main__.py` (the CLI entry point for `python -m redrabbit replay ...`, which calls `replay.main()`). Replay follows the steps in design.md: resolve `base_commit`; for each `(arm, seed)` call `drill.run_gate_with_baseline` (baseline run once and cached; a red baseline records `DID_NOT_RUN` for every rabbit without creating a mutant worktree); clean up every worktree in `finally`; write the record; then call `run_headcount` and let `HeadcountError` propagate. Every read and write of a `.diff` file uses `encoding="utf-8"` and `newline=""`.
 
