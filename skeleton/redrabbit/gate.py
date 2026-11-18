@@ -1,0 +1,288 @@
+"""Seeded pytest gate.
+
+Runs a project's own pytest suite inside a worktree with a fixed Hypothesis
+seed and turns the outcome into a ``GateAnswer``. The gate never raises for a
+suite failure; every outcome is encoded in the verdict. Baselines are owned by
+``redrabbit.drill``, not by the gate.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from redrabbit.records import GateAnswer, SeedWarning
+
+__all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
+
+_NODE_ID = re.compile(r"^\S+\.py::\S.*$")
+
+
+def verdict_for(exit_code: int | None, tests_executed: int) -> str:
+    """Map a pytest exit code and executed-test count to a verdict.
+
+    Exit codes 2, 3, 4, 5 and a timeout (``None``) never run the suite to
+    completion. A suite that executed no tests (all skipped or deselected)
+    proves nothing and is ``DID_NOT_RUN``.
+    """
+    if exit_code is None or tests_executed <= 0:
+        return "DID_NOT_RUN"
+    if exit_code == 0:
+        return "ESCAPED"
+    if exit_code == 1:
+        return "CAUGHT"
+    return "DID_NOT_RUN"
+
+
+def _package_root(worktree: Path) -> Path:
+    """First ancestor (starting at the worktree) holding pyproject.toml or setup.py."""
+    for candidate in (worktree, *worktree.parents):
+        if (candidate / "pyproject.toml").exists() or (candidate / "setup.py").exists():
+            return candidate
+    return worktree
+
+
+def _normalise_node_id(node_id: str) -> str:
+    """Rewrite a pytest node id in JUnit ``classname.name`` form."""
+    head, *rest = node_id.split("::")
+    if head.endswith(".py"):
+        head = head[:-3]
+    head = head.replace("\\", "/").replace("/", ".")
+    return ".".join([head, *rest])
+
+
+# ---------------------------------------------------------------------------
+# Seed-pinning detection (source inspection)
+# ---------------------------------------------------------------------------
+
+
+def _is_seed_call(node: ast.Call) -> bool:
+    f = node.func
+    if isinstance(f, ast.Name):
+        return f.id == "seed"
+    return isinstance(f, ast.Attribute) and f.attr == "seed" and (
+        isinstance(f.value, ast.Name) and f.value.id == "hypothesis"
+    )
+
+
+def _is_derandomize_call(node: ast.Call) -> bool:
+    return any(
+        kw.arg == "derandomize"
+        and isinstance(kw.value, ast.Constant)
+        and kw.value.value is True
+        for kw in node.keywords
+    )
+
+
+def _is_profile_call(node: ast.Call) -> bool:
+    f = node.func
+    return isinstance(f, ast.Attribute) and f.attr in ("register_profile", "load_profile")
+
+
+def _call_reasons(node: ast.Call, conftest: bool) -> list[str]:
+    reasons = []
+    if _is_seed_call(node):
+        reasons.append("explicit seed")
+    if _is_derandomize_call(node):
+        reasons.append("derandomize")
+    if conftest and _is_profile_call(node):
+        reasons.append("settings profile")
+    return reasons
+
+
+def scan_source(source: str, rel_path: str, conftest: bool = False) -> list[SeedWarning]:
+    """Return seed warnings for one source file.
+
+    A pinned decorator is attributed to the decorated function's node id;
+    anything else is attributed to the file.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []
+
+    found: list[SeedWarning] = []
+    seen: set[tuple[str, str]] = set()
+    claimed: set[int] = set()
+
+    def add(test_id: str, reason: str) -> None:
+        if (test_id, reason) not in seen:
+            seen.add((test_id, reason))
+            found.append(SeedWarning(test_id=test_id, reason=reason))
+
+    def visit(body: list[ast.stmt], prefix: list[str]) -> None:
+        for stmt in body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                test_id = "::".join([rel_path, *prefix, stmt.name])
+                for dec in stmt.decorator_list:
+                    for sub in ast.walk(dec):
+                        if isinstance(sub, ast.Call):
+                            claimed.add(id(sub))
+                            for reason in _call_reasons(sub, conftest=False):
+                                add(test_id, reason)
+                if isinstance(stmt, ast.ClassDef):
+                    visit(stmt.body, [*prefix, stmt.name])
+
+    visit(tree.body, [])
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and id(node) not in claimed:
+            for reason in _call_reasons(node, conftest):
+                add(rel_path, reason)
+    return found
+
+
+# ---------------------------------------------------------------------------
+# The gate
+# ---------------------------------------------------------------------------
+
+
+class SeededPytestGate:
+    """Runs pytest with a fixed Hypothesis seed against one worktree."""
+
+    def run(
+        self,
+        worktree: Path,
+        arm: str,
+        seed: int,
+        timeout: float | None = None,
+    ) -> GateAnswer:
+        worktree = Path(worktree)
+        started = time.perf_counter()
+        arm_flags = ["-m", "not hypothesis"] if arm == "examples" else []
+
+        collect_cmd = [
+            sys.executable, "-m", "pytest", "--collect-only", "-q",
+            f"--hypothesis-seed={seed}", *arm_flags, str(worktree),
+        ]
+        fd, junit_name = tempfile.mkstemp(prefix="redrabbit-junit-", suffix=".xml")
+        os.close(fd)
+        junit = Path(junit_name)
+        run_cmd = [
+            sys.executable, "-m", "pytest",
+            f"--hypothesis-seed={seed}", f"--junitxml={junit}", *arm_flags, str(worktree),
+        ]
+
+        env = dict(os.environ)
+        root = str(_package_root(worktree.resolve()))
+        env["PYTHONPATH"] = (
+            root + os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else root
+        )
+
+        commands: list[list[str]] = [collect_cmd]
+        selected_ids: list[str] = []
+        exit_code: int | None = None
+        executed = 0
+        failing: list[str] = []
+        try:
+            collected = self._invoke(collect_cmd, worktree, env, timeout)
+            if collected is not None:
+                selected_ids = [
+                    line.strip()
+                    for line in collected.stdout.splitlines()
+                    if _NODE_ID.match(line.strip())
+                ]
+                commands.append(run_cmd)
+                finished = self._invoke(run_cmd, worktree, env, timeout)
+                if finished is not None:
+                    exit_code = finished.returncode
+                    executed, failing = self._read_junit(junit, selected_ids)
+        finally:
+            try:
+                junit.unlink()
+            except OSError:
+                pass
+
+        warnings = self._scan(worktree, selected_ids)
+        return GateAnswer(
+            verdict=verdict_for(exit_code, executed),  # type: ignore[arg-type]
+            commands=commands,
+            exit_code=exit_code,
+            seed=seed,
+            arm=arm,  # type: ignore[arg-type]
+            duration_seconds=max(time.perf_counter() - started, 1e-6),
+            tests_selected=len(selected_ids),
+            tests_executed=executed,
+            failing_test_ids=failing,
+            warnings=warnings,
+        )
+
+    @staticmethod
+    def _invoke(
+        cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None
+    ) -> subprocess.CompletedProcess | None:
+        """Run one command. Returns None on timeout."""
+        try:
+            return subprocess.run(
+                cmd,
+                cwd=str(cwd),
+                env=env,
+                shell=False,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return None
+
+    @staticmethod
+    def _read_junit(junit: Path, collected_ids: list[str]) -> tuple[int, list[str]]:
+        try:
+            root = ET.parse(junit).getroot()
+        except (ET.ParseError, OSError):
+            return 0, []
+        by_name = {_normalise_node_id(i): i for i in collected_ids}
+        executed = 0
+        failing: list[str] = []
+        for case in root.iter("testcase"):
+            if case.find("skipped") is not None:
+                continue
+            executed += 1
+            if case.find("failure") is not None or case.find("error") is not None:
+                classname = case.get("classname") or ""
+                name = case.get("name") or ""
+                joined = f"{classname}.{name}" if classname else name
+                failing.append(by_name.get(joined, joined))
+        return executed, failing
+
+    @staticmethod
+    def _scan(worktree: Path, selected_ids: list[str]) -> list[SeedWarning]:
+        warnings: list[SeedWarning] = []
+
+        def read(path: Path) -> str | None:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    return fh.read()
+            except OSError:
+                return None
+
+        test_files: list[str] = []
+        for node_id in selected_ids:
+            rel = node_id.split("::", 1)[0]
+            if rel not in test_files:
+                test_files.append(rel)
+
+        conftests: list[str] = ["conftest.py"]
+        for rel in test_files:
+            parent = Path(rel).parent
+            for depth in range(1, len(parent.parts) + 1):
+                candidate = (Path(*parent.parts[:depth]) / "conftest.py").as_posix()
+                if candidate not in conftests:
+                    conftests.append(candidate)
+
+        for rel in test_files:
+            source = read(worktree / rel)
+            if source is not None:
+                warnings.extend(scan_source(source, Path(rel).as_posix()))
+        for rel in conftests:
+            source = read(worktree / rel)
+            if source is not None:
+                warnings.extend(scan_source(source, rel, conftest=True))
+        return warnings

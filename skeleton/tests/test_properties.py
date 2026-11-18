@@ -12,6 +12,7 @@ from pathlib import Path
 from hypothesis import given, settings, strategies as st
 
 from redrabbit.parser import parse_requirements
+from redrabbit.gate import verdict_for
 from redrabbit.worktree import WorktreeManager
 from redrabbit.records import (
     DrillRecord,
@@ -178,3 +179,25 @@ def test_p6_worktree_create_remove_clean(contents: list[str], data):
         assert listed.count("worktree ") == 1
     finally:
         shutil.rmtree(repo, ignore_errors=True)
+
+
+# P-7: Gate verdict is consistent with exit code
+@given(
+    exit_code=st.one_of(st.none(), st.integers(min_value=0, max_value=5)),
+    tests_executed=st.integers(min_value=0, max_value=1000),
+    answer=_answers,
+)
+def test_p7_verdict_consistent_with_exit_code(exit_code, tests_executed, answer: GateAnswer):
+    answer.exit_code = exit_code
+    answer.tests_executed = tests_executed
+    answer.verdict = verdict_for(exit_code, tests_executed)
+    if exit_code == 0 and tests_executed > 0:
+        assert answer.verdict == "ESCAPED"
+    if exit_code == 1 and tests_executed > 0:
+        assert answer.verdict == "CAUGHT"
+    if answer.verdict == "DID_NOT_RUN":
+        assert (
+            answer.tests_executed == 0
+            or answer.exit_code in {2, 3, 4, 5}
+            or answer.exit_code is None
+        )

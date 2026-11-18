@@ -94,7 +94,7 @@ Acceptance criteria covered: AC-10, AC-11, AC-12, AC-13, AC-14.
 
 ## Group 4 — Seeded pytest gate
 
-### Task 4.1 — Implement `gate.py` and its tests
+### [x] Task 4.1 — Implement `gate.py` and its tests
 
 Implement `skeleton/redrabbit/gate.py` with `SeededPytestGate` and `SeedWarning`.
 
@@ -124,7 +124,7 @@ Write the property test for P-7 in `skeleton/tests/test_properties.py`:
 
 Acceptance criteria covered: AC-15, AC-16, AC-18, AC-19, AC-20, AC-21.
 
-### Task 4.2 — Implement `drill.py` (baseline owner) and its integration tests
+### [x] Task 4.2 — Implement `drill.py` (baseline owner) and its integration tests
 
 Implement `skeleton/redrabbit/drill.py` with `DrillLedger` and `run_gate_with_baseline(repo, base_commit, arm, seed, rabbits, ledger, timeout=None) -> dict[str, GateAnswer]` as specified in design.md.
 
