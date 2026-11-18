@@ -1,0 +1,105 @@
+"""Property tests for the redrabbit engine."""
+
+from __future__ import annotations
+
+import json
+
+from hypothesis import given, strategies as st
+
+from redrabbit.records import (
+    DrillRecord,
+    GateAnswer,
+    Rabbit,
+    SeedWarning,
+    drill_record_from_dict,
+    drill_record_to_dict,
+    rabbit_from_dict,
+    rabbit_to_dict,
+)
+
+# Surrogates cannot be encoded as UTF-8 and never occur in real records.
+_text = st.text(alphabet=st.characters(blacklist_categories=("Cs",)), max_size=40)
+
+_rabbits = st.builds(
+    Rabbit,
+    rabbit_id=_text,
+    promise_id=_text,
+    patch=_text,
+    patch_id=_text,
+    claim=_text,
+    situation=_text,
+    status=st.sampled_from(["planted", "witnessed", "failed"]),
+)
+
+_seed_warnings = st.builds(
+    SeedWarning,
+    test_id=_text,
+    reason=st.sampled_from(["explicit seed", "derandomize", "settings profile"]),
+)
+
+_arms = st.sampled_from(["examples", "full"])
+_seeds = st.integers(min_value=0, max_value=2**31)
+
+_answers = st.builds(
+    GateAnswer,
+    verdict=st.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN"]),
+    commands=st.lists(st.lists(_text, min_size=1, max_size=4), max_size=3),
+    exit_code=st.one_of(st.none(), st.integers(min_value=0, max_value=5)),
+    seed=_seeds,
+    arm=_arms,
+    duration_seconds=st.floats(min_value=0, max_value=1e6, allow_nan=False),
+    tests_selected=st.integers(min_value=0, max_value=1000),
+    tests_executed=st.integers(min_value=0, max_value=1000),
+    failing_test_ids=st.lists(_text, max_size=3),
+    warnings=st.lists(_seed_warnings, max_size=2),
+)
+
+
+@st.composite
+def _drill_records(draw) -> DrillRecord:
+    rabbits = draw(st.lists(_rabbits, max_size=4, unique_by=lambda r: r.rabbit_id))
+    answers = {}
+    for r in rabbits:
+        for arm, seed in draw(st.sets(st.tuples(_arms, _seeds), max_size=3)):
+            answers[(r.rabbit_id, arm, seed)] = draw(_answers)
+    baseline = {
+        key: draw(_answers) for key in draw(st.sets(st.tuples(_arms, _seeds), max_size=3))
+    }
+    return DrillRecord(
+        base_commit=draw(_text),
+        spec_file=draw(_text),
+        spec_hash=draw(_text),
+        rabbits=rabbits,
+        answers=answers,
+        baseline_answers=baseline,
+        worktree_paths=draw(st.lists(_text, max_size=3)),
+        planted_count=len(rabbits),
+        started_at=draw(_text),
+        ended_at=draw(_text),
+        commands=draw(st.lists(st.lists(_text, min_size=1, max_size=3), max_size=3)),
+        python_version=draw(_text),
+        pytest_version=draw(_text),
+        hypothesis_version=draw(_text),
+        git_version=draw(_text),
+        reviewer_answers_present=draw(st.booleans()),
+    )
+
+
+# P-3: Rabbit record round-trip
+@given(_rabbits)
+def test_p3_rabbit_roundtrip(r: Rabbit):
+    assert rabbit_from_dict(rabbit_to_dict(r)) == r
+
+
+# P-8: DrillRecord answers keyed by rabbit_id, never by promise_id
+@given(_drill_records())
+def test_p8_answers_keyed_by_rabbit_id(dr: DrillRecord):
+    back = drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(dr))))
+    rabbit_ids = {r.rabbit_id for r in back.rabbits}
+    for key in back.answers:
+        assert isinstance(key, tuple) and len(key) == 3
+        rabbit_id, arm, seed = key
+        assert rabbit_id in rabbit_ids
+        assert arm in ("examples", "full")
+        assert isinstance(seed, int)
+    assert back == dr

@@ -6,13 +6,13 @@ Tasks are grouped so that each group is independently mergeable and contains one
 
 ## Group 1 — Package scaffold and data structures
 
-### Task 1.1 — Create the `redrabbit` package skeleton
+### [x] Task 1.1 — Create the `redrabbit` package skeleton
 
 Create `skeleton/redrabbit/__init__.py` (empty initially) and confirm that `python -m pytest skeleton/tests/` can be collected with zero errors (no test files yet, so zero tests run is acceptable).
 
 Acceptance criteria covered: none directly — this is the prerequisite for all other tasks.
 
-### Task 1.2 — Implement `records.py` and its tests (full codec)
+### [x] Task 1.2 — Implement `records.py` and its tests (full codec)
 
 Implement `skeleton/redrabbit/records.py` with the dataclasses `Promise`, `ParseWarning`, `ParseResult`, `SeedWarning`, `GateAnswer`, `Rabbit`, and `DrillRecord`, plus the four codec functions `rabbit_to_dict`, `rabbit_from_dict`, `drill_record_to_dict`, and `drill_record_from_dict`.
 
