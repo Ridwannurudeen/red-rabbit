@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import string
 
 from hypothesis import given, strategies as st
 
+from redrabbit.parser import parse_requirements
 from redrabbit.records import (
     DrillRecord,
     GateAnswer,
@@ -103,3 +105,30 @@ def test_p8_answers_keyed_by_rabbit_id(dr: DrillRecord):
         assert arm in ("examples", "full")
         assert isinstance(seed, int)
     assert back == dr
+
+# P-5: Parser never raises and reports valid source lines
+_parser_text = st.lists(
+    st.one_of(
+        st.text(alphabet=string.printable.replace("\n", "").replace("\r", ""), max_size=30),
+        st.sampled_from(["## Acceptance Criteria", "1. item", "  continued", "## Other", ""]),
+    ),
+    max_size=20,
+).map("\n".join)
+
+
+@given(_parser_text)
+def test_p5_parser_total_and_lines_valid(text: str):
+    lines = text.splitlines()
+    result = parse_requirements(text)
+    for promise in result.promises:
+        assert 1 <= promise.source_line <= len(lines)
+        assert promise.text.splitlines()[0] == lines[promise.source_line - 1]
+        count = len(promise.text.split("\n"))
+        assert promise.text.split("\n") == lines[promise.source_line - 1 : promise.source_line - 1 + count]
+
+
+@given(st.text(alphabet=string.printable, max_size=200))
+def test_p5_parser_arbitrary_printable(text: str):
+    lines = text.splitlines()
+    for promise in parse_requirements(text).promises:
+        assert 1 <= promise.source_line <= len(lines)

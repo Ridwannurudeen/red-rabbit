@@ -41,7 +41,7 @@ Acceptance criteria covered: AC-8, AC-9, AC-22, AC-23.
 
 ## Group 2 — Promise parser
 
-### Task 2.1 — Implement `parser.py` and its tests
+### [x] Task 2.1 — Implement `parser.py` and its tests
 
 Implement `skeleton/redrabbit/parser.py` with the function `parse_requirements(text: str) -> ParseResult`.
 
