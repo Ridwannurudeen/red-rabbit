@@ -142,7 +142,7 @@ Acceptance criteria covered: AC-17.
 
 ## Group 5 — Headcount
 
-### Task 5.1 — Implement `headcount.py` and its tests
+### [x] Task 5.1 — Implement `headcount.py` and its tests
 
 Implement `skeleton/redrabbit/headcount.py` with `HeadcountReport` (planted count, counted-back count, leftover worktrees, refs that reach a rabbit), `run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport`, and the `HeadcountError` exception class. `run_headcount` returns the report when every check passes and raises `HeadcountError` on any mismatch.
 

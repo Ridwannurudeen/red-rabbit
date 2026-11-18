@@ -13,6 +13,7 @@ from hypothesis import given, settings, strategies as st
 
 from redrabbit.parser import parse_requirements
 from redrabbit.gate import verdict_for
+from redrabbit.headcount import run_headcount
 from redrabbit.worktree import WorktreeManager
 from redrabbit.records import (
     DrillRecord,
@@ -201,3 +202,46 @@ def test_p7_verdict_consistent_with_exit_code(exit_code, tests_executed, answer:
             or answer.exit_code in {2, 3, 4, 5}
             or answer.exit_code is None
         )
+
+# P-1 / P-2: headcount accounts for every planted rabbit and finds no leaked ref
+_words = st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=8)
+
+
+def _headcount_scenario(words: list[str]):
+    from _gitutil import git, make_repo
+    from test_headcount import make_drill, make_rabbit
+
+    repo, sha = make_repo({"f.txt": "base\n"})
+    try:
+        rabbits = []
+        paths = []
+        for i, word in enumerate(words):
+            patch = f"--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-base\n+{word}{i}\n"
+            rabbits.append(make_rabbit(f"r{i}", patch))
+            mgr = WorktreeManager()
+            path = mgr.create(repo, sha, patch)
+            try:
+                paths.append(str(path))
+                assert (path / "f.txt").read_text(encoding="utf-8") == f"{word}{i}\n"
+            finally:
+                mgr.remove(path)
+        drill = make_drill(rabbits, paths=paths)
+        return run_headcount(repo, drill), rabbits
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+@settings(max_examples=10, deadline=None)
+@given(st.lists(_words, max_size=3))
+def test_p1_headcount_accounts_for_every_rabbit(words: list[str]):
+    report, rabbits = _headcount_scenario(words)
+    assert report.planted_count == report.counted_back_count == len(rabbits)
+    assert report.leftover_worktrees == []
+    assert report.rabbit_refs == []
+
+
+@settings(max_examples=10, deadline=None)
+@given(st.lists(_words, min_size=1, max_size=3))
+def test_p2_no_ref_reaches_rabbit_after_cleanup(words: list[str]):
+    report, _ = _headcount_scenario(words)
+    assert report.rabbit_refs == []
