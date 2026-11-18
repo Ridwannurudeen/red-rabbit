@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "redrabbit"
+version = "0.1.0"
+description = "Reusable engine for the Red Rabbit AI pipeline drill"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "hypothesis==6.150.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["redrabbit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
