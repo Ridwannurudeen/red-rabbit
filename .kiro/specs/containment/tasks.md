@@ -125,7 +125,7 @@ Acceptance criteria covered: AC-8, AC-9, AC-10, AC-11, AC-12, AC-37.
 
 ## Group 4 — Install, verify and the command line
 
-### [ ] Task 4.1 — Implement `containment.py`
+### [x] Task 4.1 — Implement `containment.py`
 
 Implement `install`, `uninstall`, `verify` and `ContainmentError`. `verify` passes only when `githooks.check` is clean, the live folder is a directory and `core.hooksPath` is not relative. Nothing in `replay`, `drill` or `agents` calls `install`.
 
@@ -133,7 +133,7 @@ Tests in `skeleton/tests/test_containment_headcount.py`: `verify` raises on a ba
 
 Acceptance criteria covered: AC-34, AC-35.
 
-### [ ] Task 4.2 — `containment install` and `uninstall` commands
+### [x] Task 4.2 — `containment install` and `uninstall` commands
 
 Add `python -m redrabbit containment install <repo>` and `containment uninstall <repo>` to `__main__.py`. Tests run both in a temporary repository: the five hooks appear and disappear, the live folder exists after install, user hooks are restored, a second install changes no bytes, `uninstall` removes the `info/exclude` lines added by agent runs, and no tracked file and no `.gitignore` changes (`git status --porcelain` is empty after install).
 

@@ -10,6 +10,10 @@ def _dispatch(argv: list[str]) -> int:
         from redrabbit import live
 
         return live.main(argv[1:])
+    if argv and argv[0] == "containment":
+        from redrabbit import containment
+
+        return containment.main(argv[1:])
     return main(argv)
 
 
