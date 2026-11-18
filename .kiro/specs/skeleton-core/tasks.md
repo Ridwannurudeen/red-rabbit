@@ -211,7 +211,7 @@ Acceptance criteria covered: AC-27, AC-28, AC-29.
 
 ## Group 7 — Public API and final wiring
 
-### Task 7.1 — Wire `__init__.py` and confirm all tests pass
+### [x] Task 7.1 — Wire `__init__.py` and confirm all tests pass
 
 Update `skeleton/redrabbit/__init__.py` to re-export the full public surface:
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from _gitutil import git, make_repo
-from redrabbit import replay as replay_module
+replay_module = importlib.import_module("redrabbit.replay")
 from redrabbit.headcount import HeadcountError
 from redrabbit.records import drill_record_from_dict
 from redrabbit.replay import main, replay
