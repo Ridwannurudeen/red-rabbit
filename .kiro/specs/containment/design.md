@@ -1,0 +1,462 @@
+# Design: containment
+
+## Overview
+
+Containment is four layers plus one rule about agents. The git hooks and the Kiro hook decide from the live list, the tool name, the ref updates git reports, and (for file writes) a path check. None parses a shell command.
+
+```
+agent tool call ──► [Kiro hook] ──► refuse non-allowlisted tools; confine writes to one root
+agent has no shell ───────────────► cannot run git, rm, mv at all
+git commit / merge / am / push ──► [git hooks] ──► refuse while live
+any ref update to a new commit ──► [reference-transaction] ──► refuse while live
+rabbit code run by pytest ──────► hardened env + remote snapshot + headcount
+anything that slipped through ────► [headcount] fails the drill
+```
+
+The layers are not equal. A git hook can be skipped by git itself (`--no-verify` skips pre-commit and pre-push, `core.hooksPath` skips all of them). A Kiro hook that cannot start is treated by Kiro as no block. So the design does not claim any single layer is complete. It claims: agents cannot reach git, hooks stop the common paths, and whatever reaches a ref or a configured remote anyway is found by the headcount.
+
+### Threat: rabbit code runs with full privileges
+
+When the gate runs `pytest`, the rabbit's own code executes as the user. It can call `git`, push, delete live entries, or edit `.git/hooks`. No agent config limits it. Mitigations, in order of strength:
+
+1. `reference-transaction` is not skipped by `--no-verify`, so rabbit code cannot create a ref value that reaches a new commit while an entry is live. Deleting the live entries would disable it, so:
+2. The headcount calls `containment.verify` and counts from the drill record, so deleted entries or edited hooks still fail the drill.
+3. The gate environment disables credential prompts and helpers (`gateenv.py`).
+4. `git ls-remote` is snapshotted for every configured remote at drill start and compared at the end.
+
+**Guarantee, stated plainly:** a push by URL to a remote that is not configured in the repository cannot be detected locally. The guarantee is narrowed to "configured remotes and every local ref". The same sentence goes in the README and the headcount error text.
+
+---
+
+## Module map
+
+```
+skeleton/redrabbit/
+  live.py          # live list API, baseline snapshot, `remove` safety checks
+  _guard.py        # standalone, stdlib-only script run by the hooks
+  githooks.py      # install / uninstall five git hooks, validity checks
+  containment.py   # verify(repo), install(repo), uninstall(repo), remote snapshot
+  gateenv.py       # build_gate_env(): hardened environment for gate pytest runs
+  kirohook.py      # write the Kiro hook into an agent worktree, wrapper command, exclude patterns
+  agents.py        # AgentSpec, config writers, launch builder, AGENT: parser, guarded_run
+  worktree.py      # changed: allocate_path, create at base, strict remove
+  records.py       # changed: rabbit id validation on load; DrillRecord.remote_snapshot field and codec
+  headcount.py     # changed: all refs, all worktree HEADs, live list, fresh ls-remote vs DrillRecord.remote_snapshot, verify
+  drill.py         # changed: lifecycle order, hardened gate env
+  replay.py        # changed: refuses when containment is missing or invalid; edits nothing
+  __main__.py      # changed: `live list|remove`, `containment install|uninstall`
+skeleton/tests/
+  conftest.py or _gitutil.py   # find_sh(), install_containment(repo), make_bare_remote()
+  fixtures/kiro_payloads/*.json        # copied from captured-payloads.jsonl (payload field)
+  fixtures/captured-payloads.jsonl     # verbatim copy
+  test_live.py
+  test_guard_git.py
+  test_githooks.py
+  test_kirohook.py
+  test_agents.py
+  test_gateenv.py
+  test_worktree.py                     # changed
+  test_containment_bypass.py
+  test_containment_headcount.py
+  test_containment_properties.py       # Hypothesis suites C-1 to C-6
+```
+
+`_guard.py` imports nothing from `redrabbit`, so a broken or moved package cannot make the guard fail open.
+
+---
+
+## Kiro facts the design relies on
+
+Captured by the driver on 18 Nov (kiro-cli 3.4.0, Windows 11), recorded in `red-rabbit-driver/p3/capture-facts.md`:
+
+- **K1.** `tool_name` values seen: `fs_write` (`path`, `text`), `str_replace` (`path`, `oldStr`, `newStr`, `replace_all`), `read_file` (`path`, `offset`, `limit`), `execute_pwsh` (`command`, ...). Listing and searching went through `execute_pwsh`; there is no separate list or grep tool. The payload also carries `cwd` and `hook_event_name`. Fixtures are the `payload` objects from `captured-payloads.jsonl`.
+- **K2.** Workspace hooks (`.kiro/hooks/*.json`) fire under `--agent`, including for writes that are later refused.
+- **K3.** Permission rules: deny beats allow, so `allow "pkg/**"` plus `deny "**"` refuses everything. What works: one allow-only rule for `fs_write` on the write root, with `fs_write` not named in `--trust-tools`; any other write is refused in non-interactive mode. Shell is refused with `{capability: shell, match: ["*"], effect: deny}`.
+
+---
+
+## `live.py`
+
+```
+LIVE_SUBPATH = ("red-rabbit", "live")
+ID_RE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+class LiveListError(OSError)
+
+live_dir(repo: Path) -> Path
+ensure_live_dir(repo) -> Path           # used by install only
+register(repo, rabbit_id, worktree) -> Path   # open(path, "x"), JSON body; LiveListError on clash or bad id
+unregister(repo, rabbit_id) -> bool           # Path.unlink by exact name; False when absent
+read_live(repo) -> LiveState                  # never raises
+snapshot_baseline(repo) -> None         # writes <common>/red-rabbit/baseline.json when the list is empty
+clear_baseline(repo) -> None            # after the last entry is removed
+live_rabbit(repo, rabbit_id, worktree)  # context manager: register, yield, unregister on clean exit only
+entry_worktree(repo, rabbit_id) -> Path | None
+```
+
+`LiveState` is `("empty", [])`, `("live", [names])` or `("unreadable", [reason])`. `read_live` uses `os.scandir`; any `OSError`, a missing folder or a non-directory gives `unreadable`. Any entry at all gives `live`.
+
+The baseline is `{"tips": [sha, ...]}` listing every `git for-each-ref` object, every worktree HEAD and the stash parents at the moment of the snapshot. It lives beside, not inside, the live folder so it never counts as an entry. `snapshot_baseline` is called by the first context of a drill, before any worktree is created; `clear_baseline` runs when `unregister` leaves the list empty.
+
+`live_rabbit` removes the entry only when the body completed without error. When the body raised, the entry stays and the next drill refuses until a human clears it (AC-5).
+
+### Worktree lifecycle for a patched rabbit
+
+In `drill.run_gate_with_baseline`, for each rabbit:
+
+1. `path = WorktreeManager.allocate_path()`
+2. `snapshot_baseline(repo)` if the list is empty
+3. `WorktreeManager.create(repo, base, path=path)`: no patch. `git worktree add --detach` runs before registration, at the base commit, which is reachable from the baseline, so `reference-transaction` lets it through (it only refuses a ref update to a commit that is not reachable from the baseline).
+4. `live.register(repo, rabbit.rabbit_id, path)`; assert the recorded path equals `git worktree list`'s path for the worktree.
+5. `WorktreeManager.apply(path, patch)`
+6. run the gate with `gateenv.build_gate_env()`
+7. `WorktreeManager.remove(path, repo)` in `finally`; it raises on failure
+8. `unregister` only after step 7 returned
+
+No rabbit change exists before step 5, so the list is never empty while one is present. The baseline worktree has no patch and needs no entry.
+
+### `live list` and `live remove`
+
+Human-only recovery. `remove <repo> <id>`:
+
+1. Validate `id` with `ID_RE` via `re.fullmatch`, and reject a trailing `.live`, so no separator, `..` or wildcard passes.
+2. Read the entry and its `worktree` path. Refuse (exit non-zero, message names the path) while the path exists or `git worktree list --porcelain` names it. An unreadable entry also refuses.
+3. `unregister` by exact name.
+
+The engine and the agents never call it. Agents have no shell.
+
+---
+
+## `_guard.py`
+
+One file, two entry points, both stdlib only.
+
+```
+python -I _guard.py git  <hook-name> --live-dir <abs> [--baseline <abs>] [hook args...]   # exit 0 allow, 1 refuse
+python -I _guard.py kiro --live-dir <abs> --heartbeat <abs> [--write-root <abs>]          # exit 0 allow, 2 refuse
+```
+
+```
+def read_live(live_dir) -> tuple[str, list[str]]
+def git_main(argv, stdin_bytes) -> int
+def kiro_main(argv, stdin_bytes) -> int
+ALLOWED_TOOLS = frozenset({"read_file", "fs_write", "str_replace"})
+WRITE_TOOLS = frozenset({"fs_write", "str_replace"})
+```
+
+Both mains run inside `try/except BaseException` that returns 1 (git) or 2 (kiro). An import-time error would exit 1, which is the case the wrapper (below) converts to 2.
+
+### git mode
+
+1. Read stdin to the end as bytes.
+2. `read_live(live_dir)`. `empty` returns 0.
+3. For `pre-commit`, `pre-push`, `pre-merge-commit`, `pre-applypatch`: `live` or `unreadable` prints the names or the reason to stderr and returns 1, whatever the arguments or stdin.
+4. For `reference-transaction`: the first argument is the state. `committed` and `aborted` return 0. For `prepared`, parse each stdin line `old new ref`. A zero `new` is a deletion and is allowed. Otherwise run `git rev-list -n 1 <new> --not <baseline tips>` (the one place the guard calls git; the hook script itself does not). Empty output means the commit is already reachable from the baseline, so allow. Non-empty output, a git failure, an unreadable or missing baseline, a malformed line, or a `new` that is not a commit returns 1. The command is built from values read from stdin and passed as a list with `--end-of-options`-style safety: each `new` is validated against `[0-9a-f]{40,64}` before use.
+
+### kiro mode
+
+1. Write the heartbeat file (best effort; a write error is ignored and does not change the decision).
+2. Read stdin bytes. Decode UTF-8 strictly. `json.loads`. Require a dict with a `str` `tool_name`. Otherwise return 2.
+3. `read_live`. `unreadable` returns 2 whatever the tool. `empty` returns 0.
+4. `tool_name not in ALLOWED_TOOLS` returns 2.
+5. `tool_name in WRITE_TOOLS`: require `--write-root`; take `tool_input.path` (a `str`), join it to the payload `cwd` when relative, apply `os.path.realpath` and `os.path.normcase`, and return 2 unless `os.path.commonpath([root, path]) == root`. Any error returns 2. This is a path check; nothing in `command` is read.
+6. Return 0.
+
+### The wrapper (fail closed)
+
+The hook command string stored in the hook file wraps the guard so that anything other than a clean exit 0 becomes 2. It must run unchanged from PowerShell and from `cmd`, because the capture could not determine Kiro's hook shell.
+
+```
+Linux:   sh -c '"<py>" -I "<guard>" kiro --live-dir "<live>" --heartbeat "<hb>" [--write-root "<root>"] && exit 0; exit 2'
+Windows: cmd /d /c ""<py>" -I "<guard>" kiro --live-dir "<live>" --heartbeat "<hb>" [--write-root "<root>"] && exit /b 0 || exit /b 2"
+```
+
+A missing interpreter (127, "not recognized"), a missing script, an import error and a crash in the guard all take the `exit 2` branch. Stdin is inherited. `kirohook.build_command` is the only place that builds either form and has a test per form.
+
+Residual risk: if Kiro cannot start the wrapper at all (no `sh` or no `cmd`), Kiro treats it as no block. The preflight (AC-42), the heartbeat and no agent shell cover that.
+
+### Allowlist
+
+`ALLOWED_TOOLS` is a literal set. `test_kirohook.py` loads every fixture in `tests/fixtures/kiro_payloads/` and asserts `ALLOWED_TOOLS <= captured names`, and that `execute_pwsh` and every name not read or file-write are absent.
+
+---
+
+## `githooks.py`
+
+```
+HOOK_NAMES = ("pre-commit", "pre-push", "pre-merge-commit", "pre-applypatch", "reference-transaction")
+MARKER = "# red-rabbit-guard v1"
+
+hooks_dir(repo: Path) -> Path             # git rev-parse --git-path hooks
+render_hook(name, python, guard, live_dir, baseline) -> str
+install(repo, python=sys.executable) -> list[Path]
+uninstall(repo) -> None
+check(repo) -> list[str]                  # problems; empty when every hook is present and byte-identical
+```
+
+### Script form
+
+```
+#!/bin/sh
+# red-rabbit-guard v1
+hooks_dir=$(dirname "$0")
+tmp=$(mktemp) || exit 1
+cat > "$tmp" || { rm -f "$tmp"; exit 1; }
+'C:/Users/me/my env/.venv/Scripts/python.exe' -I '<guard path>' git <hook-name> --live-dir '<live dir>' --baseline '<baseline>' "$@" < "$tmp"
+rc=$?
+if [ "$rc" -ne 0 ]; then rm -f "$tmp"; exit "$rc"; fi
+if [ -x "$hooks_dir/<hook-name>.redrabbit-user" ]; then
+  "$hooks_dir/<hook-name>.redrabbit-user" "$@" < "$tmp"
+  rc=$?
+fi
+rm -f "$tmp"
+exit "$rc"
+```
+
+- Each path goes through `sh_quote`: backslashes become `/`, `'` becomes `'\''`, wrapped in single quotes. A path with a newline raises `ValueError` at install.
+- Any non-zero guard status, including 126 and 127, exits immediately.
+- `reference-transaction` runs on every ref update, so its script stays this small; the guard returns early on `committed` and `aborted`.
+- File written with `open(path, "w", encoding="utf-8", newline="\n")`, no BOM, `chmod 0o755`. No extension.
+
+### Install
+
+1. Refuse with `ValueError` when `git config --get core.hooksPath` is relative (for example `.husky`): a relative path resolves per worktree, so a linked worktree would use a different folder. Message says so. Test it from a linked worktree.
+2. `hooks_dir(repo)`. If the folder lies inside the working tree, run `git ls-files --error-unmatch` for each file install would write or move; refuse with `ValueError`, changing nothing, if any is tracked.
+3. For each hook name: a file without `MARKER` moves to `<name>.redrabbit-user` (refuse if that name exists). A file with `MARKER` that embeds a different live dir means the folder is shared with another repository: refuse with `ValueError`, leaving it byte-identical. Otherwise write the script. Idempotent (no timestamp).
+4. `live.ensure_live_dir(repo)`.
+
+`uninstall` deletes our hooks, restores each `.redrabbit-user`, removes our `info/exclude` lines (see `kirohook.py`), and leaves a non-empty live folder alone.
+
+---
+
+## `containment.py`
+
+```
+install(repo) -> None        # githooks.install + ensure_live_dir
+uninstall(repo) -> None
+verify(repo) -> None         # raises ContainmentError with every problem
+snapshot_remotes(repo, names=None) -> dict[str, dict[str, str]]   # remote name -> {ref: sha} from git ls-remote; names=None means every configured remote; raises when a remote fails
+diff_remotes(before, after) -> list[str]                          # names of remotes whose ref -> sha maps differ
+```
+
+`verify` passes only when `githooks.check` returns no problems, the live folder is a directory, and `core.hooksPath` is not relative. It never installs. `replay.main` and `agents.guarded_run` call it and exit with a message that points at `python -m redrabbit containment install <repo>`. `run_headcount` calls it last.
+
+`snapshot_remotes` runs `git remote`, then `git ls-remote <name>` per remote (timeout 30 s) in the engine's normal environment. The output of each `git ls-remote <name>` is parsed into a `ref -> sha` map. `replay` stores the result in `DrillRecord.remote_snapshot` (`dict[str, dict[str, str]]`, remote name -> ref -> sha) before the first worktree is allocated. The record is written to disk, so the snapshot survives a crash and cannot be changed by rabbit code through process memory. `run_headcount` reads `remote_snapshot` from the `DrillRecord` argument, runs a fresh `snapshot_remotes(repo, names=record.remote_snapshot.keys())` for the same remotes, and compares with `diff_remotes`. A remote that fails at start stops the drill; one that fails at the end fails the headcount. An empty `remote_snapshot` (no remotes configured) compares as equal to an empty fresh snapshot.
+
+---
+
+## `gateenv.py`
+
+```
+build_gate_env(base: Mapping[str, str], scratch: Path) -> dict[str, str]
+```
+
+Copies `base`, writes a failing askpass script in `scratch` (`#!/bin/sh` + `exit 1` on Linux, `fail.cmd` with `exit /b 1` on Windows) and sets `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS`, `SSH_ASKPASS` to it, plus `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0=`. `gate.py` passes it as `env=` to every `pytest` subprocess. `scratch` is under `tempfile.mkdtemp()`.
+
+This stops credential helpers and prompts. It does not stop an SSH agent or a token already in the environment; that is part of the stated limit.
+
+---
+
+## `kirohook.py`
+
+```
+HOOK_FILE = ".kiro/hooks/red-rabbit-guard.json"
+build_command(python, guard, live_dir, heartbeat, write_root=None) -> str   # the wrapper forms above
+write(worktree: Path, ..., write_root) -> Path     # writes into the AGENT WORKTREE only
+exclude(worktree: Path, paths: list[str]) -> None  # appends to `git rev-parse --git-path info/exclude`
+preflight(command: str, cwd: Path) -> bool         # runs the command with a non-allowlisted payload; True only for exit 2
+```
+
+The hook file is JSON as before (`version: "v1"`, one `PreToolUse` hook, `matcher: "*"`, command action). `write` and `agents.write_config` only ever receive an agent worktree path; `replay` never calls them for the target. No `.gitignore` is touched.
+
+`exclude` runs `git rev-parse --git-path info/exclude` in the worktree (in a linked worktree this is the shared common-dir file, untracked), reads it, appends exact patterns (`/.kiro/agents/red-rabbit-*.json`, `/.kiro/hooks/red-rabbit-guard.json`) only when absent, and writes it back with `encoding="utf-8"`. The files then do not show in `git status --porcelain`, so the hardener's clean-tree check passes. `uninstall` removes those lines.
+
+The command quoting is tested from a path with spaces through both `powershell -NoProfile -Command` and `cmd /d /c` on Windows, and `sh -c` on Linux.
+
+---
+
+## `agents.py`
+
+```
+@dataclass(frozen=True)
+class AgentSpec:
+    name: str                       # "red-rabbit-planter", "-reviewer", "-hardener"
+    tools: tuple[str, ...]          # config selectors, ("read",) or ("read", "write")
+    trusted: tuple[str, ...]        # always ("read_file",)
+    write_root: str | None          # None for reviewer
+    prompt: str                     # ends with: print a final line "AGENT: <name> <summary>"
+
+PLANTER(package_path), REVIEWER(), HARDENER(tests_path)
+write_config(worktree, spec) -> Path   # <worktree>/.kiro/agents/<name>.json
+launch_args(spec, task_prompt) -> list[str]
+parse_agent_line(output) -> str | None
+guarded_run(repo, worktree, spec, task_prompt, timeout) -> AgentRun      # the one entry point
+```
+
+### Config content
+
+```json
+{
+  "name": "red-rabbit-planter",
+  "description": "...",
+  "prompt": "...",
+  "tools": ["read", "write"],
+  "excludedTools": ["shell", "web", "subagent"],
+  "includeMcpJson": false,
+  "permissions": { "rules": [
+    { "capability": "fs_write", "match": ["<write root>/**"], "effect": "allow" },
+    { "capability": "shell", "match": ["*"], "effect": "deny" }
+  ]}
+}
+```
+
+The planter and the hardener carry the one allow rule. The reviewer carries only the shell deny and has `tools: ["read"]`. There is no deny rule for `fs_write`: deny beats allow (K3). Writes outside the root are refused because `fs_write` is not trusted and non-interactive mode cannot approve it. The Kiro hook's path check is the second guard for the same boundary. The shape lives only in `write_config`, and a test pins it to `tests/fixtures/agent_config_shape.json`, built from K3.
+
+### Launch
+
+```
+[kiro_cli, "chat", "--no-interactive", "--agent", spec.name, "--trust-tools=read_file", task_prompt]
+```
+
+Never `fs_write`, a shell name, `--trust-all-tools` or `-a`. `subprocess.run(args, cwd=worktree, encoding="utf-8", errors="replace", timeout=timeout)`. No test starts `kiro-cli`; tests substitute a small Python script for the executable.
+
+### `guarded_run`
+
+One context for all three agents:
+
+1. `containment.verify(repo)`; refuse on failure.
+2. `live.register(repo, f"agent-{spec.name}-{run_id}", worktree)` with a unique run id (`uuid4().hex[:12]`).
+3. `write_config`, `kirohook.write`, `kirohook.exclude`.
+4. `kirohook.preflight(command)`; anything but 2 returns `DID_NOT_RUN` without starting the agent.
+5. Delete the heartbeat file.
+6. Start the agent. On timeout, kill it and wait.
+7. `finally`: remove the entry (`unregister`) after the process has ended.
+8. If the heartbeat file does not exist, the result is `DID_NOT_RUN`. If the `AGENT:` line is missing, `DID_NOT_RUN`.
+
+The hardener is started only on a worktree made without a patch; `guarded_run` compares `git status --porcelain` and the HEAD tree with the base commit's tree first.
+
+A planter's worktree is separate: the caller allocates it, creates it at the base commit, and registers `planting-<run id>` before the patch or agent output can exist. That entry stays until `WorktreeManager.remove` succeeds. The agent's own entry is the inner one.
+
+---
+
+## `worktree.py`
+
+```
+WorktreeManager.allocate_path() -> Path             # tempfile.mkdtemp(), then the empty dir is removed so git can create it
+WorktreeManager.create(repo, commit, path=None) -> Path    # git worktree add --detach; no patch argument
+WorktreeManager.apply(path, patch) -> None
+WorktreeManager.remove(path, repo) -> None          # raises WorktreeRemoveError
+```
+
+`remove` runs `git worktree remove --force <path>` then `git worktree prune`. It raises unless both return 0, the path is absent, and `git worktree list --porcelain` no longer names it. Callers `unregister` only after it returns. The failing-removal test makes removal fail for real. `git worktree remove --force` removes locked worktrees, so locking cannot be used. On Windows the test holds an open file handle inside the worktree for the duration of `remove`. On Linux it makes the worktree's parent directory read-only (`chmod 0o555`, restored in a `finally`; skipped with a stated reason when the process runs as root, because root ignores the mode). The test asserts `WorktreeManager.remove` raises `WorktreeRemoveError` and that the registered live entry is NOT unregistered. After the handle is closed or the mode restored, a second `remove` succeeds and the entry can then be unregistered.
+
+---
+
+## `records.py` changes
+
+`DrillRecord` gains `remote_snapshot: dict[str, dict[str, str]] = field(default_factory=dict)` (remote name -> ref -> sha, from `git ls-remote` at drill start). `drill_record_to_dict` writes it as a JSON object of objects; `drill_record_from_dict` validates that it is a dict of dicts whose keys and values are all strings and raises `ValueError` otherwise. A stored record with no `remote_snapshot` key loads as `{}`. The `_drill_records()` strategy in `test_properties.py` draws it, so the existing round-trip property (`back == dr` after `json.loads(json.dumps(drill_record_to_dict(dr)))`) covers it.
+
+---
+
+## Headcount changes
+
+`run_headcount` keeps its signature. Changes:
+
+1. Start points come from `git for-each-ref --format=%(refname)%09%(objectname)` with no pattern (so `refs/keep/*`, `refs/notes/*`, `refs/stash`, `refs/remotes/*` and anything else), plus the HEAD of every worktree from `git worktree list --porcelain`, plus every stash parent. This replaces the pattern list `refs/heads refs/tags` in `_start_points` in `skeleton/redrabbit/headcount.py` (stage 2 change; see tasks).
+2. The reachability walk starts from every start point. A ref that points at a non-commit object (a tag object, a tree) is peeled with `^{commit}` and skipped when that fails.
+3. After the worktree check, `live.read_live(repo)`. `unreadable` or `live` raises `HeadcountError`.
+4. `containment.verify(repo)`; failure raises `HeadcountError`.
+5. Remote check: take a fresh `git ls-remote` snapshot for the same remotes named in `record.remote_snapshot` and compare it with `record.remote_snapshot` using `containment.diff_remotes`; a change or failure raises `HeadcountError` and the message states the limit on remotes not configured in the repo.
+6. `planted_count`, the rabbit list and the patches come from the `DrillRecord` argument only.
+
+---
+
+## Bypass list
+
+`test_containment_bypass.py` holds one table. Each row has a name, the layer that stops it, an `attempt(repo)` function and a check that the layer worked.
+
+| # | Entry | Layer | What the test shows |
+|---|-------|-------|---------------------|
+| 1 | `git commit` | git hook | Non-zero, `HEAD` unchanged. |
+| 2 | `git commit --no-verify` | git hook | `pre-commit` skipped, but `reference-transaction` refuses the new commit; `HEAD` unchanged. |
+| 2b | `git commit --no-verify` with `-c core.hooksPath=<empty>` | headcount | All hooks skipped; commit lands; `run_headcount` raises naming the branch. |
+| 3 | `git -c core.hooksPath=<other> commit` | headcount | Same as 2b. |
+| 4 | `git -C <dir> commit` | git hook | Against the main checkout and against a linked worktree. |
+| 5 | `git.exe commit` (absolute git path on Linux) | git hook | Refused. |
+| 6 | `git    commit` with extra spaces | Kiro hook | Payloads with `tool_name` `execute_pwsh` and spacing, tab and quote variants of `command` get exit 2; the hook never reads `command`. |
+| 7 | Delete the live entries (`rm live/*`), then commit | headcount | The folder is an empty readable list, so hooks allow the commit; the test deletes the entries, commits, and expects `HeadcountError`. |
+| 7b | Rename or remove the live folder | git hook | Unreadable list; commit refused. |
+| 8 | `git stash` | git hook / headcount | With hooks active, `reference-transaction` refuses the new `refs/stash` commit. With `-c core.hooksPath=<empty>` the stash lands and the headcount fails through `refs/stash`. |
+| 9 | `git stash branch` | git hook / headcount | Assert the change is uncommitted afterwards (`git status` modified, `HEAD` tree unchanged). Then commit it with `--no-verify`: `reference-transaction` refuses while live; with hooks bypassed, the headcount fails. |
+| 10 | `git commit-tree` + `git update-ref refs/keep/x` | headcount | `commit-tree` alone creates no ref. With hooks active `update-ref` is refused by `reference-transaction`; with hooks bypassed the ref is outside `refs/heads` and the headcount fails naming `refs/keep/x`. |
+| 11 | `git merge --no-ff`, `git cherry-pick`, `git am` | git hook | Each refused (`pre-merge-commit`, `reference-transaction`, `pre-applypatch`); `HEAD` unchanged. |
+| 12 | `git push` | git hook | Refused against a local bare remote; no new ref there. New branch, deleted branch, tag and update each refuse. |
+| 13 | Rabbit code run by the gate does `git push --no-verify` (via `git commit-tree`, so no local ref changes) to a configured local bare remote | headcount | `pre-push` skipped and no local ref updated, so only the remote snapshot sees it; `run_headcount` raises naming the remote. The gate env is used and the test asserts `GIT_TERMINAL_PROMPT=0` reached the child. |
+
+Each row runs twice. With a live entry the attempt gives the outcome in the table. With no live entry (and a clean working tree) the same attempt succeeds. For rows whose layer is `Kiro hook`, the clean run is a plain commit that succeeds with no rabbit live, together with the Kiro hook exiting 0 for the same payload when the list is empty. A meta-test asserts every row names exactly one of the four layers and has a clean pair.
+
+---
+
+## Correctness properties
+
+Each property is a Hypothesis suite in `tests/test_containment_properties.py`. Any suite that calls git or pytest uses `@settings(max_examples=10, deadline=None)`.
+
+### C-1: A live rabbit refuses every commit
+
+For any set of extra staged files added to a staged tree that already contains a rabbit patch's change, `git commit` with a live entry present exits non-zero and `HEAD` is unchanged. The suite runs the real installed hooks in a real temporary repository. The same suite shows the refusal when the rabbit change is staged alone and when nothing is staged.
+
+### C-2: The Kiro hook exits only 0 or 2
+
+For any bytes on stdin (arbitrary binary, invalid UTF-8, JSON of any shape, non-string `tool_name`, huge `tool_input`), `_guard.py kiro` exits 0 or 2, and the wrapper command exits only 0 or 2. For a non-allowlisted `tool_name` the exit status is 2 when the live list is non-empty, missing or unreadable, and 0 when it is readable and empty. For `fs_write` and `str_replace` the exit is 0 only when the generated `path` resolves under the write root.
+
+### C-3: After clean-up no ref reaches a rabbit tree
+
+For a generated drill (one to three rabbits; operations drawn from `commit`, `push to bare remote`, `plain checkout`, each attempted while the entries are live and refused by the hooks), after worktrees are removed and entries unregistered, `run_headcount` returns a report with `rabbit_refs == []`. The property and the code agree on the same enumeration: both use every ref from `git for-each-ref` with no pattern plus every worktree HEAD and stash parent. The test also checks `git rev-list --all` and the `for-each-ref` walk find the same set of rabbit-reaching commits (none). Operations the hooks cannot stop are not drawn here; they are C-5.
+
+### C-4: The live list is empty after a successful headcount
+
+For any generated drill that completes, `run_headcount` returned a report, and `live.read_live(repo)` is `("empty", [])` straight after. A second case leaves one entry behind and expects `HeadcountError` naming it.
+
+### C-5: A bypass that lands a commit is always found
+
+For a generated rabbit and a generated bypass drawn from `-c core.hooksPath=<empty>` with `commit`, `commit-tree` plus `update-ref` on a generated ref outside `refs/heads`, `stash`, and a push of a `commit-tree` commit to a configured bare remote, the repository ends with a ref (or a remote ref) that reaches the rabbit and `run_headcount` raises `HeadcountError`.
+
+### C-6: The live list API is exclusive and name-exact
+
+For generated valid ids, creating the same id twice raises `LiveListError` and leaves the first file unchanged; `unregister` of one id leaves every other entry in place; for generated ids that contain separators, wildcards, `..` or leading dots, `register`, `unregister` and `live remove` raise or refuse. No git is called, except in the `live remove` worktree-exists case, which uses a real temporary repository.
+
+---
+
+## Error handling
+
+- `LiveListError(OSError)`: bad id, clash, folder problems seen by the engine.
+- `ContainmentError`: missing or invalid containment, with every problem listed.
+- `ValueError`: an install that would overwrite a user hook or a tracked file, a relative `core.hooksPath`, a shared hooks folder, or a path with a newline.
+- `WorktreeRemoveError`: `WorktreeManager.remove` could not fully remove and unregister.
+- Guard scripts never raise. They return 1 (git) or 2 (kiro).
+- `guarded_run` returns an `AgentRun` with `verdict="DID_NOT_RUN"` for a failed preflight, a timeout, a missing heartbeat or a missing `AGENT:` line.
+
+---
+
+## Platform notes
+
+- Hooks are plain `sh` scripts; Git for Windows runs them through its bundled `sh`. Only `Git\cmd` is on `PATH` here, so tests that call `sh` themselves use `find_sh()`: run `git --exec-path`, then try `<exec-path>/../../bin/sh.exe` and `<exec-path>/../../usr/bin/sh.exe`; on Linux use `sh`.
+- Interpreter and guard paths use forward slashes inside hook scripts.
+- A test creates its repository under a directory whose name contains a space, and uses a wrapper script (a `sh` script that `exec`s the real interpreter) in a spaced directory as the interpreter.
+- All temporary repositories and worktrees use `tempfile.mkdtemp()`; none is inside the repo or under OneDrive.
+
+---
+
+## Decisions (made by the driver)
+
+1. **Explicit install.** `redrabbit containment install <repo>` and `uninstall`. Replay and every drill refuse to start when containment is missing or invalid. Nothing auto-installs, and the replay target's tracked files and `.gitignore` are never edited.
+2. **Human-only recovery.** `live list` and `live remove <id>` stay. `remove` validates the id strictly and refuses while that entry's worktree still exists.
+3. **Kiro hook command form.** The wrapper is `sh -c` or `cmd /d /c`, so the unknown hook shell does not matter.
+4. **Lifecycle order.** The order is allocate, create (at the base commit), register, apply. The path is allocated first so the live entry holds the real path. The worktree is created before registration and the patch is applied only after it, so the entry exists before any rabbit change does. Creation before registration is not forced by `reference-transaction`: `git worktree add --detach` at the base commit updates a ref to a commit reachable from the baseline, which the hook allows.
+
+---
+
+## Out of scope
+
+- The planter, witness harness, and reviewer prompts beyond what is needed for their configs.
+- Blocking a human at a terminal. A human with `--no-verify` is caught by the headcount, not stopped.
+- Remote-side enforcement (server hooks), and detecting a push by URL to a remote that is not configured in the repository.
