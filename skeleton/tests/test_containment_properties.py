@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from _gitutil import make_repo, remove_tree
-from redrabbit import live
+from _gitutil import git, make_repo, remove_tree
+from redrabbit import githooks, live
 from redrabbit.live import LiveListError
 
 _valid_ids = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", fullmatch=True)
@@ -65,3 +65,48 @@ def test_c6_live_list_exclusive_and_name_exact(c6_repo, a, b, bad):
         live.unregister(c6_repo, bad)
     assert live.cmd_remove(c6_repo, bad) != 0  # refused before any git call
     assert live.read_live(c6_repo) == ("empty", [])
+
+
+@pytest.fixture(scope="module")
+def c1_repo():
+    path, _sha = make_repo({"a.txt": "x\n"})
+    githooks.install(path)
+    live.snapshot_baseline(path)
+    yield path
+    remove_tree(path)
+
+
+_extra_files = st.dictionaries(
+    st.sampled_from(["e1.txt", "e2.txt", "sub/e3.txt", "sub/deep/e4.txt"]),
+    st.text(alphabet="abc \n", max_size=20),
+    max_size=4,
+)
+
+
+# C-1: a live rabbit refuses every commit, whatever else is staged. The rabbit's
+# change is a tracked-file edit (a.txt); the extras are generated.
+@settings(
+    max_examples=10,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(extras=_extra_files, stage_rabbit=st.booleans(), flags=st.sampled_from([[], ["--amend"]]))
+def test_c1_live_rabbit_refuses_every_commit(c1_repo, extras, stage_rabbit, flags):
+    head = git(c1_repo, "rev-parse", "HEAD").stdout.strip()
+    live.register(c1_repo, "r1", "wt")
+    try:
+        if stage_rabbit:
+            (c1_repo / "a.txt").write_text("rabbit change\n", encoding="utf-8")
+        for name, text in extras.items():
+            target = c1_repo / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        git(c1_repo, "add", "-A")
+        proc = git(c1_repo, "commit", "--allow-empty", "-q", "-m", "x", *flags, check=False)
+        assert proc.returncode != 0, proc.stdout + proc.stderr
+        assert "r1.live" in proc.stderr
+        assert git(c1_repo, "rev-parse", "HEAD").stdout.strip() == head
+    finally:
+        live.unregister(c1_repo, "r1")
+        git(c1_repo, "reset", "-q", "--hard", "HEAD")
+        git(c1_repo, "clean", "-fdq")

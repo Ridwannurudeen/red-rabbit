@@ -76,7 +76,7 @@ Acceptance criteria covered: AC-46.
 
 ## Group 3 — Guard script and git hooks
 
-### [ ] Task 3.1 — Implement `_guard.py` (git mode, including `reference-transaction`)
+### [x] Task 3.1 — Implement `_guard.py` (git mode, including `reference-transaction`)
 
 Implement `skeleton/redrabbit/_guard.py` git mode as designed: stdlib only, no import from `redrabbit`, `read_live`, `git_main`, and a `__main__` block that maps every exception to exit 1.
 
@@ -89,7 +89,7 @@ Write `skeleton/tests/test_guard_git.py`:
 
 Acceptance criteria covered: AC-9, AC-10, AC-11, AC-33, AC-37.
 
-### [ ] Task 3.2 — Implement `githooks.py` and its tests
+### [x] Task 3.2 — Implement `githooks.py` and its tests
 
 Implement `HOOK_NAMES` (five hooks), `hooks_dir`, `sh_quote`, `render_hook`, `install`, `uninstall`, `check`, with the install rules from design.md.
 
@@ -106,7 +106,7 @@ Write `skeleton/tests/test_githooks.py`:
 
 Acceptance criteria covered: AC-7, AC-13, AC-14, AC-35, AC-36, AC-38.
 
-### [ ] Task 3.3 — Real git operations through the hooks, and property C-1
+### [x] Task 3.3 — Real git operations through the hooks, and property C-1
 
 In `test_githooks.py` add, in a repository path with spaces and an interpreter wrapper script in a spaced directory:
 

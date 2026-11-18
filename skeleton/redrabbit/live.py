@@ -70,6 +70,11 @@ def _baseline_path(repo: Path) -> Path:
     return _common_dir(repo) / LIVE_SUBPATH[0] / BASELINE_NAME
 
 
+def baseline_path(repo: Path) -> Path:
+    """Absolute path of ``baseline.json``, beside the live folder."""
+    return _baseline_path(repo)
+
+
 def ensure_live_dir(repo: Path) -> Path:
     """Create the live folder. Used by install only."""
     path = live_dir(repo)
