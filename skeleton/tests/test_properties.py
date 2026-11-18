@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import shutil
 import string
+import subprocess
+import tempfile
+from pathlib import Path
 
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
 from redrabbit.parser import parse_requirements
+from redrabbit.worktree import WorktreeManager
 from redrabbit.records import (
     DrillRecord,
     GateAnswer,
@@ -132,3 +137,44 @@ def test_p5_parser_arbitrary_printable(text: str):
     lines = text.splitlines()
     for promise in parse_requirements(text).promises:
         assert 1 <= promise.source_line <= len(lines)
+
+
+# P-6: WorktreeManager creates and removes cleanly
+@settings(max_examples=10, deadline=None)
+@given(
+    st.lists(st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=8), min_size=1, max_size=3),
+    st.data(),
+)
+def test_p6_worktree_create_remove_clean(contents: list[str], data):
+    repo = Path(tempfile.mkdtemp(prefix="rr-p6-"))
+    try:
+        def git(*args: str) -> str:
+            return subprocess.run(
+                ["git", *args], cwd=str(repo), capture_output=True,
+                encoding="utf-8", errors="replace", check=True,
+            ).stdout
+
+        git("init", "-q")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "T")
+        shas = []
+        for i, content in enumerate(contents):
+            (repo / "f.txt").write_text(f"{content}{i}\n", encoding="utf-8", newline="")
+            git("add", "-A")
+            git("commit", "-q", "-m", f"c{i}")
+            shas.append(git("rev-parse", "HEAD").strip())
+        sha = data.draw(st.sampled_from(shas))
+
+        mgr = WorktreeManager()
+        path = mgr.create(repo, sha, None)
+        try:
+            assert path.exists()
+            assert repo.resolve() not in path.resolve().parents
+        finally:
+            mgr.remove(path)
+        assert not path.exists()
+        listed = git("worktree", "list", "--porcelain").replace("\\", "/")
+        assert str(path.resolve()).replace("\\", "/") not in listed
+        assert listed.count("worktree ") == 1
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)

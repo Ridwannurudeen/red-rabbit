@@ -68,7 +68,7 @@ Acceptance criteria covered: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7.
 
 ## Group 3 — Worktree manager
 
-### Task 3.1 — Implement `worktree.py` and its example tests
+### [x] Task 3.1 — Implement `worktree.py` and its example tests
 
 Implement `skeleton/redrabbit/worktree.py` with `WorktreeManager` (context manager plus explicit `create` / `remove` methods) and the `WorktreeError` exception class.
 
