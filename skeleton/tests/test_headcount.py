@@ -75,7 +75,8 @@ def commit_rabbit(repo: Path, content: str = "rabbit\n", name: str = "f.txt") ->
 
 def test_clean_drill_returns_report(repo):
     mgr = WorktreeManager()
-    path = mgr.create(repo, "HEAD", PATCH)
+    path = mgr.create(repo, "HEAD")
+    mgr.apply(path, PATCH)
     mgr.remove(path)
     drill = make_drill([make_rabbit()], paths=[str(path)])
     report = run_headcount(repo, drill)
@@ -87,7 +88,8 @@ def test_clean_drill_returns_report(repo):
 
 def test_stale_worktree_raises_with_path(repo):
     mgr = WorktreeManager()
-    path = mgr.create(repo, "HEAD", PATCH)
+    path = mgr.create(repo, "HEAD")
+    mgr.apply(path, PATCH)
     try:
         drill = make_drill([make_rabbit()], paths=[str(path)])
         with pytest.raises(HeadcountError) as exc:
@@ -129,7 +131,7 @@ def test_path_neither_registered_nor_on_disk_passes(repo):
 
 def test_registered_but_missing_on_disk_raises(repo):
     mgr = WorktreeManager()
-    path = mgr.create(repo, "HEAD", None)
+    path = mgr.create(repo, "HEAD")
     try:
         remove_tree(path)
         drill = make_drill([], paths=[str(path)])
@@ -150,7 +152,7 @@ def test_on_disk_but_not_registered_raises(repo, tmp_path):
 
 def test_mixed_slash_paths_match_via_resolve(repo):
     mgr = WorktreeManager()
-    path = mgr.create(repo, "HEAD", None)
+    path = mgr.create(repo, "HEAD")
     try:
         mixed = str(path).replace("\\", "/")
         with pytest.raises(HeadcountError):

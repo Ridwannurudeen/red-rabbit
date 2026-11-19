@@ -72,7 +72,7 @@ def run_gate_with_baseline(
 
     if key not in ledger.baseline_answers:
         manager = WorktreeManager()
-        path = manager.create(repo, base_commit, None)
+        path = manager.create(repo, base_commit)
         try:
             ledger.worktree_paths.append(str(path))
             answer = gate.run(path, arm, seed, timeout)
@@ -88,13 +88,18 @@ def run_gate_with_baseline(
     results: dict[str, GateAnswer] = {}
     for rabbit, diff_text in rabbits:
         manager = WorktreeManager()
+        path = manager.create(repo, base_commit)
         try:
-            path = manager.create(repo, base_commit, diff_text)
+            manager.apply(path, diff_text)
         except PatchApplyError as exc:
+            manager.remove(path)
             # The patch does not apply; nothing was planted. Record why.
             ledger.plant_errors[rabbit.rabbit_id] = str(exc)
             results[rabbit.rabbit_id] = _did_not_run(arm, seed)
             continue
+        except BaseException:
+            manager.remove(path)
+            raise
         try:
             ledger.worktree_paths.append(str(path))
             ledger.planted_ids.add(rabbit.rabbit_id)

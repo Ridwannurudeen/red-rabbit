@@ -22,6 +22,14 @@ class PatchApplyError(WorktreeError):
     """Raised when the worktree was created but the patch does not apply to it."""
 
 
+class WorktreeRemoveError(WorktreeError):
+    """Raised when a worktree could not be fully removed."""
+
+
+def _norm(path: Path | str) -> str:
+    return os.path.normcase(os.path.realpath(str(path))).replace("\\", "/")
+
+
 def _clear_readonly_and_retry(func, path, _exc) -> None:
     """``shutil.rmtree`` onexc handler: clear the read-only bit (Windows) and retry."""
     try:
@@ -77,20 +85,42 @@ class WorktreeManager:
         for path in list(self._active):
             self.remove(path)
 
-    def create(self, repo: Path, commit: str, patch: str | None = None) -> Path:
-        repo = Path(repo)
-        temp_root = Path(tempfile.gettempdir()).resolve()
-        if _under_onedrive(temp_root):
+    @staticmethod
+    def _check_location(folder: Path, repo: Path | None) -> None:
+        if _under_onedrive(folder):
             raise WorktreeError(
-                f"temp directory {temp_root} is under OneDrive; refusing to create a worktree"
+                f"temp directory {folder} is under OneDrive; refusing to create a worktree"
             )
-        if _is_inside(temp_root, repo.resolve()):
+        if repo is not None and _is_inside(folder, repo.resolve()):
             raise WorktreeError(
-                f"temp directory {temp_root} is the repository {repo.resolve()} or inside it; "
+                f"temp directory {folder} is the repository {repo.resolve()} or inside it; "
                 "refusing to create a worktree"
             )
 
+    @staticmethod
+    def allocate_path(repo: Path | None = None) -> Path:
+        """A fresh, absent path under the system temp directory for a worktree.
+
+        The folder is reserved with ``tempfile.mkdtemp`` and then removed so
+        that ``git worktree add`` can create it. Refuses a temp root under
+        OneDrive (and, when ``repo`` is given, one inside the repository).
+        """
+        temp_root = Path(tempfile.gettempdir()).resolve()
+        WorktreeManager._check_location(temp_root, Path(repo) if repo is not None else None)
         path = Path(tempfile.mkdtemp(prefix="redrabbit-wt-", dir=str(temp_root)))
+        path.rmdir()
+        return path
+
+    def create(self, repo: Path, commit: str, path: Path | None = None) -> Path:
+        """Add a detached worktree at ``commit`` (no patch is applied; see :meth:`apply`)."""
+        repo = Path(repo)
+        if path is None:
+            path = self.allocate_path(repo)
+        else:
+            path = Path(path)
+            self._check_location(path.resolve().parent, repo)
+            if path.exists() and (not path.is_dir() or any(path.iterdir())):
+                raise WorktreeError(f"worktree path {path} already exists and is not empty")
         added = False
         try:
             proc = _git(
@@ -104,18 +134,15 @@ class WorktreeManager:
             added = True
             self._repos[path] = repo
             self._active.add(path)
-            if patch is not None:
-                self._apply(path, patch)
         except BaseException:
-            if added:
-                self.remove(path)
-            else:
+            if not added:
                 _remove_tree(path)
             raise
         return path
 
     @staticmethod
-    def _apply(worktree: Path, patch: str) -> None:
+    def apply(worktree: Path, patch: str) -> None:
+        """Apply ``patch`` to an existing worktree; raises :class:`PatchApplyError`."""
         # The patch is piped as bytes so no newline translation can touch it
         # (a text-mode pipe would turn "\n" into "\r\n" on Windows).
         proc = subprocess.run(
@@ -129,13 +156,64 @@ class WorktreeManager:
         if proc.returncode != 0:
             stderr = proc.stderr.decode("utf-8", errors="replace").strip()
             raise PatchApplyError(f"git apply failed: {stderr}")
+
+    @staticmethod
+    def _is_listed(repo: Path, path: Path) -> bool:
+        listed = _git(["worktree", "list", "--porcelain"], repo)
+        if listed.returncode != 0:
+            return True  # cannot tell, so treat as still registered
+        want = _norm(path)
+        return any(
+            line.startswith("worktree ") and _norm(line[len("worktree "):]) == want
+            for line in listed.stdout.splitlines()
+        )
+
+    @staticmethod
+    def _try_clear(path: Path) -> bool:
+        _remove_tree(path)
+        return not path.exists()
+
     def remove(self, path: Path, repo: Path | None = None) -> None:
-        """Remove a worktree. Safe to call more than once for the same path."""
+        """Remove a worktree. Safe to call again for a path that is already gone.
+
+        Raises :class:`WorktreeRemoveError` unless ``git worktree remove --force``
+        (when the path exists) and ``git worktree prune`` both succeed, the path
+        is absent and ``git worktree list --porcelain`` no longer names it.
+        Callers unregister the live entry only after this returns.
+        """
         path = Path(path)
         repo = Path(repo) if repo is not None else self._repos.get(path)
-        if repo is not None and repo.exists():
+        if repo is None or not Path(repo).exists():
+            _remove_tree(path)
             if path.exists():
-                _git(["worktree", "remove", "--force", str(path)], repo)
-            _git(["worktree", "prune"], repo)
-        _remove_tree(path)
+                raise WorktreeRemoveError(f"could not remove {path}: repository unknown")
+            self._active.discard(path)
+            return
+        problems: list[str] = []
+        if path.exists():
+            proc = _git(["worktree", "remove", "--force", str(path)], repo)
+            if proc.returncode != 0 and self._is_listed(repo, path):
+                problems.append(f"git worktree remove failed: {proc.stderr.strip()}")
+            elif proc.returncode != 0 and not self._try_clear(path):
+                # git already dropped its record (an earlier removal failed part-way)
+                # but the folder is still held: report it.
+                problems.append(f"git worktree remove failed: {proc.stderr.strip()}")
+        prune = _git(["worktree", "prune"], repo)
+        if prune.returncode != 0:
+            problems.append(f"git worktree prune failed: {prune.stderr.strip()}")
+        if not problems and path.exists():
+            _remove_tree(path)
+        if path.exists():
+            problems.append(f"path still exists: {path}")
+        listed = _git(["worktree", "list", "--porcelain"], repo)
+        if listed.returncode != 0:
+            problems.append(f"git worktree list failed: {listed.stderr.strip()}")
+        else:
+            want = _norm(path)
+            for line in listed.stdout.splitlines():
+                if line.startswith("worktree ") and _norm(line[len("worktree "):]) == want:
+                    problems.append(f"git still lists the worktree {path}")
+                    break
+        if problems:
+            raise WorktreeRemoveError("; ".join(problems))
         self._active.discard(path)

@@ -191,17 +191,24 @@ def test_cli_exits_nonzero_on_bad_input(make, workdir):
 def test_red_baseline_creates_no_mutant_worktree(make, workdir, monkeypatch):
     repo, sha = make(RED_FILES)
     folder = diffs(workdir, a=PATCH_CAUGHT, b=PATCH_ESCAPED)
-    patches: list[str | None] = []
+    patches: list[str] = []
+    creates: list[str] = []
     real_create = WorktreeManager.create
+    real_apply = WorktreeManager.apply
 
-    def spy(self, repo_arg, commit, patch):
+    def spy_create(self, repo_arg, commit, path=None):
+        creates.append(commit)
+        return real_create(self, repo_arg, commit, path)
+
+    def spy_apply(worktree, patch):
         patches.append(patch)
-        return real_create(self, repo_arg, commit, patch)
+        return real_apply(worktree, patch)
 
-    monkeypatch.setattr(WorktreeManager, "create", spy)
+    monkeypatch.setattr(WorktreeManager, "create", spy_create)
+    monkeypatch.setattr(WorktreeManager, "apply", staticmethod(spy_apply))
     record, report = replay(repo, sha, folder, [0], workdir / "out.json")
-    assert patches
-    assert all(p is None for p in patches)
+    assert creates  # the baseline worktree
+    assert patches == []  # no patch was ever applied
     assert len(record.answers) == 4
     assert all(a.verdict == "DID_NOT_RUN" for a in record.answers.values())
     assert report.leftover_worktrees == []
@@ -332,7 +339,7 @@ def registered_worktrees(repo: Path) -> int:
 def test_cleanup_prunes_a_worktree_deleted_on_disk(make):
     repo, sha = make(GREEN_FILES)
     mgr = WorktreeManager()
-    path = mgr.create(repo, sha, None)
+    path = mgr.create(repo, sha)
     remove_tree(path)  # gone from disk but still registered with git
     assert registered_worktrees(repo) == 2
     ledger = DrillLedger()
@@ -343,7 +350,9 @@ def test_cleanup_prunes_a_worktree_deleted_on_disk(make):
 
 def test_cleanup_removes_a_live_worktree(make):
     repo, sha = make(GREEN_FILES)
-    path = WorktreeManager().create(repo, sha, PATCH_CAUGHT)
+    mgr = WorktreeManager()
+    path = mgr.create(repo, sha)
+    mgr.apply(path, PATCH_CAUGHT)
     ledger = DrillLedger()
     ledger.worktree_paths.append(str(path))
     replay_module._cleanup(ledger, repo)
@@ -364,7 +373,7 @@ def test_replay_cleans_up_registered_worktrees_when_a_run_fails(make, workdir, m
     leaked: list[Path] = []
 
     def leaky(repo_arg, base_commit, arm, seed, rabbits, ledger, timeout=None):
-        path = WorktreeManager().create(repo_arg, base_commit, None)
+        path = WorktreeManager().create(repo_arg, base_commit)
         leaked.append(path)
         ledger.worktree_paths.append(str(path))
         remove_tree(path)  # deleted behind git's back: still registered

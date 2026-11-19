@@ -192,7 +192,7 @@ def test_p6_worktree_create_remove_clean(contents: list[str], data):
         sha = data.draw(st.sampled_from(shas))
 
         mgr = WorktreeManager()
-        path = mgr.create(repo, sha, None)
+        path = mgr.create(repo, sha)
         try:
             assert path.exists()
             assert repo.resolve() not in path.resolve().parents
@@ -278,7 +278,8 @@ def _planted_repo(words: list[str]):
             patch = f"--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-base\n+{word}{i}\n"
             rabbits.append(make_rabbit(f"r{i}", patch))
             mgr = WorktreeManager()
-            path = mgr.create(repo, sha, patch)
+            path = mgr.create(repo, sha)
+            mgr.apply(path, patch)
             try:
                 paths.append(str(path))
                 assert (path / "f.txt").read_text(encoding="utf-8") == f"{word}{i}\n"

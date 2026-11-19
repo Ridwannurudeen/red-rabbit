@@ -193,10 +193,13 @@ def test_non_patch_worktree_errors_are_not_swallowed(make, monkeypatch):
     repo, sha = make(GREEN_FILES)
     real_create = WorktreeManager.create
 
-    def failing(self, repo_arg, commit, patch=None):
-        if patch is not None:
+    calls: list[int] = []
+
+    def failing(self, repo_arg, commit, path=None):
+        calls.append(1)
+        if len(calls) > 1:  # the first call is the baseline worktree
             raise WorktreeError("worktree add failed")
-        return real_create(self, repo_arg, commit, patch)
+        return real_create(self, repo_arg, commit, path)
 
     monkeypatch.setattr(WorktreeManager, "create", failing)
     with pytest.raises(WorktreeError, match="worktree add failed"):

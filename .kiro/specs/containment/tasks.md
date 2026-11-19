@@ -173,7 +173,7 @@ Acceptance criteria covered: AC-17, AC-18.
 
 ## Group 6 — Worktree lifecycle and agents
 
-### [ ] Task 6.1 — Worktree lifecycle API
+### [x] Task 6.1 — Worktree lifecycle API
 
 In `skeleton/redrabbit/worktree.py` add `allocate_path()`, change `create` to take an optional `path` and no patch, add `apply(path, patch)`, and make `remove` raise `WorktreeRemoveError` unless `git worktree remove --force` and `git worktree prune` both return 0, the path is absent and `git worktree list --porcelain` does not name it.
 
@@ -181,7 +181,7 @@ Update `skeleton/tests/test_worktree.py`: the path from `allocate_path` is under
 
 Acceptance criteria covered: AC-5, AC-45.
 
-### [ ] Task 6.2 — Implement agent specs and configs
+### [x] Task 6.2 — Implement agent specs and configs
 
 Implement `AgentSpec`, `PLANTER`, `REVIEWER`, `HARDENER`, `write_config`, `launch_args`, `parse_agent_line` in `skeleton/redrabbit/agents.py`.
 
@@ -196,7 +196,7 @@ Write `skeleton/tests/test_agents.py`:
 
 Acceptance criteria covered: AC-21, AC-22, AC-23, AC-24, AC-25, AC-26.
 
-### [ ] Task 6.3 — `guarded_run` and lifecycle tests for all three agents
+### [x] Task 6.3 — `guarded_run` and lifecycle tests for all three agents
 
 Implement `guarded_run` as designed: `containment.verify`, register `agent-<name>-<run id>` with the real path, write config, hook and exclude lines, preflight (must return 2), delete the heartbeat file, start, kill on timeout, `finally` unregister after the process ended, heartbeat check, `AGENT:` check. The hardener runs only in a clean worktree at a commit with no patch.
 

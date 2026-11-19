@@ -23,7 +23,7 @@ def suite():
         repo, sha = make_repo({k: textwrap.dedent(v) for k, v in files.items()})
         repos.append(repo)
         mgr = WorktreeManager()
-        path = mgr.create(repo, sha, None)
+        path = mgr.create(repo, sha)
         managers.append((mgr, path))
         return path
 

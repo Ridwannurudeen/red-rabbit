@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from _gitutil import remove_tree
-from redrabbit.worktree import PatchApplyError, WorktreeError, WorktreeManager
+from redrabbit.worktree import (
+    PatchApplyError,
+    WorktreeError,
+    WorktreeManager,
+    WorktreeRemoveError,
+)
 
 _real_run = subprocess.run
 
@@ -56,7 +61,7 @@ PATCH = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
 def test_create_returns_path_outside_repo_and_onedrive(repo):
     r, sha = repo
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, None)
+    path = mgr.create(r, sha)
     try:
         assert path.exists()
         assert r.resolve() not in path.resolve().parents
@@ -69,7 +74,8 @@ def test_create_returns_path_outside_repo_and_onedrive(repo):
 def test_create_applies_patch(repo):
     r, sha = repo
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, PATCH)
+    path = mgr.create(r, sha)
+    mgr.apply(path, PATCH)
     try:
         assert (path / "a.txt").read_bytes() == b"two\n"
         assert (r / "a.txt").read_bytes() == b"one\n"
@@ -80,7 +86,8 @@ def test_create_applies_patch(repo):
 def test_remove_leaves_no_trace(repo):
     r, sha = repo
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, PATCH)
+    path = mgr.create(r, sha)
+    mgr.apply(path, PATCH)
     mgr.remove(path)
     assert not path.exists()
     assert path.name not in worktree_list(r)
@@ -90,7 +97,7 @@ def test_remove_leaves_no_trace(repo):
 def test_remove_twice_does_not_raise(repo):
     r, sha = repo
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, None)
+    path = mgr.create(r, sha)
     mgr.remove(path)
     mgr.remove(path)
     assert not path.exists()
@@ -99,7 +106,7 @@ def test_remove_twice_does_not_raise(repo):
 def test_context_manager_removes_worktrees(repo):
     r, sha = repo
     with WorktreeManager() as mgr:
-        path = mgr.create(r, sha, None)
+        path = mgr.create(r, sha)
         assert path.exists()
     assert not path.exists()
 
@@ -108,7 +115,7 @@ def test_missing_commit_raises_with_stderr(repo):
     r, _ = repo
     before = set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*"))
     with pytest.raises(WorktreeError) as exc:
-        WorktreeManager().create(r, "0" * 40, None)
+        WorktreeManager().create(r, "0" * 40)
     message = str(exc.value).lower()
     assert "invalid reference" in message or "not a valid" in message or "fatal" in message
     after = set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*"))
@@ -119,8 +126,11 @@ def test_failed_patch_raises_and_cleans_up(repo):
     r, sha = repo
     bad = "--- a/nope.txt\n+++ b/nope.txt\n@@ -1 +1 @@\n-x\n+y\n"
     before = set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*"))
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha)
     with pytest.raises(WorktreeError):
-        WorktreeManager().create(r, sha, bad)
+        mgr.apply(path, bad)
+    mgr.remove(path)
     assert set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*")) == before
     assert worktree_list(r).count("worktree ") == 1
 
@@ -135,7 +145,8 @@ def test_subprocess_calls_use_shell_false_and_utf8(repo, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", spy)
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, PATCH)
+    path = mgr.create(r, sha)
+    mgr.apply(path, PATCH)
     mgr.remove(path)
     assert calls
     for args, kw in calls:
@@ -163,7 +174,8 @@ def test_patch_bytes_are_piped_to_git_apply_unchanged(repo, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", spy)
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, patch)
+    path = mgr.create(r, sha)
+    mgr.apply(path, patch)
     mgr.remove(path)
     assert len(applies) == 1
     call = applies[0]
@@ -178,8 +190,13 @@ def test_patch_bytes_are_piped_to_git_apply_unchanged(repo, monkeypatch):
 def test_failed_patch_raises_patch_apply_error(repo):
     r, sha = repo
     bad = "--- a/nope.txt\n+++ b/nope.txt\n@@ -1 +1 @@\n-x\n+y\n"
-    with pytest.raises(PatchApplyError, match="git apply failed"):
-        WorktreeManager().create(r, sha, bad)
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha)
+    try:
+        with pytest.raises(PatchApplyError, match="git apply failed"):
+            mgr.apply(path, bad)
+    finally:
+        mgr.remove(path)
 
 def test_crlf_patch_applies_with_autocrlf_false():
     r, sha = make_repo({"w.txt": b"one\r\ntwo\r\n"})
@@ -187,7 +204,8 @@ def test_crlf_patch_applies_with_autocrlf_false():
         git(r, "config", "core.autocrlf", "false")
         patch = "--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n one\r\n-two\r\n+three\r\n"
         mgr = WorktreeManager()
-        path = mgr.create(r, sha, patch)
+        path = mgr.create(r, sha)
+        mgr.apply(path, patch)
         try:
             assert (path / "w.txt").read_bytes() == b"one\r\nthree\r\n"
         finally:
@@ -207,7 +225,8 @@ def test_diff_file_read_with_newline_empty_keeps_crlf(tmp_path):
             patch = fh.read()
         assert "\r\n" in patch
         mgr = WorktreeManager()
-        path = mgr.create(r, sha, patch)
+        path = mgr.create(r, sha)
+        mgr.apply(path, patch)
         try:
             assert (path / "w.txt").read_bytes() == b"one\r\nthree\r\n"
         finally:
@@ -229,7 +248,7 @@ def test_onedrive_temp_dir_is_rejected(repo, monkeypatch, tmp_path):
 
     monkeypatch.setattr(subprocess, "run", spy)
     with pytest.raises(WorktreeError, match="OneDrive"):
-        WorktreeManager().create(r, sha, None)
+        WorktreeManager().create(r, sha)
     assert started == []
     assert list(fake_tmp.iterdir()) == []
 
@@ -241,7 +260,7 @@ def test_onedrive_prefixed_folder_is_rejected(repo, monkeypatch, tmp_path, folde
     fake_tmp.mkdir(parents=True)
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_tmp))
     with pytest.raises(WorktreeError, match="OneDrive"):
-        WorktreeManager().create(r, sha, None)
+        WorktreeManager().create(r, sha)
     assert list(fake_tmp.iterdir()) == []
 
 
@@ -260,7 +279,7 @@ def test_temp_root_in_the_repository_is_rejected(repo, monkeypatch, where):
 
     monkeypatch.setattr(subprocess, "run", spy)
     with pytest.raises(WorktreeError, match="repository"):
-        WorktreeManager().create(r, sha, None)
+        WorktreeManager().create(r, sha)
     assert started == []
     assert sorted(p.name for p in temp_root.iterdir()) == before
     assert worktree_list(r).count("worktree ") == 1
@@ -272,8 +291,129 @@ def test_worktree_is_created_inside_the_resolved_temp_root(repo, monkeypatch, tm
     custom.mkdir()
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(custom))
     mgr = WorktreeManager()
-    path = mgr.create(r, sha, None)
+    path = mgr.create(r, sha)
     try:
         assert path.resolve().parent == custom.resolve()
     finally:
         mgr.remove(path)
+
+
+# ---------------------------------------------------------------------------
+# Lifecycle API: allocate_path, create at a path, strict remove (task 6.1).
+# ---------------------------------------------------------------------------
+
+
+def _listed_paths(repo: Path) -> list[str]:
+    return [
+        line[len("worktree "):].replace("\\", "/")
+        for line in worktree_list(repo).splitlines()
+        if line.startswith("worktree ")
+    ]
+
+
+def test_allocate_path_is_absent_and_under_system_temp(repo):
+    r, _ = repo
+    path = WorktreeManager.allocate_path()
+    assert not path.exists()
+    resolved = path.resolve()
+    assert Path(tempfile.gettempdir()).resolve() in resolved.parents
+    assert r.resolve() not in resolved.parents
+    assert "onedrive" not in [p.lower() for p in resolved.parts]
+
+
+def test_allocate_path_gives_distinct_paths():
+    assert WorktreeManager.allocate_path() != WorktreeManager.allocate_path()
+
+
+def test_create_uses_the_allocated_path_and_git_reports_it(repo):
+    from redrabbit import live
+
+    r, sha = repo
+    mgr = WorktreeManager()
+    path = WorktreeManager.allocate_path()
+    created = mgr.create(r, sha, path=path)
+    try:
+        assert created == path
+        assert (path / "a.txt").read_bytes() == b"one\n"
+        live.ensure_live_dir(r)
+        live.register(r, "AC-5", path)
+        recorded = live.entry_worktree(r, "AC-5")
+        assert recorded is not None
+        assert str(recorded).replace("\\", "/") in _listed_paths(r) or any(
+            Path(p).resolve() == recorded.resolve() for p in _listed_paths(r)
+        )
+    finally:
+        live.unregister(r, "AC-5")
+        mgr.remove(path)
+
+
+def test_create_applies_no_patch(repo):
+    r, sha = repo
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha)
+    try:
+        assert (path / "a.txt").read_bytes() == b"one\n"
+    finally:
+        mgr.remove(path)
+
+
+def test_remove_success_leaves_no_path_and_no_listing(repo):
+    r, sha = repo
+    mgr = WorktreeManager()
+    path = mgr.create(r, sha)
+    mgr.apply(path, PATCH)
+    mgr.remove(path)
+    assert not path.exists()
+    assert all(Path(p).resolve() != path.resolve() for p in _listed_paths(r))
+
+
+def _hold_open(path: Path):
+    """Make removal of ``path`` fail for real; return a callable that undoes it, or skip."""
+    import os
+    import stat
+    import sys
+
+    if sys.platform == "win32":
+        handle = open(path / "a.txt", "rb")  # no FILE_SHARE_DELETE: git cannot delete it
+        return handle.close
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("running as root: a read-only directory does not stop root from deleting")
+    parent = path.parent
+    original = stat.S_IMODE(parent.stat().st_mode)
+    parent.chmod(0o555)
+
+    def restore() -> None:
+        parent.chmod(original)
+
+    return restore
+
+
+def test_remove_failure_raises_and_keeps_the_live_entry(repo):
+    from redrabbit import live
+
+    r, sha = repo
+    mgr = WorktreeManager()
+    # A private parent folder, so the Linux variant never touches the shared temp dir.
+    parent = Path(tempfile.mkdtemp(prefix="rr-test-wtparent-"))
+    path = mgr.create(r, sha, path=parent / "wt")
+    live.ensure_live_dir(r)
+    live.register(r, "AC-45", path)
+    release = _hold_open(path)
+    try:
+        try:
+            with pytest.raises(WorktreeRemoveError):
+                mgr.remove(path)
+            # The caller unregisters only after remove() returns, so the entry stays.
+            assert live.read_live(r).state == "live"
+            assert live.entry_worktree(r, "AC-45") is not None
+        finally:
+            release()
+        mgr.remove(path)
+        assert not path.exists()
+        assert live.unregister(r, "AC-45") is True
+        assert live.read_live(r).state == "empty"
+    finally:
+        live.unregister(r, "AC-45")
+        if path.exists():
+            mgr.remove(path)
+        remove_tree(parent)
