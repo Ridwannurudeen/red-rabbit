@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from redrabbit.gateenv import build_gate_env
 from redrabbit.records import GateAnswer, SeedWarning
 
 __all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
@@ -187,7 +189,8 @@ class SeededPytestGate:
             f"--hypothesis-seed={seed}", f"--junitxml={junit}", *arm_flags, str(worktree),
         ]
 
-        env = dict(os.environ)
+        scratch = Path(tempfile.mkdtemp(prefix="redrabbit-gateenv-"))
+        env = build_gate_env(os.environ, scratch)
         import_paths = [str(p) for p in _import_roots(worktree.resolve())]
         if env.get("PYTHONPATH"):
             import_paths.append(env["PYTHONPATH"])
@@ -216,6 +219,7 @@ class SeededPytestGate:
                 junit.unlink()
             except OSError:
                 pass
+            shutil.rmtree(scratch, ignore_errors=True)
 
         warnings = self._scan(worktree, selected_ids)
         return GateAnswer(

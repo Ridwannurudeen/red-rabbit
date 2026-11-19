@@ -218,7 +218,7 @@ Acceptance criteria covered: AC-5, AC-19, AC-20, AC-26, AC-42, AC-43.
 
 ## Group 7 — Gate environment and remotes
 
-### [ ] Task 7.1 — Hardened gate environment
+### [x] Task 7.1 — Hardened gate environment
 
 Implement `skeleton/redrabbit/gateenv.py` with `build_gate_env(base, scratch)` and use it for every `pytest` subprocess in `gate.py` (baseline run included).
 
@@ -226,7 +226,7 @@ Tests in `skeleton/tests/test_gateenv.py`: the result has `GIT_TERMINAL_PROMPT=0
 
 Acceptance criteria covered: AC-39.
 
-### [ ] Task 7.2 — Remote snapshot
+### [x] Task 7.2 — Remote snapshot
 
 In `containment.py` implement `snapshot_remotes(repo, names=None)` returning `dict[str, dict[str, str]]` (remote name -> ref -> sha) and `diff_remotes` (`git remote`, then `git ls-remote <name>` per remote with a 30 second timeout, engine's normal environment).
 

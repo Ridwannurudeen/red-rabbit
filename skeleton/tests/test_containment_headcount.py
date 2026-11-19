@@ -12,7 +12,7 @@ import pytest
 from redrabbit import containment, githooks, live
 from redrabbit.containment import ContainmentError
 
-from _gitutil import make_repo, remove_tree
+from _gitutil import make_bare_remote, make_repo, remove_tree
 
 
 @pytest.fixture
@@ -89,3 +89,80 @@ def test_verify_passes_again_after_uninstall_then_install(repo):
         containment.verify(repo)
     containment.install(repo)
     containment.verify(repo)
+
+
+# ---------------------------------------------------------------------------
+# Remote snapshots (task 7.2)
+# ---------------------------------------------------------------------------
+
+
+def _git_in(repo, *args):
+    return subprocess.run(
+        ["git", *args], cwd=str(repo), check=True, capture_output=True,
+        encoding="utf-8", errors="replace",
+    )
+
+
+@pytest.fixture
+def two_remotes(repo):
+    bares = [make_bare_remote(repo, "origin"), make_bare_remote(repo, "backup")]
+    branch = _git_in(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    for name in ("origin", "backup"):
+        _git_in(repo, "push", "-q", name, branch)
+    try:
+        yield repo, bares, branch
+    finally:
+        for bare in bares:
+            remove_tree(bare)
+
+
+def test_snapshot_matches_itself_and_has_shape(two_remotes):
+    repo, _, branch = two_remotes
+    first = containment.snapshot_remotes(repo)
+    second = containment.snapshot_remotes(repo)
+    assert first == second
+    assert containment.diff_remotes(first, second) == []
+    assert set(first) == {"origin", "backup"}
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+    for refs in first.values():
+        assert refs[f"refs/heads/{branch}"] == sha
+        assert all(isinstance(k, str) and isinstance(v, str) for k, v in refs.items())
+
+
+def test_names_limits_the_query(two_remotes):
+    repo, _, _ = two_remotes
+    assert set(containment.snapshot_remotes(repo, names=["origin"])) == {"origin"}
+    assert containment.snapshot_remotes(repo, names=[]) == {}
+
+
+def test_diff_names_remote_after_push(two_remotes):
+    repo, _, _ = two_remotes
+    before = containment.snapshot_remotes(repo)
+    _git_in(repo, "push", "-q", "backup", "HEAD:refs/heads/extra")
+    after = containment.snapshot_remotes(repo)
+    assert containment.diff_remotes(before, after) == ["backup"]
+
+
+def test_unreachable_remote_raises_naming_it(two_remotes):
+    repo, bares, _ = two_remotes
+    remove_tree(bares[1])
+    with pytest.raises(ContainmentError, match="backup"):
+        containment.snapshot_remotes(repo)
+
+
+def test_no_remote_gives_empty_snapshot(repo):
+    assert containment.snapshot_remotes(repo) == {}
+
+
+def test_known_gap_push_by_url_to_unconfigured_remote_is_not_seen(two_remotes):
+    repo, _, _ = two_remotes
+    stranger = Path(tempfile.mkdtemp(prefix="rr-test-stranger-"))
+    try:
+        _git_in(stranger, "init", "-q", "--bare", str(stranger))
+        before = containment.snapshot_remotes(repo)
+        _git_in(repo, "push", "-q", str(stranger), "HEAD:refs/heads/leak")
+        after = containment.snapshot_remotes(repo)
+        assert before == after
+        assert containment.diff_remotes(before, after) == []
+    finally:
+        remove_tree(stranger)

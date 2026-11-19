@@ -10,6 +10,7 @@ import argparse
 import os
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from redrabbit import githooks, live
@@ -85,6 +86,65 @@ def verify(repo: Path, python: Path | str = sys.executable) -> None:
             + "\n  - ".join(problems)
             + f"\nRun: python -m redrabbit containment install {repo}"
         )
+
+
+REMOTE_TIMEOUT_SECONDS = 30
+
+
+def snapshot_remotes(
+    repo: Path, names: Iterable[str] | None = None
+) -> dict[str, dict[str, str]]:
+    """Return ``{remote name: {ref: sha}}`` from ``git ls-remote`` per configured remote.
+
+    ``names`` limits the query to those remotes. Raises :class:`ContainmentError`
+    naming a remote that cannot be queried. Known limit: only remotes configured
+    in the repository are covered; a push by URL to an unconfigured repository
+    cannot be detected locally.
+    """
+    repo = Path(repo)
+    listed = _git(["remote"], repo)
+    if listed.returncode != 0:
+        raise ContainmentError(f"cannot list remotes: {listed.stderr.strip()}")
+    configured = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    wanted = configured if names is None else sorted(set(names))
+    snapshot: dict[str, dict[str, str]] = {}
+    for name in wanted:
+        try:
+            proc = subprocess.run(
+                ["git", "ls-remote", name],
+                cwd=str(repo),
+                shell=False,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=REMOTE_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ContainmentError(
+                f"remote {name!r} did not answer within {REMOTE_TIMEOUT_SECONDS} seconds"
+            ) from exc
+        if proc.returncode != 0:
+            raise ContainmentError(
+                f"remote {name!r} cannot be queried: {proc.stderr.strip()}"
+            )
+        refs: dict[str, str] = {}
+        for line in proc.stdout.splitlines():
+            sha, sep, ref = line.partition("\t")
+            if sep and sha and ref:
+                refs[ref] = sha
+        snapshot[name] = refs
+    return snapshot
+
+
+def diff_remotes(
+    before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]
+) -> list[str]:
+    """Names of remotes whose refs differ between two snapshots, sorted."""
+    return sorted(
+        name
+        for name in set(before) | set(after)
+        if before.get(name) != after.get(name)
+    )
 
 
 def main(argv: list[str]) -> int:
