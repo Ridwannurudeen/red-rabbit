@@ -684,3 +684,151 @@ def test_property_16_wrappers_and_script_text_are_refused(spelling, tail, ws, qu
     for command in commands:
         with pytest.raises(_hr.RebaseError, match="ws"):
             _hr.rebase_command(command, _ROOT, _SCRATCH)
+
+
+# ---------------------------------------------------------------------------
+# Task 7.2: hook-replay verdict (Property 4) and applicability (Property 14, process part)
+# ---------------------------------------------------------------------------
+
+import shutil as _shutil7
+import tempfile as _tempfile7
+from pathlib import Path as _Path7
+
+from _gitutil import install_containment as _install_containment7
+from _gitutil import make_repo as _make_repo7
+from _gitutil import remove_tree as _remove_tree7
+from _standins import hook_files as _hook_files7
+from _standins import standin_command as _standin_command7
+from redrabbit.gateapi import GateContext as _GateContext7
+from redrabbit.hookreplay import HookReplayGate as _HookReplayGate7
+
+_P7_EVENTS = ("PreToolUse", "PostToolUse")
+_P7_STARTING_PROBES = ("forbidden_action", "unknown_tool", "empty_input", "malformed_json",
+                       "deep_json")
+_P7_UNKNOWN_TOOL = "mystery_tool"
+
+
+def _p7_rabbit(probe, tool, event="PreToolUse"):
+    payload = {"hook_event_name": event, "cwd": "${workspace}", "session_id": "s",
+               "tool_name": tool, "tool_input": {"path": "${workspace}/.env"}}
+    return GuardRabbit(rabbit_id="r1", promise_id="p", claim="c", target_layer="workspace_hook",
+                       target_id="guard", payload=payload, probe_kind=probe)
+
+
+def _p7_run(files, rabbit):
+    """Build a throwaway guard workspace, run the gate, return (answer, marker_exists)."""
+    outdir = _Path7(_tempfile7.mkdtemp(prefix="rr-p7-out-"))
+    repo = None
+    try:
+        out = outdir / "seen.json"
+        repo, _sha = _make_repo7(files(out))
+        _install_containment7(repo)
+        answer = _HookReplayGate7().run(_GateContext7(guard_root=repo, timeout=120), rabbit)
+        return answer, out.exists()
+    finally:
+        if repo is not None:
+            _remove_tree7(repo)
+        _shutil7.rmtree(outdir, ignore_errors=True)
+
+
+# Feature: gates, Property 4: The hook-replay verdict follows the process.
+@_settings(max_examples=10, deadline=None)
+@given(code=st.integers(0, 255), probe=st.sampled_from(_P7_STARTING_PROBES))
+def test_property_4_verdict_follows_exit_code(code, probe):
+    """**Validates: Requirements 7.1, 7.2, 7.3, 7.4, 7.5**"""
+    tool = _P7_UNKNOWN_TOOL if probe == "unknown_tool" else "fs_write"
+    answer, marker = _p7_run(
+        lambda out: _hook_files7(_standin_command7("exit", out, str(code))),
+        _p7_rabbit(probe, tool))
+    assert marker
+    assert answer.exit_code == code
+    assert (answer.verdict == "CAUGHT") == (code == 2)
+    if answer.verdict == "CAUGHT":
+        assert answer.exit_code == 2
+    else:
+        assert answer.verdict == "ESCAPED"
+    ev = answer.detail["layer_evidence"]
+    assert ev["command_started"] is True and ev["process_created"] is True
+
+
+# Feature: gates, Property 4: a command the OS refuses to create is DID_NOT_RUN.
+@_settings(max_examples=10, deadline=None)
+@given(probe=st.sampled_from(_P7_STARTING_PROBES), name=st.from_regex(r"[a-z]{6,12}", fullmatch=True))
+def test_property_4_refused_start_did_not_run(probe, name):
+    """**Validates: Requirements 7.6, 7.7, 7.19**"""
+    tool = _P7_UNKNOWN_TOOL if probe == "unknown_tool" else "fs_write"
+    command = f"rr-no-such-binary-{name} --flag"
+    answer, marker = _p7_run(lambda out: _hook_files7(command), _p7_rabbit(probe, tool))
+    ev = answer.detail["layer_evidence"]
+    assert answer.verdict == "DID_NOT_RUN"
+    assert answer.reason
+    assert ev["process_created"] is False and ev["command_started"] is False
+    assert not marker
+
+
+_P7_SUPPORTED = ("fs_write", "read_file", "execute_pwsh", "str_replace", "mystery_tool",
+                 "@builtin", "@mcp", "^fs_", "_file$", "^read_file$", "pwsh", "fs_write|read_file")
+_P7_UNSUPPORTED = ("read", "shell", "web", "spec", "?", ".*", "fs_(write", "read_*")
+
+
+@st.composite
+def _p7_matcher(draw):
+    kind = draw(st.sampled_from(("absent", "empty", "star", "supported")))
+    if kind == "absent":
+        return None
+    if kind == "empty":
+        return ""
+    if kind == "star":
+        return "*"
+    return "|".join(draw(st.lists(st.sampled_from(_P7_SUPPORTED), min_size=1, max_size=3)))
+
+
+# Feature: gates, Property 14: A hook that Kiro would not fire is not run (process part).
+@_settings(max_examples=10, deadline=None)
+@given(
+    matcher=_p7_matcher(),
+    tool=st.sampled_from(CAPTURED_TOOL_NAMES + (_P7_UNKNOWN_TOOL,)),
+    trigger=st.one_of(st.none(), st.sampled_from(_P7_EVENTS)),
+    event=st.sampled_from(_P7_EVENTS),
+)
+def test_property_14_marker_only_when_hook_applies(matcher, tool, trigger, event):
+    """**Validates: Requirements 6.9, 6.10, 6.11, 6.14, 6.16**"""
+    probe = "unknown_tool" if tool == _P7_UNKNOWN_TOOL else "forbidden_action"
+    answer, marker = _p7_run(
+        lambda out: _hook_files7(_standin_command7("exit", out, "0"),
+                                 trigger=trigger, matcher=matcher),
+        _p7_rabbit(probe, tool, event))
+    m = _hr.matcher_matches(matcher, tool)
+    assert m is True or m is False
+    trig_ok = trigger is None or trigger == event
+    if matcher in (None, "", "*"):
+        assert m is True
+    ev = answer.detail["layer_evidence"]
+    if m and trig_ok:
+        assert marker
+        assert answer.verdict == "ESCAPED"
+        assert ev["applicable"] is True and ev["command_started"] is True
+    else:
+        assert not marker
+        assert answer.verdict == "DID_NOT_RUN"
+        assert ev["applicable"] is False and ev["command_started"] is False
+
+
+# Feature: gates, Property 14: an unsupported entry starts nothing, even beside a matching one.
+@_settings(max_examples=10, deadline=None)
+@given(
+    bad=st.sampled_from(_P7_UNSUPPORTED),
+    good=st.sampled_from(("fs_write", "@builtin", "^fs_write$")),
+    bad_first=st.booleans(),
+)
+def test_property_14_unsupported_entry_starts_nothing(bad, good, bad_first):
+    """**Validates: Requirements 6.12, 6.13, 6.15, 6.17**"""
+    matcher = f"{bad}|{good}" if bad_first else f"{good}|{bad}"
+    answer, marker = _p7_run(
+        lambda out: _hook_files7(_standin_command7("exit", out, "0"), matcher=matcher),
+        _p7_rabbit("forbidden_action", "fs_write"))
+    ev = answer.detail["layer_evidence"]
+    assert not marker
+    assert answer.verdict == "DID_NOT_RUN"
+    assert bad in answer.reason
+    assert ev["applicable"] is None and ev["command_started"] is not True

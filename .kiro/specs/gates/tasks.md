@@ -144,7 +144,7 @@ Rules for every task:
 
 ### 7. Guard containment and hook-replay properties
 
-- [ ] 7.1 Add protected-repository containment tests
+- [-] 7.1 Add protected-repository containment tests
   - Create `skeleton/tests/test_guard_containment.py` with a real temporary git repository, `containment.install` run, a bare remote and a guard workspace inside the repository. These tests replace any plain-directory replay test, which does not exercise containment.
   - **Refusal:** a `git`-mode hook stand-in runs `git commit` and `git push` against the real repository during the replay of `hook-replay`; both exit non-zero, the stand-in's recorded live-folder listing holds the replay's entry, and the refs, worktree HEADs and remote of the repository are unchanged. Repeat with a `git-hook` replay (stand-in hook script that attempts the same commands).
   - **Verification:** a repository whose hooks were removed makes `hook-replay` and `git-hook` raise `ContainmentError` (DID_NOT_RUN through `safe_run`) before any scratch path exists, with the temp directory listing unchanged and the live list empty.
@@ -154,7 +154,7 @@ Rules for every task:
   - **No repository:** a guard workspace that is a plain temp directory registers no entry and records `detail.containment == "not_a_repository"`. The test name says it covers Requirement 18.7 only and is not a containment test.
   - _Requirements: 8.9, 8.10, 18.1, 18.2, 18.3, 18.4, 18.5, 18.6, 18.7, 18.10, 18.11, 18.12_
 
-- [ ] 7.2 Write property tests for the hook-replay verdict and the applicability rule
+- [x] 7.2 Write property tests for the hook-replay verdict and the applicability rule
   - **Property 4: The hook-replay verdict follows the process.** Draw an exit code from 0 to 255 and a probe kind that starts a command, run `HookReplayGate.run` against a workspace with the stand-in hook, and assert `exit_code == c`, `verdict == "CAUGHT"` if and only if `c == 2`, that CAUGHT implies exit code 2, and that a command the OS refuses to create gives DID_NOT_RUN with `process_created` false and `command_started` false.
   - **Property 14: A hook that Kiro would not fire is not run** (process part). Draw a supported matcher, a `tool_name`, a `trigger` and a `hook_event_name` and assert the stand-in marker file appears only when `matcher_matches` is true and the trigger equals the event name (or is absent); absent, empty and `*` matchers always start the command; otherwise DID_NOT_RUN, `applicable` false, `command_started` false; a matcher with an unsupported entry gives DID_NOT_RUN naming the entry and starts nothing, even when another entry would have matched.
   - Use `@settings(max_examples=10, deadline=None)`; build the workspace inside the test body.

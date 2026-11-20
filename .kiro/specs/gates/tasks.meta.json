@@ -120,6 +120,25 @@
         "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
         "timestamp": 1795179914947
       }
+    ],
+    "7.1 Add protected-repository containment tests": [
+      {
+        "executionId": "03d92e57-2a3f-498a-837a-363c719b2c58",
+        "chatSessionId": "sess_88f0620f-28fd-44f7-bd99-5bdb8eaf0d15",
+        "timestamp": 1795193738264
+      }
+    ],
+    "7.2 Write property tests for the hook-replay verdict and the applicability rule": [
+      {
+        "executionId": "03d92e57-2a3f-498a-837a-363c719b2c58",
+        "chatSessionId": "sess_88f0620f-28fd-44f7-bd99-5bdb8eaf0d15",
+        "timestamp": 1795193941595
+      },
+      {
+        "executionId": "03d92e57-2a3f-498a-837a-363c719b2c58",
+        "chatSessionId": "sess_88f0620f-28fd-44f7-bd99-5bdb8eaf0d15",
+        "timestamp": 1795194146585
+      }
     ]
   }
 }
