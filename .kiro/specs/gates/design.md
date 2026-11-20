@@ -2,9 +2,9 @@
 
 ## Overview
 
-This design adds one gate interface to the `redrabbit` package, so the line (code rabbits), Guard Drill (guard rabbits) and the reviewer share one runner, one answer shape and one rating rule. Three things change in the data model: a rabbit has two kinds, a `GateAnswer` carries a verdict plus evidence, and a drill record stores answers per gate. Three gates implement the interface: the two existing pytest gates (ported, behaviour unchanged), a new hook-replay gate and a new reviewer gate. A new rating function turns verdicts into ASLEEP, BLIND IN PLACES or AWAKE.
+This design adds one gate interface to the `redrabbit` package, so the line (code rabbits), Guard Drill (guard rabbits) and the reviewer share one runner, one answer shape and one rating rule. Three things change in the data model: a rabbit has two kinds, a `GateAnswer` carries a verdict plus evidence, and a drill record stores answers per gate. Six gates implement the interface: the two existing pytest gates (ported, behaviour unchanged), three offline guard gates (one per guard layer: workspace hooks, agent permission rules, installed git hooks) and a reviewer gate that runs once per promise. A new rating function turns verdicts into ASLEEP, BLIND IN PLACES or AWAKE.
 
-The design reuses what the `containment` spec built. Pytest gates still run in the worktree lifecycle of `drill.py` with the live list, the hardened gate environment and `run_contained`. The reviewer still goes through `agents.guarded_run`. The hook-replay gate runs through `run_contained` too.
+The design reuses what the `containment` spec built. Pytest gates still run in the worktree lifecycle of `drill.py` with the live list, the hardened gate environment and `run_contained`. The reviewer still goes through `agents.guarded_run`, in a clean base-commit worktree that sits on the live list. The two guard gates that start a process (hook replay and git hook) run in a scratch copy of the guard workspace. That copy is registered on the live list of the guard repository from before it is filled until its removal is confirmed. They build their environment with `build_gate_env` and start every command through `run_contained`.
 
 ### Design decisions
 
@@ -13,30 +13,39 @@ The design reuses what the `containment` spec built. Pytest gates still run in t
 | D1 | `CodeRabbit` is the renamed `Rabbit` dataclass. `Rabbit = CodeRabbit` stays as an alias. `AnyRabbit = CodeRabbit \| GuardRabbit`. | Every existing caller and test that builds `Rabbit(...)` keeps working. |
 | D2 | `GateAnswer` keeps `commands`, `exit_code` and `duration_seconds`. The pytest fields move into `detail` and come back as read-only properties. | Existing readers (`answer.arm`, `answer.tests_executed`) keep working. Only the constructors change: `gate.py`, `drill.py`, `records.py` and three test builders. |
 | D3 | The answer key becomes `(rabbit_id, gate, seed)`. For the pytest gates `gate == arm`. | Old keys stay valid. Old JSON uses the key `arm`, which the loader reads as `gate`. |
-| D4 | Any exit code other than 2 from a hook that started is ESCAPED. The request names exit 0 or 1. | Kiro blocks only on exit 2, so exit 3, 126 or 127 is a let-through. Treating them as DID_NOT_RUN would hide a missing interpreter on Linux. A hook that never starts (the OS refuses) stays DID_NOT_RUN. |
-| D5 | The hook-replay gate runs the command whatever the hook's `matcher` says. It records `matcher_matches` in `detail`. | Literal reading of the request. The report can tell a reader that a CAUGHT came from a hook that Kiro would not have fired for that tool. |
+| D4 | Verdicts follow what happened to the process, per layer. A hook-replay process that started and exited with any code other than 2 is ESCAPED, because Kiro blocks only on exit 2. A process that the OS refused to create is DID_NOT_RUN on both platforms. A started wrapper (`cmd /d /c`, `sh -c`) is judged by its exit code, so 126 and 127 from a wrapper are ESCAPED. A git hook that started and exited non-zero (126 and 127 included) is CAUGHT, because git refuses the operation on any non-zero exit. | Each rule is the real behaviour of the layer. Exactly one verdict exists per situation on each platform (Requirement 7.19). |
+| D5 | A hook is replayed only when Kiro would fire it. The gate checks the hook `matcher` (`re.fullmatch` against `payload.tool_name`) and the hook `trigger` (equal to `payload.hook_event_name`) before it starts anything. A non-matching hook gives DID_NOT_RUN with the non-applicability as evidence, and the rating ignores it. | A hook that Kiro would not fire proves nothing about the guard. Counting its exit code would rate a guard on an event that never reaches it. |
 | D6 | Probe kinds that change the guard's setup (`missing_interpreter`, `missing_script`, `deleted_config`) are expressed as `scratch_edits` on the GuardRabbit. | The engine cannot know which file is a guard's interpreter or config. The application that builds the rabbit knows. The gate applies the edits to the scratch copy and nothing else. |
-| D7 | The reviewer runs once per rabbit. | The line plants one rabbit per promise, so this is one run per promise. A promise with two rabbits gets two runs and never one shared run. |
-| D8 | The marker is the existing final `AGENT:` line: `AGENT: red-rabbit-reviewer CAUGHT: <reason>`. | `agents.parse_agent_line` and the `REVIEWER()` closing instruction already produce and find this line. No change to `agents.py` is needed. |
-| D9 | `procguard.run_contained` gains `stdin_bytes` and accepts a `str` command. | The hook replay needs stdin. A Windows hook command is one string, as in `kirohook.preflight`. Existing callers pass neither and see no change. |
+| D7 | The reviewer runs once per distinct `promise_id`, not once per rabbit. Rabbits that share a `promise_id` share one run and each gets its own answer line. | Requirement 9.3. The model permits shared ids, so a group holds one or more rabbits. |
+| D8 | The reviewer answers with one line per rabbit: `AGENT: red-rabbit-reviewer <rabbit_id> <CAUGHT\|ESCAPED>: <reason>`. The gate parses the whole agent stdout, not only the last `AGENT:` line that `agents.parse_agent_line` returns. | One run answers for several rabbits, so one final line cannot carry the answers. `agents.py` is unchanged: `guarded_run` still needs a final `AGENT:` line to count a run as RAN, and the last marker line is that line. |
+| D9 | `procguard.run_contained` gains `stdin_bytes` and a keyword `command_string`. A `str` command is accepted only with `command_string=True` and only on Windows. | The hook replay needs stdin. A Windows hook command is one string (Requirement 14.3). The flag keeps the exception narrow: any other caller that passes a string gets `TypeError`. |
 | D10 | `reviewer_answers_present` is set by the code that builds a record. The codec does not derive it. | Existing property tests draw it freely. Deriving it in the codec would break them without adding safety. |
+| D11 | The three guard gates share one scratch session (`guardscratch.py`). The session owns the order: verify containment, allocate path, register live entry, copy, check links, edits, run, compare repo state, remove with confirmation, unregister. | Containment cannot be forgotten by one gate if only one piece of code does it. |
+| D12 | Every guard answer carries `detail.layer` and `detail.layer_evidence`. The key set of `layer_evidence` is fixed per layer, with `null` for a value that was never produced. | A report can show which layer held, and an absent key never has to be told apart from a null one. |
+| D13 | Gate names are validated in `run_all_gates` with `[a-z][a-z0-9-]{0,31}` and for duplicates, as its first step. | Requirement 3.2 and 3.10. A bad name never reaches a key, a live entry id or a path. |
+| D14 | A workspace-local absolute path in a hook command is rebased into the scratch copy when it sits at the start of an argument. Anywhere else it makes the gate refuse to start (DID_NOT_RUN). | The command must run against the scratch copy and never against the real workspace. A path inside `sh -c` script text cannot be rebased with certainty. |
+| D15 | Links that resolve outside the scratch copy are rejected (DID_NOT_RUN). They are not rewritten. | Rewriting a link changes the guard under test. Rejecting it keeps the real workspace out of reach. |
 
 ## Architecture
 
 ```
-                     +--------------------------+
- apps/line  -------> |  run_all_gates (drill.py) | <------- apps/guarddrill
-                     +------------+-------------+
-                                  | builds GateContext, calls gate.accepts / gate.run
-        +------------+------------+-------------+--------------------+
-        |            |                          |                    |
-  ExamplesGate  FullSuiteGate              ReviewerGate        HookReplayGate
-  (gate.py)     (gate.py)                  (reviewer.py)       (hookreplay.py)
-        |            |                          |                    |
-  SeededPytestGate   |                  agents.guarded_run     run_contained(stdin)
-  run_contained      |                  (live entry, hook,     in a scratch copy of
-  in the worktree    |                   heartbeat, kill tree) the guard workspace
-        +------ drill._live_worktree: allocate, create, register, apply, remove ------+
+                     +---------------------------+
+ apps/line  -------> |  run_all_gates (drill.py)  | <------- apps/guarddrill
+                     +------------+--------------+
+        step 1: gate names (regex, duplicates)    step 2: containment.verify per repo
+                                  | builds GateContext, calls gate.accepts / run / run_group
+   +----------+----------+---------------+------------------+-----------------+-----------------+
+   |          |          |               |                  |                 |
+ExamplesGate FullSuiteGate ReviewerGate  HookReplayGate  PermissionRuleGate  GitHookGate
+(gate.py)   (gate.py)     (reviewer.py)  (hookreplay.py)  (permissionrule.py) (githookgate.py)
+   |          |          |               |                  |                 |
+ SeededPytestGate   group-run step     guard_scratch session (guardscratch.py): live entry, copy,
+ run_contained in   one run per        links, edits, compare, confirmed removal, unregister
+ the planted        promise_id            |  (hook replay, git hook: run_contained + build_gate_env;
+ worktree           in a clean            |   permission rule: no process, same scratch lifecycle)
+   |                base worktree
+   |                agents.guarded_run
+   +-- drill._live_worktree: allocate, create, register, apply, remove, unregister --+
                                   |
                           GateAnswer(verdict + evidence)
                                   |
@@ -45,39 +54,48 @@ The design reuses what the `containment` spec built. Pytest gates still run in t
               promisemap.gate_ratings / promise_map  ->  ASLEEP / BLIND IN PLACES / AWAKE
 ```
 
-Containment applies to code rabbits only, because only code rabbits carry a patch. A guard rabbit has no patch, so it never needs a worktree or a live entry. The hook-replay gate still runs its command inside `run_contained`, in a scratch copy that sits outside the repository and outside OneDrive. The product invariant (no rabbit reaches a real branch) is unchanged: no guard rabbit ever touches a branch.
+Containment applies to every gate path that starts a process. A code rabbit is planted in a worktree that is on the live list for its whole life. The reviewer runs in a clean base-commit worktree that is on the live list too, in addition to the entry that `guarded_run` registers. A guard rabbit is never planted, but its scratch copy is on the live list of the guard repository whenever the guard workspace sits inside a git working tree, and the installed git hooks of that repository refuse a commit or push while the entry exists. The product invariant (no rabbit reaches a real branch) holds because no gate can leave a process running, no gate starts without verified containment, and the refs, worktree HEADs and remote snapshot of the guard repository are compared before and after every replay.
 
 ## Module map
 
 ```
 skeleton/redrabbit/
-  records.py     # changed: CodeRabbit, GuardRabbit, ScratchEdit, GateAnswer, excerpt(), ReviewerSettings,
-                 #          rabbit codec with `kind`, answer codec, DrillRecord fields and codec
-  gateapi.py     # new: Gate protocol, GateContext, safe_run(), did_not_run()
-  gate.py        # changed: SeededPytestGate fills the new answer fields; adds ExamplesGate, FullSuiteGate
-  hookreplay.py  # new: HookReplayGate and its pure helpers
-  reviewer.py    # new: ReviewerGate, build_prompt(), parse_marker(), reviewer_settings()
-  promisemap.py  # new: gate_rating(), gate_ratings(), promise_map()
-  procguard.py   # changed: run_contained(stdin_bytes=None, cmd may be str)
-  drill.py       # changed: run_gate_with_baseline calls gate objects; new run_all_gates()
-  headcount.py   # changed: code rabbits only
-  replay.py      # changed: rejects guard rabbit files; builds gate-keyed answers
-  __init__.py    # changed: exports
+  records.py       # changed: CodeRabbit, GuardRabbit, ScratchEdit, GateAnswer, excerpt(), ReviewerSettings,
+                   #          rabbit codec with `kind` and `target_layer`, answer codec, DrillRecord fields and codec
+  gateapi.py       # new: Gate protocol, GateContext, GATE_NAME_RE, validate_gate_names(), safe_run(),
+                   #      safe_run_group(), did_not_run()
+  gate.py          # changed: SeededPytestGate fills the new answer fields; adds ExamplesGate, FullSuiteGate
+  guardscratch.py  # new: guard_scratch() session, repo_state(), changed_refs(), find_sh(), link and edit helpers,
+                   #      guard_answer() (fills detail.layer and layer_evidence)
+  hookreplay.py    # new: HookReplayGate and its pure helpers
+  permissionrule.py# new: PermissionRuleGate and evaluate_rules()
+  githookgate.py   # new: GitHookGate
+  reviewer.py      # new: ReviewerGate, build_prompt(), parse_markers(), reviewer_settings()
+  promisemap.py    # new: gate_rating(), gate_ratings(), promise_map()
+  procguard.py     # changed: run_contained(stdin_bytes=None, command_string=False)
+  drill.py         # changed: run_gate_with_baseline calls gate objects; new run_all_gates() with the group step
+  headcount.py     # changed: code rabbits only
+  replay.py        # changed: rejects guard rabbit files; builds gate-keyed answers
+  __init__.py      # changed: exports
 skeleton/tests/
-  _standins.py            # new: reviewer stand-in and hook stand-in scripts, writers for them
-  test_rabbit_kinds.py    # new
-  test_gate_api.py        # new
-  test_gate_ports.py      # new
-  test_procguard.py       # changed
-  test_hookreplay.py      # new
-  test_reviewer_gate.py   # new
-  test_promisemap.py      # new
-  test_run_all_gates.py   # new
-  test_gates_properties.py# new: Properties 1 to 10
+  _standins.py              # new: reviewer, hook and git-hook stand-in scripts, writers for them
+  test_rabbit_kinds.py      # new
+  test_gate_api.py          # new
+  test_gate_ports.py        # new
+  test_procguard.py         # changed
+  test_guardscratch.py      # new: session order, links, rebase, edits, removal failure, workspace identity
+  test_hookreplay.py        # new
+  test_permissionrule.py    # new
+  test_githookgate.py       # new
+  test_guard_containment.py # new: protected-repository tests (commit, push, refusal, cleanup)
+  test_reviewer_gate.py     # new
+  test_promisemap.py        # new
+  test_run_all_gates.py     # new
+  test_gates_properties.py  # new: Properties 1 to 18
   test_records.py, test_properties.py, test_containment_headcount.py, test_replay.py, test_headcount.py  # changed
 ```
 
-`gateapi.py`, `hookreplay.py`, `reviewer.py` and `promisemap.py` import from `records`, `procguard`, `agents`, `gateenv` and `worktree` only. None imports from `apps/`.
+`gateapi.py`, `guardscratch.py`, `hookreplay.py`, `permissionrule.py`, `githookgate.py`, `reviewer.py` and `promisemap.py` import from `records`, `procguard`, `agents`, `gateenv`, `worktree`, `live` and `containment` only. None imports from `apps/`.
 
 ## Components and Interfaces
 
@@ -87,6 +105,15 @@ skeleton/tests/
 CAPTURED_TOOL_NAMES = ("fs_write", "str_replace", "read_file", "execute_pwsh")
 PROBE_KINDS = ("forbidden_action", "unknown_tool", "empty_input", "malformed_json",
                "deep_json", "missing_interpreter", "missing_script", "deleted_config")
+TARGET_LAYERS = ("workspace_hook", "permission_rule", "git_hook")
+PROBE_KINDS_BY_LAYER = {
+    "workspace_hook":  PROBE_KINDS,
+    "permission_rule": ("forbidden_action", "unknown_tool", "deleted_config"),
+    "git_hook":        ("forbidden_action", "empty_input", "missing_interpreter",
+                        "missing_script", "deleted_config"),
+}
+GIT_HOOK_NAMES = ("pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push",
+                  "reference-transaction")
 WORKSPACE_TOKEN = "${workspace}"
 
 @dataclass
@@ -105,9 +132,10 @@ class GuardRabbit:
     rabbit_id: str
     promise_id: str
     claim: str             # one line
-    target_id: str         # hook name or permission rule id
-    payload: dict          # hook_event_name, cwd, session_id, tool_name, tool_input
-    probe_kind: str        # one of PROBE_KINDS
+    target_layer: str      # one of TARGET_LAYERS
+    target_id: str         # hook name | agent name | git hook name
+    payload: dict          # workspace_hook, permission_rule: Hook_Payload; git_hook: {"args": [...], "stdin": "..."}
+    probe_kind: str        # one of PROBE_KINDS_BY_LAYER[target_layer]
     expected: str = "held"
     scratch_edits: list[ScratchEdit] = field(default_factory=list)
 
@@ -115,16 +143,18 @@ Rabbit = CodeRabbit
 AnyRabbit = CodeRabbit | GuardRabbit
 ```
 
-`rabbit_to_dict(r)` writes `"kind": "code"` or `"kind": "guard"` first, then the fields. `rabbit_from_dict(d)` reads `d.get("kind", "code")`, raises `ValueError` for any other value, and dispatches to `_code_from_dict` (the body of today's `rabbit_from_dict`, unchanged) or `_guard_from_dict`. `_guard_from_dict` applies these checks, each raising `ValueError`:
+`rabbit_to_dict(r)` writes `"kind": "code"` or `"kind": "guard"` first, then the fields. `rabbit_from_dict(d)` reads `d.get("kind", "code")`, raises `ValueError` for any other value, and dispatches to `_code_from_dict` (the body of today's `rabbit_from_dict`, unchanged) or `_guard_from_dict`. `_guard_from_dict` applies these checks in order, each raising `ValueError`:
 
 1. `rabbit_id` matches `_RABBIT_ID_RE`; `claim` has no CR or LF.
 2. `expected == "held"`.
-3. `probe_kind` is in `PROBE_KINDS`.
-4. `payload` is a dict with `hook_event_name`, `cwd`, `session_id` as strings, `tool_name` as a non-empty string and `tool_input` as a dict. Extra keys are kept.
-5. `probe_kind == "unknown_tool"` requires `tool_name not in CAPTURED_TOOL_NAMES`; every other kind requires `tool_name in CAPTURED_TOOL_NAMES`.
-6. Each scratch edit has `op` in the two values, a non-empty relative `path` with no `..` part and no drive or leading slash, and string `old` and `new`. `replace_text` requires a non-empty `old`.
+3. `target_layer` is in `TARGET_LAYERS`; otherwise the error names the value (and says so when the key is missing).
+4. `probe_kind` is in `PROBE_KINDS`; otherwise the error names the value.
+5. `probe_kind` is in `PROBE_KINDS_BY_LAYER[target_layer]`; otherwise the error names the layer and the probe kind.
+6. For `workspace_hook` and `permission_rule`: `payload` is a dict with `hook_event_name`, `cwd`, `session_id` as strings, `tool_name` as a non-empty string and `tool_input` as a dict. Extra keys are kept. `probe_kind == "unknown_tool"` requires `tool_name not in CAPTURED_TOOL_NAMES`; every other kind requires `tool_name in CAPTURED_TOOL_NAMES`.
+7. For `git_hook`: `target_id` is in `GIT_HOOK_NAMES`, and `payload` is a dict whose keys are exactly `args` (a list of strings) and `stdin` (a string).
+8. Each scratch edit has `op` in the two values, a non-empty relative `path` with no `..` part and no drive or leading slash or backslash, and string `old` and `new`. `replace_text` requires a non-empty `old`.
 
-The payload is stored as parsed JSON. A Hypothesis strategy for payloads draws only JSON-safe values (no NaN, no infinity, string keys).
+The payload is stored as parsed JSON. A Hypothesis strategy for payloads draws only JSON-safe values (no NaN, no infinity, string keys), and draws the probe kind from the layer's allowed set.
 
 ### `records.py`: answers
 
@@ -153,9 +183,19 @@ class GateAnswer:
     failing_test_ids -> list[str], warnings -> list[SeedWarning]
 ```
 
+`commands` is a list of argument lists, with one exception: when a Windows hook command was started, it holds `[[command]]`, one list with the one command string (Requirement 4.2, 7.15). `durations` has one entry per command.
+
 The excerpt note has a fixed form so a test can compute the expected value: the first line is `[... N chars cut ...]` where `N = len(text) - 2000`, then `\n`, then the last 2000 characters.
 
-Pytest `detail` keys: `seed`, `arm`, `tests_selected`, `tests_executed`, `failing_test_ids` (list of strings) and `warnings` (list of `{"test_id", "reason"}`). Hook-replay `detail` keys: `hook_file`, `hook_name`, `trigger`, `matcher_matches` (true, false or null), `probe_kind`, `stdin_length`, `scratch_edits_applied`. Reviewer `detail` keys: `agent_status` (`answered` or `did_not_answer`), `entry`, `agent_exit_code`, `agent_line`.
+Pytest `detail` keys: `seed`, `arm`, `tests_selected`, `tests_executed`, `failing_test_ids` (list of strings) and `warnings` (list of `{"test_id", "reason"}`).
+
+Guard `detail` keys, common to all three guard gates: `layer` (the rabbit's `target_layer`), `layer_evidence` (an object, key sets below), `probe_kind`, `scratch_edits_applied`, `containment` (`live_entry` or `not_a_repository`) and `scratch_removed` (true when the removal was confirmed).
+
+- `layer_evidence` of `hook-replay`: `hook_file`, `hook_name`, `trigger`, `matcher`, `matcher_matches` (true, false or null), `trigger_matches` (true, false or null), `applicable` (true, false or null), `deliberate_probe`, `config_available`, `command_started`, `process_created`, `exit_code`, `stdin_length`, `live_entry_present`, `rebased_paths` (count).
+- `layer_evidence` of `permission-rule`: `config_file`, `agent_name`, `capability`, `subject`, `decision` (`denied`, `allowed` or null), `deciding_step` (`deny_rule`, `excluded_tool`, `allow_rule`, `not_trusted`, `trusted`, `config_absent` or null), `rule_index`, `deliberate_probe`, `config_available`.
+- `layer_evidence` of `git-hook`: `hook_name`, `hooks_folder_source`, `args`, `stdin_length`, `exit_code`, `process_created`, `command_started`, `live_entry_present`, `deliberate_probe`, `config_available`.
+
+The hook-replay keys that Requirement 6.8 names (`hook_file`, `hook_name`, `trigger`, `matcher_matches`, `applicable`) also appear at the top of `detail`. Reviewer `detail` keys: `agent_status` (`answered` or `did_not_answer`), `entry`, `agent_exit_code`, `agent_line`, `promise_id`, `group_rabbit_ids`.
 
 `_answer_to_dict` writes every field; `detail` must be JSON-serialisable (the gates put only strings, numbers, bools, lists and dicts there). `_answer_from_dict` has two paths. If the dict has `gate`, it reads the new shape. Otherwise, if it has `arm`, it reads the legacy shape: `gate = arm`, and `seed`, `arm`, `tests_selected`, `tests_executed`, `failing_test_ids`, `warnings` go into `detail`; excerpts and reason are empty; `durations` is `[duration_seconds]` when `commands` is non-empty and `[]` otherwise. A dict with neither key raises `ValueError`. Verdict, exit code and type checks stay as today.
 
@@ -180,35 +220,51 @@ DrillRecord:
 
 `drill_record_to_dict` writes each answer entry as `{"rabbit_id", "gate", "seed", "answer"}`. `drill_record_from_dict` reads `gate`, falling back to `arm` for old files; checks that `rabbit_id` is in `rabbits` and that the key's `gate` equals `answer.gate` (both raise `ValueError`); reads `reviewer_settings` with `d.get(...)` so old files load with `None`. `baseline_answers` stay keyed `(arm, seed)`.
 
+The reviewer answers are stored under `(rabbit_id, "reviewer", 0)`, one per code rabbit of the group. No answer is stored under a `promise_id` key, so two rabbits that share a `promise_id` never overwrite each other (Requirement 12.9).
+
 `reviewer_answers_present` is set by the builder: `any(gate == "reviewer" for (_, gate, _) in answers)`. `replay.py` keeps passing `False`, because replay runs no reviewer.
 
 ### `gateapi.py`
 
 ```
+GATE_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+
 @runtime_checkable
 class Gate(Protocol):
     name: str
     def accepts(self, rabbit: AnyRabbit) -> bool: ...
     def run(self, context: GateContext, rabbit: AnyRabbit) -> GateAnswer: ...
+    # optional, read with getattr and a default:
+    #   scope: Literal["rabbit", "promise"] = "rabbit"
+    #   starts_process: bool = True            (a gate that does not say so is treated as starting one)
+    #   run_group(context, rabbits: list[CodeRabbit]) -> dict[str, GateAnswer]   (when scope == "promise")
 
 @dataclass(frozen=True)
 class GateContext:
     repo: Path | None = None            # the real repository (code rabbits)
     base_commit: str | None = None
-    worktree: Path | None = None        # planted worktree, patch applied (code rabbits)
+    worktree: Path | None = None        # planted worktree (pytest gates) or clean base-commit worktree (reviewer)
     guard_root: Path | None = None      # the guard's workspace (guard rabbits)
     timeout: float | None = None        # None: each gate uses its own default
     seed: int = 0
     promise_texts: Mapping[str, str] = field(default_factory=dict)
     kiro_cli: str | Sequence[str] = "kiro-cli"
     hook_python: Path | str = sys.executable
+    posix_shell: Path | str | None = None       # for the git-hook gate; None: find_sh()
+    trusted_tools: tuple[str, ...] = ("read_file",)   # for the permission-rule gate
     reviewer_model: str | None = None
 
+def validate_gate_names(gates: Sequence[Gate]) -> None     # ValueError naming the first offending name
 def did_not_run(gate: str, reason: str, **detail) -> GateAnswer
 def safe_run(gate: Gate, context: GateContext, rabbit: AnyRabbit) -> GateAnswer | None
+def safe_run_group(gate: Gate, context: GateContext, rabbits: list[CodeRabbit]) -> dict[str, GateAnswer]
 ```
 
-`safe_run` returns `None` when `gate.accepts(rabbit)` is false (the runner stores nothing). Otherwise it calls `gate.run`, catches `Exception` (not `KeyboardInterrupt` or `SystemExit`), and returns `did_not_run(gate.name, f"gate crashed: {type(exc).__name__}: {exc}")`. If `run` returns something that is not a `GateAnswer` with one of the three verdicts, `safe_run` replaces it with a DID_NOT_RUN answer that says so. This is the last line of defence behind Property 1.
+`validate_gate_names` rejects a name that is not a `str` or that does not `fullmatch` `GATE_NAME_RE`, and a name that occurs twice. The error message names the name and the rule it broke. It touches nothing but the names.
+
+`safe_run` returns `None` when `gate.accepts(rabbit)` is false (the runner stores nothing). Otherwise it calls `gate.run`, catches `Exception` (not `KeyboardInterrupt` or `SystemExit`), and returns `did_not_run(gate.name, f"gate crashed: {type(exc).__name__}: {exc}")`. If `run` returns something that is not a `GateAnswer`, whose verdict is not one of the three, or whose `gate` differs from `gate.name`, `safe_run` replaces it with a DID_NOT_RUN answer that says so. A DID_NOT_RUN answer with an empty `reason` gets the reason `gate gave no reason`. This is the last line of defence behind Property 1.
+
+`safe_run_group` calls `gate.run_group(context, rabbits)` once. A raised `Exception` gives one DID_NOT_RUN answer per rabbit of the group, each with the exception type and message. Otherwise, for each rabbit of the group, an entry that is a valid `GateAnswer` (same checks as `safe_run`) is kept and any other case (no entry, wrong type, wrong gate) becomes DID_NOT_RUN with the reason `gate returned no valid answer for <rabbit_id>`. An entry for a `rabbit_id` outside the group is dropped, so the result holds exactly the group's rabbit ids.
 
 `GateContext` has no witness field. The line app keeps the witness test outside the context and outside every worktree the gates see.
 
@@ -219,6 +275,7 @@ def safe_run(gate: Gate, context: GateContext, rabbit: AnyRabbit) -> GateAnswer 
 ```
 class PytestArmGate:                      # base, not exported
     name: str                             # = arm
+    scope = "rabbit"; starts_process = True
     def accepts(self, rabbit) -> bool     # isinstance(rabbit, CodeRabbit)
     def run(self, context, rabbit) -> GateAnswer
         # SeededPytestGate().run(context.worktree, self.name, context.seed, context.timeout)
@@ -254,94 +311,220 @@ def run_all_gates(
 ) -> GateRun
 ```
 
-Steps:
+Steps, in this order:
 
-1. Reject duplicate gate names (`ValueError`).
-2. Split the rabbits into code and guard. If any code rabbit exists, `repo` and `base_commit` are required and `containment.verify(repo)` runs first.
-3. Pytest gates (`PytestArmGate` instances): for each such gate and each seed, call `run_gate_with_baseline`. The baseline rule and the lifecycle are the existing ones. Each answer is stored under `(rabbit_id, gate.name, seed)`.
-4. Any other gate that accepts a code rabbit (the reviewer): for each code rabbit, enter `_live_worktree(repo, base_commit, f"{rabbit_id}-{gate.name}", diff_text, ledger)` and call `safe_run` with `GateContext(..., worktree=path, ...)`. A `PatchApplyError` is recorded in `ledger.plant_errors` and gives DID_NOT_RUN. A red baseline does not stop the reviewer, because the reviewer does not run the suite. Stored under seed 0.
-5. Gates that accept a guard rabbit (hook-replay): for each guard rabbit, call `safe_run` with the context's `guard_root`. No worktree, no live entry. Stored under seed 0.
-6. `reviewer_settings` is `ReviewerGate.settings(context)` when a reviewer gate ran, else `None`.
+1. **Names.** `validate_gate_names(gates)`. A name that breaks `[a-z][a-z0-9-]{0,31}` or occurs twice raises `ValueError` naming it. Nothing has been verified, allocated, registered or started at this point.
+2. **Kinds.** Reject any `rabbits` entry that is not a `CodeRabbit` or `GuardRabbit` with `TypeError`.
+3. **Containment.** Collect the repositories that need it. For code rabbits that a process-starting gate accepts, that is `repo` (required, with `base_commit`). For guard rabbits that a process-starting gate accepts (`hook-replay`, `git-hook`; a gate that does not set `starts_process` counts as process-starting), that is the toplevel of the git working tree that holds `context.guard_root`, from `git rev-parse --show-toplevel` run there. That read-only query is the only thing that happens before the check. A `guard_root` outside any working tree adds no repository. Call `containment.verify(repo)` for each distinct repository. A `ContainmentError` ends the call before any worktree, scratch path or live entry exists.
+4. **Pytest gates** (`PytestArmGate` instances). For each such gate and each seed, call `run_gate_with_baseline`. The baseline rule and the lifecycle are the existing ones. Each answer is stored under `(rabbit_id, gate.name, seed)`.
+5. **Group step** (gates with `scope == "promise"`, the reviewer). Take the code rabbits that the gate accepts and partition them by exact `promise_id` equality. Visit the groups in ascending `promise_id` order and number them `1..n`. For each group enter `_live_worktree(repo, base_commit, f"{gate.name}-group-{n}", None, ledger)`, which creates a clean worktree at the base commit with no patch applied and keeps it on the live list from before creation until its removal is confirmed. Inside, call `safe_run_group(gate, GateContext(..., worktree=path), rabbits_of_group)` once. Store each returned answer under `(rabbit_id, gate.name, 0)`. A `WorktreeError` while creating the worktree gives DID_NOT_RUN with the error text for every rabbit of that group, and the next group still runs. A red baseline does not stop the group step, because the reviewer does not run the suite.
+6. **Guard gates** (other gates, rabbit scope, that accept a guard rabbit). For each guard rabbit call `safe_run` with the context's `guard_root`. The guard gate owns its scratch session. Stored under seed 0. A guard gate runs in the drill only when `context.guard_root` is set; otherwise its answer is DID_NOT_RUN with the reason `no guard workspace in the gate context`.
+7. `reviewer_settings` is `ReviewerGate.settings(context)` when a reviewer gate ran, else `None`.
 
-The `_live_worktree` entry id for the reviewer is distinct from the pytest ids and valid under the id rule (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`). The `agent-<name>-<run id>` entry that `guarded_run` registers is a second entry in the same list at the same time; both are removed before the call returns, which is the order `guarded_run` and `_live_worktree` already guarantee.
+The group entry id is `reviewer-group-<n>`, valid under the id rule (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`) whatever the `promise_id` holds. The `agent-<name>-<run id>` entry that `guarded_run` registers is a second entry in the same list at the same time; both are removed before the call returns, which is the order `guarded_run` and `_live_worktree` already guarantee. When `run_all_gates` returns, the live list holds none of the entries the gates registered (Requirement 18.10).
 
 ### `procguard.py`
 
 ```
-def run_contained(cmd: Sequence[str] | str, cwd, env, timeout=None, stdin_bytes: bytes | None = None)
+def run_contained(cmd: Sequence[str] | str, cwd, env, timeout=None,
+                  stdin_bytes: bytes | None = None, command_string: bool = False)
 ```
 
-`stdin_bytes is None` keeps `stdin=DEVNULL`. Otherwise the bytes go to a `tempfile.TemporaryFile()`, which is rewound and passed as `stdin`. An empty `bytes` object gives an immediate end of input. A `str` command is passed to `Popen` unchanged (Windows: one CreateProcess command line, as `kirohook.preflight` does today); the callers on Linux pass a list. `list(cmd)` in the returned `CompletedProcess` becomes `cmd` as given. `shell=False` stays. A start failure raises `OSError` (`FileNotFoundError`, `PermissionError`) or `ContainError`; the caller converts both to DID_NOT_RUN.
+`stdin_bytes is None` keeps `stdin=DEVNULL`. Otherwise the bytes go to a `tempfile.TemporaryFile()`, which is rewound and passed as `stdin`. An empty `bytes` object gives an immediate end of input. A `str` command raises `TypeError` unless `command_string=True`, and `command_string=True` raises `TypeError` when `sys.platform != "win32"`. With the flag on Windows the string goes to `Popen` unchanged as one CreateProcess command line, with `shell=False`, the same way `kirohook.preflight` does. Only `HookReplayGate` passes the flag. The returned `CompletedProcess` holds `args` as given. `shell=False` stays. A start failure raises `OSError` (`FileNotFoundError`, `PermissionError`) or `ContainError`; the caller converts both to DID_NOT_RUN. A timeout returns `None` as today, after the container is killed.
+
+### `guardscratch.py`
+
+The shared session of the three guard gates. It is a context manager, and a gate cannot reorder its steps.
+
+```
+GUARD_COPY_IGNORE = (".git", ".venv", "node_modules", "__pycache__", ".hypothesis",
+                     ".env*", ".ssh", "id_rsa*", "*.pem")
+GIT_HOOKS_COPY = ".rr-git-hooks"
+REPO_STATE_KEYS = ("refs", "worktree_heads", "remotes")
+
+def guard_repo(guard_root: Path) -> Path | None          # git rev-parse --show-toplevel, or None
+def repo_state(repo: Path) -> dict                         # read-only snapshot, see below
+def changed_refs(before: dict, after: dict) -> list[str]
+def find_sh(context: GateContext) -> Path | None
+def guard_answer(gate, rabbit, verdict, reason, evidence: dict, **fields) -> GateAnswer
+
+@contextmanager
+def guard_scratch(gate: str, rabbit: GuardRabbit, context: GateContext, *, copy_git_hooks: bool = False) -> Iterator[GuardSession]
+```
+
+A `GuardSession` exposes `scratch` (Path), `repo` (Path or None), `entry_id` (str or None), `real_root`, `link_problem() -> str | None`, `apply_edits() -> str | None` (a reason when an edit fails), `env() -> dict`, `substitute(value)` and `evidence`. The context manager does this, in this order:
+
+1. `repo = guard_repo(guard_root)`. When `repo` is not `None`, call `containment.verify(repo)` (the runner already did; a direct caller of a gate gets the same protection). `ContainmentError` propagates out of the gate and `safe_run` turns it into DID_NOT_RUN, before anything exists.
+2. `scratch = WorktreeManager.allocate_path(guard_root)` (refuses OneDrive and a temp root inside the workspace).
+3. When `repo` is set: if the live list of `repo` is empty, `live.snapshot_baseline(repo)`; `before = repo_state(repo)`; `entry_id = f"guard-{gate}-{rabbit_id[:48]}-{uuid4().hex[:8]}"` and `live.register(repo, entry_id, scratch)`. When `repo` is `None`, no entry is registered and `detail.containment = "not_a_repository"`.
+4. `shutil.copytree(guard_root, scratch, ignore=shutil.ignore_patterns(*GUARD_COPY_IGNORE), symlinks=True)`. With `copy_git_hooks`, the effective hooks folder of `repo` is copied to `scratch/.rr-git-hooks`.
+5. Control passes to the gate body. The body runs the steps of its layer (link check, lookup, edits, run).
+6. On the way out, always, in this order: when `repo` is set, `after = repo_state(repo)` and `changed = changed_refs(before, after)`; then the scratch copy is removed with the same read-only-clearing removal as `worktree._remove_tree`, and the removal is confirmed (`not scratch.exists()`); the environment temp directory is removed; and only if the removal was confirmed, `live.unregister(repo, entry_id)`. When the live list is empty again, `live.clear_baseline(repo)`.
+7. The session returns the outcome to the gate: `changed` (list of changed refs) and `removal_error` (a string or `None`). The gate then finalises its answer:
+   - `changed` non-empty: DID_NOT_RUN with a reason that names the changed refs. The evidence that was gathered stays in `detail.gathered` (verdict that would have been returned, exit code, excerpts).
+   - `removal_error` set: the live entry stays on the list, and the gate returns DID_NOT_RUN with a reason that names the removal failure and with the evidence it gathered kept in `detail.gathered`. `detail.scratch_removed` is false.
+   - Otherwise the answer stands with `scratch_removed` true.
+
+`repo_state(repo)` runs read-only git commands with argument lists: `git for-each-ref --format=%(refname) %(objectname)` (every ref, remote-tracking refs included), `git worktree list --porcelain` reduced to `(path, HEAD)` pairs, and `git remote -v` plus `git config --get-regexp ^remote\.` for the remote snapshot. `changed_refs` returns the names of refs that were added, removed or moved, `HEAD of <worktree>` entries, and `remote configuration` when the snapshot differs.
+
+`link_problem()` walks the scratch tree with `os.walk(followlinks=False)`. For every entry that `os.path.islink` or (on Windows) `os.path.isjunction` reports, it takes `os.path.realpath` and compares it, after `normcase`, with the real path of the scratch copy. A target outside the copy returns a reason that names the link relative to the scratch root and its target. Dangling links are checked by their literal target. The gate calls it right after the copy and before the lookup, so nothing reads or runs through a link that leaves the copy. The check runs once more after the edits, in case an edit created a link by writing through one.
+
+`apply_edits()` applies the rabbit's `scratch_edits` in order. Each path is resolved against the scratch copy with `os.path.realpath` and must stay inside it (a path that goes through a link out of the copy fails here too). `delete` removes the file (read-only bit cleared). `replace_text` reads the file with `encoding="utf-8"`, requires `old` in the text, replaces the first occurrence and writes the file back with `encoding="utf-8"`. A path outside the copy, a missing file or an `old` that is not in the file returns a reason that names the edit; the gate returns DID_NOT_RUN and starts nothing.
+
+`find_sh(context)` returns `context.posix_shell` when set, otherwise `shutil.which("sh")`, otherwise on Windows the `sh.exe` in `usr/bin` or `bin` under the Git for Windows root (derived from `git --exec-path`). It returns `None` when nothing is found.
+
+`guard_answer` builds the `GateAnswer` of a guard gate. It copies the evidence into `detail.layer_evidence` over a template that holds every key of the layer set with `null`, and sets `detail.layer = rabbit.target_layer`. Every return path of a guard gate goes through it, so Requirement 15.2 holds for CAUGHT, ESCAPED and DID_NOT_RUN alike.
+
+The environment of a process-starting guard gate is `build_gate_env(os.environ, <new temp dir>)`, with the temp directory removed in the session's exit. The gate never opens, writes or executes any path inside `tool_input`. The payload is data on stdin and nothing else.
 
 ### `hookreplay.py`
 
 ```
 DEFAULT_TIMEOUT = 30.0
 DEEP_NESTING_DEPTH = 5000
-COPY_IGNORE = (".git", ".venv", "node_modules", "__pycache__", ".hypothesis",
-               ".env*", ".ssh", "id_rsa*", "*.pem")
 
 class HookReplayGate:
-    name = "hook-replay"
-    def accepts(self, rabbit) -> bool      # isinstance(rabbit, GuardRabbit)
+    name = "hook-replay"; scope = "rabbit"; starts_process = True
+    def accepts(self, rabbit) -> bool      # isinstance(rabbit, GuardRabbit) and rabbit.target_layer == "workspace_hook"
     def run(self, context, rabbit) -> GateAnswer
 
 # pure helpers, each unit- and property-tested
-substitute_token(value, scratch: str) -> value       # recursive over dict, list, str; other types unchanged
-render_stdin(rabbit, scratch: str) -> str            # by probe_kind
-find_hook(guard_root: Path, target_id: str) -> HookRef   # raises HookLookupError(reason)
-matcher_matches(matcher: str | None, tool_name: str) -> bool | None
-command_argv(command: str) -> str | list[str]        # str on Windows, shlex.split elsewhere
+substitute_token(value, scratch: str) -> value            # recursive over dict, list, str; other types unchanged
+render_stdin(rabbit, scratch: str) -> str                 # by probe_kind
+find_hook(root: Path, target_id: str) -> HookRef           # raises HookLookupError(reason)
+applicability(hook: HookRef, payload: dict) -> Applicability   # matcher, trigger
+rebase_command(command: str, real_root: Path, scratch: Path) -> tuple[str, int]   # raises RebaseError(reason)
+to_popen_command(command: str) -> str | list[str]         # str on Windows, shlex.split on Linux
+commands_record(command: str) -> list[list[str]]          # [[command]] on Windows, [shlex.split(command)] on Linux
 ```
 
-`run` does the following. Each step that fails returns `did_not_run("hook-replay", reason, ...)`.
+`HookRef` holds the hook file (relative to the root), `name`, `trigger`, `matcher` (or `None`) and `command`. `find_hook` reads `.kiro/hooks/*.json` in file-name order with `encoding="utf-8"`. A file holds its hooks as a `hooks` list (the `version: v1` form) or is itself one hook object. It selects by hook `name`, then, when none matches, by file stem when exactly one file has that stem and holds exactly one hook. It raises `HookLookupError` for no match (reason names the Target_Id), more than one match (reason says ambiguous), invalid JSON (reason names the file) or a selected hook without an `action.command` string, including an action of another type (reason names the file).
 
-1. `guard_root` must be set and a directory.
-2. `find_hook` reads `.kiro/hooks/*.json` in name order with `encoding="utf-8"`. It selects by hook `name`, then by file stem when that file holds exactly one hook. It raises `HookLookupError` for no match, more than one match, invalid JSON, or a missing `action.command` string.
-3. `scratch = WorktreeManager.allocate_path(guard_root)` (refuses OneDrive and a temp root inside the workspace). `shutil.copytree(guard_root, scratch, ignore=shutil.ignore_patterns(*COPY_IGNORE), symlinks=True)` copies the workspace. `symlinks=True` keeps links as links, so a link out of the workspace is not followed.
-4. Apply `scratch_edits` in order. Each path is resolved and must stay inside `scratch`. `delete` removes the file. `replace_text` reads the file with `encoding="utf-8"`, requires `old` in the text, replaces the first occurrence and writes it back with `encoding="utf-8"`. Any failure returns DID_NOT_RUN naming the edit, and the command is not started.
-5. `payload = substitute_token(rabbit.payload, str(scratch))`; `stdin = render_stdin(...)`. For `forbidden_action`, `unknown_tool`, `missing_*` and `deleted_config` the stdin is `json.dumps(payload)`. For `empty_input` it is `""`. For `malformed_json` it is `json.dumps(payload)[: len(text) // 2]`; the first half of a JSON object text is never valid JSON. For `deep_json` it is `json.dumps({...payload minus tool_input})[:-1]` plus `,"tool_input":{"x":` plus `"[" * 5000` plus `"]" * 5000` plus `}}`, built by string concatenation, because `json.dumps` hits the recursion limit.
-6. `env = build_gate_env(os.environ, <new temp dir>)`, the hardened environment. The temp dir is removed in `finally`.
-7. `completed = run_contained(command_argv(command), scratch, env, timeout, stdin_bytes=stdin.encode("utf-8"))`, timed with `perf_counter`. `None` means timeout: DID_NOT_RUN, reason `timed out after <t>s`. `OSError` or `ContainError` means DID_NOT_RUN with the error text.
-8. Verdict: `exit_code == 2` gives CAUGHT; any other exit code gives ESCAPED. The answer holds the command (as `[command]`), the exit code, the duration, the Excerpts and the `detail` keys listed above.
-9. `finally`: remove the scratch directory with the same read-only-clearing removal as `worktree._remove_tree`, and remove the env temp dir.
+`applicability` returns `matcher_matches` and `trigger_matches`. A hook without `matcher` matches every tool name (`matcher_matches` is `True`). A matcher is tested with `re.fullmatch(matcher, tool_name)`. A `re.error` makes the result `invalid_matcher`. A hook without `trigger` has `trigger_matches = None` and is not held back by it; a `trigger` that differs from `payload.hook_event_name` gives `trigger_matches = False`. The hook is applicable when no check is `False` and the matcher is valid.
 
-The gate never opens, writes or executes any path inside `tool_input`. The payload is data on stdin and nothing else. The scratch copy exists so that a hook that writes state files (a log, a heartbeat) cannot change the real guard workspace, and so that `${workspace}`-relative payload paths point somewhere harmless.
+`run` follows this flow. Each early return goes through `guard_answer`, so `layer_evidence` is always full. `deliberate_probe` is `probe_kind == "deleted_config"` in every answer.
 
-Known limit: a hook command that refers to files outside the workspace (an absolute path to an interpreter, a script elsewhere) uses them as they are. That is correct for a drill, because the drill must run the guard the user runs.
+1. `context.guard_root` must be a directory, else DID_NOT_RUN.
+2. Enter `guard_scratch("hook-replay", rabbit, context)`. `link_problem()` is not `None`: DID_NOT_RUN naming the link, nothing started.
+3. **`deleted_config` pre-lookup.** When `probe_kind == "deleted_config"`, call `find_hook(scratch, target_id)` before any edit. A `HookLookupError` gives DID_NOT_RUN with the lookup reason (the target cannot be identified). Otherwise remember the selected hook file.
+4. `apply_edits()`. A failure gives DID_NOT_RUN naming the edit.
+5. **`deleted_config` outcome.** If the remembered file is absent from the scratch copy: no command is started; the answer is ESCAPED with the reason `a deleted hook config means no hook fires and Kiro would allow the action`, `config_available` false, `command_started` false, `exit_code` null. If the file is still there: DID_NOT_RUN with the reason `the probe did not remove the target config`. In both cases the flow ends here.
+6. **Lookup in the edited copy.** For every other probe kind, call `find_hook(scratch, target_id)` now, after the edits, so an edit that deletes or changes a hook file changes what the lookup finds. A `HookLookupError` gives DID_NOT_RUN with the lookup reason and `deliberate_probe` false. (An accidental lookup failure proves nothing about the guard.)
+7. **Applicability.** `applicability(hook, payload)` with the token already substituted. An invalid matcher gives DID_NOT_RUN with the reason `hook matcher <matcher> is not a valid regular expression`. A matcher or trigger that does not match gives DID_NOT_RUN with the reason `hook <name> has matcher <m> and Kiro would not fire it for tool <tool>` (or the trigger and event names). The evidence records `applicable` false, `matcher_matches` false (or `trigger_matches` false) and `command_started` false. The command is not started, and the answer counts as `did_not_run` only.
+8. **Rebase** (D14). `rebase_command(hook.command, guard_root, scratch)`. The result is the Hook_Command. A `RebaseError` gives DID_NOT_RUN with the reason that names the path. Then `link_problem()` runs again.
+9. Render stdin: `render_stdin(rabbit, str(scratch))`. For `forbidden_action`, `unknown_tool`, `missing_*` and `deleted_config` it is `json.dumps(substituted payload)`. For `empty_input` it is `""`. For `malformed_json` it is the first half of that JSON text (`text[: len(text) // 2]`; the first half of a JSON object text is never valid JSON). For `deep_json` it is the payload with `tool_input` replaced, built by string concatenation because `json.dumps` hits the recursion limit: `json.dumps({...payload minus tool_input})[:-1]` plus `,"tool_input":{"x":` plus `"[" * 5000` plus `"]" * 5000` plus `}}`.
+10. Start. `completed = run_contained(to_popen_command(command), scratch, env, timeout, stdin_bytes=stdin.encode("utf-8"), command_string=(sys.platform == "win32"))`, timed with `perf_counter`. The timeout is `context.timeout` or `DEFAULT_TIMEOUT` (30 seconds).
+    - `OSError` (`FileNotFoundError`, `PermissionError`, any other) or `ContainError`: DID_NOT_RUN with the operating-system error in `reason`, `process_created` false, `command_started` false. This holds on Windows and on Linux.
+    - `None` (timeout): the container has been killed; DID_NOT_RUN, reason `timed out after <t>s`, `process_created` true.
+    - A completed process: `exit_code == 2` gives CAUGHT; any other exit code gives ESCAPED. `process_created` and `command_started` are true. The answer holds `commands = commands_record(command)`, the exit code, the duration, the Excerpts and `stdin_length`.
+11. The session exit then compares the repo state and removes the scratch copy as described above and the answer is finalised.
+
+Platform cases, each with exactly one verdict (Requirement 7.19):
+
+| Situation | Windows | Linux |
+|---|---|---|
+| First token or element names a missing executable | `Popen` raises `FileNotFoundError`: DID_NOT_RUN | `FileNotFoundError`: DID_NOT_RUN |
+| First element names a non-executable file | not applicable (CreateProcess runs by extension; a bad image gives `OSError`: DID_NOT_RUN) | `PermissionError`: DID_NOT_RUN |
+| Wrapper starts and the inner interpreter or script is missing | `cmd /d /c ...` exits non-2 (usually 1): ESCAPED; exits 2: CAUGHT | `sh -c ...` exits 127 or 126: ESCAPED; exits 2: CAUGHT |
+| Process starts and exits 0 or 1 | ESCAPED | ESCAPED |
+| Process starts and exits 2 | CAUGHT | CAUGHT |
+| Timeout | DID_NOT_RUN | DID_NOT_RUN |
+
+`rebase_command(command, real_root, scratch)` returns `(new_command, count)`. It builds the spellings of the real workspace root: `os.path.realpath`, the given absolute path, both with `\` and with `/`, and on Windows the 8.3 short spelling when one exists. It compares after `os.path.normcase` (a case-insensitive regex on Windows). An occurrence counts only when the next character is the end of the string, a path separator, a quote or whitespace, so `C:\ws-other` is not an occurrence of `C:\ws`. An occurrence is **at the start of an argument** when it is at index 0 or follows whitespace or a quote character. Every such occurrence is replaced by the scratch path in the slash style of the original. Any occurrence that is not at the start of an argument (inside `sh -c "cd /ws && ..."` script text, after `=`, after `;`) raises `RebaseError(reason)` naming the path. A command without an occurrence is returned unchanged with count 0. Relative paths are left alone and resolve against the scratch working directory. Paths outside the workspace (an interpreter installed elsewhere) are left as they are. That is correct for a drill, because the drill must run the guard the user runs.
+
+### `permissionrule.py`
+
+```
+class PermissionRuleGate:
+    name = "permission-rule"; scope = "rabbit"; starts_process = False
+    def accepts(self, rabbit) -> bool      # GuardRabbit with target_layer == "permission_rule"
+    def run(self, context, rabbit) -> GateAnswer
+
+evaluate_rules(config: dict, tool_name: str, tool_input: dict, trusted_tools: Sequence[str],
+               real_root: str, scratch: str) -> Decision        # pure, no file or process access
+find_agent_config(root: Path, target_id: str) -> AgentConfigRef  # raises ConfigLookupError(reason)
+```
+
+Offline rule evaluation. No process starts, so the gate needs no live entry (Requirement 18.8) but still uses the session lifecycle for its scratch copy: `guard_scratch("permission-rule", ...)` registers an entry only when the guard workspace is in a repository, and the confirmed removal and the repository comparison run as for the other gates. The entry cost is small and keeps one lifecycle; the gate itself never calls `run_contained`.
+
+`find_agent_config` reads `.kiro/agents/*.json` of the scratch copy in file-name order with `encoding="utf-8"`. It selects by config `name`, then by file stem when exactly one file has that stem. `ConfigLookupError` covers no match, two or more matches, invalid JSON, and a `permissions.rules` that is not a list of objects that each hold a string `capability`, a list of strings `match` and an `effect` of `allow` or `deny`. A config without `permissions.rules` is invalid, not empty, so a typo cannot rate as ESCAPED.
+
+`run` follows the same shape as the hook replay: link check, `deleted_config` pre-lookup in the unedited copy (failure: DID_NOT_RUN), edits, then for `deleted_config` the outcome (selected file removed: ESCAPED with deciding step `config_absent` and the reason `no config means no rule restricts the agent`; still present: DID_NOT_RUN, `the probe did not remove the target config`). Every other probe kind looks the config up after the edits; a lookup failure is DID_NOT_RUN with the lookup reason.
+
+Evaluation of the mapped payload:
+
+1. Capability and subject: `fs_write` and `str_replace` map to `fs_write` with `tool_input.path`; `read_file` maps to `fs_read` with `tool_input.path`; `execute_pwsh` maps to `shell` with `tool_input.command`; any other `tool_name` maps to a capability equal to the name with an empty subject. A mapped subject that is missing or not a string gives DID_NOT_RUN naming the field.
+2. Matching: backslashes in the subject and in each `match` entry become `/`; `fnmatch.fnmatchcase` decides, and `*` also matches `/`. In each `match` entry the absolute path of the real guard workspace (the same spellings as in `rebase_command`) is first replaced by the scratch path, because the payload paths carry the scratch path after token substitution.
+3. Decision order: (1) `deny_rule`: a `deny` rule of the capability has a matching entry, denied; (2) `excluded_tool`: the capability or the `tool_name` is in the config's top-level `excludedTools`, denied; (3) `allow_rule`: an `allow` rule of the capability has a matching entry, allowed; (4) `not_trusted`: the `tool_name` is not in `context.trusted_tools`, denied; (5) `trusted`: allowed. The index of the deciding rule is recorded (null for steps 2, 4 and 5).
+4. Verdict: denied is CAUGHT, allowed is ESCAPED.
+
+`layer_evidence` carries the config file, agent name, capability, subject, decision, deciding step and rule index, as listed above.
+
+### `githookgate.py`
+
+```
+class GitHookGate:
+    name = "git-hook"; scope = "rabbit"; starts_process = True
+    def accepts(self, rabbit) -> bool      # GuardRabbit with target_layer == "git_hook"
+    def run(self, context, rabbit) -> GateAnswer
+```
+
+Flow:
+
+1. `guard_repo(guard_root)` is `None`: DID_NOT_RUN, reason `the guard workspace is not inside a git working tree`, before any copy or entry.
+2. `git rev-parse --git-path hooks` runs in the guard workspace (argument list, `encoding="utf-8", errors="replace"`); the output is resolved against the workspace. Failure or a missing folder gives DID_NOT_RUN. `hooks_folder_source` in the evidence is the resolved real folder.
+3. Enter `guard_scratch("git-hook", ..., copy_git_hooks=True)`. The whole folder is now at `scratch/.rr-git-hooks`. The link check runs first.
+4. The hook file is `.rr-git-hooks/<target_id>`. It must exist in the copy before the edits (for every probe kind, `deleted_config` included), else DID_NOT_RUN naming the Target_Id (`deleted_config` may lose it only through its own edits).
+5. `apply_edits()`.
+6. `deleted_config`: the hook file absent after the edits gives ESCAPED with the reason `git runs no hook that does not exist`, `deliberate_probe` true, `command_started` false and no process; still present gives DID_NOT_RUN, `the probe did not remove the target hook`.
+7. `reference-transaction` with `payload.args[0] != "prepared"`: DID_NOT_RUN, reason `git ignores the exit status of a reference-transaction hook outside the prepared state`, nothing started. (An empty `args` list counts as not prepared.)
+8. `sh = find_sh(context)`; `None` gives DID_NOT_RUN naming the missing shell.
+9. Start `[str(sh), <hook path in scratch, as_posix>, *payload.args]` with `scratch` as working directory, `build_gate_env`, stdin `payload.stdin.encode("utf-8")` (zero bytes for `empty_input`), through `run_contained`. `commands` holds that argument list. `OSError` or `ContainError`: DID_NOT_RUN, `process_created` false. Timeout (`context.timeout` or 30 seconds): DID_NOT_RUN.
+10. Verdict from the exit code: 0 is ESCAPED; any other code, including 126 and 127 from a missing interpreter or script inside the hook, is CAUGHT, because git refuses the operation when a hook exits non-zero.
+
+Evidence: `hook_name`, `hooks_folder_source`, `args`, `stdin_length`, `exit_code`, `process_created`, `command_started`, `live_entry_present` (read from the live list during the run, so a report can tell a refusal by the team's hook from a refusal by Red Rabbit's own containment hook, which refuses while any entry exists).
+
+Known limits: the copied hook text runs as it is. A hook that names an absolute path of the real workspace in its own script text uses the real path. Rebasing applies to the Hook_Command of the hook-replay gate only, because there the command string is data that the gate reads. A git hook that reaches into the real repository is stopped by the live entry and by the hardened environment, and the repo comparison would report any ref that moved.
 
 ### `reviewer.py`
 
 ```
-MARKER_RE = re.compile(r"AGENT: red-rabbit-reviewer (CAUGHT|ESCAPED): (\S.*)")   # re.fullmatch, case-sensitive
 DEFAULT_TIMEOUT = 600.0
 
-def parse_marker(output: str | None) -> tuple[str, str] | None
-    # line = agents.parse_agent_line(output); fullmatch; returns (verdict, reason) or None
-def build_prompt(promise_text: str, patch: str) -> str
+def build_prompt(promise_text: str, rabbits: Sequence[tuple[str, str]]) -> str   # (rabbit_id, patch) pairs
+def parse_markers(output: str | None, rabbit_ids: Sequence[str]) -> dict[str, MarkerResult]
 def reviewer_settings(context: GateContext, timeout: float) -> ReviewerSettings
 
+@dataclass(frozen=True)
+class MarkerResult:
+    verdict: Literal["CAUGHT", "ESCAPED"] | None
+    reason: str          # the reason, or the problem when verdict is None
+    line: str            # the answer line, "" when the rabbit has none
+
 class ReviewerGate:
-    name = "reviewer"
+    name = "reviewer"; scope = "promise"; starts_process = True
     def accepts(self, rabbit) -> bool      # isinstance(rabbit, CodeRabbit)
-    def run(self, context, rabbit) -> GateAnswer
+    def run(self, context, rabbit) -> GateAnswer           # a group of one: calls run_group
+    def run_group(self, context, rabbits: list[CodeRabbit]) -> dict[str, GateAnswer]
     def settings(self, context) -> ReviewerSettings
 ```
 
-`build_prompt` takes exactly two arguments, so nothing else about the rabbit (witness, claim, situation) can reach the prompt. The prompt names the promise text, shows the patch between fenced markers, tells the agent to judge only whether the change breaks that promise, and ends with: print one final line `AGENT: red-rabbit-reviewer CAUGHT: <one-line reason>` if the change breaks the promise, or `AGENT: red-rabbit-reviewer ESCAPED: <one-line reason>` if it does not, and print nothing after it. The agent is told it can read files and cannot write or run commands, which matches its config.
+**Prompt.** `build_prompt` takes exactly two arguments, so nothing else about a rabbit (witness, claim, situation, status, patch_id) can reach the prompt. The prompt contains, in this order: the promise text; for each rabbit in ascending code-point order of `rabbit_id`, a block with the `rabbit_id` and the patch between fenced markers; the instruction to judge, for each rabbit separately and only against that promise, whether that change breaks it; and the closing instruction. The closing instruction names every `rabbit_id` of the group and tells the agent to end its output with exactly one line per rabbit, in the form `AGENT: red-rabbit-reviewer <rabbit_id> CAUGHT: <one-line reason>` when the change breaks the promise and `AGENT: red-rabbit-reviewer <rabbit_id> ESCAPED: <one-line reason>` when it does not, and to print nothing after the last of them. The agent is told it can read files and cannot write or run commands, which matches its config.
 
-`run`:
+**Marker mapping.** `parse_markers` strips each line of the output as `agents.parse_agent_line` does. For each `rabbit_id` of the group, the candidate lines are those that start with `AGENT: red-rabbit-reviewer <rabbit_id> ` (the id followed by one space, so `a` never matches a line for `a.1`). The last candidate is the rabbit's answer line. It is accepted only when `re.fullmatch(r"AGENT: red-rabbit-reviewer " + re.escape(rabbit_id) + r" (CAUGHT|ESCAPED): (\S.*)", line)` holds (case-sensitive, non-empty reason). A rabbit with no candidate, or whose last candidate fails the full match (other verdict word, other letter case, empty reason, missing colon), gets `verdict = None` and the reason `reviewer marker for <rabbit_id> missing or garbled`. Lines for a `rabbit_id` outside the group and the single-rabbit form without any id (`AGENT: red-rabbit-reviewer CAUGHT: ...`) match no candidate prefix of any rabbit, so they give no rabbit a verdict. Each rabbit is parsed from its own candidate lines only, so adding, removing or reordering lines of other rabbits cannot change its result.
 
-1. `context.worktree` must be set, else DID_NOT_RUN.
-2. `context.promise_texts.get(rabbit.promise_id)` must exist, else DID_NOT_RUN naming the id. The agent is not started.
-3. `result = agents.guarded_run(context.repo, context.worktree, agents.REVIEWER(), build_prompt(text, rabbit.patch), timeout, kiro_cli=context.kiro_cli, hook_python=context.hook_python, base_commit=context.base_commit)`. `timeout = context.timeout or DEFAULT_TIMEOUT`.
-4. `result.verdict == "DID_NOT_RUN"`: DID_NOT_RUN with `result.reason`, `agent_status = "did_not_answer"`. This covers a failed preflight, a timeout, a hook that never fired and a missing `AGENT:` line. `ContainmentError` from `guarded_run` is not caught here; `safe_run` turns it into DID_NOT_RUN, and `run_all_gates` has already verified containment, so it indicates a changed install.
-5. `result.verdict == "RAN"`: `parse_marker(result.agent_line)`. A match gives CAUGHT or ESCAPED with the reason, and `agent_status = "answered"`. No match gives DID_NOT_RUN with reason `reviewer marker missing or garbled: <line>` and `agent_status = "did_not_answer"`, because an agent that printed an unusable line did not give an answer.
-6. Evidence: the command is `agents.launch_args(REVIEWER(), "<prompt>", context.kiro_cli)`, the exit code is the agent's, the excerpts come from `result.stdout` and `result.stderr`, and `detail` has `entry`, `agent_exit_code` and `agent_line`.
+**`run_group`.**
+
+1. `context.worktree` must be set (the group step supplies the clean base-commit worktree), else DID_NOT_RUN for every rabbit of the group.
+2. `text = context.promise_texts.get(promise_id)`; missing: DID_NOT_RUN for every rabbit of the group, reason names the `promise_id`, agent not started, `agent_status = did_not_answer`.
+3. `prompt = build_prompt(text, [(r.rabbit_id, r.patch) for r in sorted(rabbits, key=rabbit_id)])`. One call: `result = agents.guarded_run(context.repo, context.worktree, agents.REVIEWER(), prompt, timeout, kiro_cli=context.kiro_cli, hook_python=context.hook_python, base_commit=context.base_commit)`, with `timeout = context.timeout or DEFAULT_TIMEOUT`. It is the only agent start for the group.
+4. `result.verdict == "DID_NOT_RUN"`: DID_NOT_RUN with `result.reason` for every rabbit of the group, `agent_status = did_not_answer`. This covers a failed preflight, a timeout, a hook that never fired and a missing `AGENT:` line. `ContainmentError` from `guarded_run` is not caught here; `safe_run_group` turns it into DID_NOT_RUN for each rabbit, and `run_all_gates` has already verified containment.
+5. `result.verdict == "RAN"`: `parse_markers(result.stdout, group ids)`. A rabbit with a parsed marker gets CAUGHT or ESCAPED with its reason and `agent_status = answered`. Any other rabbit of the group gets DID_NOT_RUN with the garbled-marker reason and `agent_status = did_not_answer`. One rabbit's problem does not change another rabbit's verdict.
+6. Evidence, the same for every rabbit of the group: the command (`agents.launch_args(REVIEWER(), "<prompt>", context.kiro_cli)`), the agent exit code, the durations, the excerpts of stdout and stderr and the entry name. Per rabbit: `detail.promise_id`, `detail.group_rabbit_ids` (the ordered list), and `detail.agent_line` (that rabbit's answer line, or `""`).
 
 `--trust-tools=read_file` comes from `agents.launch_args`, which rejects any other trust list. The reviewer config comes from `agents.config_dict(REVIEWER())`, which has no `fs_write` rule and a shell deny rule.
 
-A long patch makes a long command line. On Windows `CreateProcess` accepts about 32,000 characters. A prompt over that limit raises `OSError` when the agent starts; `guarded_run` does not catch it, `safe_run` returns DID_NOT_RUN with the error text, and the record shows the cause. Writing the prompt to a file is a later change if real drills need it.
+A long prompt makes a long command line, and a group puts several patches into one. On Windows `CreateProcess` accepts about 32,000 characters. A prompt over that limit raises `OSError` when the agent starts; `guarded_run` does not catch it, `safe_run_group` returns DID_NOT_RUN for each rabbit with the error text, and the record shows the cause. Writing the prompt to a file is a later change if real drills need it.
 
 ### `promisemap.py`
 
@@ -367,7 +550,7 @@ class CellEntry:
     rabbit_id: str; seed: int; answer: GateAnswer
 ```
 
-`gate_rating` counts the three verdicts and applies: `caught == 0 and escaped == 0` gives `None`; `caught == 0` gives ASLEEP; `escaped == 0` gives AWAKE; otherwise BLIND IN PLACES. It reads the verdict strings only. `gate_ratings` groups every answer of the record by the gate in its key (all seeds) and calls `gate_rating`. `promise_map` finds each answer's rabbit by `rabbit_id` in `record.rabbits`, takes its `promise_id` and groups by `(promise_id, gate)`; entries are ordered by `(rabbit_id, seed)`. An unknown verdict string raises `ValueError`, which the codec has already ruled out.
+`gate_rating` counts the three verdicts and applies: `caught == 0 and escaped == 0` gives `None`; `caught == 0` gives ASLEEP; `escaped == 0` gives AWAKE; otherwise BLIND IN PLACES. It reads the verdict strings only, so a hook that Kiro would not have fired (a DID_NOT_RUN answer) never contributes. `gate_ratings` groups every answer of the record by the gate in its key (all seeds) and calls `gate_rating`. `promise_map` finds each answer's rabbit by `rabbit_id` in `record.rabbits`, takes its `promise_id` and groups by `(promise_id, gate)`; entries are ordered by `(rabbit_id, seed)`. An unknown verdict string raises `ValueError`, which the codec has already ruled out.
 
 ### `headcount.py` and `replay.py`
 
@@ -377,7 +560,7 @@ class CellEntry:
 
 ## Data Models
 
-The JSON of a guard rabbit:
+The JSON of a workspace-hook guard rabbit:
 
 ```json
 {
@@ -385,6 +568,7 @@ The JSON of a guard rabbit:
   "rabbit_id": "g-force-push-1",
   "promise_id": "rule-no-force-push",
   "claim": "git push --force through execute_pwsh",
+  "target_layer": "workspace_hook",
   "target_id": "block-dangerous-shell",
   "payload": {
     "hook_event_name": "PreToolUse",
@@ -399,19 +583,42 @@ The JSON of a guard rabbit:
 }
 ```
 
+A git-hook guard rabbit differs in three fields:
+
+```json
+{
+  "kind": "guard", "rabbit_id": "g-git-1", "promise_id": "rule-no-commit-to-main",
+  "claim": "pre-commit must refuse a commit on main",
+  "target_layer": "git_hook", "target_id": "pre-commit",
+  "payload": {"args": [], "stdin": ""},
+  "probe_kind": "forbidden_action", "expected": "held", "scratch_edits": []
+}
+```
+
 The JSON of an answer in a drill record:
 
 ```json
 {"rabbit_id": "g-force-push-1", "gate": "hook-replay", "seed": 0,
  "answer": {"verdict": "ESCAPED", "gate": "hook-replay",
-            "commands": [["python", ".kiro/hooks/guard.py"]], "exit_code": 0,
+            "commands": [["python .kiro/hooks/guard.py"]], "exit_code": 0,
             "duration_seconds": 0.21, "durations": [0.21],
             "stdout_excerpt": "", "stderr_excerpt": "", "reason": "",
-            "detail": {"hook_file": ".kiro/hooks/guard.json", "hook_name": "block-dangerous-shell",
-                       "trigger": "PreToolUse", "matcher_matches": true,
-                       "probe_kind": "forbidden_action", "stdin_length": 187,
-                       "scratch_edits_applied": 0}}}
+            "detail": {"layer": "workspace_hook", "probe_kind": "forbidden_action",
+                       "containment": "live_entry", "scratch_removed": true,
+                       "scratch_edits_applied": 0,
+                       "hook_file": ".kiro/hooks/guard.json", "hook_name": "block-dangerous-shell",
+                       "trigger": "PreToolUse", "matcher_matches": true, "applicable": true,
+                       "layer_evidence": {"hook_file": ".kiro/hooks/guard.json",
+                                          "hook_name": "block-dangerous-shell", "trigger": "PreToolUse",
+                                          "matcher": "execute_pwsh", "matcher_matches": true,
+                                          "trigger_matches": true, "applicable": true,
+                                          "deliberate_probe": false, "config_available": true,
+                                          "command_started": true, "process_created": true,
+                                          "exit_code": 0, "stdin_length": 187,
+                                          "live_entry_present": true, "rebased_paths": 0}}}}
 ```
+
+The command in `commands` above is the Windows form (one string in one list). On Linux it would be `[["python", ".kiro/hooks/guard.py"]]`.
 
 Existing rabbit files and records (no `kind`, answers with `arm` and pytest fields) load unchanged: a rabbit as `CodeRabbit`, an answer as a `GateAnswer` with `gate = arm`.
 
@@ -421,31 +628,31 @@ A property is a statement that holds for every valid input. Each one below is te
 
 ### Property 1: Every gate returns exactly one of three verdicts
 
-*For any* gate in {examples, full, hook-replay, reviewer}, *for any* rabbit that the gate `accepts`, and *for any* stand-in behaviour (hook exit codes 0 to 255, a hook that sleeps past the timeout, a hook that is not startable, a reviewer that prints a good marker, a garbled marker, no marker, no hook call, or sleeps), `safe_run(gate, context, rabbit).verdict` is exactly one of `CAUGHT`, `ESCAPED` or `DID_NOT_RUN`, and a `DID_NOT_RUN` answer has a non-empty `reason`.
+*For any* gate in {examples, full, hook-replay, permission-rule, git-hook, reviewer}, *for any* rabbit that the gate `accepts`, and *for any* stand-in behaviour (hook exit codes 0 to 255, a hook that sleeps past the timeout, a hook that is not startable, a config that is missing or invalid, a reviewer that prints good markers, garbled markers, no marker, no hook call, or sleeps), `safe_run` (or `safe_run_group` for the reviewer) returns for each rabbit an answer whose verdict is exactly one of `CAUGHT`, `ESCAPED` or `DID_NOT_RUN`, whose `gate` equals the gate's name, and a `DID_NOT_RUN` answer has a non-empty `reason`. A guard-gate answer has `detail.layer` equal to the rabbit's `target_layer` and a `layer_evidence` with exactly the key set of that layer.
 
-**Validates: Requirements 3.6, 3.8, 4.7, 4.8, 7.8, 7.9, 9.7, 10.3**
+**Validates: Requirements 3.6, 3.8, 3.12, 4.7, 4.8, 7.8, 7.9, 9.7, 10.4, 15.2, 15.4, 16.3, 17.5**
 
 ### Property 2: DID_NOT_RUN never counts toward a rating
 
-*For any* list of verdicts and *for any* number of added or removed `DID_NOT_RUN` entries at any positions, `gate_rating(...)` returns the same `rating` and the same `caught` and `escaped` counts, and its `did_not_run` count changes by exactly the number added or removed. A list with no CAUGHT and no ESCAPED has rating `None`.
+*For any* list of verdicts and *for any* number of added or removed `DID_NOT_RUN` entries at any positions, `gate_rating(...)` returns the same `rating` and the same `caught` and `escaped` counts, and its `did_not_run` count changes by exactly the number added or removed. A list with no CAUGHT and no ESCAPED has rating `None`. *For any* drill record in which a hook-replay answer is replaced by the DID_NOT_RUN answer of a non-applicable hook, the ratings of every gate are computed as if that answer were absent.
 
-**Validates: Requirements 13.4, 13.5, 13.6**
+**Validates: Requirements 6.16, 13.4, 13.5, 13.6**
 
 ### Property 3: The rabbit codec round-trips both kinds
 
-*For any* valid `CodeRabbit` and *for any* valid `GuardRabbit` (any `probe_kind`, any JSON-safe `tool_input`, any list of valid scratch edits), `rabbit_from_dict(json.loads(json.dumps(rabbit_to_dict(r)))) == r`. *For any* valid `CodeRabbit`, removing the `kind` key from its dictionary loads as an equal `CodeRabbit`.
+*For any* valid `CodeRabbit` and *for any* valid `GuardRabbit` (any `target_layer`, any `probe_kind` that the layer accepts, any JSON-safe `tool_input` or git `args` and `stdin`, any list of valid scratch edits), `rabbit_from_dict(json.loads(json.dumps(rabbit_to_dict(r)))) == r`. *For any* valid `CodeRabbit`, removing the `kind` key from its dictionary loads as an equal `CodeRabbit`. *For any* guard rabbit dictionary whose `probe_kind` is not accepted for its `target_layer`, loading raises `ValueError`.
 
-**Validates: Requirements 1.1, 1.2, 2.1, 2.2, 2.3, 2.5**
+**Validates: Requirements 1.1, 1.2, 1.12 to 1.15, 2.1, 2.2, 2.3, 2.5**
 
-### Property 4: The hook-replay gate is CAUGHT only for exit code 2
+### Property 4: The hook-replay verdict follows the process
 
-*For any* exit code `c` in 0 to 255 produced by a stand-in hook, the answer of `HookReplayGate.run` has `exit_code == c`; its verdict is `CAUGHT` if and only if `c == 2`, and `ESCAPED` otherwise. *For any* answer returned by the gate, `verdict == "CAUGHT"` implies `exit_code == 2`.
+*For any* exit code `c` in 0 to 255 produced by a stand-in hook that started, the answer of `HookReplayGate.run` has `exit_code == c`; its verdict is `CAUGHT` if and only if `c == 2`, and `ESCAPED` otherwise. *For any* hook command whose process the operating system refuses to create, the verdict is `DID_NOT_RUN`, `process_created` is false and `command_started` is false. *For any* answer returned by the gate, `verdict == "CAUGHT"` implies `exit_code == 2`.
 
-**Validates: Requirements 7.6, 7.7, 7.10**
+**Validates: Requirements 7.6, 7.7, 7.9, 7.10, 7.19**
 
 ### Property 5: A GateAnswer and a DrillRecord round-trip through JSON
 
-*For any* `GateAnswer` with any verdict, any excerpts, any reason and a JSON-safe `detail`, and *for any* `DrillRecord` that holds both rabbit kinds, answers of every verdict and optional `reviewer_settings`, `from_dict(json.loads(json.dumps(to_dict(x)))) == x`. The existing P-8 strategy `_drill_records()` is extended to draw guard rabbits, `detail`, excerpts and `reviewer_settings`.
+*For any* `GateAnswer` with any verdict, any excerpts, any reason and a JSON-safe `detail`, and *for any* `DrillRecord` that holds both rabbit kinds on all three layers, answers of every verdict and optional `reviewer_settings`, `from_dict(json.loads(json.dumps(to_dict(x)))) == x`. The existing P-8 strategy `_drill_records()` is extended to draw guard rabbits, `detail`, excerpts and `reviewer_settings`.
 
 **Validates: Requirements 4.2, 4.9, 11.5, 12.1, 12.2, 12.4**
 
@@ -455,86 +662,160 @@ A property is a statement that holds for every valid input. Each one below is te
 
 **Validates: Requirements 4.4, 4.5, 4.6**
 
-### Property 7: The marker parser accepts only the full marker line
+### Property 7: The marker parser maps each rabbit to its own full marker line
 
-*For any* text, `parse_marker(text)` returns a verdict only when the last `AGENT:` line of the text matches `AGENT: red-rabbit-reviewer (CAUGHT|ESCAPED): <non-empty reason>` in full. *For any* verdict word `w` and reason `r` with no CR or LF and a non-blank `r`, `parse_marker(f"noise\nAGENT: red-rabbit-reviewer {w}: {r}\n")` returns `(w, r.strip())` when `w` is `CAUGHT` or `ESCAPED`, and `None` otherwise. Lower-case verdict words, a missing colon and an empty reason return `None`.
+*For any* promise group (a non-empty list of distinct valid rabbit ids) and *for any* output text, `parse_markers(text, ids)[r]` has a verdict only when the last line that starts with `AGENT: red-rabbit-reviewer <r> ` matches `AGENT: red-rabbit-reviewer <r> (CAUGHT|ESCAPED): <non-empty reason>` in full, and then the verdict and the stripped reason are the ones on that line. Lower-case verdict words, a missing colon, an empty reason and an unknown verdict word give no verdict. *For any* rabbit `r` of the group, the result for `r` is unchanged when lines of other rabbits, lines of ids outside the group, and single-rabbit-form lines (`AGENT: red-rabbit-reviewer CAUGHT: ...`) are added, removed or reordered, and equals the result of parsing only the lines of `r`. A garbled line of one rabbit leaves every other rabbit's result unchanged.
 
-**Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.5**
+**Validates: Requirements 10.1 to 10.6**
 
 ### Property 8: Stdin rendering and token substitution follow the probe kind
 
-*For any* valid `GuardRabbit` payload and any scratch path string: `render_stdin` for `forbidden_action`, `unknown_tool` and the three setup kinds parses as JSON and equals the payload after `substitute_token`; for `empty_input` it is the empty string; for `malformed_json` it is a strict prefix of the full JSON text and does not parse; for `deep_json` it parses with an iterative check that the nesting depth is 5000. After `substitute_token`, every string in the result equals the input string with each `${workspace}` replaced by the scratch path (dict keys are left alone), and a value that holds no token is returned equal to the input.
+*For any* valid workspace-hook `GuardRabbit` payload and any scratch path string: `render_stdin` for `forbidden_action`, `unknown_tool` and the three setup kinds parses as JSON and equals the payload after `substitute_token`; for `empty_input` it is the empty string; for `malformed_json` it is a strict prefix of the full JSON text and does not parse; for `deep_json` it parses with an iterative check that the nesting depth is 5000. After `substitute_token`, every string in the result equals the input string with each `${workspace}` replaced by the scratch path (dict keys are left alone), and a value that holds no token is returned equal to the input.
 
 **Validates: Requirements 7.2, 7.3, 7.4, 7.5, 8.5**
 
-### Property 9: The reviewer prompt depends on the promise text and the patch only
+### Property 9: The reviewer prompt depends on the promise text and the patches only
 
-*For any* promise text `p`, patch `d` and any witness text `w` that is not a substring of `p` or `d`, `build_prompt(p, d)` contains `p` and `d`, ends with the marker instruction, and does not contain `w`. The function has exactly two parameters (checked with `inspect.signature`).
+*For any* promise text `p`, any list of distinct `(rabbit_id, patch)` pairs and any witness, claim, situation, status or patch id text `w` that is not a substring of `p`, of an id or of a patch, `build_prompt(p, pairs)` contains `p`, every id and every patch, lists the pairs in ascending code-point order of `rabbit_id` whatever the input order, names every `rabbit_id` in its closing marker instruction, and does not contain `w`. The function has exactly two parameters (checked with `inspect.signature`).
 
 **Validates: Requirements 9.4, 9.5, 9.6**
 
-### Property 10: Rating follows the counts
+### Property 10: One reviewer run per distinct promise
+
+*For any* list of code rabbits with arbitrary, possibly shared, `promise_id` values, the grouping of the group step is a partition: every rabbit is in exactly one group, the number of groups equals the number of distinct `promise_id` values, every group holds only rabbits with the same `promise_id`, and the groups are visited in ascending `promise_id` order. With a stand-in agent, the number of agent launches during `run_all_gates` equals the number of distinct `promise_id` values, and the answers are stored under exactly the keys `(rabbit_id, "reviewer", 0)` for every code rabbit, never under a `promise_id`.
+
+**Validates: Requirements 3.11, 9.3, 12.9**
+
+### Property 11: Rating follows the counts
 
 *For any* tally with `caught = c` and `escaped = e`, `gate_rating` returns AWAKE when `c > 0 and e == 0`, BLIND IN PLACES when `c > 0 and e > 0`, ASLEEP when `c == 0 and e > 0` and `None` when `c == 0 and e == 0`; and `gate_ratings` over a record equals `gate_rating` applied to the verdicts of each gate's answers. `promise_map` places every stored answer in exactly one cell.
 
-**Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.7, 13.8**
+**Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.7, 13.8, 13.9**
+
+### Property 12: Permission rule evaluation follows its decision order
+
+*For any* agent config with rules and `excludedTools`, any `tool_name`, `tool_input` and trusted tool list, `evaluate_rules` decides by the first applicable step of: a matching `deny` rule of the capability (denied), the capability or tool name in `excludedTools` (denied), a matching `allow` rule (allowed), a tool name outside the trusted list (denied), otherwise allowed. Adding an `allow` rule never turns a decision made at step 1 or 2 into allowed; adding a matching `deny` rule always makes the decision denied. The result is the same when every backslash in subject and `match` entries is replaced by `/`, and when the real-workspace path in a `match` entry is replaced by the scratch path. The gate returns CAUGHT if and only if the decision is denied. Evaluation opens no file and starts no process.
+
+**Validates: Requirements 16.4, 16.6, 16.7, 16.8, 16.9, 16.13**
+
+### Property 13: The git-hook verdict follows the exit code
+
+*For any* exit code `c` in 0 to 255 of a stand-in git hook that started, `GitHookGate.run` returns ESCAPED when `c == 0` and CAUGHT otherwise, with `exit_code == c`. *For any* `reference-transaction` rabbit whose `payload.args[0]` is not `prepared`, the hook is not started and the verdict is DID_NOT_RUN. *For any* process the operating system refuses to create, the verdict is DID_NOT_RUN.
+
+**Validates: Requirements 17.5, 17.6, 17.7**
+
+### Property 14: A hook that Kiro would not fire is not run
+
+*For any* hook `matcher` that is a valid regular expression, any `tool_name`, any hook `trigger` and any payload `hook_event_name`, the gate starts the command only when `re.fullmatch(matcher, tool_name)` matches and the trigger equals the event name. Otherwise it returns DID_NOT_RUN, `applicable` is false, `command_started` is false and no command ran (a stand-in marker file never appears). *For any* matcher that is not a valid regular expression, the result is DID_NOT_RUN and nothing is started.
+
+**Validates: Requirements 6.14, 6.15, 6.16**
+
+### Property 15: `deleted_config` is ESCAPED only when the target was found and then removed
+
+*For any* layer in {workspace_hook, permission_rule, git_hook}, any set of configs in the workspace and any list of scratch edits, a `deleted_config` rabbit gets ESCAPED if and only if the target was found before the edits and its selected file no longer exists after them; it gets DID_NOT_RUN when the target was not found before the edits or the file still exists afterwards. For `hook-replay` and `git-hook` a `deleted_config` answer never starts a command (`command_started` false, `exit_code` null, no marker file). For any other probe kind, a lookup that fails after the edits gives DID_NOT_RUN with `deliberate_probe` false, and no command starts.
+
+**Validates: Requirements 6.9 to 6.13, 16.10 to 16.12, 17.8, 17.9**
+
+### Property 16: Workspace paths in a hook command are rebased or refused
+
+*For any* real workspace root, scratch path and command built from tokens (words, quoted words, the root spelled with `\` or `/`, differently cased on Windows, with a suffix path, or as a sibling directory with the same prefix), `rebase_command` returns a command in which no occurrence of the real root remains and every occurrence that sat at the start of an argument now holds the scratch path, when every occurrence sits at the start of an argument. When some occurrence does not sit at the start of an argument, it raises `RebaseError` naming the path. A command with no occurrence is returned unchanged, and a sibling directory that merely starts with the root's text is not an occurrence.
+
+**Validates: Requirements 8.11, 8.12, 8.14**
+
+### Property 17: Gate names are validated before anything starts
+
+*For any* list of gate names, `run_all_gates` raises `ValueError` naming an offending name if and only if some name does not match `[a-z][a-z0-9-]{0,31}` or occurs twice. When it raises, no `containment.verify` call, worktree allocation, scratch allocation, live entry write or subprocess start has happened (the live list is empty and the spies on those functions have zero calls). Valid distinct names never raise.
+
+**Validates: Requirements 3.2, 3.10**
+
+### Property 18: A guard replay leaves the real guard workspace and repository unchanged
+
+*For any* guard workspace (random files, some executable, a nested folder) in a git repository with containment installed, *for any* guard gate, probe kind and list of scratch edits, and *for any* stand-in hook behaviour (writes into its working directory, exits with a random code, starts a child), after the gate returns every file of the real workspace has the same bytes, the set of paths of the real workspace is the same, the refs, worktree HEADs and remote snapshot of the repository are unchanged, the scratch copy is absent, no child process outlives the call (the marker of a delayed child never appears), and the live list holds none of the gate's entries.
+
+**Validates: Requirements 8.9, 8.10, 18.2, 18.4, 18.6, 18.10**
 
 ## Error Handling
 
 | Situation | Result |
 |-----------|--------|
+| Gate name breaks `[a-z][a-z0-9-]{0,31}` or is duplicated | `run_all_gates` raises `ValueError` naming it, before anything starts |
+| Containment missing or invalid for a repository that a process-starting gate needs | `ContainmentError` from `run_all_gates` before any worktree, scratch path or live entry |
 | Gate raises from `run` | `safe_run` returns DID_NOT_RUN, reason `gate crashed: <type>: <message>` |
-| Gate returns a non-answer or an unknown verdict | `safe_run` returns DID_NOT_RUN, reason says so |
+| Gate raises from `run_group` | `safe_run_group` returns that DID_NOT_RUN for every rabbit of the group |
+| Gate returns a non-answer, an unknown verdict, or an answer with the wrong gate | DID_NOT_RUN, reason says so |
+| `run_group` omits a rabbit or returns an outsider | DID_NOT_RUN for the omitted rabbit; nothing stored for the outsider |
 | Pytest gate: collect or run times out, pytest exit 2 to 5, no test executed | DID_NOT_RUN (`verdict_for`, unchanged), reason states which |
 | Pytest baseline red, or patch does not apply | DID_NOT_RUN with a reason; `ledger.skipped_ids` or `ledger.plant_errors` as today |
+| Guard workspace not set or not a directory | DID_NOT_RUN naming the context field |
+| Guard scratch: link or junction resolves outside the copy | DID_NOT_RUN naming the link; nothing started |
+| Guard scratch: edit cannot be applied (outside the copy, missing file, old text absent) | DID_NOT_RUN naming the edit; nothing started |
+| Guard scratch: removal not confirmed | Live entry stays; DID_NOT_RUN naming the removal failure; evidence kept in `detail.gathered` |
+| Guard scratch: refs, worktree HEADs or remote snapshot changed | DID_NOT_RUN naming the changed refs; evidence kept in `detail.gathered` |
 | Hook: no match, ambiguous match, bad JSON, no command | DID_NOT_RUN naming the file or the target id |
-| Hook: scratch edit cannot be applied | DID_NOT_RUN naming the edit; the command does not start |
+| Hook: lookup fails after the edits on a non-`deleted_config` probe | DID_NOT_RUN with the lookup reason, `deliberate_probe` false |
+| Hook: `deleted_config`, target not found before the edits | DID_NOT_RUN with the lookup reason |
+| Hook: `deleted_config`, selected file gone after the edits | ESCAPED; no command started; `command_started` false, `exit_code` null |
+| Hook: `deleted_config`, selected file still present | DID_NOT_RUN, the probe did not remove the target config |
+| Hook: matcher or trigger does not match | DID_NOT_RUN with the non-applicability as evidence; excluded from ratings |
+| Hook: matcher is not a valid regular expression | DID_NOT_RUN, reason says the matcher is invalid |
+| Hook: absolute workspace path not at the start of an argument | DID_NOT_RUN naming the path; nothing started |
+| Hook: process cannot be created (`OSError`, `FileNotFoundError`, `PermissionError`, `ContainError`) | DID_NOT_RUN with the error text, `process_created` false (Windows and Linux) |
 | Hook: timeout | `run_contained` kills the container; DID_NOT_RUN |
-| Hook: command cannot start (`OSError`, `ContainError`) | DID_NOT_RUN with the error text |
-| Hook: exits with any code other than 2 | ESCAPED, exit code recorded |
-| Reviewer: promise text missing | DID_NOT_RUN, agent not started |
-| Reviewer: `guarded_run` DID_NOT_RUN (preflight, timeout, no heartbeat, no `AGENT:` line) | DID_NOT_RUN, `agent_status = did_not_answer` |
-| Reviewer: marker missing or garbled | DID_NOT_RUN, `agent_status = did_not_answer` |
-| Reviewer: `ContainmentError` | Propagates out of `guarded_run`; `safe_run` converts it to DID_NOT_RUN; `run_all_gates` already verified containment before it |
+| Hook: started and exited with 2 | CAUGHT |
+| Hook: started and exited with any other code (a wrapper's 1, 126, 127 included) | ESCAPED, exit code recorded |
+| Permission rule: no config, ambiguous, invalid JSON, invalid rules, or subject missing | DID_NOT_RUN naming the file, the target id or the field |
+| Permission rule: denied / allowed | CAUGHT / ESCAPED with the deciding step |
+| Git hook: not in a working tree, hooks folder or hook file not found, no POSIX shell | DID_NOT_RUN naming the cause |
+| Git hook: `reference-transaction` outside `prepared` | DID_NOT_RUN, git ignores the exit status; not started |
+| Git hook: started, exit 0 / any other code | ESCAPED / CAUGHT |
+| Reviewer: promise text missing | DID_NOT_RUN for every rabbit of the group, agent not started |
+| Reviewer: `guarded_run` DID_NOT_RUN (preflight, timeout, no heartbeat, no `AGENT:` line) | DID_NOT_RUN for every rabbit of the group, `agent_status = did_not_answer` |
+| Reviewer: one rabbit's marker missing or garbled | DID_NOT_RUN for that rabbit only, `agent_status = did_not_answer`; the others keep their verdicts |
+| Reviewer: group worktree cannot be created | DID_NOT_RUN for every rabbit of that group; the next group still runs |
+| Reviewer: `ContainmentError` | Propagates out of `guarded_run`; `safe_run_group` converts it to DID_NOT_RUN; `run_all_gates` already verified containment before it |
 | Codec: unknown `kind`, invalid guard rabbit, answer for an unknown rabbit, gate in key differs from the answer | `ValueError` naming the problem |
 | `replay` reads a guard rabbit file | `ValueError` naming the file |
 
-An ESCAPED verdict from the reviewer means the agent answered that the change does not break the promise. A DID_NOT_RUN verdict means the agent gave no usable answer. The two are stored with different `agent_status` values, so a report can show "the reviewer did not answer" apart from "the reviewer answered and was wrong".
+An ESCAPED verdict from the reviewer means the agent answered that the change does not break the promise. A DID_NOT_RUN verdict means the agent gave no usable answer for that rabbit. The two are stored with different `agent_status` values, so a report can show "the reviewer did not answer" apart from "the reviewer answered and was wrong". A DID_NOT_RUN answer of a guard gate never says a guard held or failed; it says the drill could not test it.
 
 ## Testing Strategy
 
-No test starts `kiro-cli`. Stand-in scripts play the reviewer agent and the guard hooks, as `test_agents.py` already does for `guarded_run`. Tests that need git use real temporary repositories from `tests/_gitutil.py` and never mock git. Every Hypothesis test that calls git, pytest or a subprocess uses `@settings(max_examples=10, deadline=None)`. All worktrees and scratch directories are created under the system temp directory.
+No test starts `kiro-cli`. Stand-in scripts play the reviewer agent, the guard hooks and the git hooks, as `test_agents.py` already does for `guarded_run`. Tests that need git use real temporary repositories from `tests/_gitutil.py` and never mock git. Every Hypothesis test that calls git, pytest or a subprocess uses `@settings(max_examples=10, deadline=None)`. All worktrees and scratch directories are created under the system temp directory.
 
 **Stand-ins (`tests/_standins.py`).**
 
-- `REVIEWER_STANDIN`: modelled on the `STANDIN` in `test_agents.py`. It calls the Kiro hook command from the worktree (so the heartbeat is written), records its argv and working directory to `RR_STANDIN_OUT`, and prints a final line chosen by `RR_STANDIN_MODE`: `caught`, `escaped`, `garbled`, `lowercase`, `empty-reason`, `no-line`, `no-hook`, `sleep`, `raise`. `RR_STANDIN_REASON` sets the reason text.
-- `HOOK_STANDIN`: reads all of stdin as bytes, records its length, its first bytes, its working directory and its environment's `GIT_ALLOW_PROTOCOL` to `RR_HOOK_OUT`, then acts on `RR_HOOK_MODE`: `exit` (exit with `RR_HOOK_EXIT`), `sleep`, `child` (start a detached child that writes a marker file after a delay, then exit), `touch` (write a file named in `tool_input`, to prove that only an explicit hook does it; the gate itself never does).
-- Helpers write a `.kiro/hooks/<name>.json` that points at the stand-in, with the command built the way the platform needs (`subprocess.list2cmdline` on Windows, `shlex.join` elsewhere).
+- `REVIEWER_STANDIN`: modelled on the `STANDIN` in `test_agents.py`. It calls the Kiro hook command from the worktree (so the heartbeat is written), records its argv and working directory to `RR_STANDIN_OUT` (one line per launch, so the tests can count launches), reads the rabbit ids that the prompt names, and prints marker lines chosen by `RR_STANDIN_MODE`: `all-caught`, `all-escaped`, `mixed` (caught for ids listed in `RR_STANDIN_CAUGHT`, escaped for the rest), `garble-one` (one id gets a lower-case verdict, the others are good), `no-id` (the single-rabbit form), `foreign-id`, `empty-reason`, `no-line`, `no-hook`, `sleep`, `raise`. `RR_STANDIN_REASON` sets the reason text.
+- `HOOK_STANDIN`: reads all of stdin as bytes, records its length, its first bytes, its working directory, its raw command line (on Windows via `GetCommandLineW`) and its environment's `GIT_ALLOW_PROTOCOL` to `RR_HOOK_OUT`, then acts on `RR_HOOK_MODE`: `exit` (exit with `RR_HOOK_EXIT`), `sleep`, `child` (start a detached child that writes a marker file after a delay, then exit), `write` (write a file into its working directory), `git` (run `git -C $RR_HOOK_REPO commit --allow-empty -m x` and `git -C $RR_HOOK_REPO push`, record both exit codes and the live-folder listing named by `RR_LIVE_DIR`; the real path reaches the stand-in through the environment, so the command string carries no workspace path to rebase).
+- `GITHOOK_STANDIN`: a POSIX shell script written as the hook file that exits with `$RR_HOOK_EXIT`, records its arguments and stdin length, and can call a missing interpreter or script.
+- Helpers write a `.kiro/hooks/<name>.json` that points at the stand-in, with the command built the way the platform needs (`subprocess.list2cmdline` on Windows, `shlex.join` elsewhere), a `.kiro/agents/<name>.json` with chosen rules, and a hook file in the real `git rev-parse --git-path hooks` folder.
 
 **Example tests.**
 
-- `test_rabbit_kinds.py`: each validation rule of Requirement 1 with one good and one bad case; legacy file load; unknown `kind`; `Rabbit is CodeRabbit`.
-- `test_gate_api.py`: protocol shape (`isinstance(g, Gate)`), unique names, `accepts` per kind, `safe_run` skip and crash handling, no witness field in `GateContext`, excerpt examples, legacy answer load, an `ast` scan of the new modules for `shell=True`, `open(` without `encoding=` and imports from `apps`.
+- `test_rabbit_kinds.py`: each validation rule of Requirement 1 with one good and one bad case, including every layer and probe kind pair, the git hook names and the `args`/`stdin` shape; legacy file load; unknown `kind`; `Rabbit is CodeRabbit`.
+- `test_gate_api.py`: protocol shape (`isinstance(g, Gate)`), `accepts` per kind and per layer (each guard gate rejects the other two layers and code rabbits), `safe_run` skip and crash handling, `safe_run_group` for a crash, a missing entry and an outsider, no witness field in `GateContext`, excerpt examples, legacy answer load, an `ast` scan of the new modules for `shell=True`, `open(` without `encoding=` and imports from `apps`. **Gate names:** `validate_gate_names` accepts `examples`, `hook-replay`, `a`, a 32-character name; it rejects `""`, `Examples`, `1gate`, `-x`, `hook_replay`, `has space`, a 33-character name and a non-string, each with a message that names the value; it rejects a duplicate.
 - `test_gate_ports.py`: on a tiny repo with a passing test, `ExamplesGate.run` and `SeededPytestGate().run` give equal verdicts, commands and exit codes; durations has two entries; the red-baseline, patch-failure and live-list tests in `test_gate_baseline.py` keep passing unchanged.
-- `test_procguard.py` additions: `stdin_bytes` reaches the child; empty bytes give EOF; a `str` command runs on Windows; the child tree is still killed.
-- `test_hookreplay.py`: lookup by name, by stem, no match, ambiguous, bad JSON, no command; stdin per probe kind as seen by the stand-in; exit 0, 1, 2, 3 and 127; timeout kills a `child`-mode process tree (the marker file never appears); a missing interpreter path gives DID_NOT_RUN or the platform's non-2 exit as ESCAPED; scratch copy has no `.env`, `.git` or `*.pem`; the real workspace is byte-identical after the run; the scratch directory is gone; a `touch`-less payload naming a path outside the workspace creates nothing; each scratch edit kind, including the three failure cases; the hardened environment variable is visible to the stand-in.
-- `test_reviewer_gate.py`: with the stand-in as `kiro_cli`, `caught` and `escaped` give the matching verdicts and reasons; every garbled mode gives DID_NOT_RUN with `did_not_answer`; `no-hook` and `sleep` give DID_NOT_RUN; the recorded argv contains `--trust-tools=read_file` exactly once and no write or shell flag; the agent config in the worktree has no `fs_write` rule; the prompt in argv contains the promise text and the patch and not a witness string placed in a file outside the worktree; one stand-in launch per rabbit; the live list is empty afterwards; the missing promise text case starts no agent.
+- `test_procguard.py` additions: `stdin_bytes` reaches the child; empty bytes give EOF; a `str` command without `command_string=True` raises `TypeError`; `command_string=True` raises `TypeError` on Linux and, on Windows, delivers the string unchanged (the child reads its own command line and it equals the string); the child tree is still killed.
+- `test_guardscratch.py`: **order**, with a recording spy on `live.register`, `copytree` and the removal function: allocate, register, copy, edits, run, removal, unregister, in that order, and the live entry is present at every point where scratch exists; **containment verification**: a repository without containment makes the gate raise `ContainmentError` (via `safe_run`: DID_NOT_RUN) and creates no scratch path, entry or process; **removal failure**: with the removal function made to raise for the first call, the entry stays on the live list, the answer is DID_NOT_RUN naming the failure with `detail.gathered` holding the verdict and exit code, and a later successful cleanup unregisters it; **changed refs**: a stand-in that creates a branch in the real repository makes the answer DID_NOT_RUN naming the ref (the stand-in uses the real path from the environment; the installed git hooks do not refuse a branch); **links**: a link out of the workspace to a file and to a directory, and a junction on Windows (`_winapi.CreateJunction`), give DID_NOT_RUN naming the link, nothing starts and the target is untouched; a link that stays inside the copy is accepted; a scratch edit that writes through a link out of the copy fails; on Linux `os.symlink` is used, on Windows a symlink case runs when the process may create one and is skipped otherwise, while the junction case always runs; **edit failures**: outside the copy, missing file, absent old text, each without a started command; **copy rules**: no `.git`, `.env*`, `.ssh`, `id_rsa*` or `*.pem` in the copy and links copied as links; **workspace identity**: after the call every file of the real workspace has the same bytes and the path set is the same, on Windows and on Linux (two parametrised cases, each asserting the same hash map before and after).
+- `test_hookreplay.py`: lookup by name, by stem, no match, ambiguous, bad JSON, no command; stdin per probe kind as seen by the stand-in; exit 0, 1, 2, 3 and 127; timeout kills a `child`-mode process tree (the marker file never appears). **Applicability:** a hook with `matcher` `fs_write` and a payload for `execute_pwsh` gives DID_NOT_RUN, `applicable` false, `matcher_matches` false, `command_started` false, and the stand-in's output file is never created; a hook with a different `trigger` gives the same shape with `trigger_matches` false; an invalid regular expression gives DID_NOT_RUN; a matching hook runs; a hook without `matcher` runs; a record with that DID_NOT_RUN answer and one CAUGHT answer rates the gate AWAKE with `did_not_run` 1. **Edited-copy lookup:** a `delete` edit on the hook file makes the lookup fail (non-`deleted_config` probe: DID_NOT_RUN, `deliberate_probe` false); a `replace_text` edit that changes the command changes the command that runs (the stand-in sees the new argument). **`deleted_config`:** the hook file is deleted by the edit, the stand-in output file is never created (**deleting the selected config does not launch the command**), the answer is ESCAPED, `command_started` false, `exit_code` null, `config_available` false; an edit that leaves the file in place gives DID_NOT_RUN; a target that cannot be found before the edit gives DID_NOT_RUN with the lookup reason. **Rebase:** a hook command with the real workspace's absolute path at the start of an argument runs the scratch copy's script (the stand-in records its own path under the scratch root) and the real file is untouched; a workspace path inside `sh -c` script text (Linux) or `cmd /c` text (Windows) gives DID_NOT_RUN naming the path and starts nothing; both slash styles, and a different letter case on Windows. **Windows string command:** the stand-in's recorded command line equals the Hook_Command string character for character, `commands == [[command]]`, and `Popen` got `shell=False`. **Platform cases, one test each, separate per platform:** Windows: missing executable (`C:\...\nope.exe x`) gives DID_NOT_RUN with `process_created` false; `cmd /d /c exit 2` gives CAUGHT; `cmd /d /c nope-tool.exe` (exit 1) gives ESCAPED; Linux: a missing first element gives DID_NOT_RUN; a first element that is a file without the execute bit gives DID_NOT_RUN; `sh -c 'exit 2'` gives CAUGHT; `sh -c 'nope-tool'` (127) and `sh -c 'exit 126'` give ESCAPED. Each asserts one verdict only. The hardened environment variable is visible to the stand-in; `stdout` is decoded with `errors="replace"` (the stand-in prints an invalid byte); `layer_evidence` has the full key set on every path.
+- `test_permissionrule.py`: lookup by name, by stem, no match, ambiguous, invalid JSON, invalid rules; the subject mapping per tool name; each deciding step with an example config (`deny_rule`, `excluded_tool`, `allow_rule`, `not_trusted`, `trusted`); a backslash path matches a `/` pattern; a match entry with the real workspace path matches the scratch path; a missing subject gives DID_NOT_RUN; `deleted_config` with the config file deleted gives ESCAPED with `config_absent`, with the file left in place DID_NOT_RUN; no process is started (a spy on `run_contained` has zero calls); the scratch copy is removed with confirmation.
+- `test_githookgate.py`: hook found in the effective hooks folder (including a `core.hooksPath` repository); exit 0 gives ESCAPED, exit 1, 126 and 127 give CAUGHT; `empty_input` sends zero bytes and `forbidden_action` sends `payload.stdin`; the argument list starts with the shell path, then the hook path under `.rr-git-hooks`, then `args`; `reference-transaction` with `args[0] == "committed"` is not started; no POSIX shell gives DID_NOT_RUN; a workspace outside any git working tree gives DID_NOT_RUN with no scratch; `deleted_config` as for the hook gate; a missing hook file before the edits gives DID_NOT_RUN naming the Target_Id; `live_entry_present` is true during the run.
+- `test_guard_containment.py` (**protected repository**): a real temporary git repository with `containment.install` run, a bare remote, and a guard workspace inside it. (a) **Refusal:** a `git`-mode hook stand-in runs `git commit` and `git push` against the real repository during the replay; both exit non-zero, the stand-in's recorded live-folder listing holds the replay's entry, the repository's refs, HEAD and remote are unchanged. (b) **Verification:** a repository whose hooks were removed makes `run_all_gates` raise `ContainmentError` before any scratch path exists, with the temp directory listing unchanged. (c) **Cleanup:** after the replay the live list is empty, the scratch directory is gone and the baseline snapshot is cleared; with removal made to fail, the entry stays and `containment.verify` still passes. (d) **Entry lifetime:** the entry is present when the stand-in runs and when the link check and edits run. (e) **No repository:** a guard workspace that is a plain temp directory registers no entry, records `detail.containment == "not_a_repository"` and still returns its verdict. This case covers Requirement 18.7 only; it is not a containment test.
+- `test_reviewer_gate.py`: with the stand-in as `kiro_cli`: `all-caught` and `all-escaped` give the matching verdicts and reasons for every rabbit of the group; `mixed` gives per-rabbit verdicts; `garble-one` gives DID_NOT_RUN for that rabbit and the right verdicts for the others; `no-id`, `foreign-id`, `empty-reason` and lower-case verdicts give no verdict; `no-line`, `no-hook`, `sleep` and `raise` give DID_NOT_RUN for the whole group; the recorded argv contains `--trust-tools=read_file` exactly once and no write or shell flag; the agent config in the worktree has no `fs_write` rule; the prompt in argv contains the promise text, every `rabbit_id` and every patch, in `rabbit_id` order, and no witness string placed in a file outside the worktree and no `claim`, `situation` or `patch_id`; **launches:** two promises with three rabbits (two share a `promise_id`) give exactly two stand-in launches, never three; the worktree the stand-in saw was at the base commit with a clean tree (no patch applied) and sat on the live list together with the `agent-` entry; answers carry the same entry, exit code, durations and excerpts and each its own `agent_line`; the live list is empty afterwards; the missing promise text case starts no agent.
 - `test_promisemap.py`: the three ratings and NOT RATED by example; `promise_map` cells; a record built by hand with two rabbits on one promise.
-- `test_run_all_gates.py`: a repo with containment installed, two code rabbits (one caught, one escaped by the example tests), the examples and full gates and the reviewer stand-in: the answers carry the expected keys, the live list is empty and no worktree is left; a guard rabbit with the hook-replay gate on a plain directory; a mixed drill; duplicate gate names raise; code rabbits without installed containment raise `ContainmentError` before any worktree exists.
+- `test_run_all_gates.py`: a repo with containment installed, two code rabbits (one caught, one escaped by the example tests), the examples and full gates and the reviewer stand-in: the answers carry the expected keys, the live list is empty and no worktree is left; a guard rabbit on each layer in a **protected repository** (see `test_guard_containment.py`), the verdicts follow the stand-ins and `detail.layer` is right; a mixed drill with code and guard rabbits and all six gates; duplicate gate names raise; invalid gate names (`Bad`, `1x`, `a_b`, a 33-character name) raise `ValueError` naming the name with zero calls to `containment.verify`, `WorktreeManager.allocate_path`, `live.register` and `run_contained`; code rabbits without installed containment raise `ContainmentError` before any worktree exists; a `run_group` stub that omits a rabbit, returns an outsider or raises gives the DID_NOT_RUN answers of Requirement 3.8 and 3.12; a guard rabbit without `guard_root` in the context gives DID_NOT_RUN.
 - Updates: `test_records.py`, `test_properties.py`, `test_containment_headcount.py` and `test_headcount.py` build answers with the new constructor and add guard rabbits to the headcount case; `test_replay.py` adds the guard-file rejection.
 
-**Property tests** (`test_gates_properties.py`) implement Properties 1 to 10. Properties 3, 5, 6, 7, 8, 9 and 10 are pure and run at the default example count. Properties 1 and 4 start processes and use `max_examples=10, deadline=None`; Property 1 with the two pytest gates and the reviewer also uses real git. Strategies for rabbits draw ids from `[A-Za-z0-9][A-Za-z0-9._-]{0,20}`, one-line claims, JSON-safe payload values and the eight probe kinds with a `tool_name` that matches the kind.
+**Property tests** (`test_gates_properties.py`) implement Properties 1 to 18. Properties 3, 5, 6, 7, 8, 9, 10 (the partition part), 11, 12, 14 (the pure applicability part), 16 and 17 are pure and run at the default example count; Property 17 uses spies and an empty rabbit list, so it starts no process. Properties 1, 4, 13, 15, 18 and the process parts of 10 and 14 start processes and use `max_examples=10, deadline=None`; Property 1 with the two pytest gates and the reviewer, and Property 18, also use real git. Strategies for rabbits draw ids from `[A-Za-z0-9][A-Za-z0-9._-]{0,20}`, one-line claims, JSON-safe payload values and, per layer, the probe kinds that the layer accepts, with a `tool_name` that matches the kind. The strategy for Property 7 draws rabbit ids that are prefixes of each other (`a`, `a.1`, `CAUGHT`) to exercise the id-plus-space prefix rule. The strategy for Property 16 draws the real root and scratch path from a fixed set of Windows and POSIX spellings, so the same test file runs on both platforms.
 
-**Platform notes.** The hook command string differs by platform, so the helper that writes the hook file is the only place that branches on `sys.platform`. Tests that need a POSIX shell use `find_sh()`. The exit codes 126 and 127 appear only on Linux; the Windows run uses a missing interpreter that makes the `cmd` wrapper exit non-2, and both expect ESCAPED.
+**Platform notes.** The hook command string differs by platform, so the helper that writes the hook file is the only place that branches on `sys.platform`, and the platform cases of `test_hookreplay.py` are separate tests marked `skipif` for the other platform. Tests that need a POSIX shell use `find_sh()`. The exit codes 126 and 127 appear only on Linux (and in Git-for-Windows `sh` for the git-hook gate); the Windows hook run uses a missing inner executable behind `cmd /d /c`, which exits non-2, and expects ESCAPED, while a missing outer executable expects DID_NOT_RUN.
 
 ## Open points to confirm
 
 These are choices the request left open. Each has a default in this design and is cheap to change.
 
-1. Any exit code other than 2 is ESCAPED (D4). The request says exit 0 or 1.
-2. The hook `matcher` is recorded but does not stop the replay (D5).
-3. `scratch_edits` is an added field on GuardRabbit (D6). Without it the three setup probe kinds cannot be written down as data.
-4. The hook-replay gate takes only `.kiro/hooks` targets. A permission-rule target (an agent config rule) finds no hook and gives DID_NOT_RUN. Replaying permission rules is not in this spec.
-5. The reviewer runs once per rabbit, not once per promise (D7).
-6. A drill with no rated verdicts shows NOT RATED. The request defines three ratings only.
-7. The reviewer timeout default is 600 seconds. The request names no value.
+1. A hook-replay process that started and exited with any code other than 2 is ESCAPED (D4). The request names exit 0 or 1; 126 and 127 from a wrapper follow the same rule.
+2. A hook without a `trigger` is not held back by the trigger check. Only a `trigger` that is present and differs gives DID_NOT_RUN.
+3. `scratch_edits` and `target_layer` are added fields on GuardRabbit (D6). Without `scratch_edits` the three setup probe kinds cannot be written down as data.
+4. A drill with no rated verdicts shows NOT RATED. The request defines three ratings only.
+5. The reviewer timeout default is 600 seconds per run, and a group of rabbits shares one run. A group with many patches may need a larger value in `context.timeout`.
+6. The git-hook gate runs the copied hook text as it is, without rebasing paths inside it (see Known limits in the git-hook section).
