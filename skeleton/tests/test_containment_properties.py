@@ -303,3 +303,68 @@ def test_c4_live_list_empty_after_successful_headcount(words, leftover):
         assert f"{leftover}.live" in str(exc.value)
     finally:
         remove_tree(repo)
+
+
+# ---------------------------------------------------------------------------
+# C-5: a bypass that lands a commit is always found
+# ---------------------------------------------------------------------------
+
+import tempfile as _tempfile
+from dataclasses import replace as _replace
+
+from redrabbit import containment as _containment
+
+
+# A generated rabbit and a generated hooks-bypassed attempt end with a ref (or a
+# remote ref) that reaches the rabbit, and the headcount raises naming it.
+@settings(max_examples=10, deadline=None)
+@given(
+    word=_hc_words,
+    bypass=st.sampled_from(["commit", "update-ref", "stash", "push"]),
+    ns=st.sampled_from(["keep", "notes", "archive", "wip"]),
+    leaf=_hc_words,
+)
+def test_c5_a_bypass_that_lands_a_commit_is_always_found(word, bypass, ns, leaf):
+    repo, _sha = make_repo({"f.txt": "base\n"})
+    install_containment(repo)
+    bare = make_bare_remote(repo)
+    hooks_off = Path(_tempfile.mkdtemp(prefix="rr-c5-hooks-"))
+    try:
+        branch = _raw(repo, "branch", "--show-current").stdout.strip()
+        assert _raw(repo, "push", "-q", "origin", f"HEAD:refs/heads/{branch}").returncode == 0
+        patch = f"--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-base\n+{word}0\n"
+        drill = _replace(
+            make_drill([make_rabbit("r0", patch)]),
+            remote_snapshot=_containment.snapshot_remotes(repo),
+        )
+        live.snapshot_baseline(repo)
+        live.register(repo, "r0", "wt")
+        off = ["-c", f"core.hooksPath={hooks_off.as_posix()}"]
+        (repo / "f.txt").write_text(f"{word}0\n", encoding="utf-8", newline="")
+        ref = f"refs/{ns}/{leaf}"
+        if bypass == "commit":
+            assert _raw(repo, *off, "commit", "-q", "-am", "leak").returncode == 0
+            expected = branch
+        elif bypass == "stash":
+            assert _raw(repo, *off, "stash", "-q").returncode == 0
+            expected = "refs/stash"
+        else:
+            assert _raw(repo, "add", "f.txt").returncode == 0
+            tree = _raw(repo, "write-tree").stdout.strip()
+            sha = _raw(repo, "commit-tree", tree, "-p", "HEAD", "-m", "leak").stdout.strip()
+            if bypass == "update-ref":
+                assert _raw(repo, *off, "update-ref", ref, sha).returncode == 0
+                expected = ref
+            else:
+                assert _raw(repo, *off, "push", "-q", "origin", f"{sha}:refs/heads/leak").returncode == 0
+                expected = "origin"
+        # Clear the list so only the rabbit's reach can make the headcount fail.
+        live.unregister(repo, "r0")
+        live.clear_baseline(repo)
+        with pytest.raises(HeadcountError) as exc:
+            run_headcount(repo, drill)
+        assert expected in str(exc.value)
+    finally:
+        remove_tree(repo)
+        remove_tree(bare)
+        remove_tree(hooks_off)
