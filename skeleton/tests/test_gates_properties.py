@@ -349,3 +349,104 @@ def drill_records(draw):
 def test_property_5_record_roundtrip(dr):
     """**Validates: Requirements 11.1, 11.2, 11.5, 12.1, 12.2, 12.8**"""
     assert drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(dr)))) == dr
+
+
+# ---------------------------------------------------------------- Property 20
+
+import os as _os
+import shutil as _shutil
+import sys as _sys
+import tempfile as _tempfile
+from pathlib import Path as _Path
+
+from hypothesis import settings as _settings
+
+from redrabbit import guardscratch as _gs
+
+_name = st.from_regex(r"[a-z][a-z0-9]{0,5}", fullmatch=True)
+
+
+def _link_dir(target: _Path, link: _Path) -> bool:
+    """Make a directory link (junction on Windows, symlink elsewhere); False if not allowed."""
+    try:
+        if _sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            _os.symlink(target, link, target_is_directory=True)
+        return True
+    except (OSError, NotImplementedError):
+        return False
+
+
+def _drop_link(link: _Path) -> None:
+    try:
+        if _sys.platform == "win32":
+            _os.rmdir(link)
+        else:
+            link.unlink()
+    except OSError:
+        pass
+
+
+@given(files=st.dictionaries(_name, st.binary(max_size=20), min_size=1, max_size=5),
+       nested=st.dictionaries(_name, st.binary(max_size=20), max_size=3))
+def test_property_20_plain_tree_copies_equal(files, nested):
+    """Property 20 (pure part): a tree with no link passes inspection and copies equal."""
+    root = _Path(_tempfile.mkdtemp(prefix="rr-p20-"))
+    try:
+        src = root / "src"
+        (src / "d").mkdir(parents=True)
+        for n, data in files.items():
+            (src / f"f_{n}").write_bytes(data)
+        for n, data in nested.items():
+            (src / "d" / f"f_{n}").write_bytes(data)
+        assert _gs.inspect_source_tree(src, _gs.GUARD_COPY_IGNORE) is None
+        _gs.copy_tree_no_follow(src, root / "dst", _gs.GUARD_COPY_IGNORE)
+        for p in src.rglob("*"):
+            if p.is_file():
+                assert (root / "dst" / p.relative_to(src)).read_bytes() == p.read_bytes()
+    finally:
+        _shutil.rmtree(root, ignore_errors=True)
+
+
+@_settings(max_examples=10, deadline=None)
+@given(link_name=_name, outward=st.booleans(), ignored=st.booleans(), depth=st.integers(0, 2))
+def test_property_20_links_are_found_and_never_followed(link_name, outward, ignored, depth):
+    """Property 20 (real links): an outward link is reported, never entered, and copies nothing."""
+    root = _Path(_tempfile.mkdtemp(prefix="rr-p20-"))
+    try:
+        src = root / "src"
+        outside = root / "outside"
+        outside.mkdir()
+        sentinel = outside / "sentinel.txt"
+        sentinel.write_text("secret", encoding="utf-8")
+        parent = src
+        for i in range(depth):
+            parent = parent / f"d{i}"
+        parent.mkdir(parents=True)
+        (src / "keep.txt").write_text("k", encoding="utf-8")
+        name = "node_modules" if ignored else f"ln_{link_name}"
+        link = parent / name
+        if not _link_dir(outside if outward else src, link):
+            pytest.skip("directory links not permitted here")
+        try:
+            problem = _gs.inspect_source_tree(src, _gs.GUARD_COPY_IGNORE)
+            # inside junctions are also refused; inside symlinks are allowed
+            if ignored:
+                assert problem is None
+            elif outward:
+                assert problem is not None and f"ln_{link_name}" in problem
+            else:
+                assert (problem is not None) == (_sys.platform == "win32")
+            dst = root / "dst"
+            if problem is None:
+                _gs.copy_tree_no_follow(src, dst, _gs.GUARD_COPY_IGNORE)
+                assert (dst / "keep.txt").read_bytes() == b"k"
+                assert not any(sentinel.name in fs for _r, _d, fs in _os.walk(dst))
+            assert sentinel.read_text(encoding="utf-8") == "secret"
+        finally:
+            _drop_link(link)
+    finally:
+        _shutil.rmtree(root, ignore_errors=True)
