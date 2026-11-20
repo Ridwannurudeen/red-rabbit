@@ -232,3 +232,120 @@ def test_p12_rule_evaluation_follows_decision_order(rules, excluded, tool, subj,
         sc_rules = [dict(r, match=[m.replace(_P12_REAL, _P12_SCRATCH) for m in r["match"]]) for r in rules]
         d4 = _p12_eval(sc_rules, excluded, tool, subj, trusted)
         assert (d4.decision, d4.deciding_step, d4.rule_index) == expected
+
+
+# ---------------------------------------------------------------------------
+# Property 6 and Property 5 (answer half)
+# ---------------------------------------------------------------------------
+
+from redrabbit.records import (  # noqa: E402
+    EXCERPT_LIMIT,
+    GateAnswer,
+    _answer_from_dict,
+    _answer_to_dict,
+    excerpt,
+)
+
+
+# Feature: gates, Property 6: The excerpt is bounded and keeps the tail.
+@given(st.text(max_size=5000))
+def test_property_6_excerpt_bounded_keeps_tail(text):
+    """**Validates: Requirements 4.3, 4.4**"""
+    out = excerpt(text)
+    if len(text) <= EXCERPT_LIMIT:
+        assert out == text
+    else:
+        cut = len(text) - EXCERPT_LIMIT
+        assert out == f"[... {cut} chars cut ...]\n" + text[-EXCERPT_LIMIT:]
+        assert out.endswith(text[-EXCERPT_LIMIT:])
+
+
+_cmd_lists = st.one_of(
+    st.lists(st.lists(_text, min_size=1, max_size=4), max_size=3),
+    _text.map(lambda s: [[s]]),
+)
+
+
+@st.composite
+def gate_answers(draw):
+    return GateAnswer(
+        verdict=draw(st.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN"])),
+        gate=draw(st.from_regex(r"[a-z][a-z0-9-]{0,10}", fullmatch=True)),
+        commands=draw(_cmd_lists),
+        exit_code=draw(st.one_of(st.none(), st.integers(-5, 300))),
+        duration_seconds=draw(st.floats(0, 1e6, allow_nan=False)),
+        durations=draw(st.lists(st.floats(0, 1e6, allow_nan=False), max_size=3)),
+        stdout_excerpt=draw(_text),
+        stderr_excerpt=draw(_text),
+        reason=draw(_text),
+        detail=draw(_json_obj),
+    )
+
+
+# Feature: gates, Property 5: A GateAnswer and a DrillRecord round-trip through JSON.
+@given(gate_answers())
+def test_property_5_answer_roundtrip(a):
+    """**Validates: Requirements 4.1, 4.2, 4.5, 4.6**"""
+    assert _answer_from_dict(json.loads(json.dumps(_answer_to_dict(a)))) == a
+
+
+# ---------------------------------------------------------------------------
+# Property 5 (record half)
+# ---------------------------------------------------------------------------
+
+from redrabbit.records import (  # noqa: E402
+    DrillRecord,
+    ReviewerSettings,
+    drill_record_from_dict,
+    drill_record_to_dict,
+)
+
+_hex40 = st.text(alphabet="0123456789abcdef", min_size=40, max_size=40)
+_reviewer_settings_st = st.one_of(
+    st.none(),
+    st.builds(
+        ReviewerSettings,
+        agent_name=_text,
+        agent_config=_json_obj,
+        trust_tools=st.lists(_text, max_size=2),
+        launch_args=st.lists(_text, max_size=3),
+        timeout_seconds=st.floats(0, 1e6, allow_nan=False),
+        model=st.one_of(st.none(), _text),
+    ),
+)
+
+
+@st.composite
+def drill_records(draw):
+    rabbits = draw(st.lists(st.one_of(code_rabbits, guard_rabbits()), max_size=3,
+                            unique_by=lambda r: r.rabbit_id))
+    answers = {}
+    for r in rabbits:
+        for seed in draw(st.sets(st.integers(0, 5), max_size=2)):
+            a = draw(gate_answers())
+            answers[(r.rabbit_id, a.gate, seed)] = a
+    baseline = {}
+    for key in draw(st.sets(st.tuples(st.sampled_from(["examples", "full"]),
+                                      st.integers(0, 5)), max_size=2)):
+        baseline[key] = draw(gate_answers())
+    return DrillRecord(
+        base_commit=draw(_hex40), spec_file=draw(_text), spec_hash=draw(_text),
+        rabbits=rabbits, answers=answers, baseline_answers=baseline,
+        worktree_paths=draw(st.lists(_text, max_size=2)), planted_count=len(rabbits),
+        started_at=draw(_text), ended_at=draw(_text),
+        commands=draw(st.lists(st.lists(_text, min_size=1, max_size=3), max_size=2)),
+        python_version=draw(_text), pytest_version=draw(_text),
+        hypothesis_version=draw(_text), git_version=draw(_text),
+        reviewer_answers_present=any(g == "reviewer" for (_, g, _) in answers),
+        plant_errors=draw(st.dictionaries(_text, _text, max_size=2)),
+        skipped_rabbit_ids=draw(st.lists(_text, max_size=2)),
+        remote_snapshot=draw(st.dictionaries(_text, st.dictionaries(_text, _text, max_size=2),
+                                             max_size=2)),
+        reviewer_settings=draw(_reviewer_settings_st),
+    )
+
+
+@given(drill_records())
+def test_property_5_record_roundtrip(dr):
+    """**Validates: Requirements 11.1, 11.2, 11.5, 12.1, 12.2, 12.8**"""
+    assert drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(dr)))) == dr

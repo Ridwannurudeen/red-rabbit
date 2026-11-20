@@ -187,9 +187,10 @@ _PATCH = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\
 
 def _answer(arm: str, seed: int) -> GateAnswer:
     return GateAnswer(
-        verdict=verdict_for(0, 1), commands=[], exit_code=0, seed=seed, arm=arm,  # type: ignore[arg-type]
-        duration_seconds=0.0, tests_selected=1, tests_executed=1,
-        failing_test_ids=[], warnings=[],
+        verdict=verdict_for(0, 1), gate=arm, commands=[], exit_code=0,  # type: ignore[arg-type]
+        duration_seconds=0.0,
+        detail={"seed": seed, "arm": arm, "tests_selected": 1, "tests_executed": 1,
+                "failing_test_ids": [], "warnings": []},
     )
 
 

@@ -24,6 +24,30 @@
         "chatSessionId": "sess_f0335a2e-ceb3-4aec-bdec-e8e5b416158a",
         "timestamp": 1795165533895
       }
+    ],
+    "2.1 Generalise GateAnswer and add the excerpt helper": [
+      {
+        "executionId": "32ce6348-0f09-4d90-99cb-3abadcc1b707",
+        "chatSessionId": "sess_9f4e6028-5d25-4493-bb8a-4ec22f344b8b",
+        "timestamp": 1795172086666
+      },
+      {
+        "executionId": "32ce6348-0f09-4d90-99cb-3abadcc1b707",
+        "chatSessionId": "sess_9f4e6028-5d25-4493-bb8a-4ec22f344b8b",
+        "timestamp": 1795174533843
+      }
+    ],
+    "2.2 Store answers per gate in DrillRecord and add ReviewerSettings": [
+      {
+        "executionId": "32ce6348-0f09-4d90-99cb-3abadcc1b707",
+        "chatSessionId": "sess_9f4e6028-5d25-4493-bb8a-4ec22f344b8b",
+        "timestamp": 1795174563662
+      },
+      {
+        "executionId": "32ce6348-0f09-4d90-99cb-3abadcc1b707",
+        "chatSessionId": "sess_9f4e6028-5d25-4493-bb8a-4ec22f344b8b",
+        "timestamp": 1795175153142
+      }
     ]
   }
 }

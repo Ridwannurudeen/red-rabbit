@@ -41,7 +41,7 @@ Rules for every task:
 
 ### 2. Answer and record model
 
-- [ ] 2.1 Generalise GateAnswer and add the excerpt helper
+- [x] 2.1 Generalise GateAnswer and add the excerpt helper
   - In `records.py` replace the `GateAnswer` fields as in the design: `verdict`, `gate`, `commands`, `exit_code`, `duration_seconds`, `durations`, `stdout_excerpt`, `stderr_excerpt`, `reason`, `detail`; add the read-only properties `seed`, `arm`, `tests_selected`, `tests_executed`, `failing_test_ids`, `warnings`. `commands` is a list of argument lists, except that a Windows hook command is held as the one-element list `[command]` inside `commands` (that is, `[[command]]`).
   - Add `EXCERPT_LIMIT = 2000` and `excerpt(text)` with the fixed note form `[... N chars cut ...]`.
   - Rewrite `_answer_to_dict` and `_answer_from_dict` with the new shape and the legacy path (`arm` becomes `gate`, pytest fields go to `detail`).
@@ -50,7 +50,7 @@ Rules for every task:
   - **Property 6: The excerpt is bounded and keeps the tail**, and the answer half of **Property 5: A GateAnswer and a DrillRecord round-trip through JSON** (any verdict, excerpts, reason, JSON-safe `detail`, and `commands` in both forms), in `test_gates_properties.py`.
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 7.15_
 
-- [ ] 2.2 Store answers per gate in DrillRecord and add ReviewerSettings
+- [x] 2.2 Store answers per gate in DrillRecord and add ReviewerSettings
   - Add `ReviewerSettings` and the `reviewer_settings` field (default `None`, last) to `DrillRecord`; type `rabbits` as `list[AnyRabbit]`.
   - Write answer entries as `{rabbit_id, gate, seed, answer}`; read `gate` or the legacy `arm`; raise `ValueError` for an answer whose rabbit id is not in `rabbits` and for a key gate that differs from the answer gate.
   - The reviewer answers are keyed `(rabbit_id, "reviewer", 0)`, one per code rabbit; nothing is ever keyed by a `promise_id`. Builders set `reviewer_answers_present` to `any(gate == "reviewer" ...)`; the codec does not derive it.

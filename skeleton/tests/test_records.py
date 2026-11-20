@@ -58,15 +58,19 @@ def make_rabbit(rabbit_id: str = "r1", promise_id: str = "AC-1", patch: str = DI
 def make_answer(seed: int, arm: str = "examples", verdict: str = "CAUGHT") -> GateAnswer:
     return GateAnswer(
         verdict=verdict,  # type: ignore[arg-type]
+        gate=arm,
         commands=[["python", "-m", "pytest", "--collect-only"], ["python", "-m", "pytest"]],
         exit_code=1 if verdict == "CAUGHT" else 0,
-        seed=seed,
-        arm=arm,  # type: ignore[arg-type]
         duration_seconds=1.5,
-        tests_selected=3,
-        tests_executed=3,
-        failing_test_ids=["tests/test_calc.py::test_add"] if verdict == "CAUGHT" else [],
-        warnings=[SeedWarning(test_id="tests/test_calc.py::test_x", reason="explicit seed")],
+        durations=[0.5, 1.0],
+        detail={
+            "seed": seed,
+            "arm": arm,
+            "tests_selected": 3,
+            "tests_executed": 3,
+            "failing_test_ids": ["tests/test_calc.py::test_add"] if verdict == "CAUGHT" else [],
+            "warnings": [{"test_id": "tests/test_calc.py::test_x", "reason": "explicit seed"}],
+        },
     )
 
 
@@ -166,7 +170,7 @@ def test_answers_serialised_as_list_not_dict():
     d = drill_record_to_dict(make_drill())
     assert isinstance(d["answers"], list)
     assert isinstance(d["baseline_answers"], list)
-    assert set(d["answers"][0]) == {"rabbit_id", "arm", "seed", "answer"}
+    assert set(d["answers"][0]) == {"rabbit_id", "gate", "seed", "answer"}
     json.dumps(d)  # must be JSON-serialisable without tuple keys
 
 
@@ -298,3 +302,99 @@ def test_record_without_remote_snapshot_loads_empty():
     d = drill_record_to_dict(make_drill())
     del d["remote_snapshot"]
     assert drill_record_from_dict(d).remote_snapshot == {}
+
+
+# ---------------------------------------------------------------------------
+# Task 2.2: answers per gate, reviewer settings
+# ---------------------------------------------------------------------------
+
+from redrabbit.records import GuardRabbit, ReviewerSettings  # noqa: E402
+
+
+def _guard_rabbit(rid: str = "g1") -> GuardRabbit:
+    return GuardRabbit(
+        rabbit_id=rid,
+        promise_id="AC-9",
+        claim="force push is blocked",
+        target_layer="workspace_hook",
+        target_id="guard",
+        payload={
+            "hook_event_name": "preToolUse",
+            "cwd": "/w",
+            "session_id": "s",
+            "tool_name": "execute_pwsh",
+            "tool_input": {"command": "git push --force"},
+        },
+        probe_kind="forbidden_action",
+    )
+
+
+def _reviewer_answer(rid: str) -> GateAnswer:
+    return GateAnswer(
+        verdict="CAUGHT",
+        gate="reviewer",
+        reason=f"saw {rid}",
+        detail={"promise_id": "AC-1", "retained_live_entry": {"id": "x", "path": "/p"}},
+    )
+
+
+def test_old_format_record_loads_with_arm_key_and_no_reviewer_settings():
+    d = drill_record_to_dict(make_drill())
+    del d["reviewer_settings"]
+    for entry in d["answers"]:
+        entry["arm"] = entry.pop("gate")
+    back = drill_record_from_dict(d)
+    assert back.reviewer_settings is None
+    assert set(back.answers) == {("r1", "examples", 0), ("r2", "examples", 0)}
+
+
+def test_record_with_both_kinds_and_reviewer_settings_roundtrips():
+    dr = make_drill([make_rabbit("r1"), _guard_rabbit("g1")])
+    dr.answers[("g1", "hook-replay", 0)] = GateAnswer(
+        verdict="CAUGHT", gate="hook-replay", detail={"layer": "workspace_hook"}
+    )
+    dr.answers[("r1", "reviewer", 0)] = _reviewer_answer("r1")
+    dr.reviewer_answers_present = True
+    dr.reviewer_settings = ReviewerSettings(
+        agent_name="red-rabbit-reviewer",
+        agent_config={"name": "red-rabbit-reviewer"},
+        trust_tools=["read_file"],
+        launch_args=["kiro-cli", "chat"],
+        timeout_seconds=120.0,
+        model=None,
+    )
+    d = drill_record_to_dict(dr)
+    assert all("gate" in e and "arm" not in e for e in d["answers"])
+    assert roundtrip(dr) == dr
+
+
+def test_reviewer_settings_none_roundtrips():
+    dr = make_drill()
+    assert dr.reviewer_settings is None
+    assert roundtrip(dr).reviewer_settings is None
+
+
+def test_answer_for_unknown_rabbit_id_raises():
+    d = drill_record_to_dict(make_drill())
+    d["answers"][0]["rabbit_id"] = "nope"
+    with pytest.raises(ValueError, match="nope"):
+        drill_record_from_dict(d)
+
+
+def test_answer_key_gate_differing_from_answer_gate_raises():
+    d = drill_record_to_dict(make_drill())
+    d["answers"][0]["gate"] = "full"
+    with pytest.raises(ValueError, match="gate"):
+        drill_record_from_dict(d)
+
+
+def test_rabbits_sharing_promise_id_keep_separate_reviewer_answers():
+    r1, r2 = make_rabbit("r1", "AC-1"), make_rabbit("r2", "AC-1")
+    dr = make_drill([r1, r2])
+    dr.answers[("r1", "reviewer", 0)] = _reviewer_answer("r1")
+    dr.answers[("r2", "reviewer", 0)] = _reviewer_answer("r2")
+    dr.reviewer_answers_present = True
+    back = roundtrip(dr)
+    assert back.answers[("r1", "reviewer", 0)].reason == "saw r1"
+    assert back.answers[("r2", "reviewer", 0)].reason == "saw r2"
+    assert not any(key[0] == "AC-1" for key in back.answers)

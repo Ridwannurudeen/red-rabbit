@@ -18,10 +18,12 @@ from redrabbit.parser import parse_requirements
 from redrabbit.gate import SeededPytestGate
 from redrabbit.headcount import HeadcountError, run_headcount
 from redrabbit.worktree import WorktreeManager
+from test_gates_properties import guard_rabbits
 from redrabbit.records import (
     DrillRecord,
     GateAnswer,
     Rabbit,
+    ReviewerSettings,
     SeedWarning,
     drill_record_from_dict,
     drill_record_to_dict,
@@ -59,30 +61,78 @@ _seed_warnings = st.builds(
 )
 
 _arms = st.sampled_from(["examples", "full"])
+_gate_names = st.sampled_from(["examples", "full", "reviewer", "hook-replay", "permission-rule", "git-hook"])
 _seeds = st.integers(min_value=0, max_value=2**31)
+_json_detail = st.dictionaries(
+    st.sampled_from(["layer", "reason_code", "retained_live_entry", "gathered"]),
+    st.one_of(
+        st.none(),
+        _text,
+        st.fixed_dictionaries({"id": _text, "path": _text}),
+    ),
+    max_size=3,
+)
 
-_answers = st.builds(
-    GateAnswer,
-    verdict=st.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN"]),
-    commands=st.lists(st.lists(_text, min_size=1, max_size=4), max_size=3),
-    exit_code=st.one_of(st.none(), st.integers(min_value=0, max_value=5)),
-    seed=_seeds,
-    arm=_arms,
-    duration_seconds=st.floats(min_value=0, max_value=1e6, allow_nan=False),
-    tests_selected=st.integers(min_value=0, max_value=1000),
-    tests_executed=st.integers(min_value=0, max_value=1000),
-    failing_test_ids=st.lists(_text, max_size=3),
-    warnings=st.lists(_seed_warnings, max_size=2),
+
+@st.composite
+def _answers_fn(draw, gates=_arms) -> GateAnswer:
+    arm = draw(gates)
+    if arm in ("examples", "full"):
+        detail = {
+            "seed": draw(_seeds),
+            "arm": arm,
+            "tests_selected": draw(st.integers(min_value=0, max_value=1000)),
+            "tests_executed": draw(st.integers(min_value=0, max_value=1000)),
+            "failing_test_ids": draw(st.lists(_text, max_size=3)),
+            "warnings": [
+                {"test_id": w.test_id, "reason": w.reason}
+                for w in draw(st.lists(_seed_warnings, max_size=2))
+            ],
+        }
+    else:
+        detail = draw(_json_detail)
+    return GateAnswer(
+        verdict=draw(st.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN"])),
+        gate=arm,
+        commands=draw(st.lists(st.lists(_text, min_size=1, max_size=4), max_size=3)),
+        exit_code=draw(st.one_of(st.none(), st.integers(min_value=0, max_value=5))),
+        duration_seconds=draw(st.floats(min_value=0, max_value=1e6, allow_nan=False)),
+        durations=draw(st.lists(st.floats(min_value=0, max_value=1e6, allow_nan=False), max_size=2)),
+        stdout_excerpt=draw(_text),
+        stderr_excerpt=draw(_text),
+        reason=draw(_text),
+        detail=detail,
+    )
+
+
+_answers = _answers_fn()
+_any_answers = _answers_fn(_gate_names)
+
+_reviewer_settings = st.one_of(
+    st.none(),
+    st.builds(
+        ReviewerSettings,
+        agent_name=_text,
+        agent_config=st.dictionaries(_text, _text, max_size=2),
+        trust_tools=st.lists(_text, max_size=2),
+        launch_args=st.lists(_text, max_size=3),
+        timeout_seconds=st.floats(min_value=0, max_value=1e6, allow_nan=False),
+        model=st.one_of(st.none(), _text),
+    ),
 )
 
 
 @st.composite
 def _drill_records(draw) -> DrillRecord:
-    rabbits = draw(st.lists(_rabbits, max_size=4, unique_by=lambda r: r.rabbit_id))
+    rabbits = draw(
+        st.lists(st.one_of(_rabbits, guard_rabbits()), max_size=4,
+                 unique_by=lambda r: r.rabbit_id)
+    )
     answers = {}
     for r in rabbits:
-        for arm, seed in draw(st.sets(st.tuples(_arms, _seeds), max_size=3)):
-            answers[(r.rabbit_id, arm, seed)] = draw(_answers)
+        for arm, seed in draw(st.sets(st.tuples(_gate_names, _seeds), max_size=3)):
+            a = draw(_answers_fn(st.just(arm)))
+            answers[(r.rabbit_id, arm, seed)] = a
     baseline = {
         key: draw(_answers) for key in draw(st.sets(st.tuples(_arms, _seeds), max_size=3))
     }
@@ -102,10 +152,11 @@ def _drill_records(draw) -> DrillRecord:
         pytest_version=draw(_text),
         hypothesis_version=draw(_text),
         git_version=draw(_text),
-        reviewer_answers_present=draw(st.booleans()),
+        reviewer_answers_present=any(g == "reviewer" for (_, g, _) in answers),
         plant_errors=draw(st.dictionaries(_text, _text, max_size=2)),
         skipped_rabbit_ids=draw(st.lists(_text, max_size=2)),
         remote_snapshot=draw(_remote_snapshots),
+        reviewer_settings=draw(_reviewer_settings),
     )
 
 
@@ -122,9 +173,9 @@ def test_p8_answers_keyed_by_rabbit_id(dr: DrillRecord):
     rabbit_ids = {r.rabbit_id for r in back.rabbits}
     for key in back.answers:
         assert isinstance(key, tuple) and len(key) == 3
-        rabbit_id, arm, seed = key
+        rabbit_id, gate, seed = key
         assert rabbit_id in rabbit_ids
-        assert arm in ("examples", "full")
+        assert back.answers[key].gate == gate
         assert isinstance(seed, int)
     assert back == dr
 

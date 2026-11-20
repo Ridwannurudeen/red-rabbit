@@ -35,14 +35,21 @@ class DrillLedger:
         return len(self.planted_ids)
 
 
-def _did_not_run(arm: str, seed: int) -> GateAnswer:
+def did_not_run(gate: str, reason: str, **detail) -> GateAnswer:
     return GateAnswer(
         verdict="DID_NOT_RUN",
-        commands=[],
-        exit_code=None,
+        gate=gate,
+        reason=reason or "gate gave no reason",
+        detail=dict(detail),
+    )
+
+
+def _did_not_run(arm: str, seed: int, reason: str = "baseline is red") -> GateAnswer:
+    return did_not_run(
+        arm,
+        reason,
         seed=seed,
-        arm=arm,  # type: ignore[arg-type]
-        duration_seconds=0.0,
+        arm=arm,
         tests_selected=0,
         tests_executed=0,
         failing_test_ids=[],
@@ -130,5 +137,5 @@ def run_gate_with_baseline(
         except PatchApplyError as exc:
             # The patch does not apply; nothing was planted. Record why.
             ledger.plant_errors[rabbit.rabbit_id] = str(exc)
-            results[rabbit.rabbit_id] = _did_not_run(arm, seed)
+            results[rabbit.rabbit_id] = _did_not_run(arm, seed, f"patch did not apply: {exc}")
     return results

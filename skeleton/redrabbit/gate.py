@@ -21,7 +21,7 @@ from pathlib import Path
 
 from redrabbit.gateenv import build_gate_env
 from redrabbit.procguard import run_contained
-from redrabbit.records import GateAnswer, SeedWarning
+from redrabbit.records import GateAnswer, SeedWarning, excerpt
 
 __all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
 
@@ -198,22 +198,36 @@ class SeededPytestGate:
         env["PYTHONPATH"] = os.pathsep.join(import_paths)
 
         commands: list[list[str]] = [collect_cmd]
+        durations: list[float] = []
         selected_ids: list[str] = []
         exit_code: int | None = None
         executed = 0
         failing: list[str] = []
+        run_stdout = ""
+        run_stderr = ""
+        reason = ""
         try:
+            t0 = time.perf_counter()
             collected = self._invoke(collect_cmd, worktree, env, timeout)
-            if collected is not None:
+            durations.append(time.perf_counter() - t0)
+            if collected is None:
+                reason = "collect timed out"
+            else:
                 selected_ids = [
                     line.strip()
                     for line in collected.stdout.splitlines()
                     if _NODE_ID.match(line.strip())
                 ]
                 commands.append(run_cmd)
+                t1 = time.perf_counter()
                 finished = self._invoke(run_cmd, worktree, env, timeout)
-                if finished is not None:
+                durations.append(time.perf_counter() - t1)
+                if finished is None:
+                    reason = "run timed out"
+                else:
                     exit_code = finished.returncode
+                    run_stdout = finished.stdout or ""
+                    run_stderr = finished.stderr or ""
                     executed, failing = self._read_junit(junit, selected_ids)
         finally:
             try:
@@ -223,17 +237,30 @@ class SeededPytestGate:
             shutil.rmtree(scratch, ignore_errors=True)
 
         warnings = self._scan(worktree, selected_ids)
+        verdict = verdict_for(exit_code, executed)
+        if verdict == "DID_NOT_RUN" and not reason:
+            if exit_code is not None and 2 <= exit_code <= 5:
+                reason = f"pytest exited with code {exit_code}"
+            else:
+                reason = "no tests executed"
         return GateAnswer(
-            verdict=verdict_for(exit_code, executed),  # type: ignore[arg-type]
+            verdict=verdict,  # type: ignore[arg-type]
+            gate=arm,
             commands=commands,
             exit_code=exit_code,
-            seed=seed,
-            arm=arm,  # type: ignore[arg-type]
             duration_seconds=max(time.perf_counter() - started, 1e-6),
-            tests_selected=len(selected_ids),
-            tests_executed=executed,
-            failing_test_ids=failing,
-            warnings=warnings,
+            durations=durations,
+            stdout_excerpt=excerpt(run_stdout),
+            stderr_excerpt=excerpt(run_stderr),
+            reason=reason if verdict == "DID_NOT_RUN" else "",
+            detail={
+                "seed": seed,
+                "arm": arm,
+                "tests_selected": len(selected_ids),
+                "tests_executed": executed,
+                "failing_test_ids": failing,
+                "warnings": [{"test_id": w.test_id, "reason": w.reason} for w in warnings],
+            },
         )
 
     @staticmethod

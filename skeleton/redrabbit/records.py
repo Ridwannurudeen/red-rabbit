@@ -43,18 +43,58 @@ class SeedWarning:
     reason: str
 
 
+EXCERPT_LIMIT = 2000
+
+
+def excerpt(text: str | None) -> str:
+    """Bound ``text`` to its last EXCERPT_LIMIT characters, with a fixed cut note."""
+    if text is None:
+        return ""
+    if len(text) <= EXCERPT_LIMIT:
+        return text
+    cut = len(text) - EXCERPT_LIMIT
+    return f"[... {cut} chars cut ...]\n" + text[-EXCERPT_LIMIT:]
+
+
 @dataclass
 class GateAnswer:
     verdict: Verdict
-    commands: list[list[str]]
-    exit_code: int | None
-    seed: int
-    arm: Arm
-    duration_seconds: float
-    tests_selected: int
-    tests_executed: int
-    failing_test_ids: list[str] = field(default_factory=list)
-    warnings: list[SeedWarning] = field(default_factory=list)
+    gate: str
+    commands: list[list[str]] = field(default_factory=list)
+    exit_code: int | None = None
+    duration_seconds: float = 0.0
+    durations: list[float] = field(default_factory=list)
+    stdout_excerpt: str = ""
+    stderr_excerpt: str = ""
+    reason: str = ""
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def seed(self) -> int:
+        return self.detail.get("seed", 0)
+
+    @property
+    def arm(self) -> str | None:
+        return self.detail.get("arm")
+
+    @property
+    def tests_selected(self) -> int:
+        return self.detail.get("tests_selected", 0)
+
+    @property
+    def tests_executed(self) -> int:
+        return self.detail.get("tests_executed", 0)
+
+    @property
+    def failing_test_ids(self) -> list[str]:
+        return list(self.detail.get("failing_test_ids", []))
+
+    @property
+    def warnings(self) -> list[SeedWarning]:
+        return [
+            SeedWarning(test_id=w["test_id"], reason=w["reason"])
+            for w in self.detail.get("warnings", [])
+        ]
 
 
 @dataclass
@@ -129,6 +169,16 @@ AnyRabbit = CodeRabbit | GuardRabbit
 
 
 @dataclass
+class ReviewerSettings:
+    agent_name: str
+    agent_config: dict
+    trust_tools: list[str]
+    launch_args: list[str]
+    timeout_seconds: float
+    model: str | None = None
+
+
+@dataclass
 class DrillRecord:
     base_commit: str
     spec_file: str
@@ -153,6 +203,7 @@ class DrillRecord:
     skipped_rabbit_ids: list[str] = field(default_factory=list)
     # remote name -> ref -> sha, from ``git ls-remote`` at drill start.
     remote_snapshot: dict[str, dict[str, str]] = field(default_factory=dict)
+    reviewer_settings: ReviewerSettings | None = None
 
 # ---------------------------------------------------------------------------
 # Validation helpers
@@ -380,15 +431,15 @@ def _seed_warning_from_dict(d: dict) -> SeedWarning:
 def _answer_to_dict(a: GateAnswer) -> dict:
     return {
         "verdict": a.verdict,
+        "gate": a.gate,
         "commands": [list(c) for c in a.commands],
         "exit_code": a.exit_code,
-        "seed": a.seed,
-        "arm": a.arm,
         "duration_seconds": a.duration_seconds,
-        "tests_selected": a.tests_selected,
-        "tests_executed": a.tests_executed,
-        "failing_test_ids": list(a.failing_test_ids),
-        "warnings": [_seed_warning_to_dict(w) for w in a.warnings],
+        "durations": list(a.durations),
+        "stdout_excerpt": a.stdout_excerpt,
+        "stderr_excerpt": a.stderr_excerpt,
+        "reason": a.reason,
+        "detail": a.detail,
     }
 
 
@@ -400,27 +451,85 @@ def _answer_from_dict(d: dict) -> GateAnswer:
     exit_code = _require(d, "exit_code", what)
     if exit_code is not None and (not isinstance(exit_code, int) or isinstance(exit_code, bool)):
         raise ValueError(f"{what}: key 'exit_code' must be an integer or null")
-    arm = _typed(d, "arm", what, str)
-    if arm not in ("examples", "full"):
-        raise ValueError(f"{what}: invalid arm {arm!r}")
-    warnings = _typed(d, "warnings", what, list)
-    return GateAnswer(
-        verdict=verdict,  # type: ignore[arg-type]
-        commands=_commands(d, "commands", what),
-        exit_code=exit_code,
-        seed=_typed(d, "seed", what, int),
-        arm=arm,  # type: ignore[arg-type]
-        duration_seconds=float(_typed(d, "duration_seconds", what, (int, float))),
-        tests_selected=_typed(d, "tests_selected", what, int),
-        tests_executed=_typed(d, "tests_executed", what, int),
-        failing_test_ids=_str_list(d, "failing_test_ids", what),
-        warnings=[_seed_warning_from_dict(w) for w in warnings],
-    )
+    commands = _commands(d, "commands", what)
+    duration = float(_typed(d, "duration_seconds", what, (int, float)))
+
+    if "gate" in d:
+        durations_raw = _typed(d, "durations", what, list)
+        if not all(
+            isinstance(x, (int, float)) and not isinstance(x, bool) for x in durations_raw
+        ):
+            raise ValueError(f"{what}: key 'durations' must be a list of numbers")
+        return GateAnswer(
+            verdict=verdict,  # type: ignore[arg-type]
+            gate=_typed(d, "gate", what, str),
+            commands=commands,
+            exit_code=exit_code,
+            duration_seconds=duration,
+            durations=[float(x) for x in durations_raw],
+            stdout_excerpt=_typed(d, "stdout_excerpt", what, str),
+            stderr_excerpt=_typed(d, "stderr_excerpt", what, str),
+            reason=_typed(d, "reason", what, str),
+            detail=dict(_typed(d, "detail", what, dict)),
+        )
+    if "arm" in d:
+        arm = _typed(d, "arm", what, str)
+        if arm not in ("examples", "full"):
+            raise ValueError(f"{what}: invalid arm {arm!r}")
+        warnings = _typed(d, "warnings", what, list)
+        detail = {
+            "seed": _typed(d, "seed", what, int),
+            "arm": arm,
+            "tests_selected": _typed(d, "tests_selected", what, int),
+            "tests_executed": _typed(d, "tests_executed", what, int),
+            "failing_test_ids": _str_list(d, "failing_test_ids", what),
+            "warnings": [_seed_warning_to_dict(_seed_warning_from_dict(w)) for w in warnings],
+        }
+        return GateAnswer(
+            verdict=verdict,  # type: ignore[arg-type]
+            gate=arm,
+            commands=commands,
+            exit_code=exit_code,
+            duration_seconds=duration,
+            durations=[duration] if commands else [],
+            detail=detail,
+        )
+    raise ValueError(f"{what}: missing required key 'gate' (or legacy 'arm')")
 
 
 # ---------------------------------------------------------------------------
 # DrillRecord codec
 # ---------------------------------------------------------------------------
+
+
+def _reviewer_settings_to_dict(s: ReviewerSettings | None) -> dict | None:
+    if s is None:
+        return None
+    return {
+        "agent_name": s.agent_name,
+        "agent_config": s.agent_config,
+        "trust_tools": list(s.trust_tools),
+        "launch_args": list(s.launch_args),
+        "timeout_seconds": s.timeout_seconds,
+        "model": s.model,
+    }
+
+
+def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
+    if d is None:
+        return None
+    what = "reviewer settings"
+    model = _require(d, "model", what)
+    if model is not None and not isinstance(model, str):
+        raise ValueError(f"{what}: key 'model' must be a string or null")
+    return ReviewerSettings(
+        agent_name=_typed(d, "agent_name", what, str),
+        agent_config=dict(_typed(d, "agent_config", what, dict)),
+        trust_tools=_str_list(d, "trust_tools", what),
+        launch_args=_str_list(d, "launch_args", what),
+        timeout_seconds=float(_typed(d, "timeout_seconds", what, (int, float))),
+        model=model,
+    )
 
 
 def drill_record_to_dict(dr: DrillRecord) -> dict:
@@ -430,8 +539,8 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "spec_hash": dr.spec_hash,
         "rabbits": [rabbit_to_dict(r) for r in dr.rabbits],
         "answers": [
-            {"rabbit_id": rid, "arm": arm, "seed": seed, "answer": _answer_to_dict(a)}
-            for (rid, arm, seed), a in dr.answers.items()
+            {"rabbit_id": rid, "gate": gate, "seed": seed, "answer": _answer_to_dict(a)}
+            for (rid, gate, seed), a in dr.answers.items()
         ],
         "baseline_answers": [
             {"arm": arm, "seed": seed, "answer": _answer_to_dict(a)}
@@ -450,6 +559,7 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "plant_errors": dict(dr.plant_errors),
         "skipped_rabbit_ids": list(dr.skipped_rabbit_ids),
         "remote_snapshot": {name: dict(refs) for name, refs in dr.remote_snapshot.items()},
+        "reviewer_settings": _reviewer_settings_to_dict(dr.reviewer_settings),
     }
 
 
@@ -479,14 +589,26 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
                 "ref -> sha strings"
             )
 
+    rabbit_ids = {r.rabbit_id for r in rabbits}
     answers: dict[tuple[str, str, int], GateAnswer] = {}
     for entry in _typed(d, "answers", what, list):
+        if isinstance(entry, dict) and "gate" in entry:
+            gate_key = _typed(entry, "gate", "answer entry", str)
+        else:
+            gate_key = _typed(entry, "arm", "answer entry", str)
         key = (
             _typed(entry, "rabbit_id", "answer entry", str),
-            _typed(entry, "arm", "answer entry", str),
+            gate_key,
             _typed(entry, "seed", "answer entry", int),
         )
-        answers[key] = _answer_from_dict(_require(entry, "answer", "answer entry"))
+        if key[0] not in rabbit_ids:
+            raise ValueError(f"answer entry: rabbit id {key[0]!r} is not in rabbits")
+        answer = _answer_from_dict(_require(entry, "answer", "answer entry"))
+        if answer.gate != gate_key:
+            raise ValueError(
+                f"answer entry: key gate {gate_key!r} differs from answer gate {answer.gate!r}"
+            )
+        answers[key] = answer
 
     baseline: dict[tuple[str, int], GateAnswer] = {}
     for entry in _typed(d, "baseline_answers", what, list):
@@ -516,4 +638,5 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         plant_errors=dict(plant_errors),
         skipped_rabbit_ids=_str_list(d, "skipped_rabbit_ids", what),
         remote_snapshot={name: dict(refs) for name, refs in remote_snapshot.items()},
+        reviewer_settings=_reviewer_settings_from_dict(d.get("reviewer_settings")),
     )
