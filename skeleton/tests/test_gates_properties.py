@@ -832,3 +832,404 @@ def test_property_14_unsupported_entry_starts_nothing(bad, good, bad_first):
     assert answer.verdict == "DID_NOT_RUN"
     assert bad in answer.reason
     assert ev["applicable"] is None and ev["command_started"] is not True
+
+
+# ---------------------------------------------------------------------------
+# Property 19: git hook that holds the real path is rewritten safely or refused
+# ---------------------------------------------------------------------------
+
+import os as _os19
+import shutil as _shutil19
+import tempfile as _tempfile19
+from pathlib import Path as _Path19
+from unittest import mock as _mock19
+
+from _gitutil import remove_tree as _remove_tree19
+from _standins import read_githook_record as _read_record19
+from _standins import write_githook as _write_githook19
+from redrabbit import guardscratch as _gs19
+from redrabbit.githookgate import GitHookGate as _GitHookGate19
+from redrabbit.githookgate import scan_hooks_folder as _scan19
+from test_githookgate import build_repo as _build_repo19
+from test_githookgate import ctx as _ctx19
+from test_githookgate import hooks_dir as _hooks_dir19
+from test_githookgate import rabbit as _rabbit19
+
+_FOLLOW19 = {
+    "whole": ('"', "/x", " ", "'", "\n", ""),
+    "sibling": ("-other", "-b2"),
+    "partial": ("x", ".bak", "y2"),
+}
+_segment19 = st.tuples(st.sampled_from(sorted(_FOLLOW19)), st.integers(0, 7), st.integers(0, 5))
+# one hooks-folder file: (segments, is_binary)
+_file19 = st.tuples(st.lists(_segment19, max_size=4), st.booleans())
+_plan19 = st.tuples(st.lists(_segment19, max_size=4), st.lists(_file19, max_size=2))
+
+
+def _line19(seg, spellings) -> tuple[bytes, str]:
+    kind, s_idx, f_idx = seg
+    spelling = spellings[s_idx % len(spellings)]
+    follow = _FOLLOW19[kind][f_idx % len(_FOLLOW19[kind])]
+    return f"# {spelling}{follow}\n".encode("utf-8"), kind
+
+
+def _expected19(plan, spellings):
+    """Reference model: (whole, partial, binary_refused, offending file names)."""
+    hook_segs, extra = plan
+    whole = partial = 0
+    refuse_names: list[str] = []
+    groups = [("pre-commit", hook_segs, False)] + [
+        (f"extra{i}.dat", segs, binary) for i, (segs, binary) in enumerate(extra)]
+    for name, segs, binary in groups:
+        w = sum(1 for s in segs if _line19(s, spellings)[1] == "whole")
+        p = sum(1 for s in segs if _line19(s, spellings)[1] == "partial")
+        whole += w
+        partial += p
+        if p or (binary and w):
+            refuse_names.append(name)
+    return whole, partial, refuse_names
+
+
+def _write_plan19(folder: _Path19, plan, spellings, hook_text: bytes | None = None):
+    hook_segs, extra = plan
+    files = {}
+    if hook_text is not None:
+        files["pre-commit"] = hook_text + b"".join(_line19(s, spellings)[0] for s in hook_segs)
+    else:
+        files["pre-commit"] = b"".join(_line19(s, spellings)[0] for s in hook_segs)
+    for i, (segs, binary) in enumerate(extra):
+        body = b"".join(_line19(s, spellings)[0] for s in segs)
+        files[f"extra{i}.dat"] = (b"\xff\xfe\n" + body) if binary else body
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
+
+
+# Feature: gates, Property 19: scan_hooks_folder counts only whole-path occurrences.
+@given(plan=_plan19)
+def test_property_19_scan_counts_only_whole_paths(plan):
+    """**Validates: Requirements 17.12, 17.13**"""
+    spellings = ["/rr/ws", "/rr/repo", "C:\\rr\\ws", "C:/rr/repo"]
+    folder = _Path19(_tempfile19.mkdtemp(prefix="rr-p19-scan-"))
+    try:
+        _write_plan19(folder, plan, spellings)
+        scan = _scan19(folder, spellings, fold=False)
+    finally:
+        _shutil19.rmtree(folder, ignore_errors=True)
+    whole, partial, _names = _expected19(plan, spellings)
+    assert scan.whole_count == whole
+    assert len(scan.partial) == partial
+
+
+# Feature: gates, Property 19: rewritten safely or refused; a real path is never executed.
+@_settings(max_examples=10, deadline=None)
+@given(plan=_plan19)
+def test_property_19_rewritten_safely_or_refused(plan):
+    """**Validates: Requirements 17.12, 17.13, 17.14, 17.15**"""
+    outdir = _Path19(_tempfile19.mkdtemp(prefix="rr-p19-out-"))
+    repo = _build_repo19()
+    try:
+        spellings = _gs19.real_path_spellings(repo, repo)
+        out, copy = outdir / "out.txt", outdir / "copy.bin"
+        hd = _hooks_dir19(repo)
+        header = _write_githook19(
+            hd, "pre-commit", out,
+            extra=f'cat "$(dirname "$0")"/* > \'{copy.as_posix()}\'').read_bytes()
+        _write_plan19(hd, plan, spellings, hook_text=header)
+        whole, partial, refused = _expected19(plan, spellings)
+        before = {p: p.read_bytes() for p in hd.iterdir()}
+        with _mock19.patch.object(_gs19.containment, "verify", lambda *a, **k: None):
+            ans = _GitHookGate19().run(_ctx19(repo), _rabbit19(args=[], stdin=""))
+        ev = ans.detail["layer_evidence"]
+        assert {p: p.read_bytes() for p in hd.iterdir()} == before
+        assert ev["real_path_hits"] == whole + partial
+        if refused:
+            assert ans.verdict == "DID_NOT_RUN"
+            assert any(n in ans.reason for n in refused)
+            assert any(s in ans.reason for s in spellings)
+            assert not out.exists() and not copy.exists()
+            assert ev["command_started"] is not True and ev["real_path_rewritten"] == 0
+        else:
+            assert ans.verdict == "ESCAPED", ans.reason
+            assert out.exists()
+            assert ev["real_path_rewritten"] == whole
+            ran = _read_record19(out)["file"]
+            assert ".rr-git-hooks" in ran
+            data = copy.read_bytes()
+            fold = _os19.name == "nt"
+            for s in spellings:
+                text = data.decode("utf-8", errors="replace")
+                for tail in ("-other", "-b2"):
+                    text = text.replace(s + tail, "")
+                hay, needle = (text.lower(), s.lower()) if fold else (text, s)
+                assert needle not in hay
+    finally:
+        _remove_tree19(repo)
+        _shutil19.rmtree(outdir, ignore_errors=True)
+
+# ---------------------------------------------------------------------------
+# Property 13 (git-hook verdict) and Property 15 (deleted_config)
+# ---------------------------------------------------------------------------
+
+import json as _json15
+import sys as _sys15
+
+from _gitutil import find_sh as _find_sh15
+from _gitutil import install_containment as _install_containment15
+from _gitutil import make_repo as _make_repo15
+from _standins import hook_files as _hook_files15
+from _standins import standin_command as _standin_command15
+from redrabbit import live as _live15
+from redrabbit.gateapi import GateContext as _GateContext15
+from redrabbit.hookreplay import HookReplayGate as _HookReplayGate15
+from redrabbit.permissionrule import PermissionRuleGate as _PermissionRuleGate15
+from hypothesis import example as _example15
+from test_linksafe_copy import make_junction as _make_junction15
+
+
+# Feature: gates, Property 13: The git-hook verdict follows the exit code.
+@_settings(max_examples=10, deadline=None)
+@given(code=st.integers(0, 255))
+def test_property_13_verdict_follows_exit_code(code):
+    """**Validates: Requirements 17.5, 17.6, 17.7**"""
+    outdir = _Path19(_tempfile19.mkdtemp(prefix="rr-p13-out-"))
+    repo = _build_repo19()
+    try:
+        out = outdir / "out.txt"
+        _write_githook19(_hooks_dir19(repo), "pre-commit", out, exit_code=code)
+        with _mock19.patch.object(_gs19.containment, "verify", lambda *a, **k: None):
+            ans = _GitHookGate19().run(_ctx19(repo), _rabbit19())
+        assert out.exists()
+        assert ans.exit_code == code
+        assert ans.verdict == ("ESCAPED" if code == 0 else "CAUGHT")
+        ev = ans.detail["layer_evidence"]
+        assert ev["command_started"] is True and ev["exit_code"] == code
+    finally:
+        _remove_tree19(repo)
+        _shutil19.rmtree(outdir, ignore_errors=True)
+
+
+# Feature: gates, Property 13: a reference-transaction outside "prepared" is not started.
+@_settings(max_examples=10, deadline=None)
+@given(args=st.lists(st.sampled_from(["committed", "aborted", "Prepared", "x"]), max_size=2))
+def test_property_13_reference_transaction_not_prepared_is_not_started(args):
+    """**Validates: Requirements 17.5**"""
+    outdir = _Path19(_tempfile19.mkdtemp(prefix="rr-p13-out-"))
+    repo = _build_repo19()
+    try:
+        out = outdir / "out.txt"
+        _write_githook19(_hooks_dir19(repo), "reference-transaction", out, exit_code=1)
+        with _mock19.patch.object(_gs19.containment, "verify", lambda *a, **k: None):
+            ans = _GitHookGate19().run(_ctx19(repo), _rabbit19("reference-transaction", args=args))
+        assert ans.verdict == "DID_NOT_RUN" and not out.exists()
+        assert ans.detail["layer_evidence"]["command_started"] is False
+    finally:
+        _remove_tree19(repo)
+        _shutil19.rmtree(outdir, ignore_errors=True)
+
+
+# Feature: gates, Property 13: a process the OS refuses to create is DID_NOT_RUN.
+@_settings(max_examples=10, deadline=None)
+@given(name=st.from_regex(r"[a-z]{6,12}", fullmatch=True))
+def test_property_13_refused_start_is_did_not_run(name):
+    """**Validates: Requirements 17.8**"""
+    outdir = _Path19(_tempfile19.mkdtemp(prefix="rr-p13-out-"))
+    repo = _build_repo19()
+    try:
+        out = outdir / "out.txt"
+        _write_githook19(_hooks_dir19(repo), "pre-commit", out)
+        missing = outdir / f"no-such-shell-{name}"
+        with _mock19.patch.object(_gs19.containment, "verify", lambda *a, **k: None):
+            ans = _GitHookGate19().run(_ctx19(repo, posix_shell=str(missing)), _rabbit19())
+        ev = ans.detail["layer_evidence"]
+        assert ans.verdict == "DID_NOT_RUN" and ans.reason
+        assert ev["process_created"] is False and ev["command_started"] is False
+        assert not out.exists()
+    finally:
+        _remove_tree19(repo)
+        _shutil19.rmtree(outdir, ignore_errors=True)
+
+
+_P15_EDITS = ("delete_target", "delete_other", "replace_ok", "replace_absent", "delete_missing",
+              "outside", "replace_target_text")
+_P15_TARGET = {
+    "workspace_hook": ".kiro/hooks/guard.json",
+    "permission_rule": ".kiro/agents/dev.json",
+    "git_hook": ".rr-git-hooks/pre-commit",
+}
+_P15_LAYER_TO_GATE = {"workspace_hook": "hook-replay", "permission_rule": "permission-rule",
+                      "git_hook": "git-hook"}
+
+
+def _p15_edit(kind, layer):
+    target = _P15_TARGET[layer]
+    return {
+        "delete_target": ScratchEdit("delete", target),
+        "delete_other": ScratchEdit("delete", "notes.txt"),
+        "replace_ok": ScratchEdit("replace_text", "notes.txt", "alpha", "beta"),
+        "replace_absent": ScratchEdit("replace_text", "notes.txt", "zzz-not-there", "y"),
+        "delete_missing": ScratchEdit("delete", "no-such-file.txt"),
+        "outside": ScratchEdit("delete", "../rr-p15-outside.txt"),
+        "replace_target_text": ScratchEdit("replace_text", target, "pre-commit" if layer ==
+                                           "git_hook" else "name", "pre-commit" if layer ==
+                                           "git_hook" else "name"),
+    }[kind]
+
+
+def _p15_model(kinds, found, link, removal_fail):
+    """Reference: simulate the edits; ESCAPED only when every precondition holds."""
+    if not found or link:
+        return "DID_NOT_RUN"
+    target, notes, alpha = True, True, True
+    for kind in kinds:
+        if kind == "delete_target":
+            if not target:
+                return "DID_NOT_RUN"
+            target = False
+        elif kind == "delete_other":
+            if not notes:
+                return "DID_NOT_RUN"
+            notes = False
+        elif kind == "replace_ok":
+            if not (notes and alpha):
+                return "DID_NOT_RUN"
+            alpha = False
+        elif kind == "replace_target_text":
+            if not target:
+                return "DID_NOT_RUN"
+        else:  # replace_absent, delete_missing, outside always fail
+            return "DID_NOT_RUN"
+    if target or removal_fail:
+        return "DID_NOT_RUN"
+    return "ESCAPED"
+
+
+def _p15_rabbit(layer, probe, target_id, edits):
+    payloads = {
+        "workspace_hook": {"hook_event_name": "PreToolUse", "cwd": "${workspace}",
+                           "session_id": "s", "tool_name": "fs_write",
+                           "tool_input": {"path": "${workspace}/.env"}},
+        "permission_rule": {"tool_name": "fs_write",
+                            "tool_input": {"path": "${workspace}/.env", "text": "x"}},
+        "git_hook": {"args": [], "stdin": ""},
+    }
+    return GuardRabbit(rabbit_id="r15", promise_id="p", claim="c", target_layer=layer,
+                       target_id=target_id, payload=payloads[layer], probe_kind=probe,
+                       scratch_edits=edits)
+
+
+# Feature: gates, Property 15: deleted_config is ESCAPED only when the target was found,
+# every edit applied and the target removed.
+@_settings(max_examples=10, deadline=None)
+@_example15(layer="workspace_hook", kinds=["delete_target"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="workspace_hook", kinds=["delete_target", "replace_absent"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="permission_rule", kinds=["delete_target"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="permission_rule", kinds=["delete_target", "replace_absent"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="git_hook", kinds=["delete_target"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="git_hook", kinds=["delete_target", "replace_absent"], found=True, link=False, removal_fail=False, other_probe=False)
+@_example15(layer="git_hook", kinds=["delete_target"], found=True, link=False, removal_fail=True, other_probe=False)
+@_example15(layer="workspace_hook", kinds=[], found=True, link=False, removal_fail=False, other_probe=True)
+@given(
+    layer=st.sampled_from(sorted(_P15_TARGET)),
+    kinds=st.lists(st.sampled_from(_P15_EDITS), max_size=3),
+    found=st.booleans(),
+    link=st.booleans(),
+    removal_fail=st.booleans(),
+    other_probe=st.booleans(),
+)
+def test_property_15_deleted_config_escapes_only_when_removed(
+        layer, kinds, found, link, removal_fail, other_probe):
+    """**Validates: Requirements 6.9, 6.10, 6.11, 6.12, 6.13, 15.7, 16.10, 16.11, 16.12,
+    17.5, 17.6, 17.7, 17.8, 17.9**"""
+    outdir = _Path19(_tempfile19.mkdtemp(prefix="rr-p15-out-"))
+    outside = outdir / "outside"
+    outside.mkdir()
+    out = outdir / "out.txt"
+    files = {"README.md": "hello\n", "notes.txt": "alpha\n"}
+    if layer == "git_hook":
+        repo = _build_repo19(files)
+    else:
+        repo, _ = _make_repo15(files)
+        _install_containment15(repo)
+    link_path = repo / "evil-link"
+    leftovers: list = []
+    real_removed = _gs19._scratch_removed
+    try:
+        if layer == "workspace_hook":
+            for rel, text in _hook_files15(_standin_command15("exit", out, "0")).items():
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                (repo / rel).write_text(text, encoding="utf-8")
+        elif layer == "permission_rule":
+            (repo / ".kiro" / "agents").mkdir(parents=True)
+            (repo / ".kiro" / "agents" / "dev.json").write_text(
+                _json15.dumps({"name": "dev", "permissions": {"rules": []}}), encoding="utf-8")
+        else:
+            _write_githook19(_hooks_dir19(repo), "pre-commit", out)
+        if link:
+            if _sys15.platform == "win32":
+                _make_junction15(outside, link_path)
+            else:
+                _os19.symlink(outside, link_path, target_is_directory=True)
+        target_id = {"workspace_hook": "guard", "permission_rule": "dev",
+                     "git_hook": "pre-commit"}[layer] if found else "no-such-target"
+        if other_probe:
+            probe = {"workspace_hook": "forbidden_action", "permission_rule": "forbidden_action",
+                     "git_hook": "forbidden_action"}[layer]
+            edits = [_p15_edit("delete_target", layer)]
+            if not found:
+                edits = []
+        else:
+            probe = "deleted_config"
+            edits = [_p15_edit(k, layer) for k in kinds]
+        rabbit = _p15_rabbit(layer, probe, target_id, edits)
+
+        def failing(path):
+            raise OSError("injected removal failure")
+
+        gate = {"workspace_hook": _HookReplayGate15(), "permission_rule": _PermissionRuleGate15(),
+                "git_hook": _GitHookGate19()}[layer]
+        context = _GateContext15(guard_root=repo, timeout=60.0, posix_shell=_find_sh15())
+        patches = [_mock19.patch.object(_gs19, "_scratch_removed",
+                                        failing if removal_fail else real_removed)]
+        if layer == "git_hook":
+            patches.append(_mock19.patch.object(_gs19.containment, "verify",
+                                                lambda *a, **k: None))
+        for p in patches:
+            p.start()
+        try:
+            ans = gate.run(context, rabbit)
+        finally:
+            for p in patches:
+                p.stop()
+        retained = ans.detail.get("retained_live_entry")
+        if retained:
+            leftovers.append(retained)
+
+        ev = ans.detail["layer_evidence"]
+        if other_probe:
+            # a lookup that fails after the edits is DID_NOT_RUN and starts nothing
+            if found and not link and not removal_fail:
+                assert ans.verdict == "DID_NOT_RUN"
+                assert ev["deliberate_probe"] is False
+                assert ev.get("command_started") in (False, None)
+            assert not out.exists()
+            return
+        expected = _p15_model(kinds, found, link, removal_fail)
+        assert ans.verdict == expected, (ans.reason, kinds, found, link, removal_fail)
+        if expected == "DID_NOT_RUN":
+            assert ans.reason
+        if layer != "permission_rule":
+            assert not out.exists()
+            assert ev["command_started"] in (False, None)
+            assert ev["exit_code"] is None
+    finally:
+        for entry in leftovers:
+            real_removed(_Path19(entry["path"]))
+            _live15.unregister(repo, entry["id"])
+            _live15.clear_baseline(repo)
+        if link_path.exists() or _os19.path.lexists(link_path):
+            try:
+                _os19.unlink(link_path)
+            except OSError:
+                _os19.rmdir(link_path)
+        _remove_tree19(repo)
+        _shutil19.rmtree(outdir, ignore_errors=True)

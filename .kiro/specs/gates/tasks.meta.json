@@ -156,6 +156,25 @@
         "chatSessionId": "sess_39441abb-05ec-4c8c-b79d-e6828160d802",
         "timestamp": 1795195125267
       }
+    ],
+    "9.1 Implement GitHookGate with the real-path scan": [
+      {
+        "executionId": "eefbfd10-f1fe-441f-bc1a-82d9554095b7",
+        "chatSessionId": "sess_7920ff78-eff9-4c41-a892-b1c0248510a0",
+        "timestamp": 1795195937455
+      },
+      {
+        "executionId": "eefbfd10-f1fe-441f-bc1a-82d9554095b7",
+        "chatSessionId": "sess_7920ff78-eff9-4c41-a892-b1c0248510a0",
+        "timestamp": 1795196242915
+      }
+    ],
+    "9.2 Test that a real path is never executed, on Windows and Linux, and add Property 19": [
+      {
+        "executionId": "eefbfd10-f1fe-441f-bc1a-82d9554095b7",
+        "chatSessionId": "sess_7920ff78-eff9-4c41-a892-b1c0248510a0",
+        "timestamp": 1795196243351
+      }
     ]
   }
 }

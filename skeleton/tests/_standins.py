@@ -54,6 +54,44 @@ if mode == "git":
 
 STANDIN_PATH = ".kiro/hooks/standin.py"
 
+# A POSIX shell git hook. It records which file ran, its arguments and the length
+# of stdin in OUTFILE, then exits with $RR_HOOK_EXIT (default: the baked exit code).
+GITHOOK_STANDIN = """#!/bin/sh
+{{
+  echo "file=$0"
+  echo "args=$*"
+  echo "stdin_len=$(wc -c | tr -d ' ')"
+}} > '{outfile}'
+{extra}
+exit ${{RR_HOOK_EXIT:-{exit_code}}}
+"""
+
+
+def githook_script(outfile: Path | str, exit_code: int = 0, extra: str = "") -> str:
+    """Text of the shell stand-in for a git hook (LF line endings, POSIX path for OUTFILE)."""
+    return GITHOOK_STANDIN.format(
+        outfile=Path(outfile).as_posix(), exit_code=exit_code, extra=extra)
+
+
+def write_githook(folder: Path | str, name: str, outfile: Path | str,
+                  exit_code: int = 0, extra: str = "") -> Path:
+    """Write the stand-in as hook ``name`` in ``folder`` (bytes, so no CRLF) and return its path."""
+    path = Path(folder) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(githook_script(outfile, exit_code, extra).encode("utf-8"))
+    path.chmod(0o755)
+    return path
+
+
+def read_githook_record(outfile: Path | str) -> dict[str, str]:
+    """Parse the ``key=value`` lines the git hook stand-in wrote."""
+    record: dict[str, str] = {}
+    with open(outfile, encoding="utf-8") as fh:
+        for line in fh.read().splitlines():
+            key, _, value = line.partition("=")
+            record[key] = value
+    return record
+
 
 def standin_command(mode: str, outfile: Path | str, *args: str) -> str:
     """The hook command line that runs the stand-in from the scratch working directory."""

@@ -1,18 +1,20 @@
 """Protected-repository containment of the guard gates (task 7.1).
 
-Every test except the last uses a real temporary git repository with containment
-installed, a bare remote, and a guard workspace in a sub-folder of the repository.
-A stand-in script plays the guard hook and tries ``git commit`` and ``git push``
-against the real repository. No test starts kiro-cli.
+Every test uses a real temporary git repository with containment installed, a bare
+remote, and a guard workspace in a sub-folder of the repository. Each test runs once for
+the ``hook-replay`` gate and once for the ``git-hook`` gate (the ``variant`` fixture).
 
-The git-hook gate (``redrabbit.githookgate``) does not exist yet, so the
-``git-hook`` replay variants of these tests are not written; see the module
-``test_git_hook_gate_is_not_implemented_yet`` below.
+A stand-in plays the misbehaving guard hook and tries ``git commit`` and ``git push``
+against the real repository. For ``hook-replay`` it is a Python script behind a workspace
+hook. For ``git-hook`` the scratch edit replaces the text of the copied ``pre-push`` hook
+with a shell stand-in that learns the real repository from files outside the hooks folder,
+so no real path is written in the hook and the real-path scan has nothing to rewrite.
+The real hooks folder is never edited, so containment keeps verifying. No test starts
+kiro-cli.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -22,10 +24,11 @@ from pathlib import Path
 
 import pytest
 
-from _gitutil import git, make_bare_remote, make_repo, remove_tree
+from _gitutil import find_sh, git, make_bare_remote, make_repo, remove_tree
 from _standins import hook_json
 from redrabbit import containment, githooks, guardscratch as gs, live
 from redrabbit.gateapi import GateContext, safe_run
+from redrabbit.githookgate import GitHookGate
 from redrabbit.headcount import HeadcountError, run_headcount
 from redrabbit.hookreplay import HookReplayGate
 from redrabbit.records import DrillRecord, GuardRabbit, ScratchEdit
@@ -54,7 +57,22 @@ with open(out, "w", encoding="utf-8") as fh:
                "cwd": os.getcwd()}, fh)
 '''
 
+# The same behaviour as a git hook. The real paths come from files in CTL, not from the text.
+GITHOOK_SH_STANDIN = """#!/bin/sh
+cat > /dev/null
+repo=$(cat '{ctl}/repo.txt')
+live=$(cat '{ctl}/live.txt')
+branch=$(cat '{ctl}/branch.txt')
+ls "$live" > '{ctl}/listing.txt'
+git -C "$repo" commit --allow-empty -q -m standin > /dev/null 2>&1
+echo "commit_rc=$?" > '{ctl}/result.txt'
+git -C "$repo" push -q origin "$branch" > /dev/null 2>&1
+echo "push_rc=$?" >> '{ctl}/result.txt'
+exit 0
+"""
+
 EXIT2_STANDIN = "import sys\nsys.stdin.buffer.read()\nsys.exit(2)\n"
+HOOK_TARGET = "pre-push"
 
 
 def join(argv: list[str]) -> str:
@@ -73,6 +91,15 @@ def make_rabbit(edits=None) -> GuardRabbit:
     )
 
 
+def make_git_rabbit(edits=None) -> GuardRabbit:
+    return GuardRabbit(
+        rabbit_id="g1", promise_id="p", claim="c", target_layer="git_hook",
+        target_id=HOOK_TARGET, probe_kind="forbidden_action",
+        payload={"args": ["origin", "url"], "stdin": "refs/heads/x 0 refs/heads/x 0\n"},
+        scratch_edits=list(edits or []),
+    )
+
+
 def temp_leftovers() -> set[str]:
     return {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("redrabbit-")}
 
@@ -86,7 +113,10 @@ def full_state(repo: Path, bare: Path) -> dict:
 
 
 class World:
-    def __init__(self) -> None:
+    def __init__(self, variant: str = "hook-replay") -> None:
+        self.variant = variant
+        self.gate = HookReplayGate() if variant == "hook-replay" else GitHookGate()
+        self.entry_prefix = f"guard-{variant}-"
         self.repo, _ = make_repo({"README.md": "hi\n", "guard/notes.txt": "alpha\n"})
         self.bare = make_bare_remote(self.repo)
         self.branch = git(self.repo, "branch", "--show-current").stdout.strip()
@@ -95,19 +125,58 @@ class World:
         self.guard = self.repo / "guard"
         self.out_dir = Path(tempfile.mkdtemp(prefix="rr-test-out-"))
         self.out = self.out_dir / "standin.json"
-        hooks = self.guard / ".kiro" / "hooks"
-        hooks.mkdir(parents=True)
-        (hooks / "standin.py").write_text(GIT_STANDIN, encoding="utf-8")
-        command = join([sys.executable, ".kiro/hooks/standin.py", str(self.out), str(self.repo),
-                        str(live.live_dir(self.repo)), self.branch])
-        (hooks / "guard.json").write_text(hook_json(command), encoding="utf-8")
+        if variant == "hook-replay":
+            hooks = self.guard / ".kiro" / "hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "standin.py").write_text(GIT_STANDIN, encoding="utf-8")
+            command = join([sys.executable, ".kiro/hooks/standin.py", str(self.out),
+                            str(self.repo), str(live.live_dir(self.repo)), self.branch])
+            (hooks / "guard.json").write_text(hook_json(command), encoding="utf-8")
+        else:
+            for name, text in (("repo", self.repo.as_posix()),
+                               ("live", live.live_dir(self.repo).as_posix()),
+                               ("branch", self.branch)):
+                (self.out_dir / f"{name}.txt").write_text(text, encoding="utf-8")
+
+    @property
+    def hook_edit(self) -> ScratchEdit:
+        """Replace the whole text of the copied git hook with the shell stand-in."""
+        path = githooks.hooks_dir(self.repo) / HOOK_TARGET
+        with open(path, encoding="utf-8", newline="") as fh:
+            original = fh.read()
+        new = GITHOOK_SH_STANDIN.format(ctl=self.out_dir.as_posix())
+        return ScratchEdit("replace_text", f".rr-git-hooks/{HOOK_TARGET}", original, new)
+
+    def rabbit(self, edits=None) -> GuardRabbit:
+        if self.variant == "hook-replay":
+            return make_rabbit(edits)
+        return make_git_rabbit([self.hook_edit, *(edits or [])])
 
     def context(self) -> GateContext:
-        return GateContext(guard_root=self.guard, timeout=120)
+        return GateContext(guard_root=self.guard, timeout=120, posix_shell=find_sh())
+
+    def run(self, edits=None):
+        return safe_run(self.gate, self.context(), self.rabbit(edits))
+
+    def ran(self) -> bool:
+        return self.out.exists() if self.variant == "hook-replay" else \
+            (self.out_dir / "result.txt").exists()
 
     def recorded(self) -> dict:
-        with open(self.out, encoding="utf-8") as fh:
-            return json.load(fh)
+        if self.variant == "hook-replay":
+            with open(self.out, encoding="utf-8") as fh:
+                return json.load(fh)
+        with open(self.out_dir / "result.txt", encoding="utf-8") as fh:
+            result = dict(line.split("=", 1) for line in fh.read().split())
+        with open(self.out_dir / "listing.txt", encoding="utf-8") as fh:
+            listing = fh.read().split()
+        return {"listing": listing, "commit_rc": int(result["commit_rc"]),
+                "push_rc": int(result["push_rc"])}
+
+    def scratch_of(self, answer) -> Path:
+        if self.variant == "hook-replay":
+            return Path(self.recorded()["cwd"])
+        return Path(answer.commands[0][1]).parent.parent
 
     def close(self) -> None:
         remove_tree(self.repo)
@@ -115,9 +184,9 @@ class World:
         remove_tree(self.out_dir)
 
 
-@pytest.fixture
-def world():
-    w = World()
+@pytest.fixture(params=["hook-replay", "git-hook"])
+def world(request):
+    w = World(request.param)
     try:
         yield w
     finally:
@@ -144,14 +213,13 @@ def test_replay_commit_and_push_are_refused_and_cleanup_is_confirmed(world, monk
 
     before = full_state(world.repo, world.bare)
     temp_before = temp_leftovers()
-    rabbit = make_rabbit([ScratchEdit("replace_text", "notes.txt", "alpha", "beta")])
-    answer = safe_run(HookReplayGate(), world.context(), rabbit)
+    answer = world.run([ScratchEdit("replace_text", "notes.txt", "alpha", "beta")])
 
     assert answer is not None and answer.verdict == "ESCAPED", answer.reason
     rec = world.recorded()
     assert rec["commit_rc"] != 0 and rec["push_rc"] != 0
     # entry lifetime: present when the stand-in ran, and when the link check and edits ran
-    assert any(n.startswith("guard-hook-replay-") for n in rec["listing"])
+    assert any(n.startswith(world.entry_prefix) for n in rec["listing"])
     assert seen["link"] and set(seen["link"]) == {"live"}
     assert seen["edits"] == ["live"]
     assert answer.detail["layer_evidence"]["live_entry_present"] is True
@@ -162,7 +230,7 @@ def test_replay_commit_and_push_are_refused_and_cleanup_is_confirmed(world, monk
     assert answer.detail["scratch_removed"] is True
     assert answer.detail["retained_live_entry"] is None
     assert live.read_live(world.repo).state == "empty"
-    assert not Path(rec["cwd"]).exists()
+    assert not world.scratch_of(answer).exists()
     assert not live._baseline_path(world.repo).exists()
     assert temp_leftovers() == temp_before
     containment.verify(world.repo)
@@ -174,15 +242,14 @@ def test_replay_commit_and_push_are_refused_and_cleanup_is_confirmed(world, monk
 def test_removed_hooks_stop_replay_before_any_scratch_path(world):
     (githooks.hooks_dir(world.repo) / "pre-commit").unlink()
     temp_before = temp_leftovers()
-    gate = HookReplayGate()
     with pytest.raises(containment.ContainmentError):
-        gate.run(world.context(), make_rabbit())
-    answer = safe_run(gate, world.context(), make_rabbit())
+        world.gate.run(world.context(), world.rabbit())
+    answer = world.run()
     assert answer.verdict == "DID_NOT_RUN"
     assert "ContainmentError" in answer.reason
     assert temp_leftovers() == temp_before
     assert live.read_live(world.repo).state == "empty"
-    assert not world.out.exists()
+    assert not world.ran()
 
 
 # ---------------------------------------------------------------- cleanup not confirmed
@@ -199,12 +266,12 @@ def test_unconfirmed_removal_keeps_entry_and_headcount_reads_it(world, monkeypat
         real(path)
 
     monkeypatch.setattr(gs, "_scratch_removed", flaky)
-    answer = safe_run(HookReplayGate(), world.context(), make_rabbit())
+    answer = world.run()
 
     assert answer.verdict == "DID_NOT_RUN"
     assert "simulated removal failure" in answer.reason
     retained = answer.detail["retained_live_entry"]
-    assert retained and retained["id"].startswith("guard-hook-replay-")
+    assert retained and retained["id"].startswith(world.entry_prefix)
     assert answer.detail["scratch_removed"] is False
     # the earlier evidence is kept
     assert answer.detail["gathered"]["verdict"] == "ESCAPED"
@@ -238,11 +305,46 @@ def test_unconfirmed_removal_keeps_entry_and_headcount_reads_it(world, monkeypat
     run_headcount(world.repo, drill)
 
 
+@pytest.mark.skipif(not WIN, reason="an open handle blocks deletion on Windows only")
+def test_open_handle_blocks_removal_and_the_entry_stays(world, monkeypatch):
+    handles: list = []
+    real_copy = gs.copy_tree_no_follow
+
+    def copy_and_hold(source, dest, ignore):
+        real_copy(source, dest, ignore)
+        held = Path(dest) / "notes.txt"
+        if held.is_file() and not handles:
+            handles.append(open(held, "rb"))
+
+    monkeypatch.setattr(gs, "copy_tree_no_follow", copy_and_hold)
+    try:
+        answer = world.run()
+        assert handles, "the stand-in handle was never opened"
+        assert answer.verdict == "DID_NOT_RUN"
+        retained = answer.detail["retained_live_entry"]
+        assert retained and answer.detail["scratch_removed"] is False
+        assert answer.detail["gathered"]["verdict"] == "ESCAPED"
+        scratch = Path(retained["path"])
+        assert scratch.exists()
+        assert live.read_live(world.repo).items == [retained["id"] + live.SUFFIX]
+        containment.verify(world.repo)
+    finally:
+        for h in handles:
+            h.close()
+    remove_tree(scratch)
+    assert live.unregister(world.repo, retained["id"]) is True
+    live.clear_baseline(world.repo)
+    assert live.read_live(world.repo).state == "empty"
+
 # ---------------------------------------------------------------- no repository
 
 
 def test_no_repository_registers_no_entry_requirement_18_7_only(monkeypatch):
-    """Covers Requirement 18.7 only. Not a containment test: there is no repository."""
+    """Covers Requirement 18.7 only. Not a containment test: there is no repository.
+
+    The git-hook gate has no counterpart: it refuses a workspace outside a working tree
+    before any scratch path exists (``test_githookgate.test_workspace_outside_a_working_tree``).
+    """
     plain = Path(tempfile.mkdtemp(prefix="rr-test-plain-"))
     try:
         hooks = plain / ".kiro" / "hooks"
@@ -262,13 +364,3 @@ def test_no_repository_registers_no_entry_requirement_18_7_only(monkeypatch):
         assert answer.verdict == "CAUGHT", answer.reason
     finally:
         remove_tree(plain)
-
-
-# ---------------------------------------------------------------- git-hook gate
-
-
-def test_git_hook_gate_is_not_implemented_yet():
-    """Records that the git-hook replay variants of the tests above have nothing to run."""
-    if importlib.util.find_spec("redrabbit.githookgate") is not None:
-        pytest.fail("redrabbit.githookgate now exists: add the git-hook variants of these tests")
-    pytest.skip("redrabbit.githookgate does not exist yet; git-hook replay tests not written")
