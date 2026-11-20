@@ -84,7 +84,7 @@ Rules for every task:
 
 ### 4. Process primitive for the hook replay
 
-- [ ] 4.1 Let run_contained feed stdin and accept a Windows command string
+- [x] 4.1 Let run_contained feed stdin and accept a Windows command string
   - In `procguard.py` add `stdin_bytes: bytes | None = None` and `command_string: bool = False`, and accept `cmd: Sequence[str] | str`. With bytes, write them to a `tempfile.TemporaryFile`, rewind and pass it as `stdin`; with `None`, keep `DEVNULL`. A `str` command raises `TypeError` unless `command_string=True`, and `command_string=True` raises `TypeError` when `sys.platform != "win32"`. On Windows the string goes to `Popen` unchanged with `shell=False`. Keep the kill-everything-before-return behaviour on both platforms. A start failure raises `OSError` or `ContainError`.
   - Add tests to `test_procguard.py`: the child reads the bytes it was given; empty bytes give immediate end of input; `None` gives an empty stdin; a `str` command without `command_string=True` raises `TypeError`; `command_string=True` raises `TypeError` on Linux; on Windows the child reads its own command line and it equals the string character for character, and `Popen` got `shell=False`; a detached child started by the command is gone when the call returns; a command that cannot start raises `OSError` and leaves nothing running.
   - Existing `test_procguard.py` and `test_gateenv.py` tests pass unchanged.

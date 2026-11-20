@@ -37,19 +37,41 @@ class ContainError(OSError):
 
 
 def run_contained(
-    cmd: Sequence[str],
+    cmd: Sequence[str] | str,
     cwd: Path | str,
     env: Mapping[str, str],
     timeout: float | None = None,
+    stdin_bytes: bytes | None = None,
+    command_string: bool = False,
 ) -> subprocess.CompletedProcess | None:
     """Run ``cmd`` and kill everything it started before returning.
 
     Returns ``None`` on timeout, otherwise a ``CompletedProcess`` whose output is
     decoded as UTF-8 with ``errors="replace"``. Raises :class:`ContainError` when
     the container cannot be set up (the command is then not left running).
+
+    ``stdin_bytes`` is written to a temporary file that becomes the child's stdin;
+    ``None`` keeps stdin closed (DEVNULL). A ``str`` command is accepted only with
+    ``command_string=True`` and only on Windows, where it goes to ``Popen``
+    unchanged (``shell=False``).
     """
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        container = _start(list(cmd), str(cwd), dict(env), out, err)
+    if isinstance(cmd, str):
+        if not command_string:
+            raise TypeError("a str command needs command_string=True")
+        if sys.platform != "win32":
+            raise TypeError("command_string=True is supported on Windows only")
+        popen_cmd: object = cmd
+    else:
+        popen_cmd = list(cmd)
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, \
+            tempfile.TemporaryFile() as stdin_file:
+        stdin = subprocess.DEVNULL
+        if stdin_bytes is not None:
+            stdin_file.write(stdin_bytes)
+            stdin_file.flush()
+            stdin_file.seek(0)
+            stdin = stdin_file
+        container = _start(popen_cmd, str(cwd), dict(env), out, err, stdin)
         timed_out = False
         try:
             try:
@@ -63,7 +85,7 @@ def run_contained(
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(
-            list(cmd),
+            popen_cmd if isinstance(popen_cmd, list) else [popen_cmd],
             container.proc.returncode,
             out.read().decode("utf-8", errors="replace"),
             err.read().decode("utf-8", errors="replace"),
@@ -82,9 +104,9 @@ class _PosixContainer:
         self.proc.wait()
 
 
-def _start_posix(cmd, cwd, env, out, err) -> _PosixContainer:
+def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
     proc = subprocess.Popen(
-        cmd, cwd=cwd, env=env, shell=False, stdin=subprocess.DEVNULL,
+        cmd, cwd=cwd, env=env, shell=False, stdin=stdin,
         stdout=out, stderr=err, start_new_session=True,
     )
     return _PosixContainer(proc)
@@ -186,7 +208,7 @@ if sys.platform == "win32":
                 self.job = None
                 _k32.CloseHandle(job)  # KILL_ON_JOB_CLOSE is the backstop
             self.proc.wait()
-    def _start_windows(cmd, cwd, env, out, err) -> _WindowsContainer:
+    def _start_windows(cmd, cwd, env, out, err, stdin) -> _WindowsContainer:
         job = _k32.CreateJobObjectW(None, None)
         if not job:
             raise ContainError(f"CreateJobObject failed: {ctypes.get_last_error()}")
@@ -200,7 +222,7 @@ if sys.platform == "win32":
             ):
                 raise ContainError(f"SetInformationJobObject failed: {ctypes.get_last_error()}")
             proc = subprocess.Popen(
-                cmd, cwd=cwd, env=env, shell=False, stdin=subprocess.DEVNULL,
+                cmd, cwd=cwd, env=env, shell=False, stdin=stdin,
                 stdout=out, stderr=err, creationflags=_CREATE_SUSPENDED,
             )
         except BaseException:
@@ -222,7 +244,7 @@ if sys.platform == "win32":
         return _WindowsContainer(proc, job)
 
 
-def _start(cmd, cwd, env, out, err):
+def _start(cmd, cwd, env, out, err, stdin):
     if sys.platform == "win32":
-        return _start_windows(cmd, cwd, env, out, err)
-    return _start_posix(cmd, cwd, env, out, err)
+        return _start_windows(cmd, cwd, env, out, err, stdin)
+    return _start_posix(cmd, cwd, env, out, err, stdin)

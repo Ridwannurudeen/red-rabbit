@@ -138,3 +138,90 @@ def test_timeout_kills_the_command_and_its_children(folder):
     assert time.monotonic() - start < 30
     time.sleep(SLEEP_SECONDS + 3)
     assert not marker.exists()
+
+# ---------------------------------------------------------------- stdin and command strings
+
+def test_child_reads_the_stdin_bytes(tmp_path):
+    code = "import sys; sys.stdout.write(sys.stdin.read())"
+    done = run_contained([sys.executable, "-c", code], tmp_path, _env(), 30, stdin_bytes=b"hello \xc3\xa9")
+    assert done is not None and done.stdout == "hello \u00e9"
+
+
+def test_empty_bytes_give_immediate_end_of_input(tmp_path):
+    code = "import sys; sys.stdout.write(repr(sys.stdin.read()))"
+    done = run_contained([sys.executable, "-c", code], tmp_path, _env(), 30, stdin_bytes=b"")
+    assert done is not None and done.stdout == "''"
+
+
+def test_none_gives_an_empty_stdin(tmp_path):
+    code = "import sys; sys.stdout.write(repr(sys.stdin.read()))"
+    done = run_contained([sys.executable, "-c", code], tmp_path, _env(), 30)
+    assert done is not None and done.stdout == "''"
+
+
+def test_str_command_without_flag_raises_type_error(tmp_path):
+    with pytest.raises(TypeError):
+        run_contained("echo hi", tmp_path, _env(), 30)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only")
+def test_command_string_raises_type_error_on_linux(tmp_path):
+    with pytest.raises(TypeError):
+        run_contained("echo hi", tmp_path, _env(), 30, command_string=True)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_windows_command_string_reaches_the_child_unchanged(tmp_path):
+    from unittest import mock
+    script = tmp_path / "cl.py"
+    script.write_text(
+        "import ctypes, sys\n"
+        "ctypes.windll.kernel32.GetCommandLineW.restype = ctypes.c_wchar_p\n"
+        "sys.stdout.write(ctypes.windll.kernel32.GetCommandLineW())\n",
+        encoding="utf-8",
+    )
+    command = f'"{getattr(sys, '_base_executable', sys.executable)}" "{script}"   extra'
+    real_popen = __import__("subprocess").Popen
+    seen = {}
+
+    def spy(*args, **kwargs):
+        seen["args"] = args
+        seen["shell"] = kwargs.get("shell")
+        return real_popen(*args, **kwargs)
+
+    with mock.patch("redrabbit.procguard.subprocess.Popen", spy):
+        done = run_contained(command, tmp_path, _env(), 30, command_string=True)
+    assert done is not None and done.stdout == command
+    assert seen["args"][0] == command and seen["shell"] is False
+
+
+def test_detached_child_is_gone_when_the_call_returns(tmp_path):
+    child = tmp_path / "child.py"
+    child.write_text(CHILD, encoding="utf-8")
+    started, marker = tmp_path / "up", tmp_path / "late"
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(
+        "import subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        f"subprocess.Popen([sys.executable, {str(child)!r}, {str(started)!r}, {str(marker)!r}, '3'],"
+        " stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"while not Path({str(started)!r}).exists(): time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    if sys.platform == "win32":
+        done = run_contained(f'"{sys.executable}" "{launcher}"', tmp_path, _env(), 30, command_string=True)
+    else:
+        done = run_contained([sys.executable, str(launcher)], tmp_path, _env(), 30)
+    assert done is not None and started.exists()
+    time.sleep(4.5)
+    assert not marker.exists()
+
+
+def test_command_that_cannot_start_raises_os_error(tmp_path):
+    missing = str(tmp_path / "no-such-program-xyz")
+    if sys.platform == "win32":
+        with pytest.raises(OSError):
+            run_contained(f'"{missing}"', tmp_path, _env(), 30, command_string=True)
+    else:
+        with pytest.raises(OSError):
+            run_contained([missing], tmp_path, _env(), 30)
