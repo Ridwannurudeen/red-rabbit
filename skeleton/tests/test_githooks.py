@@ -78,13 +78,48 @@ def test_hook_file_form(repo, name):
     text = raw.decode("utf-8")
     assert text.startswith("#!/bin/sh\n")
     assert githooks.MARKER in text.split("\n")
-    quoted_python = "'" + sys.executable.replace("\\", "/").replace("'", "'\\''") + "'"
+    quoted_python = "'" + githooks.canonical_python(sys.executable).replace("\\", "/").replace("'", "'\\''") + "'"
     assert f"{quoted_python} -I " in text
     assert f"--live-dir '{str(live.live_dir(repo)).replace(chr(92), '/')}'" in text
     assert "git rev-parse" not in text and "git " + "config" not in text
     if sys.platform != "win32":
         assert os.access(path, os.X_OK)
 
+
+def _spellings_of_this_interpreter(cleanup) -> list[str]:
+    exe = Path(sys.executable)
+    spellings = [
+        str(exe),
+        str(exe.parent / ".." / exe.parent.name / exe.name),  # dot-dot detour
+        str(exe.parent / "." / exe.name),
+    ]
+    if sys.platform == "win32":
+        spellings.append(str(exe).swapcase())  # same file, other letter case
+        spellings.append(str(exe).replace("\\", "/"))
+    else:
+        link = _tmpdir(cleanup, "py link dir ") / "python-link"
+        link.symlink_to(exe)
+        spellings.append(str(link))
+    return spellings
+
+
+def test_two_spellings_of_one_interpreter_verify_as_the_same(repo, cleanup):
+    spellings = _spellings_of_this_interpreter(cleanup)
+    assert len({githooks.canonical_python(s) for s in spellings}) == 1
+    for installed_with in spellings:
+        githooks.install(repo, python=installed_with)
+        for checked_with in spellings:
+            assert githooks.check(repo, python=checked_with) == [], (installed_with, checked_with)
+    # A different interpreter is still reported.
+    assert githooks.check(repo, python=str(_tmpdir(cleanup) / "other-python"))
+
+
+def test_installed_hook_text_is_the_same_for_every_spelling(repo, cleanup):
+    texts = set()
+    for spelling in _spellings_of_this_interpreter(cleanup):
+        githooks.install(repo, python=spelling)
+        texts.add((_hooks(repo) / "pre-commit").read_bytes())
+    assert len(texts) == 1
 
 # --- refusals ----------------------------------------------------------------
 

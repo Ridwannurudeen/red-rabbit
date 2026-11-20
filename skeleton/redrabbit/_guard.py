@@ -21,6 +21,44 @@ GIT_HOOKS = frozenset(
 )
 _OBJECT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _ZERO_RE = re.compile(r"0{40}|0{64}")
+_REF_COMPONENT_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._+=@,-]*")
+
+
+AUTO_MERGE_REF = "AUTO_MERGE"
+
+
+def _is_tree(obj: str) -> bool:
+    """True when ``obj`` is a tree object. ``git stash branch`` and merges write one to AUTO_MERGE."""
+    proc = subprocess.run(
+        ["git", "cat-file", "-t", obj],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        shell=False,
+    )
+    return proc.returncode == 0 and proc.stdout.strip() == "tree"
+
+def _symref_target(value: str) -> str | None:
+    """The full refname of a strictly valid ``ref:<refname>`` value, else ``None``.
+
+    Git reports a symbolic-ref update (``git checkout -b``, ``git stash branch``,
+    ``git symbolic-ref``) as ``<old> ref:refs/heads/x HEAD``. The refname must start
+    with ``refs/`` and every component must be plain: no empty component, no
+    leading dot, no ``..``, no ``@{``, no ``.lock`` suffix, no characters git bans.
+    """
+    if not value.startswith("ref:"):
+        return None
+    name = value[len("ref:"):]
+    if not name.startswith("refs/") or name.endswith(("/", ".")) or "@{" in name or ".." in name:
+        return None
+    parts = name.split("/")
+    if len(parts) < 3:
+        return None
+    for part in parts:
+        if not _REF_COMPONENT_RE.fullmatch(part) or part.endswith(".lock") or part.endswith("."):
+            return None
+    return name
+
 
 
 def read_live(live_dir: str | None) -> tuple[str, list[str]]:
@@ -79,6 +117,7 @@ def _reference_transaction(args: list[str], stdin_bytes: bytes, baseline: str | 
         return 1
     text = stdin_bytes.decode("utf-8")
     news: list[str] = []
+    symrefs = 0
     for line in text.splitlines():
         if not line.strip():
             continue
@@ -86,20 +125,34 @@ def _reference_transaction(args: list[str], stdin_bytes: bytes, baseline: str | 
         if len(parts) != 3 or not parts[2]:
             print(f"red-rabbit: malformed reference-transaction line: {line!r}", file=sys.stderr)
             return 1
-        old, new, _ref = parts
+        old, new, ref = parts
         for obj in (old, new):
-            if not (_OBJECT_RE.fullmatch(obj) or _ZERO_RE.fullmatch(obj)):
+            if not (
+                _OBJECT_RE.fullmatch(obj)
+                or _ZERO_RE.fullmatch(obj)
+                or _symref_target(obj) is not None
+            ):
                 print(f"red-rabbit: bad object name in line: {line!r}", file=sys.stderr)
                 return 1
+        if _symref_target(new) is not None:
+            if ref != ref.strip() or any(c.isspace() for c in ref):
+                print(f"red-rabbit: bad ref name in symref line: {line!r}", file=sys.stderr)
+                return 1
+            symrefs += 1  # a symbolic-ref update; it names a ref, never an object
+            continue
         if _ZERO_RE.fullmatch(new):
             continue  # a deletion
+        if ref == AUTO_MERGE_REF and _is_tree(new):
+            continue  # git's merge diagnostic pseudo-ref holds a tree; no commit is reachable
         news.append(new)
-    if not news:
+    if not news and not symrefs:
         return 0
     tips = _baseline_tips(baseline)
     if tips is None:
         print("red-rabbit: baseline missing or unreadable; refusing ref update", file=sys.stderr)
         return 1
+    if not news:
+        return 0  # symref-only transaction, baseline readable
     for new in dict.fromkeys(news):
         peel = subprocess.run(
             ["git", "rev-parse", "--verify", "--quiet", f"{new}^{{commit}}"],

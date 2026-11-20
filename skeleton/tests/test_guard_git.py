@@ -172,6 +172,76 @@ def test_ref_tx_unknown_state_refuses(repo):
     assert _guard.git_main(_args(repo, "reference-transaction"), b"") == 1
 
 
+# --- symbolic-ref lines ------------------------------------------------------
+
+REFTX = "reference-transaction"
+
+
+def _symref(target: str, ref: str = "HEAD", old: str = ZERO) -> bytes:
+    return f"{old} ref:{target} {ref}\n".encode()
+
+
+def test_ref_tx_symref_only_line_allowed_when_baseline_readable(repo):
+    live.register(repo, "r1", "wt")
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _symref("refs/heads/x")) == 0
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    # An old value that is itself a symref is accepted too.
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _symref("refs/heads/x", old="ref:refs/heads/y")) == 0
+    # The symref line may sit beside an ordinary update to a baseline commit.
+    stdin = _line(ZERO, head, "refs/heads/x") + _symref("refs/heads/x")
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), stdin) == 0
+
+
+def test_ref_tx_symref_only_line_refused_when_baseline_unreadable(repo):
+    live.register(repo, "r1", "wt")
+    assert _guard.git_main(_args(repo, REFTX, "prepared", baseline=False), _symref("refs/heads/x")) == 1
+    live.baseline_path(repo).unlink()
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _symref("refs/heads/x")) == 1
+
+
+def test_ref_tx_ordinary_update_in_same_transaction_is_still_validated(repo):
+    live.register(repo, "r1", "wt")
+    new = _new_commit(repo)
+    for stdin in (
+        _symref("refs/heads/x") + _line(ZERO, new, "refs/heads/x"),
+        _line(ZERO, new, "refs/heads/x") + _symref("refs/heads/x"),
+    ):
+        assert _guard.git_main(_args(repo, REFTX, "prepared"), stdin) == 1
+    tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _symref("refs/heads/x") + _line(ZERO, tree)) == 1
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "", "HEAD", "refs", "refs/", "refs/heads", "refs/heads/", "/refs/heads/x", "heads/x",
+        "refs/heads/../x", "refs//heads/x", "refs/heads/.x", "refs/heads/x.lock", "refs/heads/x.",
+        "refs/heads/a b", "refs/heads/a~b", "refs/heads/a^b", "refs/heads/a:b", "refs/heads/a?b",
+        "refs/heads/a*b", "refs/heads/a[b", "refs/heads/a\\b", "refs/heads/a@{b", "refs/heads/a;b",
+        "refs/heads/x\x01", "refs/heads/-x" + "\t",
+    ],
+)
+def test_ref_tx_malformed_symref_target_refuses(repo, target):
+    live.register(repo, "r1", "wt")
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _symref(target)) == 1
+
+
+def test_ref_tx_symref_target_must_be_plain_text(repo):
+    live.register(repo, "r1", "wt")
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), b"0" * 40 + b" ref:refs/heads/x\n") == 1
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), b"ref:refs/heads/x ref:refs/heads/y HEAD\n") == 0
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), b"ref:refs/heads/x refs/heads/y HEAD\n") == 1
+
+
+def test_ref_tx_auto_merge_tree_allowed_but_only_there(repo):
+    live.register(repo, "r1", "wt")
+    tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _line(ZERO, tree, "AUTO_MERGE")) == 0
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _line(ZERO, tree, "refs/keep/x")) == 1
+    new = _new_commit(repo)
+    assert _guard.git_main(_args(repo, REFTX, "prepared"), _line(ZERO, new, "AUTO_MERGE")) == 1
+
+
 # --- errors and source -------------------------------------------------------
 
 

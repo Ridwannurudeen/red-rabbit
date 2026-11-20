@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from redrabbit.gateenv import build_gate_env
+from redrabbit.procguard import run_contained
 from redrabbit.records import GateAnswer, SeedWarning
 
 __all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
@@ -239,20 +240,13 @@ class SeededPytestGate:
     def _invoke(
         cmd: list[str], cwd: Path, env: dict[str, str], timeout: float | None
     ) -> subprocess.CompletedProcess | None:
-        """Run one command. Returns None on timeout."""
-        try:
-            return subprocess.run(
-                cmd,
-                cwd=str(cwd),
-                env=env,
-                shell=False,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            return None
+        """Run one command in a container that is killed before this returns.
+
+        Nothing the command started (detached or background children included) is
+        still running afterwards, so nothing can touch git after the headcount.
+        Returns None on timeout.
+        """
+        return run_contained(cmd, cwd, env, timeout)
 
     @staticmethod
     def _read_junit(junit: Path, collected_ids: list[str]) -> tuple[int, list[str]]:

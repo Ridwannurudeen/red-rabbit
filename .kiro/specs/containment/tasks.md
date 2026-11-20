@@ -320,3 +320,44 @@ Acceptance criteria covered: AC-32, AC-33, AC-41.
 Run `.venv\Scripts\python.exe -m pytest skeleton/tests/ -v` (the existing `.venv`; install nothing). Confirm zero failures and zero collection errors, that the Windows PowerShell and `cmd` hook tests ran rather than skipped, and that `git log` in the real repository shows no new commit made by the tests. Fix only what the new tests expose.
 
 Acceptance criteria covered: all (final verification).
+
+
+---
+
+## Group 11 - Review fixes (commits 43c943b..6b87e96)
+
+### [x] Task 11.1 - Transport block and stated limit (review item 1)
+
+`gateenv.build_gate_env` sets `GIT_ALLOW_PROTOCOL=none`. Test: with a configured local bare remote, `git push` run with the gate env fails and the remote is unchanged. Bypass row 13 now drops the hardened environment before pushing; a standalone test covers the push with the environment kept. Narrow the guarantee in requirements.md (Threat model, AC-39, AC-41), design.md, the README and the headcount error text.
+
+Acceptance criteria covered: AC-39, AC-41, AC-29.
+
+### [x] Task 11.2 - Gate children do not outlive the gate (review item 2)
+
+Add `procguard.run_contained` (Windows Job Object with kill-on-close and no breakaway, process created suspended and assigned before it runs; Linux new session and process-group kill; output through temporary files) and call it from `SeededPytestGate._invoke`. Regression test: a detached child started by rabbit code sleeps then writes a marker; after the gate returns and a longer wait the marker does not exist.
+
+Acceptance criteria covered: AC-47.
+
+### [x] Task 11.3 - Drill verifies containment (review item 3)
+
+`drill.run_gate_with_baseline` calls `containment.verify(repo)` before allocating a path or creating the baseline worktree. Test: on an uninstalled repository it raises before `WorktreeManager.allocate_path` or `create` is called.
+
+Acceptance criteria covered: AC-35.
+
+### [x] Task 11.4 - Exactly one gate config entry (review item 4)
+
+`build_gate_env` removes every inherited `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` and sets exactly `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0=` (empty). `test_gateenv.py` updated.
+
+Acceptance criteria covered: AC-39.
+
+### [x] Task 11.5 - Symbolic-ref lines in reference-transaction (review item 5)
+
+`_guard.py` allows a strictly validated `ref:<full refname>` new value when the baseline is readable, keeps validating every ordinary update in the same transaction, and allows a tree written to `AUTO_MERGE`. Bypass row 9 runs `git stash branch` with hooks on and still shows `commit --no-verify` refused.
+
+Acceptance criteria covered: AC-37, AC-29.
+
+### [x] Task 11.6 - One path per interpreter (review item 6)
+
+`githooks.canonical_python` (`os.path.realpath`, then `os.path.normcase`) is applied in install and check. Test: several spellings of one executable install and verify as equal.
+
+Acceptance criteria covered: AC-35, AC-7.

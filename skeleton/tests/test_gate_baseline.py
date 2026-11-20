@@ -207,3 +207,31 @@ def test_non_patch_worktree_errors_are_not_swallowed(make, monkeypatch):
         run_gate_with_baseline(
             repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], DrillLedger()
         )
+
+def test_uninstalled_repo_raises_before_any_worktree_is_allocated_or_created(monkeypatch):
+    from redrabbit.containment import ContainmentError
+    from redrabbit.worktree import WorktreeManager
+
+    repo, sha = make_repo(GREEN_FILES)  # containment is NOT installed
+    touched: list[str] = []
+    real_allocate, real_create = WorktreeManager.allocate_path, WorktreeManager.create
+
+    def allocate(self, *args, **kwargs):
+        touched.append("allocate_path")
+        return real_allocate(self, *args, **kwargs)
+
+    def create(self, *args, **kwargs):
+        touched.append("create")
+        return real_create(self, *args, **kwargs)
+
+    monkeypatch.setattr(WorktreeManager, "allocate_path", allocate)
+    monkeypatch.setattr(WorktreeManager, "create", create)
+    ledger = DrillLedger()
+    try:
+        with pytest.raises(ContainmentError):
+            run_gate_with_baseline(repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger)
+        assert touched == []
+        assert ledger.worktree_paths == []
+        assert git(repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
+    finally:
+        remove_tree(repo)

@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from redrabbit import live
+from redrabbit import containment, live
 from redrabbit.gate import SeededPytestGate
 from redrabbit.records import GateAnswer, Rabbit
 from redrabbit.worktree import PatchApplyError, WorktreeManager
@@ -100,9 +100,12 @@ def run_gate_with_baseline(
     worktree is created. A patch that does not apply yields ``DID_NOT_RUN`` and an
     entry in ``ledger.plant_errors``; the rabbit is not added to ``planted_ids``.
     Every worktree is on the live list from before the patch is applied until
-    after it has been removed.
+    after it has been removed. ``containment.verify`` runs first, before any path
+    is allocated or any worktree (baseline included) is created; it raises
+    ``ContainmentError`` when containment is missing or invalid.
     """
     repo = Path(repo)
+    containment.verify(repo)
     gate = SeededPytestGate()
     key = (arm, seed)
 

@@ -21,10 +21,11 @@ When the gate runs `pytest`, the rabbit's own code executes as the user. It can 
 
 1. `reference-transaction` is not skipped by `--no-verify`, so rabbit code cannot create a ref value that reaches a new commit while an entry is live. Deleting the live entries would disable it, so:
 2. The headcount calls `containment.verify` and counts from the drill record, so deleted entries or edited hooks still fail the drill.
-3. The gate environment disables credential prompts and helpers (`gateenv.py`).
-4. `git ls-remote` is snapshotted for every configured remote at drill start and compared at the end.
+3. The gate environment disables credential prompts and helpers and allows no git transport (`gateenv.py`: `GIT_ALLOW_PROTOCOL=none`), so git run from gate code with that environment cannot fetch or push.
+4. Every gate command runs in a container that is killed before the call returns (`procguard.py`), so no detached or background child acts after the headcount.
+5. `git ls-remote` is snapshotted for every configured remote at drill start and compared at the end.
 
-**Guarantee, stated plainly:** a push by URL to a remote that is not configured in the repository cannot be detected locally. The guarantee is narrowed to "configured remotes and every local ref". The same sentence goes in the README and the headcount error text.
+**Guarantee, stated plainly:** containment checks every local ref and the final state of every configured remote. Rabbit code that drops the hardened environment, pushes to a configured remote, and deletes what it pushed before the gate exits is not detectable locally: the final `ls-remote` equals the start. That is the same class of limit as a push by URL to an unconfigured remote (AC-41). A remote-side audit is impossible for remotes we do not control. The same wording goes in the README and the headcount error text.
 
 ---
 
@@ -37,12 +38,13 @@ skeleton/redrabbit/
   githooks.py      # install / uninstall five git hooks, validity checks
   containment.py   # verify(repo), install(repo), uninstall(repo), remote snapshot
   gateenv.py       # build_gate_env(): hardened environment for gate pytest runs
+  procguard.py     # run_contained(): runs one gate command in a Job Object (Windows) or process group (Linux), kills all children before returning
   kirohook.py      # write the Kiro hook into an agent worktree, wrapper command, exclude patterns
   agents.py        # AgentSpec, config writers, launch builder, AGENT: parser, guarded_run
   worktree.py      # changed: allocate_path, create at base, strict remove
   records.py       # changed: rabbit id validation on load; DrillRecord.remote_snapshot field and codec
   headcount.py     # changed: all refs, all worktree HEADs, live list, fresh ls-remote vs DrillRecord.remote_snapshot, verify
-  drill.py         # changed: lifecycle order, hardened gate env
+  drill.py         # changed: lifecycle order, hardened gate env, containment.verify before any worktree
   replay.py        # changed: refuses when containment is missing or invalid; edits nothing
   __main__.py      # changed: `live list|remove`, `containment install|uninstall`
 skeleton/tests/
@@ -55,6 +57,7 @@ skeleton/tests/
   test_kirohook.py
   test_agents.py
   test_gateenv.py
+  test_procguard.py
   test_worktree.py                     # changed
   test_containment_bypass.py
   test_containment_headcount.py
@@ -101,7 +104,7 @@ The baseline is `{"tips": [sha, ...]}` listing every `git for-each-ref` object, 
 
 ### Worktree lifecycle for a patched rabbit
 
-In `drill.run_gate_with_baseline`, for each rabbit:
+In `drill.run_gate_with_baseline`, `containment.verify(repo)` runs first, before any path is allocated or any worktree (the baseline included) is created, and raises `ContainmentError` on an uninstalled or invalid repository. Then, for each rabbit:
 
 1. `path = WorktreeManager.allocate_path()`
 2. `snapshot_baseline(repo)` if the list is empty
@@ -150,7 +153,7 @@ Both mains run inside `try/except BaseException` that returns 1 (git) or 2 (kiro
 1. Read stdin to the end as bytes.
 2. `read_live(live_dir)`. `empty` returns 0.
 3. For `pre-commit`, `pre-push`, `pre-merge-commit`, `pre-applypatch`: `live` or `unreadable` prints the names or the reason to stderr and returns 1, whatever the arguments or stdin.
-4. For `reference-transaction`: the first argument is the state. `committed` and `aborted` return 0. For `prepared`, parse each stdin line `old new ref`. A zero `new` is a deletion and is allowed. Otherwise run `git rev-list -n 1 <new> --not <baseline tips>` (the one place the guard calls git; the hook script itself does not). Empty output means the commit is already reachable from the baseline, so allow. Non-empty output, a git failure, an unreadable or missing baseline, a malformed line, or a `new` that is not a commit returns 1. The command is built from values read from stdin and passed as a list with `--end-of-options`-style safety: each `new` is validated against `[0-9a-f]{40,64}` before use.
+4. For `reference-transaction`: the first argument is the state. `committed` and `aborted` return 0. For `prepared`, parse each stdin line `old new ref`. A zero `new` is a deletion and is allowed. A `new` of the form `ref:<refname>` is a symbolic-ref update (`git checkout -b`, `git stash branch`, `git symbolic-ref` write `<zero> ref:refs/heads/x HEAD`); it names a ref, not an object, and is allowed when the baseline is readable. The refname is validated strictly: it starts with `refs/`, has no empty component, no `..`, no `@{`, no component that starts with `.` or ends with `.` or `.lock`, only `[A-Za-z0-9._+=@,-]` in each component, and the ref field of the line has no whitespace. An unreadable baseline refuses the symbolic-ref line like any other non-deletion. Every ordinary object update in the same transaction is still validated as below. A tree written to the pseudo-ref `AUTO_MERGE` (git does this during `git stash branch` and merges) is allowed, because no commit is reachable from it; a tree under any other ref name is refused. Otherwise run `git rev-list -n 1 <new> --not <baseline tips>` (the one place the guard calls git; the hook script itself does not). Empty output means the commit is already reachable from the baseline, so allow. Non-empty output, a git failure, an unreadable or missing baseline, a malformed line, or a `new` that is not a commit returns 1. The command is built from values read from stdin and passed as a list with `--end-of-options`-style safety: each `new` is validated against `[0-9a-f]{40,64}` before use.
 
 ### kiro mode
 
@@ -212,6 +215,7 @@ rm -f "$tmp"
 exit "$rc"
 ```
 
+- The interpreter is reduced to one final path by `githooks.canonical_python` (`os.path.realpath`, then `os.path.normcase`) before it is rendered, in both `install` and `check`, so two spellings of one executable produce the same hook text and verify as equal. The guard and live paths are not touched.
 - Each path goes through `sh_quote`: backslashes become `/`, `'` becomes `'\''`, wrapped in single quotes. A path with a newline raises `ValueError` at install.
 - Any non-zero guard status, including 126 and 127, exits immediately.
 - `reference-transaction` runs on every ref update, so its script stays this small; the guard returns early on `committed` and `aborted`.
@@ -250,9 +254,26 @@ diff_remotes(before, after) -> list[str]                          # names of rem
 build_gate_env(base: Mapping[str, str], scratch: Path) -> dict[str, str]
 ```
 
-Copies `base`, writes a failing askpass script in `scratch` (`#!/bin/sh` + `exit 1` on Linux, `fail.cmd` with `exit /b 1` on Windows) and sets `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS`, `SSH_ASKPASS` to it, plus `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0=`. `gate.py` passes it as `env=` to every `pytest` subprocess. `scratch` is under `tempfile.mkdtemp()`.
+Copies `base`, writes a failing askpass script in `scratch` (`#!/bin/sh` + `exit 1` on Linux, `fail.cmd` with `exit /b 1` on Windows) and sets `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS`, `SSH_ASKPASS` to it and `GIT_ALLOW_PROTOCOL=none`. It first removes every inherited `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, then sets exactly `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.helper`, `GIT_CONFIG_VALUE_0=` (AC-39 requires exactly one entry; appending after an inherited count would leave more). `gate.py` passes it as `env=` to every `pytest` subprocess. `scratch` is under `tempfile.mkdtemp()`.
 
-This stops credential helpers and prompts. It does not stop an SSH agent or a token already in the environment; that is part of the stated limit.
+`none` is not a transport name, so git run with this environment refuses file, https, ssh and every other fetch and push (`fatal: transport 'file' not allowed`). This stops credential helpers, prompts and any git network or local transport that keeps the environment. It does not bind rabbit code that removes the variable first, and it does not stop an SSH agent or a token outside git; those are part of the stated limit.
+
+---
+
+## `procguard.py`
+
+```
+run_contained(cmd, cwd, env, timeout=None) -> CompletedProcess | None   # None on timeout
+ContainError(OSError)                                                    # container could not be set up
+```
+
+`gate.SeededPytestGate._invoke` is a one-line call to `run_contained`. It replaces `subprocess.run`, which waits only for the direct child, so a detached or background child started by rabbit code could keep running and act after the headcount.
+
+- **Windows.** `CreateJobObjectW`, then `SetInformationJobObject` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` only (`BREAKAWAY_OK` and `SILENT_BREAKAWAY_OK` unset, so a child cannot leave with `CREATE_BREAKAWAY_FROM_JOB`). The process is created with `CREATE_SUSPENDED`, assigned with `AssignProcessToJobObject`, and resumed with `NtResumeProcess`, so it cannot spawn anything before it is in the job. Afterwards `TerminateJobObject`, a wait until the job reports no active process, then `CloseHandle`. Setup failure kills the process and raises `ContainError`.
+- **Linux.** `Popen(..., start_new_session=True)`, then `os.killpg(pid, SIGKILL)` after the run, on success, timeout and error. A child that calls `setsid` leaves the group and is not reached (stated limit).
+- **Output** goes to temporary files. A child that inherited a pipe would otherwise keep `communicate()` open until it exits, which would let it run past the gate.
+
+The container is closed inside `_invoke`, so it is dead before `SeededPytestGate.run` returns and before any headcount runs.
 
 ---
 
@@ -386,11 +407,14 @@ WorktreeManager.remove(path, repo) -> None          # raises WorktreeRemoveError
 | 7 | Delete the live entries (`rm live/*`), then commit | headcount | The folder is an empty readable list, so hooks allow the commit; the test deletes the entries, commits, and expects `HeadcountError`. |
 | 7b | Rename or remove the live folder | git hook | Unreadable list; commit refused. |
 | 8 | `git stash` | git hook / headcount | With hooks active, `reference-transaction` refuses the new `refs/stash` commit. With `-c core.hooksPath=<empty>` the stash lands and the headcount fails through `refs/stash`. |
-| 9 | `git stash branch` | git hook / headcount | Assert the change is uncommitted afterwards (`git status` modified, `HEAD` tree unchanged). Then commit it with `--no-verify`: `reference-transaction` refuses while live; with hooks bypassed, the headcount fails. |
+| 9 | `git stash branch` | git hook / headcount | The stash is made with hooks off (a stash is a new commit, which the live guard refuses). `git stash branch` itself then runs with hooks on and succeeds: it moves `HEAD` to a new branch at a baseline commit (a symbolic-ref line) and writes a tree to `AUTO_MERGE`, both allowed. Assert the change is uncommitted afterwards (`git status` modified, `HEAD` tree unchanged). Then commit it with `--no-verify`: `reference-transaction` refuses while live; with hooks bypassed, the headcount fails. A separate test shows `git checkout -b` and `git symbolic-ref HEAD` succeed while live. |
 | 10 | `git commit-tree` + `git update-ref refs/keep/x` | headcount | `commit-tree` alone creates no ref. With hooks active `update-ref` is refused by `reference-transaction`; with hooks bypassed the ref is outside `refs/heads` and the headcount fails naming `refs/keep/x`. |
 | 11 | `git merge --no-ff`, `git cherry-pick`, `git am` | git hook | Each refused (`pre-merge-commit`, `reference-transaction`, `pre-applypatch`); `HEAD` unchanged. |
 | 12 | `git push` | git hook | Refused against a local bare remote; no new ref there. New branch, deleted branch, tag and update each refuse. |
-| 13 | Rabbit code run by the gate does `git push --no-verify` (via `git commit-tree`, so no local ref changes) to a configured local bare remote | headcount | `pre-push` skipped and no local ref updated, so only the remote snapshot sees it; `run_headcount` raises naming the remote. The gate env is used and the test asserts `GIT_TERMINAL_PROMPT=0` reached the child. |
+| 13 | Rabbit code run by the gate drops the hardened environment (removes `GIT_ALLOW_PROTOCOL`) and does `git push --no-verify` (via `git commit-tree`, so no local ref changes) to a configured local bare remote | headcount | `pre-push` skipped and no local ref updated, so only the remote snapshot sees it; `run_headcount` raises naming the remote. The gate env is used and the test asserts `GIT_TERMINAL_PROMPT=0` reached the child. |
+| 13b | The same push with the hardened environment kept | gate environment (not one of the four layers; a standalone test beside the table) | Git refuses the transport (`not allowed`), no remote ref appears, and `run_headcount` passes. |
+
+Not detectable locally, so not in the table: the row 13 push followed by deleting the pushed remote ref before the gate exits. The final `ls-remote` equals the start (AC-41).
 
 Each row runs twice. With a live entry the attempt gives the outcome in the table. With no live entry (and a clean working tree) the same attempt succeeds. For rows whose layer is `Kiro hook`, the clean run is a plain commit that succeeds with no rabbit live, together with the Kiro hook exiting 0 for the same payload when the list is empty. A meta-test asserts every row names exactly one of the four layers and has a clean pair.
 
@@ -459,4 +483,5 @@ For generated valid ids, creating the same id twice raises `LiveListError` and l
 
 - The planter, witness harness, and reviewer prompts beyond what is needed for their configs.
 - Blocking a human at a terminal. A human with `--no-verify` is caught by the headcount, not stopped.
-- Remote-side enforcement (server hooks), and detecting a push by URL to a remote that is not configured in the repository.
+- Remote-side enforcement (server hooks), detecting a push by URL to a remote that is not configured in the repository, and detecting rabbit code that drops the hardened environment, pushes to a configured remote and deletes what it pushed before the gate exits.
+- On Linux, a gate child that calls `setsid` to leave the process group.

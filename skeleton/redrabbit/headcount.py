@@ -19,7 +19,9 @@ from redrabbit.records import DrillRecord
 
 LIMIT_TEXT = (
     "limit: the guarantee covers configured remotes and every local ref; a push by "
-    "URL to a remote that is not configured cannot be detected locally"
+    "URL to a remote that is not configured cannot be detected locally, and neither "
+    "can rabbit code that drops the hardened environment, pushes, and deletes what it "
+    "pushed before the gate exits"
 )
 
 

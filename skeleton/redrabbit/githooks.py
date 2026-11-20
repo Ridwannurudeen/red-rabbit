@@ -81,8 +81,18 @@ def render_hook(name: str, python: Path | str, guard: Path | str, live_dir: Path
     )
 
 
+def canonical_python(python: Path | str) -> str:
+    """One final filesystem path for an interpreter, whatever spelling reached it.
+
+    Resolves symlinks and ``..`` with ``os.path.realpath`` and folds case with
+    ``os.path.normcase`` (a no-op off Windows). Install and check both go through
+    this, so two spellings of one executable produce the same hook text.
+    """
+    return os.path.normcase(os.path.realpath(os.fspath(python)))
+
+
 def _expected(repo: Path, name: str, python: Path | str) -> str:
-    return render_hook(name, python, GUARD_PATH, live.live_dir(repo), live.baseline_path(repo))
+    return render_hook(name, canonical_python(python), GUARD_PATH, live.live_dir(repo), live.baseline_path(repo))
 
 
 def _hooks_path_config(repo: Path) -> str | None:

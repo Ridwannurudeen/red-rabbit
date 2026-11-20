@@ -39,9 +39,16 @@ Containment keeps a planted bug (rabbit) from reaching a real branch, a ref or a
 |-------|--------|-----------|
 | Agent (planter, reviewer, hardener) | Call Kiro tools | No shell, allowlisted tools, path-scoped writes, Kiro hook |
 | Human at a terminal | Anything, including `--no-verify` | Not blocked; the headcount finds the result |
-| Rabbit code run by the gate's `pytest` | Run any process as the user: `git commit`, `git push`, delete live entries, edit hooks | `reference-transaction` (not skipped by `--no-verify`), hardened gate environment, remote snapshot, headcount |
+| Rabbit code run by the gate's `pytest` | Run any process as the user: `git commit`, `git push`, delete live entries, edit hooks, leave a detached child running | `reference-transaction` (not skipped by `--no-verify`), hardened gate environment, process container, remote snapshot, headcount |
 
-**Guarantee: configured remotes and every local ref.** A push by URL to a remote that is not configured in the repository cannot be detected locally. Credentials usable without a prompt (an SSH agent, for example) and server-side enforcement are outside what a local check controls. The hardened gate environment narrows the credential path and does not close it.
+**Guarantee: every local ref and the final state of every configured remote.** Two things cannot be detected locally:
+
+- A push by URL to a remote that is not configured in the repository.
+- Rabbit code that drops the hardened gate environment, pushes to a configured remote, and deletes what it pushed before the gate exits. The final `git ls-remote` then equals the one taken at the start. This is the same kind of limit as a push by URL: nothing local shows it, and a remote-side audit is impossible for remotes we do not control.
+
+The hardened gate environment sets `GIT_ALLOW_PROTOCOL=none`, so `git` run from gate code with that environment refuses every fetch and push. Code that removes the variable first is not bound by it. Credentials usable without a prompt (an SSH agent, for example) and server-side enforcement are also outside what a local check controls.
+
+**Gate processes.** Every gate command runs in a Windows Job Object (kill on close, no breakaway) or, on Linux, its own process group, and everything it started is killed before the gate returns. On Linux a child that calls `setsid` leaves the group and is not reached.
 
 **Residual risk.** Kiro treats a hook that cannot start as no block. Three measures cover this: a preflight run before each agent starts, a heartbeat file the hook writes on every call, and the rule that agents have no shell.
 

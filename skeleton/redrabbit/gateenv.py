@@ -2,19 +2,23 @@
 
 Code under test (rabbit code run by pytest) must not be able to prompt for or
 reuse git credentials. The environment built here disables terminal prompts,
-points the askpass hooks at a script that always fails, and clears any
-configured credential helper.
+points the askpass hooks at a script that always fails, clears any configured
+credential helper, and allows no git transport at all.
 """
 
 from __future__ import annotations
 
-import os
+import re
 import stat
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-__all__ = ["build_gate_env"]
+__all__ = ["ALLOW_NO_PROTOCOL", "build_gate_env"]
+
+# Not a git transport name, so no transport matches and git refuses all of them.
+ALLOW_NO_PROTOCOL = "none"
+_CONFIG_ENTRY = re.compile(r"GIT_CONFIG_(KEY|VALUE)_\d+")
 
 
 def _write_failing_askpass(scratch: Path) -> Path:
@@ -32,22 +36,21 @@ def _write_failing_askpass(scratch: Path) -> Path:
 
 
 def build_gate_env(base: Mapping[str, str], scratch: Path) -> dict[str, str]:
-    """Return a copy of ``base`` with git credential access disabled.
+    """Return a copy of ``base`` with git credential access and transports disabled.
 
-    ``scratch`` holds the failing askpass script. ``base`` is not modified. An
-    existing ``GIT_CONFIG_COUNT`` is kept and the empty credential helper is
-    appended after it.
+    ``scratch`` holds the failing askpass script. ``base`` is not modified. Every
+    inherited ``GIT_CONFIG_KEY_n`` and ``GIT_CONFIG_VALUE_n`` is dropped, and the
+    result carries exactly one entry: an empty ``credential.helper``.
+    ``GIT_ALLOW_PROTOCOL`` names no real transport, so a ``git`` run with this
+    environment refuses every fetch and push (file, https, ssh and the rest).
     """
-    env = dict(base)
+    env = {k: v for k, v in base.items() if not _CONFIG_ENTRY.fullmatch(k.upper())}
     askpass = str(_write_failing_askpass(Path(scratch)))
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_ASKPASS"] = askpass
     env["SSH_ASKPASS"] = askpass
-    try:
-        index = max(int(env.get("GIT_CONFIG_COUNT", "0")), 0)
-    except ValueError:
-        index = 0
-    env[f"GIT_CONFIG_KEY_{index}"] = "credential.helper"
-    env[f"GIT_CONFIG_VALUE_{index}"] = ""
-    env["GIT_CONFIG_COUNT"] = str(index + 1)
+    env["GIT_ALLOW_PROTOCOL"] = ALLOW_NO_PROTOCOL
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "credential.helper"
+    env["GIT_CONFIG_VALUE_0"] = ""
     return env

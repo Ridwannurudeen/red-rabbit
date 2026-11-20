@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from _gitutil import git, make_bare_remote, make_repo, remove_tree
 from redrabbit.gate import SeededPytestGate
 from redrabbit.gateenv import build_gate_env
 
@@ -53,10 +54,66 @@ def test_base_not_modified(scratch):
     env = build_gate_env(base, scratch)
     assert base == snapshot
     assert env is not base
-    # An existing count is kept and the helper is appended after it.
-    assert env["GIT_CONFIG_COUNT"] == "3"
-    assert env["GIT_CONFIG_KEY_2"] == "credential.helper"
+    assert env["A"] == "1"
 
+
+def test_inherited_git_config_entries_are_replaced_by_exactly_one(scratch):
+    base = {
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "core.hooksPath",
+        "GIT_CONFIG_VALUE_0": "/elsewhere",
+        "GIT_CONFIG_KEY_1": "url.x.insteadOf",
+        "GIT_CONFIG_VALUE_1": "y",
+        "GIT_CONFIG_KEY_7": "stray.key",
+        "GIT_CONFIG_VALUE_7": "stray",
+        "GIT_CONFIG_PARAMETERS": "'a.b=c'",
+    }
+    env = build_gate_env(base, scratch)
+    entries = {k: v for k, v in env.items() if k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
+    assert entries == {"GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": ""}
+    assert env["GIT_CONFIG_COUNT"] == "1"
+    assert env["GIT_CONFIG_PARAMETERS"] == "'a.b=c'"  # a different variable, left alone
+
+
+def test_bad_inherited_count_still_gives_one_entry(scratch):
+    env = build_gate_env({"GIT_CONFIG_COUNT": "junk"}, scratch)
+    assert env["GIT_CONFIG_COUNT"] == "1"
+
+
+def test_no_git_transport_is_allowed(scratch):
+    env = build_gate_env({"GIT_ALLOW_PROTOCOL": "file:https:ssh"}, scratch)
+    assert env["GIT_ALLOW_PROTOCOL"] == "none"
+
+
+def test_git_push_with_gate_env_is_refused_and_remote_unchanged(scratch):
+    repo, _sha = make_repo({"f.txt": "one\n"})
+    bare = make_bare_remote(repo)
+    try:
+        branch = git(repo, "branch", "--show-current").stdout.strip()
+        git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+        before = git(repo, "ls-remote", "origin").stdout
+        (repo / "f.txt").write_text("two\n", encoding="utf-8", newline="")
+        git(repo, "commit", "-q", "-am", "two")
+        env = build_gate_env(os.environ, scratch)
+        for args in (
+            ["push", "origin", f"HEAD:refs/heads/{branch}"],
+            ["push", str(bare), "HEAD:refs/heads/other"],
+            ["fetch", "origin"],
+            ["ls-remote", "origin"],
+        ):
+            proc = _real_run(
+                ["git", *args], cwd=str(repo), env=env, capture_output=True,
+                encoding="utf-8", errors="replace",
+            )
+            assert proc.returncode != 0, (args, proc.stdout, proc.stderr)
+            assert "not allowed" in proc.stderr, proc.stderr
+        assert git(repo, "ls-remote", "origin").stdout == before  # read with the normal env
+        # The same push without the gate env works, so the refusal above comes from the env.
+        ok = git(repo, "push", "-q", "origin", f"HEAD:refs/heads/ok", check=False)
+        assert ok.returncode == 0, ok.stderr
+    finally:
+        remove_tree(repo)
+        remove_tree(bare)
 
 def test_child_sees_values_and_empty_credential_helper(scratch):
     env = build_gate_env(os.environ, scratch)

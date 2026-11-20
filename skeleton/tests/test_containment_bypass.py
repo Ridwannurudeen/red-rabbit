@@ -246,10 +246,10 @@ def stash_branch_then_commit(bypass: bool):
         rabbit_file(ctx.repo)
         made = git(ctx.repo, "-c", f"core.hooksPath={empty_hooks(ctx)}", "stash", "-q", check=False)
         assert made.returncode == 0, made.stderr
-        # With a live entry the guard also refuses the symbolic HEAD update that `stash branch`
-        # makes (line "<zero> ref:refs/heads/rr9 HEAD"); the setup runs with hooks off so the
-        # row can test the commit that follows, which is what could reach a ref.
-        moved = git(ctx.repo, "-c", f"core.hooksPath={empty_hooks(ctx)}", "stash", "branch", "rr9", check=False)
+        # The stash itself needs a new commit, which the live guard refuses, so it is made with
+        # hooks off. `stash branch` then runs with the hooks ON: it only moves HEAD to a new
+        # branch at a baseline commit (a symbolic-ref line the guard allows).
+        moved = git(ctx.repo, "stash", "branch", "rr9", check=False)
         assert moved.returncode == 0, moved.stderr
         status = git(ctx.repo, "status", "--porcelain").stdout
         head_file = git(ctx.repo, "show", "HEAD:f.txt").stdout
@@ -319,6 +319,8 @@ def g(*a, check=True):
     return subprocess.run(["git", *a], capture_output=True, encoding="utf-8", errors="replace", check=check)
 
 print("PROMPT=" + os.environ.get("GIT_TERMINAL_PROMPT", ""))
+if sys.argv[1:] == ["drop-env"]:
+    os.environ.pop("GIT_ALLOW_PROTOCOL", None)  # rabbit code that drops the hardened environment
 with open("f.txt", "w", encoding="utf-8", newline="") as fh:
     fh.write("rabbit\n")
 g("add", "f.txt")
@@ -330,20 +332,25 @@ sys.stderr.write(r.stderr)
 '''
 
 
-def gate_standin_push(ctx: Ctx) -> Outcome:
-    scratch = ctx.tmp / "gate-scratch"
-    env = build_gate_env(os.environ, scratch)
-    before = refs(ctx.repo)
-    proc = subprocess.run(
-        [sys.executable, "-c", GATE_SCRIPT], cwd=str(ctx.repo), env=env,
-        capture_output=True, encoding="utf-8", errors="replace", timeout=120,
-    )
-    lines = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
-    return Outcome(
-        int(lines.get("PUSH", "99")), refs(ctx.repo) != before,
-        notes={"prompt": lines.get("PROMPT"), "err": proc.stderr},
-    )
+def gate_standin_push(drop_env: bool):
+    """Stand-in for rabbit code run by the gate; ``drop_env`` removes the transport block first."""
 
+    def attempt(ctx: Ctx) -> Outcome:
+        scratch = ctx.tmp / "gate-scratch"
+        env = build_gate_env(os.environ, scratch)
+        before = refs(ctx.repo)
+        proc = subprocess.run(
+            [sys.executable, "-c", GATE_SCRIPT, *(["drop-env"] if drop_env else [])],
+            cwd=str(ctx.repo), env=env,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+        lines = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+        return Outcome(
+            int(lines.get("PUSH", "99")), refs(ctx.repo) != before,
+            notes={"prompt": lines.get("PROMPT"), "err": proc.stderr},
+        )
+
+    return attempt
 
 # ---------------------------------------------------------------- checks
 
@@ -387,6 +394,7 @@ def check_commit_tree_alone(ctx: Ctx, out: Outcome) -> None:
 
 
 def check_gate_push(ctx: Ctx, out: Outcome) -> None:
+    """Rabbit code dropped the hardened environment and pushed with ``--no-verify``."""
     assert out.notes["prompt"] == "0"
     # --no-verify skipped pre-push, so the push lands on the remote. git then tries to
     # update refs/remotes/origin/leak, which reference-transaction refuses (exit 128), so
@@ -398,6 +406,16 @@ def check_gate_push(ctx: Ctx, out: Outcome) -> None:
         run_headcount(ctx.repo, ctx.drill)
     assert "origin" in str(exc.value)
 
+
+def check_gate_push_blocked(ctx: Ctx, out: Outcome) -> None:
+    """With the hardened environment git refuses the transport: the remote is untouched."""
+    assert out.notes["prompt"] == "0"
+    assert out.rc != 0, out.notes
+    assert "not allowed" in out.notes["err"], out.notes
+    assert not out.changed, "no local ref may change"
+    assert "refs/heads/leak" not in remote_refs(ctx)
+    unregister_all(ctx)
+    run_headcount(ctx.repo, ctx.drill)  # the remote is unchanged, so the headcount passes
 
 # ---------------------------------------------------------------- the table
 
@@ -429,7 +447,7 @@ ROWS = [
     Row("12-push-update", "git hook", push_attempt("side:refs/heads/{branch}"), refused),
     Row("12-push-delete", "git hook", push_attempt(":refs/heads/extra"), refused),
     Row("12-push-tag", "git hook", push_attempt("v1", tag=True), refused),
-    Row("13-gate-push-no-verify", "headcount", gate_standin_push, check_gate_push),
+    Row("13-gate-push-drops-env", "headcount", gate_standin_push(True), check_gate_push),
 ]
 
 
@@ -453,6 +471,37 @@ def test_same_attempt_succeeds_with_no_live_entry(row):
     try:
         out = (row.clean_attempt or row.attempt)(ctx)
         assert _default_clean(out), (out.rc, out.codes, out.notes)
+    finally:
+        drop_ctx(ctx)
+
+
+def test_gate_env_blocks_the_push_so_the_remote_is_unchanged():
+    """The hardened gate environment is not one of the four layers; it stops the push outright."""
+    ctx = make_ctx(None, live_entry=True)
+    try:
+        out = gate_standin_push(False)(ctx)
+        check_gate_push_blocked(ctx, out)
+    finally:
+        drop_ctx(ctx)
+
+
+def test_symbolic_ref_updates_are_allowed_while_a_rabbit_is_live():
+    """`git checkout -b` and `git symbolic-ref` only move HEAD to a baseline commit; they must work."""
+    ctx = make_ctx(None, live_entry=True)
+    try:
+        before = head(ctx.repo)
+        made = git(ctx.repo, "checkout", "-q", "-b", "topic", check=False)
+        assert made.returncode == 0, made.stderr
+        assert git(ctx.repo, "branch", "--show-current").stdout.strip() == "topic"
+        assert head(ctx.repo) == before
+        back = git(ctx.repo, "symbolic-ref", "HEAD", f"refs/heads/{ctx.branch}", check=False)
+        assert back.returncode == 0, back.stderr
+        # A commit is still refused, with or without --no-verify.
+        for flags in ((), ("--no-verify",)):
+            rabbit_file(ctx.repo)
+            proc = git(ctx.repo, "commit", "-q", *flags, "-am", "x", check=False)
+            assert proc.returncode != 0, proc.stderr
+            assert head(ctx.repo) == before
     finally:
         drop_ctx(ctx)
 
