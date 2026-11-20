@@ -84,6 +84,42 @@
         "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
         "timestamp": 1795177640506
       }
+    ],
+    "6.1 Write the pure helpers of the hook-replay gate": [
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179258411
+      },
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179522017
+      }
+    ],
+    "6.2 Implement HookReplayGate.run on the scratch session": [
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179525298
+      },
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179740326
+      }
+    ],
+    "6.3 Add Windows and Linux regressions for rebasing, links, command string and process creation": [
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179748080
+      },
+      {
+        "executionId": "4eafd71f-dbc4-4de3-be7f-57f2b8c8ac7d",
+        "chatSessionId": "sess_f5a7eaf4-6b06-44aa-ab6e-8e5d7b1a6abc",
+        "timestamp": 1795179914947
+      }
     ]
   }
 }

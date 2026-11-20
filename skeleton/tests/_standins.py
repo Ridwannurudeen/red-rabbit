@@ -1,0 +1,86 @@
+"""Stand-in scripts that play the guard hooks in tests. No test starts kiro-cli.
+
+``HOOK_STANDIN`` is a Python script. Usage: ``standin.py MODE OUTFILE [ARGS]``.
+It records what it saw (stdin, working directory, argv, ``GIT_ALLOW_PROTOCOL``,
+its own path) as JSON in OUTFILE, prints a line with an invalid UTF-8 byte, then
+acts by mode:
+
+- ``exit CODE``: exit with CODE.
+- ``sleep``: sleep 60 seconds.
+- ``child MARKER``: start a child that writes MARKER after 3 seconds, then sleep.
+- ``write PATH``: write a file at PATH (relative to the working directory), exit 0.
+- ``git REPO``: run ``git -C REPO branch rr-standin-branch``, exit 0.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HOOK_STANDIN = r'''
+import json, os, subprocess, sys, time
+
+mode, outfile = sys.argv[1], sys.argv[2]
+rest = sys.argv[3:]
+raw = sys.stdin.buffer.read()
+with open(outfile, "w", encoding="utf-8") as fh:
+    json.dump({
+        "stdin": raw.decode("utf-8", errors="replace"),
+        "cwd": os.getcwd(),
+        "argv": sys.argv,
+        "script": os.path.abspath(__file__),
+        "git_allow_protocol": os.environ.get("GIT_ALLOW_PROTOCOL"),
+    }, fh)
+sys.stdout.buffer.write(b"seen\xff\n")
+sys.stdout.flush()
+if mode == "exit":
+    sys.exit(int(rest[0]))
+if mode == "sleep":
+    time.sleep(60)
+if mode == "child":
+    code = ("import time, pathlib; time.sleep(3); "
+            "pathlib.Path(%r).write_text('x', encoding='utf-8')" % rest[0])
+    subprocess.Popen([sys.executable, "-c", code])
+    time.sleep(60)
+if mode == "write":
+    with open(rest[0], "w", encoding="utf-8") as fh:
+        fh.write("x")
+if mode == "git":
+    subprocess.run(["git", "-C", rest[0], "branch", "rr-standin-branch"], check=False)
+'''
+
+STANDIN_PATH = ".kiro/hooks/standin.py"
+
+
+def standin_command(mode: str, outfile: Path | str, *args: str) -> str:
+    """The hook command line that runs the stand-in from the scratch working directory."""
+    argv = [sys.executable, STANDIN_PATH, mode, str(outfile), *args]
+    if sys.platform == "win32":
+        return subprocess.list2cmdline(argv)
+    return shlex.join(argv)
+
+
+def hook_json(
+    command: str,
+    name: str = "guard",
+    trigger: str | None = "PreToolUse",
+    matcher: str | None = "*",
+) -> str:
+    """The text of a ``.kiro/hooks/<name>.json`` file in the kirohook.write layout."""
+    hook: dict = {"name": name, "action": {"type": "command", "command": command}}
+    if trigger is not None:
+        hook["trigger"] = trigger
+    if matcher is not None:
+        hook["matcher"] = matcher
+    return json.dumps({"version": "v1", "hooks": [hook]})
+
+
+def hook_files(command: str, name: str = "guard", **kw) -> dict[str, str]:
+    """Repository files for one stand-in hook (hook config plus the script)."""
+    return {
+        f".kiro/hooks/{name}.json": hook_json(command, name, **kw),
+        STANDIN_PATH: HOOK_STANDIN,
+    }

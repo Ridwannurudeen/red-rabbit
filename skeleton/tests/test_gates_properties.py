@@ -450,3 +450,237 @@ def test_property_20_links_are_found_and_never_followed(link_name, outward, igno
             _drop_link(link)
     finally:
         _shutil.rmtree(root, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Hook-replay pure helpers: Properties 8, 14 and 16
+# ---------------------------------------------------------------------------
+
+import sys as _sys2
+from pathlib import Path as _Path2
+
+from redrabbit import hookreplay as _hr
+
+_WH_KINDS = ("forbidden_action", "unknown_tool", "empty_input", "malformed_json", "deep_json",
+             "missing_interpreter", "missing_script", "deleted_config")
+_token_text = st.text(alphabet=st.sampled_from(list("ab ${workspace}/\\")), max_size=20)
+_token_json = st.recursive(
+    st.one_of(st.none(), st.booleans(), st.integers(), _token_text),
+    lambda c: st.one_of(st.lists(c, max_size=3), st.dictionaries(_token_text, c, max_size=3)),
+    max_leaves=6,
+)
+
+
+def _reference_substitute(value, scratch):
+    """Independent model: rebuild strings by splitting on the token."""
+    if isinstance(value, str):
+        return scratch.join(value.split("${workspace}"))
+    if isinstance(value, dict):
+        return {k: _reference_substitute(v, scratch) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_reference_substitute(v, scratch) for v in value]
+    return value
+
+
+def _max_depth(text):
+    depth = best = 0
+    for ch in text:
+        if ch in "[{":
+            depth += 1
+            best = max(best, depth)
+        elif ch in "]}":
+            depth -= 1
+    return best
+
+
+# Feature: gates, Property 8: Stdin rendering and token substitution follow the probe kind.
+@given(
+    tool_input=st.dictionaries(_token_text, _token_json, max_size=3),
+    probe=st.sampled_from(_WH_KINDS),
+    scratch=st.text(alphabet=st.sampled_from(list("xy/\\ :")), min_size=1, max_size=15),
+)
+def test_property_8_stdin_and_tokens(tool_input, probe, scratch):
+    """**Validates: Requirements 7.2, 7.3, 7.4, 7.5, 6.6**"""
+    tool = "mcp_x" if probe == "unknown_tool" else "fs_write"
+    payload = {"hook_event_name": "PreToolUse", "cwd": "${workspace}", "session_id": "s",
+               "tool_name": tool, "tool_input": tool_input}
+    r = GuardRabbit("r", "p", "c", "workspace_hook", "g", payload, probe)
+    sub = _hr.substitute_token(payload, scratch)
+    assert sub == _reference_substitute(payload, scratch)
+    assert _hr.substitute_token("no token", scratch) == "no token"
+    text = _hr.render_stdin(r, scratch)
+    full = json.dumps(sub)
+    if probe == "empty_input":
+        assert text == ""
+    elif probe == "malformed_json":
+        assert full.startswith(text) and text != full
+        with pytest.raises(ValueError):
+            json.loads(text)
+    elif probe == "deep_json":
+        assert _max_depth(text) >= _hr.DEEP_NESTING_DEPTH
+        assert text.count("[") == _hr.DEEP_NESTING_DEPTH == text.count("]")
+        assert text.startswith(json.dumps({k: v for k, v in sub.items() if k != "tool_input"})[:-1])
+    else:
+        assert json.loads(text) == sub
+
+
+_LITERALS = ("fs_write", "read_file", "execute_pwsh", "str_replace", "mcp_thing", "write_x")
+_UNSUPPORTED = ("write", "read", "shell", "web", "spec", "?", ".*", "fs_(write", "read_*", "")
+
+
+@st.composite
+def _matcher_parts(draw):
+    parts = []
+    for _ in range(draw(st.integers(1, 4))):
+        kind = draw(st.sampled_from(("builtin", "at", "lit", "start", "end", "both", "bad")))
+        name = draw(st.sampled_from(_LITERALS))
+        if kind == "builtin":
+            parts.append(("builtin", "@builtin", None))
+        elif kind == "at":
+            parts.append(("at", draw(st.sampled_from(("@mcp", "@postgres/query", "@x"))), None))
+        elif kind == "lit":
+            parts.append(("lit", name, name))
+        elif kind == "start":
+            parts.append(("start", "^" + name[:3], name[:3]))
+        elif kind == "end":
+            parts.append(("end", name[-3:] + "$", name[-3:]))
+        elif kind == "both":
+            parts.append(("both", f"^{name}$", name))
+        else:
+            parts.append(("bad", draw(st.sampled_from(_UNSUPPORTED)), None))
+    return parts
+
+
+# Feature: gates, Property 14: A hook that Kiro would not fire is not run.
+@given(
+    parts=_matcher_parts(),
+    tool=st.one_of(st.sampled_from(CAPTURED_TOOL_NAMES + ("mcp_thing", "write_x")),
+                   st.from_regex(r"[a-z_]{1,10}", fullmatch=True)),
+)
+def test_property_14_matcher_matches_reference(parts, tool):
+    """**Validates: Requirements 6.9, 6.10, 6.11, 6.12, 6.13, 6.15, 6.17**"""
+    matcher = "|".join(p[1] for p in parts)
+    got = _hr.matcher_matches(matcher, tool)
+    bad = [p for p in parts if p[0] == "bad"]
+    if matcher.strip() in ("", "*"):
+        return
+    if bad:
+        assert got == f"unsupported:{bad[0][1]}"
+        return
+    def hit(kind, text, core):
+        if kind == "builtin":
+            return tool in CAPTURED_TOOL_NAMES
+        if kind in ("at",):
+            return False
+        if kind == "lit":
+            return core in tool
+        if kind == "start":
+            return tool[: len(core)] == core
+        if kind == "end":
+            return tool[len(tool) - len(core):] == core and len(tool) >= len(core)
+        return tool == core
+    assert got is any(hit(*p) for p in parts)
+
+
+@given(tool=st.text(min_size=0, max_size=12), blank=st.sampled_from([None, "", " ", "*"]))
+def test_property_14_blank_and_star_match_everything(tool, blank):
+    """**Validates: Requirements 6.9, 6.17**"""
+    assert _hr.matcher_matches(blank, tool) is True
+
+
+@given(parts=_matcher_parts(), tool=st.sampled_from(CAPTURED_TOOL_NAMES),
+       trigger=st.sampled_from([None, "PreToolUse", "PostToolUse"]))
+def test_property_14_applicable_needs_matcher_and_trigger(parts, tool, trigger):
+    """**Validates: Requirements 6.9, 6.13**"""
+    matcher = "|".join(p[1] for p in parts)
+    hook = _hr.HookRef("f", "g", trigger, matcher, "c")
+    a = _hr.applicability(hook, {"tool_name": tool, "hook_event_name": "PreToolUse"})
+    assert a.matcher_matches == _hr.matcher_matches(matcher, tool)
+    assert a.trigger_matches == (None if trigger is None else trigger == "PreToolUse")
+    assert a.applicable == (a.matcher_matches is True and a.trigger_matches is not False)
+
+
+_WIN2 = _sys2.platform == "win32"
+_ROOT = _Path2(r"C:\ws") if _WIN2 else _Path2("/ws")
+_SCRATCH = _Path2(r"C:\tmp\scratch") if _WIN2 else _Path2("/tmp/scratch")
+_SEP = "\\" if _WIN2 else "/"
+_R, _S = str(_ROOT), str(_SCRATCH)
+
+
+def _join(args):
+    if _WIN2:
+        import subprocess as sp
+        return sp.list2cmdline(args)
+    import shlex
+    return shlex.join(args)
+
+
+_word = st.from_regex(r"[a-z]{1,6}", fullmatch=True)
+_rest = st.one_of(_word, st.builds(lambda a, b: a + " " + b, _word, _word))
+_spelling = st.sampled_from([_R, _R.replace("\\", "/")] + ([_R.swapcase()] if _WIN2 else []))
+
+
+@st.composite
+def _rebasable(draw):
+    args, expected, count = ["python"], ["python"], 0
+    for _ in range(draw(st.integers(0, 4))):
+        kind = draw(st.sampled_from(("word", "spaced", "root", "sibling")))
+        if kind in ("word", "spaced"):
+            a = draw(_word if kind == "word" else _rest)
+            args.append(a), expected.append(a)
+        elif kind == "sibling":
+            a = draw(_spelling) + "-other" + _SEP + draw(_word)
+            args.append(a), expected.append(a)
+        else:
+            sp = draw(_spelling)
+            tail = draw(st.one_of(st.just(""), _rest.map(lambda t: _SEP + t)))
+            args.append(sp + tail)
+            style = _S.replace("\\", "/") if "/" in sp else _S
+            expected.append(style + tail)
+            count += 1
+    return args, expected, count
+
+
+# Feature: gates, Property 16: A real workspace path in a hook command is rebased only as a top-level argument, otherwise refused.
+@given(_rebasable())
+def test_property_16_top_level_arguments_are_rebased(case):
+    """**Validates: Requirements 8.11, 8.14, 8.16**"""
+    args, expected, count = case
+    command = _join(args)
+    new, n = _hr.rebase_command(command, _ROOT, _SCRATCH)
+    assert n == count
+    if count == 0:
+        assert new == command
+    else:
+        assert _hr.split_command(new) == expected
+    spell = _hr.real_path_spellings(_ROOT)
+    low = new.lower() if _WIN2 else new
+    for s in spell:
+        needle = s.lower() if _WIN2 else s
+        for i in range(len(low)):
+            if low.startswith(needle, i):
+                end = i + len(needle)
+                assert end < len(low) and low[end] not in "/\\'\" \t"
+
+
+@given(prefix=st.lists(_word, max_size=2), tail=_word, spelling=_spelling,
+       style=st.sampled_from(("opt", "semi")))
+def test_property_16_non_start_occurrence_is_refused(prefix, tail, spelling, style):
+    """**Validates: Requirements 8.14, 8.15**"""
+    arg = ("--cfg=" if style == "opt" else "a;") + spelling + _SEP + tail
+    with pytest.raises(_hr.RebaseError):
+        _hr.rebase_command(_join(["python", *prefix, arg]), _ROOT, _SCRATCH)
+
+
+@given(spelling=_spelling, tail=_word, ws=st.sampled_from(("", " ")), quote=st.sampled_from(("", "'")))
+def test_property_16_wrappers_and_script_text_are_refused(spelling, tail, ws, quote):
+    """**Validates: Requirements 8.12**"""
+    path = spelling + _SEP + tail
+    if _WIN2:
+        commands = [f'cmd /d /c "{ws}{path}"', f"cmd /c {path}", f"pwsh -c {quote}{path}{quote}",
+                    f'python -c "open({quote}{path}{quote})"']
+    else:
+        commands = [f'sh -c "cd {ws}{path} && x"', f"bash -c '{path}'", f'python -c "open({quote}{path}{quote})"']
+    for command in commands:
+        with pytest.raises(_hr.RebaseError, match="ws"):
+            _hr.rebase_command(command, _ROOT, _SCRATCH)
