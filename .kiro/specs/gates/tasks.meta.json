@@ -228,6 +228,18 @@
         "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
         "timestamp": 1795201155466
       }
+    ],
+    "12.1 Add promisemap.py with the rating and the promise map": [
+      {
+        "executionId": "10740d16-a66a-4c11-ae46-a6dc571dcba4",
+        "chatSessionId": "sess_a189cc26-8bf8-49f8-947a-0c25ff2af9f9",
+        "timestamp": 1795202117873
+      },
+      {
+        "executionId": "10740d16-a66a-4c11-ae46-a6dc571dcba4",
+        "chatSessionId": "sess_a189cc26-8bf8-49f8-947a-0c25ff2af9f9",
+        "timestamp": 1795202167342
+      }
     ]
   }
 }

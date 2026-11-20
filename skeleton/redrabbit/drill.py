@@ -1,4 +1,4 @@
-﻿"""Baseline owner for gate runs.
+"""Baseline owner for gate runs.
 
 The gate never runs a baseline itself. ``run_gate_with_baseline`` runs the
 clean base commit once per ``(arm, seed)``, caches the answer in the ledger,

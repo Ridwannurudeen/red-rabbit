@@ -245,7 +245,7 @@ Rules for every task:
 
 ### 12. Rating and promise map
 
-- [ ] 12.1 Add promisemap.py with the rating and the promise map
+- [x] 12.1 Add promisemap.py with the rating and the promise map
   - Create `skeleton/redrabbit/promisemap.py` with `Rating`, `Tally`, `GateRating`, `CellEntry`, `gate_rating`, `gate_ratings` and `promise_map`, reading only the `verdict` strings and the gate in each key.
   - Tests in `test_promisemap.py`: AWAKE, BLIND IN PLACES, ASLEEP and NOT RATED by example; DID_NOT_RUN shown in `tally.did_not_run` only; a record holding a non-applicable hook-replay answer (DID_NOT_RUN, matcher mismatch) and one CAUGHT answer rates the gate AWAKE with `tally.did_not_run == 1`; an answer from an unsupported-matcher hook and an answer with `detail.retained_live_entry` are also counted under `did_not_run` only; seeds of one gate are rated together; `promise_map` holds each answer once, ordered by rabbit id and seed, with two rabbits on one promise and a guard rabbit.
   - **Property 2: DID_NOT_RUN never counts toward a rating** and **Property 11: Rating follows the counts**, in `test_gates_properties.py`.

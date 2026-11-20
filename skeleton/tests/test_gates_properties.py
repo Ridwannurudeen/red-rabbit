@@ -1307,3 +1307,31 @@ def test_property_9_prompt_depends_on_promise_text_and_patches_only(text, patche
         assert patches[rid] in first
     positions = [first.index(f"{_P7_PREFIX} {rid} <CAUGHT|ESCAPED>") for rid in ordered]
     assert positions == sorted(positions)
+
+
+# ---------------------------------------------------------------- Properties 2 and 11
+from hypothesis import strategies as _st11
+from redrabbit.promisemap import gate_rating as _gate_rating11
+
+_verdicts11 = _st11.lists(_st11.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN"]), max_size=20)
+
+
+# Feature: gates, Property 2: DID_NOT_RUN never counts toward a rating.
+@given(vs=_verdicts11, extra=_st11.integers(0, 5))
+def test_property_2_did_not_run_never_counts(vs, extra):
+    base = _gate_rating11("g", [v for v in vs if v != "DID_NOT_RUN"])
+    mixed = _gate_rating11("g", vs + ["DID_NOT_RUN"] * extra)
+    assert mixed.rating == base.rating
+    assert (mixed.tally.caught, mixed.tally.escaped) == (base.tally.caught, base.tally.escaped)
+    assert mixed.tally.did_not_run == vs.count("DID_NOT_RUN") + extra
+
+
+# Feature: gates, Property 11: Rating follows the counts.
+@given(vs=_verdicts11)
+def test_property_11_rating_follows_counts(vs):
+    c, e = vs.count("CAUGHT"), vs.count("ESCAPED")
+    r = _gate_rating11("g", vs)
+    expected = (None if c == e == 0 else "ASLEEP" if c == 0 else "AWAKE" if e == 0
+                else "BLIND IN PLACES")
+    assert r.rating == expected
+    assert (r.tally.caught, r.tally.escaped, r.tally.did_not_run) == (c, e, vs.count("DID_NOT_RUN"))
