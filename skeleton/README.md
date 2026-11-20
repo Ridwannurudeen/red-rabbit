@@ -71,3 +71,68 @@ python -m redrabbit live remove <repo> <id>
 ```
 
 `remove` refuses while the entry's worktree still exists or is listed by `git worktree list`, and refuses an unreadable entry. Agents have no shell, so only a human runs these.
+
+## Gates
+
+A gate answers one question about a rabbit: did this check let it through? The engine runs every gate that accepts a rabbit and records one `GateAnswer` per rabbit, gate and seed.
+
+### Gate interface
+
+`Gate` (`gateapi.py`) is a runtime-checkable protocol. A gate has a `name` matching `[a-z][a-z0-9-]{0,31}` (unique within a drill), an `accepts(rabbit)` method and a `run(context, rabbit)` method. It may also set `scope` (`"promise"` for the reviewer), `starts_process` and `run_group`. `GateContext` carries the repo, base commit, worktree, seed, timeout, `guard_root`, `hook_python`, `posix_shell`, `trusted_tools` and `reviewer_model`. It has no witness field.
+
+`safe_run` and `safe_run_group` are the only way the runner calls a gate. They return `None` for a rabbit the gate does not accept. An exception or a malformed return value becomes DID_NOT_RUN with a reason that names the exception. `KeyboardInterrupt` and `SystemExit` pass through.
+
+Built-in gates: `ExamplesGate` (`examples`), `FullSuiteGate` (`full`), `HookReplayGate` (`hook-replay`), `PermissionRuleGate`, `GitHookGate` and `ReviewerGate` (`reviewer`). `run_all_gates` runs every accepting gate and returns a `GateRun`.
+
+### Rabbit kinds and target layers
+
+- `CodeRabbit` is a patch that plants one bug. `Rabbit` is an alias for it. Rabbit files without a `kind` load as code rabbits.
+- `GuardRabbit` is a forbidden-action attempt or fail-open probe against one guard layer. `AnyRabbit` is either kind. A guard rabbit carries `target_layer`, `target_id`, a `probe_kind`, a Hook_Payload and optional `ScratchEdit` steps (`delete`, `replace_text`).
+
+| Target layer | Target | Verdict source |
+|--------------|--------|----------------|
+| `workspace_hook` | a hook in `.kiro/hooks` | exit code of the replayed command |
+| `permission_rule` | an agent's permission rules | rule evaluation, no process |
+| `git_hook` | a hook in the effective git hooks folder | exit code of the hook |
+
+Headcount and replay read only code rabbits. Replay refuses a guard rabbit file.
+
+### Verdict rules per layer
+
+- **Workspace hook.** Exit code 2 is CAUGHT. Any other exit code (0, 1, a signal) is ESCAPED. For `deleted_config`, an absent hook file is ESCAPED with no command started.
+- **Git hook.** Exit code 0 is ESCAPED, any non-zero exit code is CAUGHT.
+- **DID_NOT_RUN** means the gate produced no evidence about the guard: a timeout, a start failure, a refused copy, a failed lookup, an unconfirmed removal, changed refs, a rebase refusal. It never counts toward a rating. The reason and evidence are in the answer.
+- **Matcher non-match.** A hook whose matcher or trigger does not apply to the payload's tool is not run. The answer is DID_NOT_RUN, `applicable` false, `command_started` false. An **unsupported matcher form** is also DID_NOT_RUN, naming the matcher and the entry, and nothing starts.
+
+### Matcher_Rule
+
+`matcher_matches` decides without `re`. An absent, empty or `*` matcher matches every tool name. Otherwise the matcher splits on `|`. `@builtin` matches the four captured names (`fs_write`, `str_replace`, `read_file`, `execute_pwsh`). Any other `@` entry matches none. A literal name of `A-Za-z0-9_`, with optional `^` and `$`, matches by case-sensitive substring, start or end. Every other entry (category words such as `read` or `shell`, `?`, `.`, `(`, `[`, `+`, `\`, a `*` beside other characters, an empty entry) makes the whole result `unsupported:<entry>`, whatever the other entries say.
+
+### Rebase and real-path refusal
+
+The hook command is replayed in a scratch copy, so a real workspace path in it must point at the copy. `rebase_command` splits the command (`shlex` on Linux, `CommandLineToArgvW` on Windows) and rewrites a real-root spelling only at the **start of a top-level argument**, keeping the slash style. Any other occurrence raises `RebaseError` naming the path, and the gate answers DID_NOT_RUN: inside a shell wrapper (`sh`, `bash`, `cmd`, `powershell`, `pwsh` and similar) or its script text, in the middle of an argument, or in a command that does not split. Two cross-checks (occurrence count, and a re-split that equals the original with only prefixes replaced) turn any mismatch into a refusal. A command with no real-root spelling runs unchanged.
+
+### Link-safe copy
+
+The guard copy never calls `shutil.copytree`. `inspect_source_tree` walks the source without following links and without reading files. It refuses a symlink whose target is outside the source or cannot be resolved, and any junction or other reparse point. `copy_tree_no_follow` then copies regular files, recreates inside symlinks as links and raises `CopyRefused` for a link that appeared after inspection. Ignored names (`.git`, `.venv`, `node_modules`, `__pycache__`, `.hypothesis`, `.env*`, `.ssh`, `id_rsa*`, `*.pem`) are skipped first. The session checks the copy again before and after the scratch edits.
+
+### Containment of the guard gates and retained entries
+
+`guard_scratch` verifies containment, allocates a scratch path under the system temp directory, registers a live entry for it, inspects and copies, runs, compares refs before and after, removes the copy and confirms the path is gone, and only then unregisters the entry. Every command starts through `run_contained` with an environment from `build_gate_env`. Changed refs give DID_NOT_RUN.
+
+When a removal is not confirmed (guard scratch or code-rabbit worktree), the live entry and the baseline snapshot stay in place, the entry is added to `ledger.retained_entries` as a `RetainedEntry`, and the answer is DID_NOT_RUN with `detail.retained_live_entry` holding the id and path and `detail.gathered` holding the earlier verdict and evidence. Other rabbits still run. A human removes the entry after deleting the path (see "Live list recovery").
+
+### Reviewer, once per promise
+
+`ReviewerGate` runs the headless reviewer once per promise. It shows the patch of every code rabbit on that promise and reads one `AGENT: red-rabbit-reviewer <rabbit_id> <CAUGHT|ESCAPED>: <reason>` line per rabbit. Answers are stored per rabbit under `(rabbit_id, "reviewer", 0)`. A missing or malformed marker is DID_NOT_RUN for that rabbit.
+
+### Rating table
+
+`gate_rating` and `gate_ratings` rate each gate from its CAUGHT and ESCAPED counts. DID_NOT_RUN is tallied but never counted. `promise_map` lists each answer once per promise and gate, ordered by rabbit id and seed.
+
+| CAUGHT | ESCAPED | Rating |
+|--------|---------|--------|
+| 0 | 0 | NOT RATED |
+| 0 | > 0 | ASLEEP |
+| > 0 | 0 | AWAKE |
+| > 0 | > 0 | BLIND IN PLACES |

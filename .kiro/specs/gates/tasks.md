@@ -253,14 +253,14 @@ Rules for every task:
 
 ### 13. Whole-suite properties and wrap-up
 
-- [ ] 13.1 Write the cross-gate property tests
+- [x] 13.1 Write the cross-gate property tests
   - **Property 1: Every gate returns exactly one of three verdicts.** Draw a gate from the seven (`examples`, `full`, `patch-marker`, `hook-replay`, `permission-rule`, `git-hook`, `reviewer`), a rabbit it accepts and a stand-in behaviour (hook exit code 0 to 255, hook sleep with a short timeout, hook not startable, config missing or invalid, matcher mismatch, reviewer marker modes), run through `safe_run` (or `safe_run_group` for the reviewer) and assert one of the three verdicts, `gate` equal to the gate name, a non-empty reason for DID_NOT_RUN, and, for a guard gate, `detail.layer` equal to the rabbit's `target_layer` with exactly the layer's `layer_evidence` key set.
   - **Property 18: A guard replay leaves the real guard workspace and repository unchanged.** In a git repository with containment installed, draw a guard workspace (random files, some executable, a nested folder), a guard gate, a probe kind, scratch edits and a stand-in behaviour (writes into its working directory, random exit code, starts a child) and assert after the call: every real file has the same bytes, the path set is the same, refs, worktree HEADs and remote snapshot are unchanged, the scratch copy is absent, the delayed child's marker never appears and the live list holds none of the gate's entries.
   - Use `@settings(max_examples=10, deadline=None)`; build repositories and workspaces inside the test body.
   - **Validates: Requirements 3.6, 3.8, 3.12, 4.7, 4.8, 7.8, 7.9, 8.9, 8.10, 9.7, 10.4, 15.2, 15.4, 16.3, 17.5, 18.2, 18.4, 18.6, 18.10**
   - _Requirements: 3.6, 3.8, 3.12, 4.7, 4.8, 7.8, 7.9, 8.9, 8.10, 9.7, 10.4, 15.2, 15.4, 16.3, 17.5, 18.2, 18.4, 18.6, 18.10_
 
-- [ ] 13.2 Export the new names, update the READMEs and run the whole suite
+- [x] 13.2 Export the new names, update the READMEs and run the whole suite
   - Export `CodeRabbit`, `GuardRabbit`, `ScratchEdit`, `AnyRabbit`, `Gate`, `GateContext`, `safe_run`, `safe_run_group`, `ExamplesGate`, `FullSuiteGate`, `HookReplayGate`, `PermissionRuleGate`, `GitHookGate`, `ReviewerGate`, `GateRun`, `RetainedEntry`, `run_all_gates`, `gate_rating`, `gate_ratings` and `promise_map` from `redrabbit/__init__.py`.
   - Update `skeleton/README.md` with the gate interface, the two rabbit kinds and three target layers, the verdict rules per layer (exit codes other than 2 for hooks, non-zero for git hooks, the DID_NOT_RUN meaning, matcher non-match and unsupported matcher forms), the Matcher_Rule, the rebase and real-path refusal rules, the link-safe copy, the containment of the guard gates and the retained-entry behaviour, the once-per-promise reviewer and the rating table. Add a short pointer to `apps/line/README.md` and `apps/guarddrill/README.md` only if those files already mention the engine.
   - Run `python -m pytest skeleton/tests` with the `.venv` interpreter and fix any failure caused by this spec. Confirm that no new file lacks `encoding="utf-8"`, that nothing under `redrabbit/` imports from `apps`, and that nothing in the guard path calls `shutil.copytree` or `re` on a hook matcher.

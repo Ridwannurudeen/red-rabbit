@@ -3,6 +3,10 @@
     "11.4 Write property tests for generic dispatch and confirmed cleanup": {
       "status": "passed",
       "lastRunTimestamp": 1795201143652
+    },
+    "13.1 Write the cross-gate property tests": {
+      "status": "passed",
+      "lastRunTimestamp": 1795204797830
     }
   },
   "executionHistory": {
@@ -239,6 +243,20 @@
         "executionId": "10740d16-a66a-4c11-ae46-a6dc571dcba4",
         "chatSessionId": "sess_a189cc26-8bf8-49f8-947a-0c25ff2af9f9",
         "timestamp": 1795202167342
+      }
+    ],
+    "13.1 Write the cross-gate property tests": [
+      {
+        "executionId": "77c615b9-59bc-49e5-bf0f-34d0ab1404d0",
+        "chatSessionId": "sess_bc63e52f-bfce-4c80-9e54-5c60a90f1a98",
+        "timestamp": 1795204433044
+      }
+    ],
+    "13.2 Export the new names, update the READMEs and run the whole suite": [
+      {
+        "executionId": "77c615b9-59bc-49e5-bf0f-34d0ab1404d0",
+        "chatSessionId": "sess_bc63e52f-bfce-4c80-9e54-5c60a90f1a98",
+        "timestamp": 1795204809477
       }
     ]
   }
