@@ -1233,3 +1233,77 @@ def test_property_15_deleted_config_escapes_only_when_removed(
                 _os19.rmdir(link_path)
         _remove_tree19(repo)
         _shutil19.rmtree(outdir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Reviewer gate: Properties 7 and 9
+# ---------------------------------------------------------------------------
+
+import inspect as _inspect9
+import re as _re7
+
+from redrabbit.reviewer import build_prompt as _build_prompt9, parse_markers as _parse_markers7
+
+_P7_PREFIX = "AGENT: red-rabbit-reviewer"
+_p7_ids = st.lists(
+    st.text(alphabet="ab.1-", min_size=1, max_size=4), min_size=1, max_size=4, unique=True
+)
+_p7_tail = st.one_of(
+    st.tuples(st.sampled_from(["CAUGHT", "ESCAPED"]), st.text(alphabet="xy z", max_size=6)).map(
+        lambda t: f"{t[0]}: {t[1]}"
+    ),
+    st.sampled_from(["caught: x", "CAUGHT:", "CAUGHT x", "MAYBE: x", ""]),
+)
+
+
+def _p7_reference(lines, rabbit_id):
+    prefix = f"{_P7_PREFIX} {rabbit_id} "
+    mine = [ln for ln in lines if ln.startswith(prefix)]
+    if not mine:
+        return None
+    m = _re7.fullmatch(r"(CAUGHT|ESCAPED): (.*)", mine[-1][len(prefix):])
+    if m is None or not m.group(2).strip():
+        return None
+    return m.group(1)
+
+
+@given(
+    _p7_ids,
+    st.lists(st.tuples(st.integers(0, 4), _p7_tail), max_size=8),
+    st.lists(st.text(alphabet="abc :", max_size=10), max_size=3),
+)
+def test_property_7_marker_parser_maps_each_rabbit_to_its_own_line(ids, raw, noise):
+    pool = ids + ["zz"]
+    lines = [f"{_P7_PREFIX} {pool[i % len(pool)]} {tail}".strip() for i, tail in raw] + noise
+    out = "\n".join(lines)
+    got = _parse_markers7(out, ids)
+    assert set(got) == set(ids)
+    for rid in ids:
+        assert got[rid].verdict == _p7_reference([ln.strip() for ln in lines], rid)
+        if got[rid].verdict is None:
+            assert got[rid].reason == f"reviewer marker for {rid} missing or garbled"
+    # independence: dropping the other ids from the request changes nothing
+    for rid in ids:
+        assert _parse_markers7(out, [rid])[rid] == got[rid]
+
+
+@given(
+    st.text(max_size=40),
+    st.dictionaries(st.text(alphabet="abc.1", min_size=1, max_size=3), st.text(max_size=30), min_size=1, max_size=4),
+    st.randoms(use_true_random=False),
+)
+def test_property_9_prompt_depends_on_promise_text_and_patches_only(text, patches, rnd):
+    assert list(_inspect9.signature(_build_prompt9).parameters) == ["promise_text", "rabbits"]
+    pairs = list(patches.items())
+    first = _build_prompt9(text, pairs)
+    shuffled = pairs[:]
+    rnd.shuffle(shuffled)
+    assert _build_prompt9(text, shuffled) == first
+    assert text in first
+    ordered = sorted(patches)
+    last = -1
+    for rid in ordered:
+        assert f"{_P7_PREFIX} {rid} <CAUGHT|ESCAPED>: <reason>" in first
+        assert patches[rid] in first
+    positions = [first.index(f"{_P7_PREFIX} {rid} <CAUGHT|ESCAPED>") for rid in ordered]
+    assert positions == sorted(positions)

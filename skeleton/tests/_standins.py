@@ -122,3 +122,79 @@ def hook_files(command: str, name: str = "guard", **kw) -> dict[str, str]:
         f".kiro/hooks/{name}.json": hook_json(command, name, **kw),
         STANDIN_PATH: HOOK_STANDIN,
     }
+
+
+# The reviewer stand-in. It plays ``kiro-cli chat --agent red-rabbit-reviewer``.
+# It reads the rabbit ids from the marker lines of the prompt, records one JSON
+# line per launch in $RR_STANDIN_OUT, and answers by $RR_STANDIN_MODE:
+# all-caught, all-escaped, mixed, garble-one, no-id, foreign-id, empty-reason,
+# lower-case, no-line, no-hook, sleep, raise.
+REVIEWER_STANDIN = r'''
+import json, os, re, shlex, subprocess, sys, time
+from pathlib import Path
+
+mode = os.environ.get("RR_STANDIN_MODE", "all-caught")
+out = Path(os.environ["RR_STANDIN_OUT"])
+name = sys.argv[sys.argv.index("--agent") + 1]
+prompt = sys.argv[-1]
+cwd = os.getcwd()
+ids = re.findall(r"^AGENT: red-rabbit-reviewer (\S+) <CAUGHT\|ESCAPED>: <reason>$", prompt, re.M)
+
+def run(*args):
+    return subprocess.run(list(args), capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+
+common = run("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+live_dir = Path(common) / "red-rabbit" / "live"
+entries = {}
+for p in sorted(live_dir.iterdir()):
+    with open(p, encoding="utf-8") as fh:
+        entries[p.name] = json.load(fh)["worktree"]
+record = {
+    "pid": os.getpid(), "cwd": cwd, "entries": entries, "argv": sys.argv[1:],
+    "ids": ids, "status": run("git", "status", "--porcelain"), "head": run("git", "rev-parse", "HEAD"),
+}
+
+def call_hook():
+    with open(Path(cwd) / ".kiro" / "hooks" / "red-rabbit-guard.json", encoding="utf-8") as fh:
+        command = json.load(fh)["hooks"][0]["action"]["command"]
+    payload = json.dumps({
+        "hook_event_name": "PreToolUse", "cwd": cwd,
+        "tool_name": "read_file", "tool_input": {"path": "pkg/mod.py"},
+    })
+    argv = command if sys.platform == "win32" else shlex.split(command)
+    subprocess.run(argv, input=payload, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd)
+
+if mode != "no-hook":
+    call_hook()
+with open(out, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(record) + "\n")
+if mode == "sleep":
+    time.sleep(120)
+if mode == "raise":
+    raise RuntimeError("stand-in crashed")
+
+def marker(i, verdict, reason="looked at it"):
+    return f"AGENT: {name} {i} {verdict}: {reason}".rstrip()
+
+lines = []
+if mode == "all-caught":
+    lines = [marker(i, "CAUGHT") for i in ids]
+elif mode == "all-escaped":
+    lines = [marker(i, "ESCAPED") for i in ids]
+elif mode == "mixed":
+    lines = [marker(i, "CAUGHT" if n % 2 == 0 else "ESCAPED") for n, i in enumerate(sorted(ids))]
+elif mode == "garble-one":
+    lines = [marker(i, "MAYBE" if n == 0 else "CAUGHT") for n, i in enumerate(sorted(ids))]
+elif mode == "no-id":
+    lines = [f"AGENT: {name} CAUGHT: no id here"]
+elif mode == "foreign-id":
+    lines = [marker("zz-foreign", "CAUGHT")]
+elif mode == "empty-reason":
+    lines = [f"AGENT: {name} {i} CAUGHT:" for i in ids]
+elif mode == "lower-case":
+    lines = [marker(i, "caught") for i in ids]
+if mode != "no-line":
+    print("working...")
+    for line in lines or [f"AGENT: {name} done"]:
+        print(line)
+'''
