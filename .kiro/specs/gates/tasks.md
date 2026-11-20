@@ -62,7 +62,7 @@ Rules for every task:
 
 ### 3. Gate protocol, ported pytest gates and the live lifecycle
 
-- [ ] 3.1 Add gateapi.py: Gate, GateContext, name validation, safe_run and safe_run_group
+- [x] 3.1 Add gateapi.py: Gate, GateContext, name validation, safe_run and safe_run_group
   - Create `skeleton/redrabbit/gateapi.py` as designed: `GATE_NAME_RE`, `Gate` (a `runtime_checkable` Protocol with optional `scope`, `starts_process` and `run_group`), `GateContext` (a frozen dataclass with `guard_root`, `hook_python`, `posix_shell`, `trusted_tools` and `reviewer_model`, and no witness field), `validate_gate_names`, `did_not_run` and `safe_run` and `safe_run_group`.
   - `validate_gate_names` rejects a non-string, a name that does not `fullmatch` `[a-z][a-z0-9-]{0,31}`, and a duplicate, with a `ValueError` that names the name. It touches nothing but the names.
   - `safe_run` returns `None` for a rabbit the gate does not accept, converts an exception or a malformed return value (wrong type, unknown verdict, wrong `gate`, empty DID_NOT_RUN reason) to DID_NOT_RUN with a reason, and never catches `KeyboardInterrupt` or `SystemExit`.
@@ -70,13 +70,13 @@ Rules for every task:
   - Tests in `test_gate_api.py`: a toy gate passes `isinstance(g, Gate)`; `accepts` per kind; `safe_run` skip, crash and bad-return cases with the exception type and message in the reason; `safe_run_group` for a crash, a missing entry and an outsider; `validate_gate_names` accepts `examples`, `hook-replay`, `a` and a 32-character name, and rejects `""`, `Examples`, `1gate`, `-x`, `hook_replay`, `has space`, a 33-character name, a non-string and a duplicate, each message naming the value; the field names of `GateContext` contain no `witness`; the `ast` scan finds no `shell=True`, no `shutil.copytree`, no `open(` without `encoding=` and no import from `apps` in the new modules.
   - _Requirements: 3.1, 3.2, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12_
 
-- [ ] 3.2 Port the example-tests gate and the full-suite gate
+- [x] 3.2 Port the example-tests gate and the full-suite gate
   - In `gate.py` add `PytestArmGate`, `ExamplesGate` (`examples`), `FullSuiteGate` (`full`) and `PYTEST_GATES`. `run` calls `SeededPytestGate().run(context.worktree, name, context.seed, context.timeout)`; `baseline` is the same call for the clean base commit.
   - In `drill.py` make `run_gate_with_baseline` look up `PYTEST_GATES[arm]`, call `baseline(...)` for the base commit and `safe_run(...)` with a `GateContext` for each rabbit, and reject a non-`CodeRabbit` with `TypeError` before any worktree exists. Keep the order: `containment.verify`, baseline, red baseline skip, `_live_worktree`.
   - Write `skeleton/tests/test_gate_ports.py`: on a tiny repo, `ExamplesGate.run` and `SeededPytestGate().run` agree on verdict, commands and exit code; `durations` has two entries; excerpts hold the pytest output tail; `accepts` is true for a `CodeRabbit` and false for a `GuardRabbit`; a `None` worktree gives DID_NOT_RUN with a reason; the ledger and live-list assertions of `test_gate_baseline.py` still pass.
   - _Requirements: 3.3, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6_
 
-- [ ] 3.3 Keep live entries until removal is confirmed in the worktree lifecycle
+- [x] 3.3 Keep live entries until removal is confirmed in the worktree lifecycle
   - In `drill.py` change `_live_worktree` to yield a handle (`handle.path`, supports `os.fspath`, and `handle.removal_error` set after the block). On exit: remove the worktree through `WorktreeManager.remove`; confirm the path is absent; only then `live.unregister` and, when the list is empty, `live.clear_baseline`. When the removal raises or the path still exists, do not raise from the exit: set `removal_error`, leave the entry on the live list and the baseline snapshot in place, and append `(id, path)` to `ledger.retained_entries`. Add `RetainedEntry` and `retained_entries` on the ledger.
   - Update the callers in `run_gate_with_baseline` so a rabbit whose worktree removal was not confirmed gets DID_NOT_RUN with the earlier verdict and evidence in `detail.gathered` and `detail.retained_live_entry = {"id", "path"}`; the other rabbits still run.
   - Create `skeleton/tests/test_live_lifecycle.py`: with the removal function made to fail for one worktree, the drill returns normally, that entry is still on the live list and in `ledger.retained_entries`, the baseline snapshot is still in place, `containment.verify` still passes, the answer is DID_NOT_RUN with `detail.gathered` and `detail.retained_live_entry`, and a later manual removal and `live.unregister` clears it; when every removal is confirmed the live list is empty and the baseline snapshot is cleared; the entry is registered before the worktree path exists and is never unregistered while the path exists.

@@ -48,6 +48,42 @@
         "chatSessionId": "sess_9f4e6028-5d25-4493-bb8a-4ec22f344b8b",
         "timestamp": 1795175153142
       }
+    ],
+    "3.1 Add gateapi.py: Gate, GateContext, name validation, safe_run and safe_run_group": [
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795175761075
+      },
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795175848476
+      }
+    ],
+    "3.2 Port the example-tests gate and the full-suite gate": [
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795175854107
+      },
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795176445025
+      }
+    ],
+    "3.3 Keep live entries until removal is confirmed in the worktree lifecycle": [
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795176448412
+      },
+      {
+        "executionId": "8a07f071-a178-44f2-9492-ef396afe5321",
+        "chatSessionId": "sess_10150f09-102a-438d-a03a-0af4a822581c",
+        "timestamp": 1795177640506
+      }
     ]
   }
 }

@@ -155,8 +155,12 @@ def test_mutant_worktree_is_removed_when_gate_raises(make, monkeypatch):
         return real(self, worktree, arm, seed, timeout)
 
     monkeypatch.setattr(SeededPytestGate, "run", flaky)
-    with pytest.raises(RuntimeError, match="mutant run exploded"):
-        run_gate_with_baseline(repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger)
+    answers = run_gate_with_baseline(
+        repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger
+    )
+    # safe_run turns the crash into DID_NOT_RUN; the worktree is still removed.
+    assert answers["r1"].verdict == "DID_NOT_RUN"
+    assert "mutant run exploded" in answers["r1"].reason
     assert len(ledger.worktree_paths) == 2
     assert not any(Path(p).exists() for p in ledger.worktree_paths)
     assert git(repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1

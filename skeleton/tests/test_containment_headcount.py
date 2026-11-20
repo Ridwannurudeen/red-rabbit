@@ -301,11 +301,13 @@ def test_entry_stays_when_remove_raises(installed, stub_gate, monkeypatch):
         raise WorktreeRemoveError("held open")
 
     monkeypatch.setattr(WorktreeManager, "remove", failing_remove)
-    with pytest.raises(WorktreeRemoveError):
-        run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], DrillLedger())
+    ledger = DrillLedger()
+    answers = run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], ledger)
+    assert answers["r1"].verdict == "DID_NOT_RUN"
     state = live.read_live(repo)
     assert state.state == "live"
-    assert state.items == ["baseline-examples-0.live"]
+    assert "baseline-examples-0.live" in state.items
+    assert {e.id for e in ledger.retained_entries} >= {"baseline-examples-0"}
 
 
 def test_successful_replay_leaves_list_empty_and_target_clean(installed, stub_gate, tmp_path):

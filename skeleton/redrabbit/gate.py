@@ -21,9 +21,18 @@ from pathlib import Path
 
 from redrabbit.gateenv import build_gate_env
 from redrabbit.procguard import run_contained
-from redrabbit.records import GateAnswer, SeedWarning, excerpt
+from redrabbit.gateapi import GateContext, did_not_run
+from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer, SeedWarning, excerpt
 
-__all__ = ["SeededPytestGate", "SeedWarning", "verdict_for"]
+__all__ = [
+    "SeededPytestGate",
+    "SeedWarning",
+    "verdict_for",
+    "PytestArmGate",
+    "ExamplesGate",
+    "FullSuiteGate",
+    "PYTEST_GATES",
+]
 
 ARMS = ("examples", "full")
 
@@ -329,3 +338,46 @@ class SeededPytestGate:
             if source is not None:
                 warnings.extend(scan_source(source, rel, conftest=True))
         return warnings
+
+
+# ---------------------------------------------------------------------------
+# Gate-protocol ports of the two pytest arms
+# ---------------------------------------------------------------------------
+
+
+class PytestArmGate:
+    """Base for the pytest arms. ``name`` is the arm. Never plants or creates a worktree."""
+
+    name: str = ""
+    scope = "rabbit"
+    starts_process = True
+
+    def accepts(self, rabbit: AnyRabbit) -> bool:
+        return isinstance(rabbit, CodeRabbit)
+
+    def run(self, context: GateContext, rabbit: AnyRabbit) -> GateAnswer:
+        if context.worktree is None:
+            return did_not_run(self.name, "no worktree in the gate context")
+        return SeededPytestGate().run(
+            context.worktree, self.name, context.seed, context.timeout
+        )
+
+    def baseline(
+        self, worktree: Path, seed: int, timeout: float | None = None
+    ) -> GateAnswer:
+        """Run the arm on the clean base commit. Used only by ``drill``."""
+        return SeededPytestGate().run(worktree, self.name, seed, timeout)
+
+
+class ExamplesGate(PytestArmGate):
+    name = "examples"
+
+
+class FullSuiteGate(PytestArmGate):
+    name = "full"
+
+
+PYTEST_GATES: dict[str, PytestArmGate] = {
+    "examples": ExamplesGate(),
+    "full": FullSuiteGate(),
+}
