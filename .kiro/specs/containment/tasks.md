@@ -309,7 +309,7 @@ Acceptance criteria covered: AC-29.
 
 ## Group 10 — Docs and final run
 
-### [ ] Task 10.1 — Re-exports and README
+### [x] Task 10.1 — Re-exports and README
 
 Export `live`, `githooks`, `containment`, `kirohook`, `agents`, `gateenv` entry points from `redrabbit/__init__.py` where `skeleton-core` exports its own. Update `skeleton/README.md` with: the layers table, the Background rules, the threat model including rabbit code run by pytest, the stated guarantee ("configured remotes and every local ref"; a push by URL to an unconfigured remote cannot be detected locally), the explicit install commands, the residual risk (a Kiro hook that cannot start is treated by Kiro as no block, covered by preflight, heartbeat and no agent shell), and the `live list|remove` human-only recovery commands.
 
