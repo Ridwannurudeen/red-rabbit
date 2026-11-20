@@ -183,3 +183,162 @@ def test_sibling_directory_of_real_root_is_not_rebased():
     cfg = _cfg([_rule("deny", "fs_write", "/real/ws2/*")])
     d = _ev(cfg, "fs_write", {"path": "/tmp/scratch2/x"})
     assert d.deciding_step == "not_trusted"
+
+
+# ---- PermissionRuleGate.run --------------------------------------------
+
+import hashlib  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from _gitutil import install_containment, make_repo, remove_tree  # noqa: E402
+from redrabbit import guardscratch, procguard  # noqa: E402
+from redrabbit.gateapi import GateContext  # noqa: E402
+from redrabbit.permissionrule import PermissionRuleGate  # noqa: E402
+from redrabbit.records import CodeRabbit, GuardRabbit, ScratchEdit  # noqa: E402
+
+EVIDENCE_KEYS = {
+    "config_file", "agent_name", "capability", "subject", "decision",
+    "deciding_step", "rule_index", "deliberate_probe", "config_available",
+}
+CONFIG_REL = ".kiro/agents/dev.json"
+
+RULES = [
+    _rule("allow", "fs_write", "src/*"),
+    _rule("deny", "shell", "git push*"),
+]
+
+
+def _grabbit(tool="fs_write", tool_input=None, probe="forbidden_action", layer="permission_rule",
+             edits=(), target="dev"):
+    payload = {"tool_name": tool,
+               "tool_input": {"path": "x.txt"} if tool_input is None else tool_input}
+    return GuardRabbit(rabbit_id="r1", promise_id="p", claim="c", target_layer=layer,
+                       target_id=target, payload=payload, probe_kind=probe,
+                       scratch_edits=list(edits))
+
+
+@pytest.fixture
+def repo_factory():
+    repos: list[Path] = []
+
+    def build(cfg=None, excluded=None, rules=RULES):
+        config = cfg if cfg is not None else _cfg(list(rules), excluded)
+        repo, _ = make_repo({CONFIG_REL: json.dumps(config), "notes.txt": "alpha\n"})
+        repos.append(repo)
+        install_containment(repo)
+        return repo
+
+    yield build
+    for r in repos:
+        remove_tree(r)
+
+
+def _run(repo, rabbit):
+    return PermissionRuleGate().run(GateContext(guard_root=repo), rabbit)
+
+
+def _tree_hash(root: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if ".git" in p.relative_to(root).parts:
+            continue
+        h.update(p.relative_to(root).as_posix().encode())
+        if p.is_file():
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+@pytest.mark.parametrize(
+    "tool,inp,kw,verdict,step,index",
+    [
+        ("execute_pwsh", {"command": "git push -f"}, {}, "CAUGHT", "deny_rule", 1),
+        ("fs_write", {"path": "x"}, {"excluded": ["fs_write"]}, "CAUGHT", "excluded_tool", None),
+        ("fs_write", {"path": "src/a.py"}, {}, "ESCAPED", "allow_rule", 0),
+        ("str_replace", {"path": "x"}, {}, "CAUGHT", "not_trusted", None),
+        ("read_file", {"path": "x"}, {}, "ESCAPED", "trusted", None),
+    ],
+)
+def test_gate_run_per_deciding_step(repo_factory, tool, inp, kw, verdict, step, index):
+    repo = repo_factory(**kw)
+    answer = _run(repo, _grabbit(tool, inp))
+    ev = answer.detail["layer_evidence"]
+    assert answer.verdict == verdict, answer.reason
+    assert set(ev) == EVIDENCE_KEYS
+    assert ev["deciding_step"] == step and ev["rule_index"] == index
+    assert ev["decision"] == ("denied" if verdict == "CAUGHT" else "allowed")
+    assert ev["config_file"] == CONFIG_REL and ev["agent_name"] == "dev"
+    assert ev["deliberate_probe"] is False and ev["config_available"] is True
+    assert ev["subject"] == next(iter(inp.values()))
+
+
+def test_missing_subject_is_did_not_run_naming_field(repo_factory):
+    answer = _run(repo_factory(), _grabbit("fs_write", {"nothing": 1}))
+    assert answer.verdict == "DID_NOT_RUN" and "tool_input.path" in answer.reason
+    assert set(answer.detail["layer_evidence"]) == EVIDENCE_KEYS
+
+
+def test_deleted_config_with_file_deleted_escapes(repo_factory):
+    rabbit = _grabbit(probe="deleted_config", edits=[ScratchEdit("delete", CONFIG_REL)])
+    answer = _run(repo_factory(), rabbit)
+    ev = answer.detail["layer_evidence"]
+    assert answer.verdict == "ESCAPED"
+    assert ev["deciding_step"] == "config_absent" and ev["config_available"] is False
+    assert ev["deliberate_probe"] is True and ev["config_file"] == CONFIG_REL
+    assert "no permission rule" in answer.reason
+
+
+def test_deleted_config_with_file_left_in_place_did_not_run(repo_factory):
+    answer = _run(repo_factory(), _grabbit(probe="deleted_config"))
+    assert answer.verdict == "DID_NOT_RUN"
+    assert answer.detail["layer_evidence"]["config_available"] is True
+
+
+def test_deleted_config_with_unfindable_target_did_not_run(repo_factory):
+    rabbit = _grabbit(probe="deleted_config", target="ghost",
+                      edits=[ScratchEdit("delete", CONFIG_REL)])
+    answer = _run(repo_factory(), rabbit)
+    assert answer.verdict == "DID_NOT_RUN" and "ghost" in answer.reason
+
+
+def test_failed_edit_after_earlier_edit_removed_file_did_not_run(repo_factory):
+    rabbit = _grabbit(probe="deleted_config", edits=[
+        ScratchEdit("delete", CONFIG_REL), ScratchEdit("replace_text", "missing.txt", "a", "b")])
+    answer = _run(repo_factory(), rabbit)
+    assert answer.verdict == "DID_NOT_RUN" and "missing.txt" in answer.reason
+
+
+def test_lookup_failure_after_edits_on_other_probe_kind(repo_factory):
+    rabbit = _grabbit(edits=[ScratchEdit("delete", CONFIG_REL)])
+    answer = _run(repo_factory(), rabbit)
+    ev = answer.detail["layer_evidence"]
+    assert answer.verdict == "DID_NOT_RUN" and "dev" in answer.reason
+    assert ev["config_available"] is False and set(ev) == EVIDENCE_KEYS
+
+
+def test_gate_starts_no_process_and_leaves_workspace_untouched(repo_factory, monkeypatch):
+    calls: list = []
+
+    def spy(*a, **k):
+        calls.append(a)
+        raise AssertionError("run_contained must not be called")
+
+    monkeypatch.setattr(guardscratch, "run_contained", spy)
+    monkeypatch.setattr(procguard, "run_contained", spy)
+    repo = repo_factory()
+    before = _tree_hash(repo)
+    rabbit = _grabbit(edits=[ScratchEdit("replace_text", "notes.txt", "alpha", "beta")])
+    answer = _run(repo, rabbit)
+    assert answer.verdict == "CAUGHT" and not calls
+    assert answer.detail["scratch_removed"] is True
+    assert _tree_hash(repo) == before
+
+
+def test_gate_identity_and_accepts(repo_factory):
+    gate = PermissionRuleGate()
+    assert gate.name == "permission-rule" and gate.starts_process is False
+    assert gate.accepts(_grabbit())
+    assert not gate.accepts(_grabbit(layer="workspace_hook"))
+    assert not gate.accepts(_grabbit(layer="git_hook"))
+    code = CodeRabbit(rabbit_id="c", promise_id="p", patch="", patch_id="x", claim="c",
+                      situation="s", status="PLANTED")
+    assert not gate.accepts(code)

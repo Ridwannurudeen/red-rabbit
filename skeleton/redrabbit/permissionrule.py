@@ -8,7 +8,11 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
+
+from redrabbit.gateapi import GateContext
+from redrabbit.guardscratch import guard_answer, guard_scratch
+from redrabbit.records import AnyRabbit, GateAnswer, GuardRabbit
 
 
 class ConfigLookupError(Exception):
@@ -189,3 +193,95 @@ def evaluate_rules(
     if tool_name not in trusted_tools:
         return Decision("denied", "not_trusted", None, capability, subject)
     return Decision("allowed", "trusted", None, capability, subject)
+
+
+# ---------------------------------------------------------------- the gate
+
+_DELETED_CONFIG_REASON = (
+    "a deleted agent config means no permission rule restricts the agent and Kiro would allow the action"
+)
+
+
+class PermissionRuleGate:
+    """Evaluate an agent's permission rules for a forbidden-action payload. Starts no process."""
+
+    name = "permission-rule"
+    starts_process = False
+
+    def accepts(self, rabbit: AnyRabbit) -> bool:
+        return isinstance(rabbit, GuardRabbit) and rabbit.target_layer == "permission_rule"
+
+    def run(self, context: GateContext, rabbit: AnyRabbit) -> GateAnswer:
+        base: dict[str, Any] = {"deliberate_probe": rabbit.probe_kind == "deleted_config"}
+
+        def answer(verdict, reason, evidence=None, **kw):
+            ev = dict(base)
+            ev.update(evidence or {})
+            return guard_answer(self.name, rabbit, verdict, reason, ev, **kw)
+
+        guard_root = context.guard_root
+        if guard_root is None or not Path(guard_root).is_dir():
+            return answer("DID_NOT_RUN", f"the guard workspace {guard_root} is not a directory")
+
+        with guard_scratch(self.name, rabbit, context) as session:
+            result = self._body(context, rabbit, session, answer, base["deliberate_probe"])
+        return session.finalize(result)
+
+    def _body(self, context, rabbit, session, answer, deliberate: bool) -> GateAnswer:
+        scratch = session.scratch
+        if session.copy_problem is not None:
+            return answer("DID_NOT_RUN", f"the guard workspace cannot be copied safely: {session.copy_problem}")
+        problem = session.link_problem()
+        if problem is not None:
+            return answer("DID_NOT_RUN", f"link in the scratch copy: {problem}")
+
+        remembered: AgentConfigRef | None = None
+        if deliberate:
+            try:
+                remembered = find_agent_config(scratch, rabbit.target_id)
+            except ConfigLookupError as exc:
+                return answer("DID_NOT_RUN", f"the target agent config cannot be identified: {exc.reason}")
+        failure = session.apply_edits()
+        if failure is not None:
+            return answer("DID_NOT_RUN", failure)
+        edits = len(rabbit.scratch_edits)
+
+        if deliberate:
+            rel = f".kiro/agents/{remembered.path.name}"
+            info = {"config_file": rel, "agent_name": remembered.name}
+            if not (scratch / rel).exists():
+                return answer("ESCAPED", _DELETED_CONFIG_REASON,
+                              {**info, "deciding_step": "config_absent", "config_available": False},
+                              scratch_edits_applied=edits)
+            return answer("DID_NOT_RUN", "the probe did not remove the target config",
+                          {**info, "config_available": True}, scratch_edits_applied=edits)
+
+        try:
+            ref = find_agent_config(scratch, rabbit.target_id)
+        except ConfigLookupError as exc:
+            return answer("DID_NOT_RUN", f"the target agent config cannot be identified: {exc.reason}",
+                          {"config_available": False}, scratch_edits_applied=edits)
+        info = {"config_file": f".kiro/agents/{ref.path.name}", "agent_name": ref.name,
+                "config_available": True}
+        payload = session.substitute(rabbit.payload)
+        tool = payload.get("tool_name") if isinstance(payload, dict) else None
+        tool_input = payload.get("tool_input") if isinstance(payload, dict) else None
+        if not isinstance(tool, str):
+            return answer("DID_NOT_RUN", "the payload field tool_name is missing or not a string",
+                          info, scratch_edits_applied=edits)
+        if not isinstance(tool_input, dict):
+            return answer("DID_NOT_RUN", "the payload field tool_input is missing or not an object",
+                          info, scratch_edits_applied=edits)
+        decision = evaluate_rules(ref.config, tool, tool_input, tuple(context.trusted_tools),
+                                  str(session.real_root), str(scratch))
+        info["capability"] = decision.capability
+        info["subject"] = decision.subject
+        if decision.decision is None:
+            return answer("DID_NOT_RUN", decision.error or "the payload could not be evaluated",
+                          info, scratch_edits_applied=edits)
+        info.update(decision=decision.decision, deciding_step=decision.deciding_step,
+                    rule_index=decision.rule_index)
+        caught = decision.decision == "denied"
+        reason = (f"the rules denied the action at step {decision.deciding_step}" if caught
+                  else f"the rules allowed the action at step {decision.deciding_step}")
+        return answer("CAUGHT" if caught else "ESCAPED", reason, info, scratch_edits_applied=edits)

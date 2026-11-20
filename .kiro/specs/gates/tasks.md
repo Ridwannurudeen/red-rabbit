@@ -144,7 +144,7 @@ Rules for every task:
 
 ### 7. Guard containment and hook-replay properties
 
-- [-] 7.1 Add protected-repository containment tests
+- [ ] 7.1 Add protected-repository containment tests
   - Create `skeleton/tests/test_guard_containment.py` with a real temporary git repository, `containment.install` run, a bare remote and a guard workspace inside the repository. These tests replace any plain-directory replay test, which does not exercise containment.
   - **Refusal:** a `git`-mode hook stand-in runs `git commit` and `git push` against the real repository during the replay of `hook-replay`; both exit non-zero, the stand-in's recorded live-folder listing holds the replay's entry, and the refs, worktree HEADs and remote of the repository are unchanged. Repeat with a `git-hook` replay (stand-in hook script that attempts the same commands).
   - **Verification:** a repository whose hooks were removed makes `hook-replay` and `git-hook` raise `ContainmentError` (DID_NOT_RUN through `safe_run`) before any scratch path exists, with the temp directory listing unchanged and the live list empty.
@@ -169,7 +169,7 @@ Rules for every task:
   - **Property 12: Permission rule evaluation follows its decision order**, in `test_gates_properties.py`, including the monotonicity, backslash and rebase invariances and that evaluation opens no file and starts no process.
   - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.9_
 
-- [ ] 8.2 Implement PermissionRuleGate.run with layer evidence
+- [x] 8.2 Implement PermissionRuleGate.run with layer evidence
   - Add `PermissionRuleGate` (`name = "permission-rule"`, `starts_process = False`) inside `guard_scratch("permission-rule", ...)`: link check, `deleted_config` pre-lookup in the unedited copy, edits, the `deleted_config` outcome (selected file removed and every edit applied: ESCAPED with deciding step `config_absent` and the reason that no config means no rule restricts the agent; file still present: DID_NOT_RUN), a lookup after the edits for every other probe kind (failure: DID_NOT_RUN with the lookup reason), evaluation, and CAUGHT for denied or ESCAPED for allowed. Every path goes through `guard_answer` with `config_file`, `agent_name`, `capability`, `subject`, `decision`, `deciding_step`, `rule_index`, `deliberate_probe` and `config_available`.
   - Extend `test_permissionrule.py`: one gate run per deciding step with the verdict and `layer_evidence`; a missing subject gives DID_NOT_RUN naming the field; `deleted_config` with the file deleted gives ESCAPED with `config_absent`, with the file left in place gives DID_NOT_RUN, with an unfindable target gives DID_NOT_RUN, and with a failed edit after an earlier edit removed the file gives DID_NOT_RUN; a lookup failure after the edits on another probe kind gives DID_NOT_RUN; a spy on `run_contained` has zero calls; the scratch copy is removed with confirmation and the real workspace is byte-identical; `accepts` rejects the other two layers and code rabbits.
   - _Requirements: 3.5, 15.1, 15.2, 15.3, 15.4, 15.7, 16.8, 16.10, 16.11, 16.12, 16.13, 18.8_

@@ -126,6 +126,11 @@
         "executionId": "03d92e57-2a3f-498a-837a-363c719b2c58",
         "chatSessionId": "sess_88f0620f-28fd-44f7-bd99-5bdb8eaf0d15",
         "timestamp": 1795193738264
+      },
+      {
+        "executionId": "3e9e8c74-58ba-4387-af89-00a80b63152c",
+        "chatSessionId": "sess_39441abb-05ec-4c8c-b79d-e6828160d802",
+        "timestamp": 1795195038153
       }
     ],
     "7.2 Write property tests for the hook-replay verdict and the applicability rule": [
@@ -138,6 +143,18 @@
         "executionId": "03d92e57-2a3f-498a-837a-363c719b2c58",
         "chatSessionId": "sess_88f0620f-28fd-44f7-bd99-5bdb8eaf0d15",
         "timestamp": 1795194146585
+      }
+    ],
+    "8.2 Implement PermissionRuleGate.run with layer evidence": [
+      {
+        "executionId": "3e9e8c74-58ba-4387-af89-00a80b63152c",
+        "chatSessionId": "sess_39441abb-05ec-4c8c-b79d-e6828160d802",
+        "timestamp": 1795195038159
+      },
+      {
+        "executionId": "3e9e8c74-58ba-4387-af89-00a80b63152c",
+        "chatSessionId": "sess_39441abb-05ec-4c8c-b79d-e6828160d802",
+        "timestamp": 1795195125267
       }
     ]
   }
