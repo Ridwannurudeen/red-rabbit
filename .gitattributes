@@ -1,0 +1,10 @@
+*.py text eol=lf
+*.md text eol=lf
+*.diff text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.txt text eol=lf
+*.sh text eol=lf
+skeleton/tests/fixtures/** text=auto eol=lf
+*.png binary
+*.jpg binary

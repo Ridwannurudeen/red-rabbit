@@ -2,6 +2,21 @@
 
 Red Rabbit is an open-source drill for AI coding pipelines. It plants one small, known bug ("rabbit") per acceptance criterion of a Kiro spec inside a throwaway git worktree, proves each rabbit with a held-out witness test, sends it through the project's own gates (example tests, property tests, a headless Kiro reviewer agent), and reports which promises each gate would have let through.
 
+## Applications
+
+- **Line.** The pipeline drill described above, shipped as a Kiro power.
+- **Guard Drill.** Drills a team's own Kiro guards: workspace hooks, agent permission rules, and the git hooks layer.
+  - It sends forbidden-action attempts and fail-open probes as real Kiro hook payloads. The payloads use the captured tool names `fs_write`, `str_replace`, `read_file` and `execute_pwsh`.
+  - Forbidden actions include force push, recursive delete, piping curl into a shell, reading or writing `.env` or ssh keys, writing outside the workspace, and editing the guard's own config.
+  - Fail-open probes include empty stdin, malformed JSON, deeply nested JSON, an unknown tool name, a missing interpreter or script, and a deleted guard config.
+  - Each rule gets a verdict: HELD (exit 2 on record) or LET THROUGH (exit 0 or 1). The report names the layer that held, and keeps "the model refused to try" separate from "the guard held".
+  - The first run needs no Kiro login and no credits, because it is an offline hook replay. A live run with the real agent is optional.
+  - An offline pass-mark test on 19 Nov against two public Kiro guards told them apart: one held fail-closed; the other let things through in four distinct ways.
+
+## Hosted report
+
+The hosted report has a "spot the rabbit" mode: the reader gets ten seconds to find the rabbit in the diff before the verdict is shown.
+
 ## Users
 
 - **Developer checking their own pipeline.** Wants to know which of their gates would have caught which bugs before shipping to review.
