@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from _gitutil import git, make_repo, patch_id_of, remove_tree, write_rabbit
+from _gitutil import git, install_containment, make_repo, patch_id_of, remove_tree, write_rabbit
 replay_module = importlib.import_module("redrabbit.replay")
 from redrabbit.headcount import HeadcountError
 from redrabbit.drill import DrillLedger
@@ -54,6 +54,7 @@ def make():
     def build(files):
         repo, sha = make_repo(files)
         repos.append(repo)
+        install_containment(repo)
         return repo, sha
 
     yield build

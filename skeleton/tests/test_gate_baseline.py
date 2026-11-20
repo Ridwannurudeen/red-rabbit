@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from _gitutil import git, make_repo, remove_tree
+from _gitutil import git, install_containment, make_repo, remove_tree
 from redrabbit.drill import DrillLedger, run_gate_with_baseline
 from redrabbit.gate import SeededPytestGate
 from redrabbit.records import Rabbit
@@ -43,6 +43,7 @@ def make():
     def build(files: dict[str, str]):
         repo, sha = make_repo(files)
         repos.append(repo)
+        install_containment(repo)
         return repo, sha
 
     yield build

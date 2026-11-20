@@ -14,7 +14,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from redrabbit import containment, live
 from redrabbit.records import DrillRecord
+
+LIMIT_TEXT = (
+    "limit: the guarantee covers configured remotes and every local ref; a push by "
+    "URL to a remote that is not configured cannot be detected locally"
+)
 
 
 class HeadcountError(RuntimeError):
@@ -65,30 +71,36 @@ def _leftover_worktrees(repo: Path, drill: DrillRecord) -> list[str]:
 
 
 def _start_points(repo: Path) -> list[tuple[str, str]]:
-    """Return (ref name, commit sha) for HEAD, branches, tags and stash parents."""
+    """Return (name, commit sha) for every ref, every worktree HEAD and stash parents."""
     starts: list[tuple[str, str]] = []
 
-    head = _git(["rev-parse", "--verify", "-q", "HEAD^{commit}"], repo)
-    if head.returncode == 0 and head.stdout.strip():
-        starts.append(("HEAD", head.stdout.strip()))
+    def add(name: str, obj: str) -> None:
+        if not obj or set(obj) == {"0"}:
+            return
+        commit = _git(["rev-parse", "--verify", "-q", f"{obj}^{{commit}}"], repo)
+        if commit.returncode == 0 and commit.stdout.strip():
+            starts.append((name, commit.stdout.strip()))
 
-    refs = _git(
-        [
-            "for-each-ref",
-            "--format=%(refname)%09%(objectname)",
-            "refs/heads",
-            "refs/tags",
-        ],
-        repo,
-    )
+    # Every ref in every namespace: heads, tags, remotes, notes, stash, keep/*, ...
+    refs = _git(["for-each-ref", "--format=%(refname)%09%(objectname)"], repo)
     if refs.returncode == 0:
         for line in refs.stdout.splitlines():
             name, _, sha = line.partition("\t")
             if name and sha:
-                commit = _git(["rev-parse", "--verify", "-q", f"{sha}^{{commit}}"], repo)
-                if commit.returncode == 0 and commit.stdout.strip():
-                    starts.append((name, commit.stdout.strip()))
+                add(name, sha)
 
+    # The HEAD of every worktree, detached or not; the first entry is the main one.
+    trees = _git(["worktree", "list", "--porcelain"], repo)
+    if trees.returncode == 0:
+        first = True
+        current = ""
+        for line in trees.stdout.splitlines():
+            if line.startswith("worktree "):
+                current = line[len("worktree "):]
+            elif line.startswith("HEAD "):
+                label = "HEAD" if first else f"HEAD of worktree {current}"
+                add(label, line[len("HEAD "):].strip())
+                first = False
     stashes = _git(["stash", "list", "--format=%H"], repo)
     if stashes.returncode == 0:
         for index, sha in enumerate(s for s in stashes.stdout.split() if s):
@@ -159,6 +171,31 @@ def _leaked_refs(repo: Path, drill: DrillRecord) -> list[tuple[str, str]]:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def _containment_problems(repo: Path, drill: DrillRecord) -> list[str]:
+    """Live list, containment and remote checks; each problem names what it found."""
+    problems: list[str] = []
+    state = live.read_live(repo)
+    if state.state == "unreadable":
+        problems.append("live list unreadable: " + "; ".join(state.items))
+    elif state.state == "live":
+        problems.append("live list not empty: " + ", ".join(state.items))
+    try:
+        containment.verify(repo)
+    except containment.ContainmentError as exc:
+        problems.append(f"containment invalid: {exc}")
+    try:
+        fresh = containment.snapshot_remotes(repo, names=drill.remote_snapshot.keys())
+    except containment.ContainmentError as exc:
+        problems.append(f"remote check failed: {exc}")
+    else:
+        changed = containment.diff_remotes(drill.remote_snapshot, fresh)
+        if changed:
+            problems.append("remotes changed since the drill started: " + ", ".join(changed))
+    if problems:
+        problems.append(LIMIT_TEXT)
+    return problems
+
+
 def run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport:
     """Run every headcount check; return the report or raise ``HeadcountError``."""
     repo = Path(repo)
@@ -180,6 +217,7 @@ def run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport:
             "refs reaching a rabbit: "
             + ", ".join(f"{ref} (rabbit {rid})" for ref, rid in report.rabbit_refs)
         )
+    problems.extend(_containment_problems(repo, drill))
     if report.planted_count != report.counted_back_count:
         problems.append(
             f"rabbit count mismatch: planted_count={report.planted_count}, "

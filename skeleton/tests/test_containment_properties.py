@@ -223,3 +223,83 @@ def test_c2_real_wrapper_exits_only_0_or_2(c2_env, data, state, tool, segments):
     }
     got = run_wrapper(command, json.dumps(payload).encode("utf-8"), _C2_SHELL)
     assert got == _c2_expected(state, tool, segments), (state, tool, segments)
+
+# ---------------------------------------------------------------------------
+# C-3 and C-4 (headcount)
+# ---------------------------------------------------------------------------
+
+import subprocess
+
+from _gitutil import install_containment, make_bare_remote
+from redrabbit.headcount import HeadcountError, run_headcount
+from test_headcount import make_drill, make_rabbit
+
+_hc_words = st.text(alphabet="abcdefgh", min_size=3, max_size=8)
+
+
+def _c_repo(words):
+    repo, _sha = make_repo({"f.txt": "base\n"})
+    install_containment(repo)
+    rabbits = [
+        make_rabbit(f"r{i}", f"--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-base\n+{w}{i}\n")
+        for i, w in enumerate(words)
+    ]
+    return repo, make_drill(rabbits)
+
+
+def _raw(repo, *args):
+    return subprocess.run(
+        ["git", *args], cwd=str(repo), capture_output=True, encoding="utf-8", errors="replace"
+    )
+
+
+# C-3: whatever a run tries while entries are live, after clean-up no ref reaches a rabbit.
+@settings(max_examples=10, deadline=None)
+@given(
+    words=st.lists(_hc_words, min_size=1, max_size=3),
+    ops=st.lists(st.sampled_from(["commit", "push", "checkout"]), min_size=1, max_size=3),
+)
+def test_c3_after_cleanup_no_ref_reaches_a_rabbit(words, ops):
+    repo, drill = _c_repo(words)
+    bare = make_bare_remote(repo)
+    try:
+        before_all = set(_raw(repo, "rev-list", "--all").stdout.split())
+        live.snapshot_baseline(repo)
+        for i, _ in enumerate(words):
+            live.register(repo, f"r{i}", "wt")
+        for op in ops:
+            (repo / "f.txt").write_text(f"{words[0]}0\n", encoding="utf-8", newline="")
+            if op == "commit":
+                assert _raw(repo, "commit", "-q", "-am", "leak").returncode != 0
+            elif op == "push":
+                assert _raw(repo, "push", "origin", "HEAD:refs/heads/leak").returncode != 0
+            else:
+                assert _raw(repo, "checkout", "-q", "--detach").returncode == 0
+        # Clean-up: discard the working-tree change, then unregister.
+        _raw(repo, "checkout", "-q", "--", "f.txt")
+        for i, _ in enumerate(words):
+            live.unregister(repo, f"r{i}")
+        live.clear_baseline(repo)
+        report = run_headcount(repo, drill)
+        assert report.rabbit_refs == []
+        assert set(_raw(repo, "rev-list", "--all").stdout.split()) == before_all
+        assert _raw(repo, "ls-remote", "origin").stdout.strip() == ""
+    finally:
+        remove_tree(repo)
+        remove_tree(bare)
+
+
+# C-4: the list is empty after a successful headcount; a leftover entry is named.
+@settings(max_examples=10, deadline=None)
+@given(words=st.lists(_hc_words, max_size=3), leftover=_valid_ids)
+def test_c4_live_list_empty_after_successful_headcount(words, leftover):
+    repo, drill = _c_repo(words)
+    try:
+        run_headcount(repo, drill)
+        assert live.read_live(repo) == ("empty", [])
+        live.register(repo, leftover, "wt")
+        with pytest.raises(HeadcountError) as exc:
+            run_headcount(repo, drill)
+        assert f"{leftover}.live" in str(exc.value)
+    finally:
+        remove_tree(repo)

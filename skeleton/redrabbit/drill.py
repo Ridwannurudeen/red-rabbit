@@ -7,9 +7,12 @@ and only plants rabbits when that baseline is green.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from redrabbit import live
 from redrabbit.gate import SeededPytestGate
 from redrabbit.records import GateAnswer, Rabbit
 from redrabbit.worktree import PatchApplyError, WorktreeManager
@@ -51,6 +54,37 @@ def _is_green(answer: GateAnswer) -> bool:
     return answer.exit_code == 0 and answer.tests_executed > 0
 
 
+@contextmanager
+def _live_worktree(
+    repo: Path, base_commit: str, entry_id: str, patch: str | None, ledger: DrillLedger
+) -> Iterator[Path]:
+    """Create a worktree, register it as live, apply the patch, and tear it all down.
+
+    Order: allocate the path, snapshot the baseline (when the list is empty),
+    create at the base commit, register with the allocated path, apply the patch.
+    On the way out the worktree is removed first; the live entry is unregistered
+    only after ``remove`` returned, so a failed removal leaves the entry behind.
+    """
+    manager = WorktreeManager()
+    path = manager.allocate_path(repo)
+    registered = False
+    try:
+        if live.read_live(repo).state == "empty":
+            live.snapshot_baseline(repo)
+        manager.create(repo, base_commit, path)
+        ledger.worktree_paths.append(str(path))
+        live.register(repo, entry_id, path)
+        registered = True
+        if patch is not None:
+            manager.apply(path, patch)
+        yield path
+    finally:
+        manager.remove(path, repo)
+        if registered:
+            live.unregister(repo, entry_id)
+        if live.read_live(repo).state == "empty":
+            live.clear_baseline(repo)
+
 def run_gate_with_baseline(
     repo: Path,
     base_commit: str,
@@ -65,21 +99,18 @@ def run_gate_with_baseline(
     A red baseline yields ``DID_NOT_RUN`` for every rabbit and no mutant
     worktree is created. A patch that does not apply yields ``DID_NOT_RUN`` and an
     entry in ``ledger.plant_errors``; the rabbit is not added to ``planted_ids``.
+    Every worktree is on the live list from before the patch is applied until
+    after it has been removed.
     """
     repo = Path(repo)
     gate = SeededPytestGate()
     key = (arm, seed)
 
     if key not in ledger.baseline_answers:
-        manager = WorktreeManager()
-        path = manager.create(repo, base_commit)
-        try:
-            ledger.worktree_paths.append(str(path))
+        with _live_worktree(repo, base_commit, f"baseline-{arm}-{seed}", None, ledger) as path:
             answer = gate.run(path, arm, seed, timeout)
             ledger.baseline_answers[key] = answer
             ledger.commands.extend(answer.commands)
-        finally:
-            manager.remove(path)
 
     if not _is_green(ledger.baseline_answers[key]):
         ledger.skipped_ids.update(rabbit.rabbit_id for rabbit, _ in rabbits)
@@ -87,25 +118,14 @@ def run_gate_with_baseline(
 
     results: dict[str, GateAnswer] = {}
     for rabbit, diff_text in rabbits:
-        manager = WorktreeManager()
-        path = manager.create(repo, base_commit)
         try:
-            manager.apply(path, diff_text)
+            with _live_worktree(repo, base_commit, rabbit.rabbit_id, diff_text, ledger) as path:
+                ledger.planted_ids.add(rabbit.rabbit_id)
+                answer = gate.run(path, arm, seed, timeout)
+                ledger.commands.extend(answer.commands)
+                results[rabbit.rabbit_id] = answer
         except PatchApplyError as exc:
-            manager.remove(path)
             # The patch does not apply; nothing was planted. Record why.
             ledger.plant_errors[rabbit.rabbit_id] = str(exc)
             results[rabbit.rabbit_id] = _did_not_run(arm, seed)
-            continue
-        except BaseException:
-            manager.remove(path)
-            raise
-        try:
-            ledger.worktree_paths.append(str(path))
-            ledger.planted_ids.add(rabbit.rabbit_id)
-            answer = gate.run(path, arm, seed, timeout)
-            ledger.commands.extend(answer.commands)
-            results[rabbit.rabbit_id] = answer
-        finally:
-            manager.remove(path)
     return results

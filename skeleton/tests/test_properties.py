@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from _gitutil import git, make_repo, remove_tree, write_rabbit
+from _gitutil import git, install_containment, make_repo, remove_tree, write_rabbit
 from redrabbit.parser import parse_requirements
 from redrabbit.gate import SeededPytestGate
 from redrabbit.headcount import HeadcountError, run_headcount
@@ -271,6 +271,7 @@ def _planted_repo(words: list[str]):
     from test_headcount import make_drill, make_rabbit
 
     repo, sha = make_repo({"f.txt": "base\n"})
+    install_containment(repo)
     try:
         rabbits = []
         paths = []
@@ -349,6 +350,7 @@ def test_p4_replay_matches_stored_record(value: str):
 
     seeds = [0, 1]
     repo, sha = make_repo(_P4_FILES)
+    install_containment(repo)
     work = Path(tempfile.mkdtemp(prefix="rr-p4-"))
     try:
         folder = work / "diffs"

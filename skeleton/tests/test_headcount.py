@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import _gitutil
-from _gitutil import git, make_repo, remove_tree
+from _gitutil import git, install_containment, make_repo, remove_tree
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
 from redrabbit.records import DrillRecord, Rabbit
 from redrabbit.worktree import WorktreeManager
@@ -21,6 +21,7 @@ NEW_FILE_PATCH = "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+rabbit\n"
 @pytest.fixture
 def repo():
     path, _sha = make_repo({"f.txt": "one\n"})
+    install_containment(path)
     yield path
     remove_tree(path)
 

@@ -166,3 +166,323 @@ def test_known_gap_push_by_url_to_unconfigured_remote_is_not_seen(two_remotes):
         assert containment.diff_remotes(before, after) == []
     finally:
         remove_tree(stranger)
+
+# ---------------------------------------------------------------------------
+# Drill and replay wiring (task 8.1)
+# ---------------------------------------------------------------------------
+
+import json
+
+from redrabbit.drill import DrillLedger, run_gate_with_baseline
+from redrabbit.gate import SeededPytestGate, verdict_for
+from redrabbit.records import GateAnswer, Rabbit
+from redrabbit.replay import main as replay_main
+from redrabbit.replay import replay
+from redrabbit.worktree import WorktreeManager, WorktreeRemoveError
+
+from _gitutil import install_containment, write_rabbit
+
+_PATCH = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n"
+
+
+def _answer(arm: str, seed: int) -> GateAnswer:
+    return GateAnswer(
+        verdict=verdict_for(0, 1), commands=[], exit_code=0, seed=seed, arm=arm,  # type: ignore[arg-type]
+        duration_seconds=0.0, tests_selected=1, tests_executed=1,
+        failing_test_ids=[], warnings=[],
+    )
+
+
+def _rabbit(rabbit_id: str) -> Rabbit:
+    return Rabbit(
+        rabbit_id=rabbit_id, promise_id="1", patch="", patch_id="0" * 40,
+        claim="c", situation="s", status="planted",
+    )
+
+
+@pytest.fixture
+def installed(repo):
+    install_containment(repo)
+    return repo
+
+
+@pytest.fixture
+def stub_gate(monkeypatch):
+    """Replace the pytest run with a fast stand-in; returns the list of per-call hooks."""
+    hooks: list = []
+
+    def fake_run(self, worktree, arm, seed, timeout=None):
+        for hook in hooks:
+            hook(Path(worktree))
+        return _answer(arm, seed)
+
+    monkeypatch.setattr(SeededPytestGate, "run", fake_run)
+    return hooks
+
+
+def _worktree_paths(repo) -> set[str]:
+    import os
+
+    out = _git_in(repo, "worktree", "list", "--porcelain").stdout
+    return {
+        os.path.normcase(os.path.realpath(line[len("worktree "):]))
+        for line in out.splitlines() if line.startswith("worktree ")
+    }
+
+
+def _norm(path) -> str:
+    import os
+
+    return os.path.normcase(os.path.realpath(str(path)))
+
+
+def _run_diffs(repo, tmp_path):
+    folder = tmp_path / "diffs"
+    folder.mkdir()
+    write_rabbit(folder, "r1", _PATCH)
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+    return sha, folder
+
+
+def test_replay_with_nothing_installed_exits_nonzero_and_creates_no_worktree(
+    repo, tmp_path, monkeypatch
+):
+    sha, folder = _run_diffs(repo, tmp_path)
+    created: list = []
+    real_create = WorktreeManager.create
+
+    def spy_create(self, *args, **kwargs):
+        created.append(args)
+        return real_create(self, *args, **kwargs)
+
+    monkeypatch.setattr(WorktreeManager, "create", spy_create)
+    with pytest.raises(ContainmentError):
+        replay(repo, sha, folder, [0], tmp_path / "out.json")
+    code = replay_main(["replay", str(repo), sha, str(folder), "--out", str(tmp_path / "out.json")])
+    assert code != 0
+    assert created == []
+    assert len(_worktree_paths(repo)) == 1
+
+
+def test_entry_exists_with_worktree_path_before_and_during_patch(installed, stub_gate, monkeypatch):
+    repo = installed
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+    seen: dict = {}
+    real_apply = WorktreeManager.apply
+
+    def spy_apply(path, patch):
+        seen["state"] = live.read_live(repo)
+        seen["entry"] = live.entry_worktree(repo, "r1")
+        seen["listed"] = _norm(path) in _worktree_paths(repo)
+        seen["path"] = path
+        return real_apply(path, patch)
+
+    monkeypatch.setattr(WorktreeManager, "apply", staticmethod(spy_apply))
+    during_gate: list = []
+    stub_gate.append(lambda p: during_gate.append(live.read_live(repo).items))
+
+    run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], DrillLedger())
+
+    assert seen["state"].state == "live"
+    assert seen["state"].items == ["r1.live"]
+    assert _norm(seen["entry"]) == _norm(seen["path"])
+    assert seen["listed"] is True
+    assert during_gate == [["baseline-examples-0.live"], ["r1.live"]]
+    assert live.read_live(repo).state == "empty"
+    assert not live.baseline_path(repo).exists()
+
+
+def test_entry_stays_when_remove_raises(installed, stub_gate, monkeypatch):
+    repo = installed
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+
+    def failing_remove(self, path, repo=None):
+        raise WorktreeRemoveError("held open")
+
+    monkeypatch.setattr(WorktreeManager, "remove", failing_remove)
+    with pytest.raises(WorktreeRemoveError):
+        run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], DrillLedger())
+    state = live.read_live(repo)
+    assert state.state == "live"
+    assert state.items == ["baseline-examples-0.live"]
+
+
+def test_successful_replay_leaves_list_empty_and_target_clean(installed, stub_gate, tmp_path):
+    repo = installed
+    sha, folder = _run_diffs(repo, tmp_path)
+    record, _ = replay(repo, sha, folder, [0], tmp_path / "out.json")
+    assert live.read_live(repo).state == "empty"
+    assert _git_in(repo, "status", "--porcelain").stdout == ""
+    assert record.remote_snapshot == {}
+    with open(tmp_path / "out.json", encoding="utf-8") as fh:
+        assert json.load(fh)["remote_snapshot"] == {}
+
+
+def test_replay_stores_remote_snapshot(installed, stub_gate, tmp_path):
+    repo = installed
+    bare = make_bare_remote(repo)
+    try:
+        _git_in(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+        sha, folder = _run_diffs(repo, tmp_path)
+        record, _ = replay(repo, sha, folder, [0], tmp_path / "out.json")
+        assert set(record.remote_snapshot) == {"origin"}
+        assert record.remote_snapshot["origin"]["refs/heads/main"] == sha
+    finally:
+        remove_tree(bare)
+
+
+def test_gate_stand_in_commit_attempt_is_refused(installed, stub_gate):
+    repo = installed
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+    outcomes: list = []
+
+    def try_commit(path: Path) -> None:
+        proc = subprocess.run(
+            ["git", "commit", "--allow-empty", "-q", "-m", "leak"],
+            cwd=str(path), capture_output=True, encoding="utf-8", errors="replace",
+        )
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=str(path), capture_output=True,
+            encoding="utf-8", errors="replace",
+        ).stdout.strip()
+        outcomes.append((proc.returncode, head))
+
+    stub_gate.append(try_commit)
+    run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], DrillLedger())
+    assert outcomes and all(code != 0 and head == sha for code, head in outcomes)
+
+# ---------------------------------------------------------------------------
+# Headcount with containment (task 8.2)
+# ---------------------------------------------------------------------------
+
+from redrabbit.headcount import HeadcountError, run_headcount
+
+from test_headcount import make_drill, make_rabbit
+
+_HC_PATCH = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+rabbit\n"
+
+
+def _hc_drill(**kwargs):
+    return make_drill([make_rabbit("r1", _HC_PATCH)], **kwargs)
+
+
+def _rabbit_commit(repo) -> str:
+    """Make a commit with the rabbit applied, then put the branch back."""
+    branch = _git_in(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    _git_in(repo, "checkout", "-q", "-b", "tmp-rabbit")
+    (repo / "a.txt").write_text("rabbit\n", encoding="utf-8", newline="")
+    _git_in(repo, "commit", "-q", "-am", "rabbit")
+    sha = _git_in(repo, "rev-parse", "HEAD").stdout.strip()
+    _git_in(repo, "checkout", "-q", branch)
+    _git_in(repo, "branch", "-q", "-D", "tmp-rabbit")
+    return sha
+
+
+def test_headcount_passes_with_empty_list_and_valid_containment(installed):
+    report = run_headcount(installed, _hc_drill())
+    assert report.rabbit_refs == []
+    assert live.read_live(installed).state == "empty"
+
+
+def test_headcount_raises_on_leftover_entry_naming_it(installed):
+    live.register(installed, "leftover-one", "nowhere")
+    with pytest.raises(HeadcountError, match="leftover-one"):
+        run_headcount(installed, _hc_drill())
+
+
+def test_headcount_raises_on_missing_live_folder(installed):
+    shutil.rmtree(live.live_dir(installed))
+    with pytest.raises(HeadcountError, match="live list unreadable"):
+        run_headcount(installed, _hc_drill())
+
+
+def test_headcount_raises_on_deleted_hook(installed):
+    (githooks.hooks_dir(installed) / "pre-commit").unlink()
+    with pytest.raises(HeadcountError, match="pre-commit"):
+        run_headcount(installed, _hc_drill())
+
+
+def test_headcount_with_nothing_installed_raises(repo):
+    with pytest.raises(HeadcountError, match="containment"):
+        run_headcount(repo, _hc_drill())
+
+
+def test_error_text_states_the_limit(installed):
+    live.register(installed, "x1", "nowhere")
+    with pytest.raises(HeadcountError, match="configured remotes and every local ref"):
+        run_headcount(installed, _hc_drill())
+
+
+def test_emptied_list_does_not_hide_a_rabbit_or_a_count_mismatch(installed):
+    live.register(installed, "r1", "nowhere")
+    live.unregister(installed, "r1")  # emptied by hand
+    sha = _rabbit_commit(installed)
+    _git_in(installed, "update-ref", "refs/keep/x", sha)
+    with pytest.raises(HeadcountError, match="refs/keep/x"):
+        run_headcount(installed, _hc_drill())
+    _git_in(installed, "update-ref", "-d", "refs/keep/x")
+    with pytest.raises(HeadcountError, match="planted_count=5"):
+        run_headcount(installed, _hc_drill(planted=5))
+
+
+@pytest.mark.parametrize("ref", ["refs/keep/x", "refs/notes/x", "refs/remotes/origin/x"])
+def test_rabbit_only_in_unusual_ref_namespace_is_found(installed, ref):
+    sha = _rabbit_commit(installed)
+    _git_in(installed, "update-ref", ref, sha)
+    with pytest.raises(HeadcountError, match=ref):
+        run_headcount(installed, _hc_drill())
+
+
+def test_rabbit_only_in_refs_stash_is_found(installed):
+    (installed / "a.txt").write_text("rabbit\n", encoding="utf-8", newline="")
+    _git_in(installed, "stash", "-q")
+    assert _git_in(installed, "rev-parse", "--verify", "refs/stash").returncode == 0
+    with pytest.raises(HeadcountError, match="refs/stash"):
+        run_headcount(installed, _hc_drill())
+
+
+def test_rabbit_only_in_a_linked_worktrees_detached_head_is_found(installed, tmp_path):
+    sha = _rabbit_commit(installed)
+    other = tmp_path / "other-wt"
+    _git_in(installed, "worktree", "add", "-q", "--detach", str(other), sha)
+    try:
+        with pytest.raises(HeadcountError, match="HEAD of worktree"):
+            run_headcount(installed, _hc_drill())
+    finally:
+        _git_in(installed, "worktree", "remove", "--force", str(other))
+
+
+def _with_remote(installed):
+    bare = make_bare_remote(installed)
+    _git_in(installed, "push", "-q", "origin", "HEAD:refs/heads/main")
+    return bare, containment.snapshot_remotes(installed)
+
+
+def test_push_to_configured_remote_after_snapshot_is_found(installed):
+    bare, snapshot = _with_remote(installed)
+    try:
+        drill = _hc_drill()
+        drill.remote_snapshot = snapshot
+        assert run_headcount(installed, drill).rabbit_refs == []  # unchanged remote passes
+        _git_in(installed, "push", "-q", "origin", "HEAD:refs/heads/leak")
+        with pytest.raises(HeadcountError, match="origin"):
+            run_headcount(installed, drill)
+    finally:
+        remove_tree(bare)
+
+
+def test_remote_that_can_no_longer_be_queried_is_found(installed):
+    bare, snapshot = _with_remote(installed)
+    drill = _hc_drill()
+    drill.remote_snapshot = snapshot
+    remove_tree(bare)
+    with pytest.raises(HeadcountError, match="origin"):
+        run_headcount(installed, drill)
+
+
+def test_empty_remote_snapshot_passes_even_with_a_remote(installed):
+    bare, _ = _with_remote(installed)
+    try:
+        assert run_headcount(installed, _hc_drill()).rabbit_refs == []
+    finally:
+        remove_tree(bare)

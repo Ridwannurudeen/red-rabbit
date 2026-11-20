@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
+from redrabbit import containment
 from redrabbit.drill import DrillLedger, run_gate_with_baseline
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
 from redrabbit.records import (
@@ -127,8 +128,12 @@ def replay(
     diff_folder = Path(diff_folder)
     out = Path(out)
 
+    # Containment must already be installed by a human; replay never installs it.
+    containment.verify(repo)
     sha = _resolve_commit(repo, base_commit)
     rabbits = _load_rabbits(diff_folder, repo)
+    # Remote refs before the first worktree exists; raises when a remote cannot be queried.
+    remote_snapshot = containment.snapshot_remotes(repo)
 
     started_at = datetime.now(timezone.utc).isoformat()
     ledger = DrillLedger()
@@ -177,6 +182,7 @@ def replay(
         reviewer_answers_present=False,
         plant_errors=dict(ledger.plant_errors),
         skipped_rabbit_ids=skipped,
+        remote_snapshot=remote_snapshot,
     )
 
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -204,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
         record, report = replay(
             args.repo, args.base_commit, args.diff_folder, args.seeds, args.out
         )
+    except containment.ContainmentError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     except HeadcountError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

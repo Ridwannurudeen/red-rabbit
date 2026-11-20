@@ -238,7 +238,7 @@ Acceptance criteria covered: AC-40, AC-41.
 
 ## Group 8 — Engine wiring and headcount
 
-### [ ] Task 8.1 — Drill and replay wiring
+### [x] Task 8.1 — Drill and replay wiring
 
 Change `drill.run_gate_with_baseline` to the lifecycle in design.md: `allocate_path`, `snapshot_baseline` (when the list is empty), `create` at the base commit, `register` with the allocated path, `apply` the patch, run the gate with the hardened environment, `remove` in `finally`, `unregister` only after `remove` returned (and `clear_baseline` when the list is empty). Change `replay` to call `containment.verify` first and exit with the install hint when it fails, to store `snapshot_remotes(repo)` in `DrillRecord.remote_snapshot` before the first worktree is allocated (refusing on a remote that cannot be queried), and to edit no file of the target.
 
@@ -252,7 +252,7 @@ Update `test_gate_baseline.py` and `test_replay.py` only where the install or th
 
 Acceptance criteria covered: AC-5, AC-34, AC-45.
 
-### [ ] Task 8.2 — Headcount change in `skeleton/redrabbit/headcount.py`
+### [x] Task 8.2 — Headcount change in `skeleton/redrabbit/headcount.py`
 
 Stage 2 change list for `skeleton/redrabbit/headcount.py`:
 
@@ -273,7 +273,7 @@ Write properties C-3 and C-4 in `test_containment_properties.py`.
 
 Acceptance criteria covered: AC-27, AC-28, AC-40, AC-44.
 
-### [ ] Task 8.3 — Update the existing headcount tests
+### [x] Task 8.3 — Update the existing headcount tests
 
 AC-28 makes a repository with nothing installed raise, which breaks the 18 existing tests in `skeleton/tests/test_headcount.py`. Update each to call `install_containment(repo)` (task 1.2) right after the repository is created, and to set `DrillRecord.remote_snapshot` (from `snapshot_remotes`) where the headcount expects one. Do the same for any other test that calls `run_headcount` (check `test_replay.py`, `test_gate_baseline.py`, `test_properties.py`). Assertions about counts, refs and worktrees stay the same.
 
