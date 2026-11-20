@@ -85,6 +85,10 @@ def _load_rabbits(diff_folder: Path, repo: Path) -> list[tuple[Rabbit, str]]:
                 data = json.load(fh)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{json_path.name}: invalid JSON: {exc}") from exc
+        if isinstance(data, dict) and data.get("kind") == "guard":
+            raise ValueError(
+                f"{json_path.name}: a guard rabbit cannot be replayed from a diff folder"
+            )
         if isinstance(data, dict):
             patch_id = _patch_id(repo, diff_text, diff_path.name)
             declared = data.get("patch_id")

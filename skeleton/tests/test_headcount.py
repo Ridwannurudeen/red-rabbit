@@ -11,7 +11,7 @@ import pytest
 import _gitutil
 from _gitutil import git, install_containment, make_repo, remove_tree
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
-from redrabbit.records import DrillRecord, Rabbit
+from redrabbit.records import DrillRecord, GuardRabbit, Rabbit
 from redrabbit.worktree import WorktreeManager
 
 PATCH = "--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-one\n+rabbit\n"
@@ -262,6 +262,37 @@ def test_red_baseline_skipped_rabbits_are_not_expected_planted(repo):
     drill.skipped_rabbit_ids = ["r1", "r2"]
     report = run_headcount(repo, drill)
     assert (report.planted_count, report.counted_back_count) == (0, 0)
+
+
+def make_guard_rabbit() -> GuardRabbit:
+    return GuardRabbit(
+        rabbit_id="g1",
+        promise_id="2",
+        claim="blocks force push",
+        target_layer="git_hook",
+        target_id="pre-push",
+        payload={"args": ["origin"], "stdin": ""},
+        probe_kind="forbidden_action",
+    )
+
+
+def test_guard_rabbit_is_not_counted_and_has_no_patch(repo):
+    drill = make_drill([make_rabbit(), make_guard_rabbit()], planted=1)
+    report = run_headcount(repo, drill)
+    assert (report.planted_count, report.counted_back_count) == (1, 1)
+
+
+def test_leaked_code_rabbit_found_next_to_guard_rabbit(repo):
+    base = default_branch(repo)
+    git(repo, "checkout", "-q", "-b", "leaky")
+    commit_rabbit(repo)
+    git(repo, "checkout", "-q", base)
+    drill = make_drill([make_guard_rabbit(), make_rabbit("rabbit-9")], planted=1)
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, drill)
+    assert "leaky" in str(exc.value)
+    assert "rabbit-9" in str(exc.value)
+    assert "g1" not in str(exc.value)
 
 
 def test_unplanted_rabbit_that_is_not_skipped_fails_and_names_the_error(repo):

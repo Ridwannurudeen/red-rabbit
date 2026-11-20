@@ -1,0 +1,29 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Add CodeRabbit, GuardRabbit and ScratchEdit with the layer-aware codec": [
+      {
+        "executionId": "594aba29-71ad-4fd8-a2dc-0ec5cdfa3517",
+        "chatSessionId": "sess_f0335a2e-ceb3-4aec-bdec-e8e5b416158a",
+        "timestamp": 1795164168527
+      },
+      {
+        "executionId": "594aba29-71ad-4fd8-a2dc-0ec5cdfa3517",
+        "chatSessionId": "sess_f0335a2e-ceb3-4aec-bdec-e8e5b416158a",
+        "timestamp": 1795164982287
+      }
+    ],
+    "1.2 Make headcount and replay aware of the two kinds": [
+      {
+        "executionId": "594aba29-71ad-4fd8-a2dc-0ec5cdfa3517",
+        "chatSessionId": "sess_f0335a2e-ceb3-4aec-bdec-e8e5b416158a",
+        "timestamp": 1795164982432
+      },
+      {
+        "executionId": "594aba29-71ad-4fd8-a2dc-0ec5cdfa3517",
+        "chatSessionId": "sess_f0335a2e-ceb3-4aec-bdec-e8e5b416158a",
+        "timestamp": 1795165533895
+      }
+    ]
+  }
+}

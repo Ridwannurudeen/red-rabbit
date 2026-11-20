@@ -126,6 +126,21 @@ def test_diff_without_json_raises(make, workdir):
     assert not (workdir / "out.json").exists()
 
 
+def test_guard_rabbit_file_raises_and_creates_no_worktree(make, workdir):
+    repo, sha = make(GREEN_FILES)
+    folder = diffs(workdir, a=PATCH_CAUGHT)
+    with open(folder / "a.json", encoding="utf-8") as fh:
+        data = json.load(fh)
+    data["kind"] = "guard"
+    with open(folder / "a.json", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    before = git(repo, "worktree", "list", "--porcelain").stdout
+    with pytest.raises(ValueError, match=r"a\.json"):
+        replay(repo, sha, folder, [0], workdir / "out.json")
+    assert git(repo, "worktree", "list", "--porcelain").stdout == before
+    assert not (workdir / "out.json").exists()
+
+
 def test_diffs_processed_in_lexicographic_order(make, workdir):
     repo, sha = make(GREEN_FILES)
     folder = workdir / "diffs"

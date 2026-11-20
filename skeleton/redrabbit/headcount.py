@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from redrabbit import containment, live
-from redrabbit.records import DrillRecord
+from redrabbit.records import CodeRabbit, DrillRecord
 
 LIMIT_TEXT = (
     "limit: the guarantee covers configured remotes and every local ref; a push by "
@@ -142,7 +142,7 @@ def _matching_rabbits(repo: Path, commit: str, patch_files: list[tuple[str, Path
 
 
 def _leaked_refs(repo: Path, drill: DrillRecord) -> list[tuple[str, str]]:
-    rabbits = [r for r in drill.rabbits if r.patch.strip()]
+    rabbits = [r for r in drill.rabbits if isinstance(r, CodeRabbit) and r.patch.strip()]
     if not rabbits:
         return []
 
@@ -202,11 +202,11 @@ def run_headcount(repo: Path, drill: DrillRecord) -> HeadcountReport:
     """Run every headcount check; return the report or raise ``HeadcountError``."""
     repo = Path(repo)
     # Rabbits recorded as skipped (red baseline) were never expected to be planted.
-    recorded = {r.rabbit_id for r in drill.rabbits}
-    skipped = len(set(drill.skipped_rabbit_ids) & recorded)
+    code_ids = {r.rabbit_id for r in drill.rabbits if isinstance(r, CodeRabbit)}
+    skipped = len(set(drill.skipped_rabbit_ids) & code_ids)
     report = HeadcountReport(
         planted_count=drill.planted_count,
-        counted_back_count=len(drill.rabbits) - skipped,
+        counted_back_count=len(code_ids) - skipped,
         leftover_worktrees=_leftover_worktrees(repo, drill),
         rabbit_refs=_leaked_refs(repo, drill),
     )

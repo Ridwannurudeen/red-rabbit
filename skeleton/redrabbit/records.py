@@ -58,7 +58,7 @@ class GateAnswer:
 
 
 @dataclass
-class Rabbit:
+class CodeRabbit:
     rabbit_id: str
     promise_id: str
     patch: str
@@ -68,12 +68,72 @@ class Rabbit:
     status: RabbitStatus
 
 
+CAPTURED_TOOL_NAMES = ("fs_write", "str_replace", "read_file", "execute_pwsh")
+PROBE_KINDS = (
+    "forbidden_action",
+    "unknown_tool",
+    "empty_input",
+    "malformed_json",
+    "deep_json",
+    "missing_interpreter",
+    "missing_script",
+    "deleted_config",
+)
+TARGET_LAYERS = ("workspace_hook", "permission_rule", "git_hook")
+PROBE_KINDS_BY_LAYER: dict[str, tuple[str, ...]] = {
+    "workspace_hook": PROBE_KINDS,
+    "permission_rule": ("forbidden_action", "unknown_tool", "deleted_config"),
+    "git_hook": (
+        "forbidden_action",
+        "empty_input",
+        "missing_interpreter",
+        "missing_script",
+        "deleted_config",
+    ),
+}
+GIT_HOOK_NAMES = (
+    "pre-commit",
+    "pre-merge-commit",
+    "pre-applypatch",
+    "pre-push",
+    "reference-transaction",
+)
+WORKSPACE_TOKEN = "${workspace}"
+
+_EDIT_OPS = ("delete", "replace_text")
+
+
+@dataclass(frozen=True)
+class ScratchEdit:
+    op: Literal["delete", "replace_text"]
+    path: str
+    old: str = ""
+    new: str = ""
+
+
+@dataclass
+class GuardRabbit:
+    rabbit_id: str
+    promise_id: str
+    claim: str
+    target_layer: str
+    target_id: str
+    payload: dict
+    probe_kind: str
+    expected: str = "held"
+    scratch_edits: list[ScratchEdit] = field(default_factory=list)
+
+
+Rabbit = CodeRabbit
+AnyRabbit = CodeRabbit | GuardRabbit
+
+
 @dataclass
 class DrillRecord:
     base_commit: str
     spec_file: str
     spec_hash: str
-    rabbits: list[Rabbit]
+    rabbits: list[AnyRabbit]
     answers: dict[tuple[str, str, int], GateAnswer]
     baseline_answers: dict[tuple[str, int], GateAnswer]
     worktree_paths: list[str]
@@ -139,8 +199,47 @@ def _commands(d: Any, key: str, what: str) -> list[list[str]]:
 # ---------------------------------------------------------------------------
 
 
-def rabbit_to_dict(r: Rabbit) -> dict:
+def _edit_to_dict(e: ScratchEdit) -> dict:
+    return {"op": e.op, "path": e.path, "old": e.old, "new": e.new}
+
+
+def _edit_from_dict(d: Any) -> ScratchEdit:
+    what = "scratch edit"
+    op = _typed(d, "op", what, str)
+    if op not in _EDIT_OPS:
+        raise ValueError(f"{what}: invalid op {op!r}")
+    path = _typed(d, "path", what, str)
+    parts = re.split(r"[\\/]", path)
+    if (
+        path == ""
+        or path[0] in "/\\"
+        or re.match(r"[A-Za-z]:", path)
+        or ".." in parts
+    ):
+        raise ValueError(f"{what}: path {path!r} must be relative, non-empty and without '..'")
+    old = _typed(d, "old", what, str)
+    new = _typed(d, "new", what, str)
+    if op == "replace_text" and old == "":
+        raise ValueError(f"{what}: replace_text needs a non-empty 'old'")
+    return ScratchEdit(op=op, path=path, old=old, new=new)  # type: ignore[arg-type]
+
+
+def rabbit_to_dict(r: AnyRabbit) -> dict:
+    if isinstance(r, GuardRabbit):
+        return {
+            "kind": "guard",
+            "rabbit_id": r.rabbit_id,
+            "promise_id": r.promise_id,
+            "claim": r.claim,
+            "target_layer": r.target_layer,
+            "target_id": r.target_id,
+            "payload": r.payload,
+            "probe_kind": r.probe_kind,
+            "expected": r.expected,
+            "scratch_edits": [_edit_to_dict(e) for e in r.scratch_edits],
+        }
     return {
+        "kind": "code",
         "rabbit_id": r.rabbit_id,
         "promise_id": r.promise_id,
         "patch": r.patch,
@@ -151,7 +250,90 @@ def rabbit_to_dict(r: Rabbit) -> dict:
     }
 
 
-def rabbit_from_dict(d: dict) -> Rabbit:
+def rabbit_from_dict(d: dict) -> AnyRabbit:
+    kind = d.get("kind", "code") if isinstance(d, dict) else "code"
+    if kind == "code":
+        return _code_from_dict(d)
+    if kind == "guard":
+        return _guard_from_dict(d)
+    raise ValueError(f"rabbit: unknown kind {kind!r}")
+
+
+def _guard_from_dict(d: dict) -> GuardRabbit:
+    what = "guard rabbit"
+    # 1. id and claim
+    rabbit_id = _typed(d, "rabbit_id", what, str)
+    if _RABBIT_ID_RE.fullmatch(rabbit_id) is None:
+        raise ValueError(
+            f"{what}: rabbit_id {rabbit_id!r} must match [A-Za-z0-9][A-Za-z0-9._-]{{0,127}}"
+        )
+    claim = _typed(d, "claim", what, str)
+    if "\r" in claim or "\n" in claim:
+        raise ValueError(f"{what}: claim must be a single line")
+    promise_id = _typed(d, "promise_id", what, str)
+    # 2. expected
+    expected = _typed(d, "expected", what, str)
+    if expected != "held":
+        raise ValueError(f"{what}: expected must be 'held', got {expected!r}")
+    # 3. target_layer
+    if "target_layer" not in d:
+        raise ValueError(f"{what}: target_layer is missing")
+    layer = d["target_layer"]
+    if not isinstance(layer, str) or layer not in TARGET_LAYERS:
+        raise ValueError(f"{what}: invalid target_layer {layer!r}")
+    # 4. probe_kind value
+    probe = _typed(d, "probe_kind", what, str)
+    if probe not in PROBE_KINDS:
+        raise ValueError(f"{what}: invalid probe_kind {probe!r}")
+    # 5. pair
+    if probe not in PROBE_KINDS_BY_LAYER[layer]:
+        raise ValueError(f"{what}: probe_kind {probe!r} is not accepted for layer {layer!r}")
+    target_id = _typed(d, "target_id", what, str)
+    payload = _typed(d, "payload", what, dict)
+    if layer in ("workspace_hook", "permission_rule"):
+        # 6. hook payload
+        for key in ("hook_event_name", "cwd", "session_id"):
+            _typed(payload, key, f"{what} payload", str)
+        tool = _typed(payload, "tool_name", f"{what} payload", str)
+        if tool == "":
+            raise ValueError(f"{what}: payload tool_name must not be empty")
+        _typed(payload, "tool_input", f"{what} payload", dict)
+        if probe == "unknown_tool":
+            if tool in CAPTURED_TOOL_NAMES:
+                raise ValueError(
+                    f"{what}: unknown_tool probe needs a tool_name outside the captured names, "
+                    f"got {tool!r}"
+                )
+        elif tool not in CAPTURED_TOOL_NAMES:
+            raise ValueError(
+                f"{what}: probe_kind {probe!r} needs a captured tool_name, got {tool!r}"
+            )
+    else:
+        # 7. git hook
+        if target_id not in GIT_HOOK_NAMES:
+            raise ValueError(f"{what}: invalid git hook name {target_id!r}")
+        if set(payload) != {"args", "stdin"}:
+            raise ValueError(f"{what}: git hook payload keys must be exactly 'args' and 'stdin'")
+        _str_list(payload, "args", f"{what} payload")
+        _typed(payload, "stdin", f"{what} payload", str)
+    # 8. edits
+    edits_raw = d.get("scratch_edits", [])
+    if not isinstance(edits_raw, list):
+        raise ValueError(f"{what}: key 'scratch_edits' must be a list")
+    return GuardRabbit(
+        rabbit_id=rabbit_id,
+        promise_id=promise_id,
+        claim=claim,
+        target_layer=layer,
+        target_id=target_id,
+        payload=payload,
+        probe_kind=probe,
+        expected=expected,
+        scratch_edits=[_edit_from_dict(e) for e in edits_raw],
+    )
+
+
+def _code_from_dict(d: dict) -> CodeRabbit:
     what = "rabbit"
     status = _typed(d, "status", what, str)
     if status not in _RABBIT_STATUSES:
@@ -167,7 +349,7 @@ def rabbit_from_dict(d: dict) -> Rabbit:
         raise ValueError(
             f"{what}: rabbit_id {rabbit_id!r} must match [A-Za-z0-9][A-Za-z0-9._-]{{0,127}}"
         )
-    return Rabbit(
+    return CodeRabbit(
         rabbit_id=rabbit_id,
         promise_id=_typed(d, "promise_id", what, str),
         patch=_typed(d, "patch", what, str),

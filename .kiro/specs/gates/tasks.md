@@ -24,7 +24,7 @@ Rules for every task:
 
 ### 1. Rabbit kinds
 
-- [ ] 1.1 Add CodeRabbit, GuardRabbit and ScratchEdit with the layer-aware codec
+- [x] 1.1 Add CodeRabbit, GuardRabbit and ScratchEdit with the layer-aware codec
   - In `skeleton/redrabbit/records.py` rename the `Rabbit` dataclass to `CodeRabbit` and add `Rabbit = CodeRabbit` and `AnyRabbit = CodeRabbit | GuardRabbit`.
   - Add `CAPTURED_TOOL_NAMES`, `PROBE_KINDS`, `TARGET_LAYERS`, `PROBE_KINDS_BY_LAYER`, `GIT_HOOK_NAMES`, `WORKSPACE_TOKEN`, `ScratchEdit` and `GuardRabbit` (with `target_layer` and `target_id`) as in the design.
   - `rabbit_to_dict` writes `kind`. `rabbit_from_dict` reads `kind` (default `code`), rejects other values with `ValueError`, and validates a guard rabbit by the eight ordered checks in the design: id and claim, `expected`, `target_layer` (named in the error, or reported missing), `probe_kind` value, the layer and probe-kind pair, the Hook_Payload shape with the `unknown_tool` and captured-name rule for `workspace_hook` and `permission_rule`, the `git_hook` rule (`target_id` in `GIT_HOOK_NAMES`, payload keys exactly `args` and `stdin`), and the scratch edits.
@@ -33,7 +33,7 @@ Rules for every task:
   - Keep `test_records.py` and `test_properties.py` passing.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 2.1, 2.2, 2.3, 2.4, 2.5_
 
-- [ ] 1.2 Make headcount and replay aware of the two kinds
+- [x] 1.2 Make headcount and replay aware of the two kinds
   - In `headcount.py` read patches only from `CodeRabbit` objects and compute `counted_back_count` from `CodeRabbit` objects minus the skipped ones.
   - In `replay._load_rabbits` raise `ValueError` that names the file when a `.json` has `kind` equal to `guard`.
   - Tests: in `test_headcount.py` a drill record that holds one code rabbit and one guard rabbit passes the headcount with `planted_count == 1` and finds a leaked code rabbit; in `test_replay.py` a guard rabbit file next to a diff raises `ValueError` naming the file and creates no worktree.
