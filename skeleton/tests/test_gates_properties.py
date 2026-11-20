@@ -116,3 +116,119 @@ def test_property_3_unaccepted_pair_raises(r, probe):
     d["probe_kind"] = probe
     with pytest.raises(ValueError):
         rabbit_from_dict(d)
+
+
+# ---------------------------------------------------------------------------
+# Property 12: Permission rule evaluation follows its decision order
+# ---------------------------------------------------------------------------
+
+import builtins
+import fnmatch as _fnmatch
+import subprocess as _subprocess
+from unittest import mock
+
+from hypothesis import settings as _settings
+
+from redrabbit.permissionrule import evaluate_rules
+
+_P12_REAL = "/real/ws"
+_P12_SCRATCH = "/tmp/scratch"
+_P12_TOOLS = ("fs_write", "str_replace", "read_file", "execute_pwsh", "other_tool")
+_P12_CAPS = ("fs_write", "fs_read", "shell", "other_tool")
+_seg = st.sampled_from(["a", "b", "src", "x.py", "*", "?.py"])
+_subj_seg = st.sampled_from(["a", "b", "src", "x.py", "y.py"])
+_subject = st.lists(_subj_seg, min_size=1, max_size=3).map("/".join)
+_pattern = st.one_of(
+    st.lists(_seg, min_size=1, max_size=3).map("/".join),
+    _subject.map(lambda s: f"{_P12_REAL}/{s}"),
+    _subject.map(lambda s: f"{_P12_SCRATCH}/{s}"),
+)
+_rule_st = st.fixed_dictionaries({
+    "capability": st.sampled_from(_P12_CAPS),
+    "match": st.lists(_pattern, max_size=3),
+    "effect": st.sampled_from(["allow", "deny"]),
+})
+
+
+def _p12_input(tool, subj):
+    if tool == "execute_pwsh":
+        return {"command": subj}
+    if tool in ("fs_write", "str_replace", "read_file"):
+        return {"path": subj}
+    return {}
+
+
+def _p12_cap(tool):
+    return {"fs_write": "fs_write", "str_replace": "fs_write", "read_file": "fs_read",
+            "execute_pwsh": "shell"}.get(tool, tool)
+
+
+def _p12_ref(rules, excluded, tool, subj, trusted):
+    cap = _p12_cap(tool)
+    s = "" if tool == "other_tool" else subj
+
+    def hit(rule):
+        for m in rule["match"]:
+            m = m.replace("\\", "/").replace(_P12_REAL, _P12_SCRATCH)
+            if _fnmatch.fnmatchcase(s, m):
+                return True
+        return False
+
+    for i, r in enumerate(rules):
+        if r["effect"] == "deny" and r["capability"] == cap and hit(r):
+            return "denied", "deny_rule", i
+    if cap in excluded or tool in excluded:
+        return "denied", "excluded_tool", None
+    for i, r in enumerate(rules):
+        if r["effect"] == "allow" and r["capability"] == cap and hit(r):
+            return "allowed", "allow_rule", i
+    if tool not in trusted:
+        return "denied", "not_trusted", None
+    return "allowed", "trusted", None
+
+
+def _p12_cfg(rules, excluded):
+    return {"permissions": {"rules": rules}, "excludedTools": excluded}
+
+
+def _p12_eval(rules, excluded, tool, subj, trusted, root=_P12_REAL, scratch=_P12_SCRATCH):
+    d = evaluate_rules(_p12_cfg(rules, excluded), tool, _p12_input(tool, subj), trusted, root, scratch)
+    return d
+
+
+@given(
+    rules=st.lists(_rule_st, max_size=4),
+    excluded=st.lists(st.sampled_from(_P12_CAPS + _P12_TOOLS), max_size=3),
+    tool=st.sampled_from(_P12_TOOLS),
+    subj=_subject,
+    trusted=st.lists(st.sampled_from(_P12_TOOLS), max_size=3, unique=True),
+)
+def test_p12_rule_evaluation_follows_decision_order(rules, excluded, tool, subj, trusted):
+    with mock.patch.object(builtins, "open", side_effect=AssertionError("open")), \
+         mock.patch.object(_subprocess, "Popen", side_effect=AssertionError("Popen")):
+        d = _p12_eval(rules, excluded, tool, subj, trusted)
+        expected = _p12_ref(rules, excluded, tool, subj, trusted)
+        assert (d.decision, d.deciding_step, d.rule_index) == expected
+
+        # Adding an allow rule never turns step 1 or 2 into allowed.
+        extra_allow = {"capability": _p12_cap(tool), "match": ["*"], "effect": "allow"}
+        d2 = _p12_eval(rules + [extra_allow], excluded, tool, subj, trusted)
+        if d.deciding_step in ("deny_rule", "excluded_tool"):
+            assert d2.decision == "denied" and d2.deciding_step == d.deciding_step
+
+        # Adding a matching deny rule always denies.
+        extra_deny = {"capability": _p12_cap(tool), "match": ["*"], "effect": "deny"}
+        if tool != "other_tool":
+            assert _p12_eval(rules + [extra_deny], excluded, tool, subj, trusted).decision == "denied"
+        else:
+            assert _p12_eval(rules + [extra_deny], excluded, tool, subj, trusted).decision == "denied"
+
+        # Backslash invariance (subject and match entries).
+        bs_rules = [dict(r, match=[m.replace("/", "\\") for m in r["match"]]) for r in rules]
+        d3 = _p12_eval(bs_rules, excluded, tool, subj.replace("/", "\\"), trusted)
+        assert (d3.decision, d3.deciding_step, d3.rule_index) == expected
+
+        # Rebase invariance: real root in a match entry equals the scratch path.
+        sc_rules = [dict(r, match=[m.replace(_P12_REAL, _P12_SCRATCH) for m in r["match"]]) for r in rules]
+        d4 = _p12_eval(sc_rules, excluded, tool, subj, trusted)
+        assert (d4.decision, d4.deciding_step, d4.rule_index) == expected

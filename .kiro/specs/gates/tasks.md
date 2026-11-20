@@ -163,7 +163,7 @@ Rules for every task:
 
 ### 8. Permission-rule gate
 
-- [ ] 8.1 Implement find_agent_config and evaluate_rules
+- [x] 8.1 Implement find_agent_config and evaluate_rules
   - Create `skeleton/redrabbit/permissionrule.py` with `ConfigLookupError`, `AgentConfigRef`, `find_agent_config` (reads `.kiro/agents/*.json` in file-name order with `encoding="utf-8"`, selects by `name` then by single file stem, raises for no match, ambiguity, invalid JSON, and `permissions.rules` that is missing or not a list of objects with a string `capability`, a list of strings `match` and an `effect` of `allow` or `deny`), `Decision` and the pure `evaluate_rules` (capability and subject mapping, backslash normalisation, `fnmatch.fnmatchcase` with `*` matching `/`, real-workspace path in a `match` entry replaced by the scratch path using `real_path_spellings`, the five-step decision order, the deciding rule index).
   - Tests in `test_permissionrule.py` (pure part): lookup cases; the subject mapping per tool name; each deciding step with an example config (`deny_rule`, `excluded_tool`, `allow_rule`, `not_trusted`, `trusted`); a backslash path matches a `/` pattern; a `match` entry with the real workspace path matches the scratch path; a missing or non-string subject is reported.
   - **Property 12: Permission rule evaluation follows its decision order**, in `test_gates_properties.py`, including the monotonicity, backslash and rebase invariances and that evaluation opens no file and starts no process.
