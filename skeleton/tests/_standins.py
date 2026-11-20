@@ -54,6 +54,66 @@ if mode == "git":
 
 STANDIN_PATH = ".kiro/hooks/standin.py"
 
+
+class PatchMarkerGate:
+    """A non-pytest gate for code rabbits. It starts no process of its own.
+
+    The "marker" is the first added line of the rabbit's patch. The gate reads the
+    file named by the ``+++ b/<path>`` line from ``context.worktree`` and answers
+    CAUGHT when that line is present, ESCAPED otherwise. Every call is recorded in
+    ``calls`` (rabbit id, worktree, the live list with each entry's worktree, the
+    ``git status`` of the worktree and the text of the planted file).
+    """
+
+    name = "patch-marker"
+    scope = "rabbit"
+    starts_process = False
+
+    def __init__(self, reject: tuple[str, ...] = ()) -> None:
+        self.reject = set(reject)
+        self.calls: list[dict] = []
+
+    def accepts(self, rabbit) -> bool:
+        from redrabbit.records import CodeRabbit
+
+        return isinstance(rabbit, CodeRabbit) and rabbit.rabbit_id not in self.reject
+
+    @staticmethod
+    def marker_of(patch: str) -> tuple[str, str]:
+        path, text = "", ""
+        for line in patch.splitlines():
+            if line.startswith("+++ b/") and not path:
+                path = line[len("+++ b/"):]
+            elif line.startswith("+") and not line.startswith("+++") and not text:
+                text = line[1:]
+        return path, text
+
+    def run(self, context, rabbit):
+        from redrabbit import live
+        from redrabbit.records import GateAnswer
+
+        worktree = Path(context.worktree)
+        entries: dict[str, str] = {}
+        folder = live.live_dir(context.repo)
+        for entry in sorted(folder.iterdir()):
+            with open(entry, encoding="utf-8") as fh:
+                entries[entry.name] = json.load(fh)["worktree"]
+        status = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=str(worktree), capture_output=True,
+            encoding="utf-8", errors="replace",
+        ).stdout
+        path, text = self.marker_of(rabbit.patch)
+        planted = (worktree / path).read_text(encoding="utf-8")
+        self.calls.append({
+            "rabbit_id": rabbit.rabbit_id, "worktree": worktree, "entries": entries,
+            "status": status, "path": path, "text": planted,
+        })
+        caught = text in planted.splitlines()
+        return GateAnswer(
+            verdict="CAUGHT" if caught else "ESCAPED", gate=self.name,
+            reason=f"marker {'present' if caught else 'absent'} in {path}",
+        )
+
 # A POSIX shell git hook. It records which file ran, its arguments and the length
 # of stdin in OUTFILE, then exits with $RR_HOOK_EXIT (default: the baked exit code).
 GITHOOK_STANDIN = """#!/bin/sh

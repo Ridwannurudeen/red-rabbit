@@ -1,4 +1,4 @@
-"""Baseline owner for gate runs.
+﻿"""Baseline owner for gate runs.
 
 The gate never runs a baseline itself. ``run_gate_with_baseline`` runs the
 clean base commit once per ``(arm, seed)``, caches the answer in the ledger,
@@ -7,17 +7,33 @@ and only plants rabbits when that baseline is green.
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from redrabbit import containment, live
-from redrabbit.gate import PYTEST_GATES
-from redrabbit.gateapi import GateContext, safe_run
-from redrabbit.records import CodeRabbit, GateAnswer, Rabbit, _answer_to_dict
-from redrabbit.worktree import PatchApplyError, WorktreeManager
+from redrabbit.gate import PYTEST_GATES, PytestArmGate
+from redrabbit.gateapi import (
+    Gate,
+    GateContext,
+    safe_run,
+    safe_run_group,
+    validate_gate_names,
+)
+from redrabbit.records import (
+    AnyRabbit,
+    CodeRabbit,
+    GateAnswer,
+    GuardRabbit,
+    Rabbit,
+    ReviewerSettings,
+    _answer_to_dict,
+)
+from redrabbit.worktree import PatchApplyError, WorktreeError, WorktreeManager
 
 
 @dataclass(frozen=True)
@@ -213,3 +229,256 @@ def run_gate_with_baseline(
                     answer = _retained_answer(answer, kept_handle, arm)
             results[rabbit.rabbit_id] = answer
     return results
+
+
+# ---------------------------------------------------------------- run_all_gates
+
+
+@dataclass
+class GateRun:
+    answers: dict[tuple[str, str, int], GateAnswer]
+    reviewer_settings: ReviewerSettings | None
+    # Live entries kept because a removal was not confirmed.
+    retained: list[RetainedEntry]
+
+    @property
+    def reviewer_answers_present(self) -> bool:
+        return any(gate == "reviewer" for _, gate, _ in self.answers)
+
+
+NO_GUARD_ROOT = "no guard workspace in the gate context"
+
+
+def _starts_process(gate: Gate) -> bool:
+    return bool(getattr(gate, "starts_process", True))
+
+
+def _retained_from_ledger(
+    ledger: DrillLedger, start: int, entry_id: str
+) -> RetainedEntry | None:
+    for kept in ledger.retained_entries[start:]:
+        if kept.id == entry_id:
+            return kept
+    return None
+
+
+def _retained_replacement(
+    answer: GateAnswer, gate_name: str, entry: RetainedEntry, error: str | None
+) -> GateAnswer:
+    return did_not_run(
+        gate_name,
+        f"worktree removal not confirmed: {error or 'the path still exists'}",
+        gathered=_answer_to_dict(answer),
+        retained_live_entry={"id": entry.id, "path": entry.path},
+    )
+
+
+def _guard_repo_of(context: GateContext) -> Path | None:
+    if context.guard_root is None:
+        return None
+    from redrabbit.guardscratch import guard_repo
+
+    return guard_repo(context.guard_root)
+
+
+def run_all_gates(
+    repo: Path | None,
+    base_commit: str | None,
+    rabbits: list[tuple[AnyRabbit, str]],
+    gates: Sequence[Gate],
+    ledger: DrillLedger,
+    *,
+    seeds: Sequence[int] = (0,),
+    context: GateContext = GateContext(),
+) -> GateRun:
+    """Run every gate on every rabbit it accepts, through the Gate protocol alone.
+
+    Order: gate names, rabbit kinds, containment, dispatch, retained entries,
+    reviewer settings. Only the seeded pytest arms get a baseline.
+    """
+    validate_gate_names(gates)
+    for rabbit, _ in rabbits:
+        if not isinstance(rabbit, (CodeRabbit, GuardRabbit)):
+            raise TypeError(
+                f"run_all_gates takes CodeRabbit or GuardRabbit objects, got {type(rabbit).__name__}"
+            )
+
+    accepted: dict[str, list[tuple[int, AnyRabbit, str]]] = {}
+    for gate in gates:
+        accepted[gate.name] = [
+            (i, r, d) for i, (r, d) in enumerate(rabbits) if _accepts(gate, r)
+        ]
+
+    # Containment: code rabbits need the drill repo (a worktree is created for
+    # each); guard rabbits need the repo that holds the guard workspace, but
+    # only when a process-starting gate accepts them.
+    needs_code = any(
+        isinstance(r, CodeRabbit) for g in gates for _, r, _ in accepted[g.name]
+    )
+    guard_gate_starts = any(
+        _starts_process(g) and isinstance(r, GuardRabbit)
+        for g in gates
+        for _, r, _ in accepted[g.name]
+    )
+    if needs_code:
+        if repo is None or base_commit is None:
+            raise ValueError("code rabbits need a repository and a base commit")
+        containment.verify(Path(repo))
+    guard_repo_path = _guard_repo_of(context) if guard_gate_starts else None
+    if guard_repo_path is not None:
+        containment.verify(guard_repo_path)
+    repo_path = Path(repo) if repo is not None else None
+
+    answers: dict[tuple[str, str, int], GateAnswer] = {}
+    retained: list[RetainedEntry] = []
+    reviewer_settings: ReviewerSettings | None = None
+    ledger_start = len(ledger.retained_entries)
+
+    def note_retained(entry: RetainedEntry) -> None:
+        if entry not in retained:
+            retained.append(entry)
+
+    for gate in gates:
+        mine = accepted[gate.name]
+        if not mine:
+            continue
+        code = [(i, r, d) for i, r, d in mine if isinstance(r, CodeRabbit)]
+        guards = [(i, r, d) for i, r, d in mine if isinstance(r, GuardRabbit)]
+
+        if code:
+            assert repo_path is not None and base_commit is not None
+            if isinstance(gate, PytestArmGate):
+                for seed in seeds:
+                    result = run_gate_with_baseline(
+                        repo_path, base_commit, gate.name, seed,
+                        [(r, d) for _, r, d in code], ledger, context.timeout,
+                    )
+                    for rid, ans in result.items():
+                        answers[(rid, gate.name, seed)] = ans
+            elif getattr(gate, "scope", "rabbit") == "promise":
+                _run_promise_gate(
+                    gate, repo_path, base_commit, [r for _, r, _ in code],
+                    context, ledger, answers,
+                )
+            else:
+                for index, rabbit, diff_text in code:
+                    _run_rabbit_gate(
+                        gate, repo_path, base_commit, index, rabbit, diff_text,
+                        context, ledger, answers,
+                    )
+        for _, rabbit, _ in guards:
+            if context.guard_root is None:
+                ans = did_not_run(gate.name, NO_GUARD_ROOT)
+            else:
+                ans = safe_run(gate, context, rabbit)
+                if ans is None:
+                    continue
+            entry = ans.detail.get("retained_live_entry")
+            if isinstance(entry, dict) and entry.get("id") and entry.get("path"):
+                note_retained(RetainedEntry(str(entry["id"]), str(entry["path"])))
+            answers[(rabbit.rabbit_id, gate.name, 0)] = ans
+
+        if gate.name == "reviewer" and callable(getattr(gate, "settings", None)):
+            reviewer_settings = gate.settings(context)  # type: ignore[attr-defined]
+
+    for entry in ledger.retained_entries[ledger_start:]:
+        note_retained(entry)
+    return GateRun(answers=answers, reviewer_settings=reviewer_settings, retained=retained)
+
+
+def _accepts(gate: Gate, rabbit: AnyRabbit) -> bool:
+    try:
+        return bool(gate.accepts(rabbit))
+    except Exception:  # noqa: BLE001 - a crashing accepts() is "not accepted"
+        return False
+
+
+def _run_promise_gate(
+    gate: Gate,
+    repo: Path,
+    base_commit: str,
+    code: list[CodeRabbit],
+    context: GateContext,
+    ledger: DrillLedger,
+    answers: dict[tuple[str, str, int], GateAnswer],
+) -> None:
+    groups: dict[str, list[CodeRabbit]] = {}
+    for rabbit in code:
+        groups.setdefault(rabbit.promise_id, []).append(rabbit)
+    for n, promise_id in enumerate(sorted(groups), start=1):
+        group = groups[promise_id]
+        entry_id = f"{gate.name}-group-{n}"
+        start = len(ledger.retained_entries)
+        result: dict[str, GateAnswer]
+        try:
+            with _live_worktree(repo, base_commit, entry_id, None, ledger) as handle:
+                group_context = dataclasses.replace(
+                    context, repo=repo, base_commit=base_commit,
+                    worktree=handle.path, seed=0,
+                )
+                result = safe_run_group(gate, group_context, group)
+            if handle.removal_error is not None:
+                entry = RetainedEntry(entry_id, str(handle.path))
+                result = {
+                    rid: _retained_replacement(a, gate.name, entry, handle.removal_error)
+                    for rid, a in result.items()
+                }
+        except WorktreeError as exc:
+            result = {
+                r.rabbit_id: did_not_run(gate.name, f"worktree could not be created: {exc}")
+                for r in group
+            }
+            kept = _retained_from_ledger(ledger, start, entry_id)
+            if kept is not None:
+                result = {
+                    rid: _retained_replacement(a, gate.name, kept, "removal not confirmed")
+                    for rid, a in result.items()
+                }
+        for rid, ans in result.items():
+            answers[(rid, gate.name, 0)] = ans
+
+
+def _run_rabbit_gate(
+    gate: Gate,
+    repo: Path,
+    base_commit: str,
+    index: int,
+    rabbit: CodeRabbit,
+    diff_text: str,
+    context: GateContext,
+    ledger: DrillLedger,
+    answers: dict[tuple[str, str, int], GateAnswer],
+) -> None:
+    digest = hashlib.sha1(rabbit.rabbit_id.encode("utf-8")).hexdigest()[:8]
+    entry_id = f"{gate.name}-{index}-{digest}"
+    key = (rabbit.rabbit_id, gate.name, 0)
+    start = len(ledger.retained_entries)
+    try:
+        with _live_worktree(repo, base_commit, entry_id, diff_text, ledger) as handle:
+            ledger.planted_ids.add(rabbit.rabbit_id)
+            rabbit_context = dataclasses.replace(
+                context, repo=repo, base_commit=base_commit,
+                worktree=handle.path, seed=0,
+            )
+            answer = safe_run(gate, rabbit_context, rabbit)
+            if answer is None:
+                return
+        if handle.removal_error is not None:
+            answer = _retained_replacement(
+                answer, gate.name, RetainedEntry(entry_id, str(handle.path)),
+                handle.removal_error,
+            )
+        answers[key] = answer
+    except PatchApplyError as exc:
+        ledger.plant_errors[rabbit.rabbit_id] = str(exc)
+        answer = did_not_run(gate.name, f"patch did not apply: {exc}")
+        kept = _retained_from_ledger(ledger, start, entry_id)
+        if kept is not None:
+            answer = _retained_replacement(answer, gate.name, kept, "removal not confirmed")
+        answers[key] = answer
+    except WorktreeError as exc:
+        answer = did_not_run(gate.name, f"worktree could not be created: {exc}")
+        kept = _retained_from_ledger(ledger, start, entry_id)
+        if kept is not None:
+            answer = _retained_replacement(answer, gate.name, kept, "removal not confirmed")
+        answers[key] = answer

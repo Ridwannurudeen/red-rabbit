@@ -1,5 +1,10 @@
 {
-  "pbtResults": {},
+  "pbtResults": {
+    "11.4 Write property tests for generic dispatch and confirmed cleanup": {
+      "status": "passed",
+      "lastRunTimestamp": 1795201143652
+    }
+  },
   "executionHistory": {
     "1.1 Add CodeRabbit, GuardRabbit and ScratchEdit with the layer-aware codec": [
       {
@@ -174,6 +179,54 @@
         "executionId": "eefbfd10-f1fe-441f-bc1a-82d9554095b7",
         "chatSessionId": "sess_7920ff78-eff9-4c41-a892-b1c0248510a0",
         "timestamp": 1795196243351
+      }
+    ],
+    "11.1 Add run_all_gates to drill.py with name validation, generic dispatch and the group step": [
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795199104030
+      },
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795199510955
+      }
+    ],
+    "11.2 Write the run_all_gates example tests, including the non-pytest CodeRabbit gate": [
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795199517008
+      },
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795200197061
+      }
+    ],
+    "11.3 Write property tests for run grouping and gate names": [
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795200197556
+      },
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795200603708
+      }
+    ],
+    "11.4 Write property tests for generic dispatch and confirmed cleanup": [
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795200603932
+      },
+      {
+        "executionId": "98613fcf-0c74-44cb-9a48-6cdfeb3ecf82",
+        "chatSessionId": "sess_71c1cbfc-5318-42e7-99d6-725cfdb2b8ec",
+        "timestamp": 1795201155466
       }
     ]
   }
