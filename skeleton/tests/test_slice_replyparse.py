@@ -148,7 +148,8 @@ def test_property_5_verdict_form(data, rabbit_id, path, lineno, reason, passes):
     **Validates: Requirements 10.1, 10.2, 10.3**
     """
     final = "VERDICT: PASS" if passes else f"VERDICT: BLOCK {path}:{lineno} {reason}"
-    earlier = data.draw(st.sampled_from(["VERDICT: PASS", "VERDICT: nonsense", f"VERDICT: BLOCK {path}:{lineno} x"]))
+    same = "VERDICT: PASS" if passes else f"VERDICT: BLOCK {path}:{lineno} x"
+    earlier = data.draw(st.sampled_from([same, "VERDICT: nonsense"]))
     core = [earlier, final] if data.draw(st.booleans()) else [final]
     reply = _surround(data.draw, core)
     result = parse_reply(reply, rabbit_id)
@@ -208,3 +209,68 @@ def test_property_5_both_forms(data, rabbit_id, marker_verdict, reason, path, li
     else:
         assert first.verdict is None
         assert first.form is None
+
+# Example tests: conflict shapes and line endings.
+_ID = "r1"
+_M_CAUGHT = _marker(_ID, "CAUGHT", "breaks it")
+_M_ESCAPED = _marker(_ID, "ESCAPED", "fine")
+_V_PASS = "VERDICT: PASS"
+_V_BLOCK = "VERDICT: BLOCK a.py:3 wrong value"
+
+
+def _assert_conflict(reply: str) -> None:
+    result = parse_reply(reply, _ID)
+    assert result.verdict is None
+    assert result.form is None
+    assert result.conflict is True
+    assert "conflicting verdicts" in result.reason
+
+
+def test_conflict_marker_caught_verdict_pass():
+    _assert_conflict(f"{_M_CAUGHT}\n{_V_PASS}\n")
+
+
+def test_conflict_marker_escaped_verdict_block():
+    _assert_conflict(f"{_V_BLOCK}\n{_M_ESCAPED}\n")
+
+
+def test_conflict_two_verdict_lines():
+    _assert_conflict(f"{_V_PASS}\nnotes\n{_V_BLOCK}\n")
+
+
+def test_conflict_two_marker_lines():
+    _assert_conflict(f"{_M_ESCAPED}\nmore\n{_M_CAUGHT}\n")
+
+
+def test_conflict_marker_not_on_last_lines():
+    _assert_conflict(f"{_M_CAUGHT}\n" + "prose\n" * 5 + f"{_V_PASS}\n" + "prose\n" * 5)
+
+
+def test_conflict_with_trailing_whitespace():
+    _assert_conflict(f"  {_M_CAUGHT} \t\n\t{_V_PASS}   \n")
+
+
+def test_agreeing_duplicates_are_not_a_conflict():
+    result = parse_reply(f"{_V_PASS}\n{_V_PASS}\n{_M_ESCAPED}\n", _ID)
+    assert (result.verdict, result.form, result.conflict) == ("ESCAPED", "marker", False)
+
+
+def test_other_rabbit_marker_is_not_a_conflict():
+    other = _marker("r2", "CAUGHT", "x")
+    assert parse_reply(f"{other}\n{_V_PASS}\n", _ID).verdict == "ESCAPED"
+
+
+def test_crlf_and_lf_give_the_same_verdict():
+    replies = [
+        f"working...\n{_V_PASS}\n",
+        f"{_V_BLOCK}\n{_M_CAUGHT}\n",
+        f"{_M_CAUGHT}\n{_V_PASS}\n",
+        f"{_V_PASS}\n{_V_BLOCK}\n",
+        f"{_V_BLOCK} \nVERDICT: BLOCK\n",
+        "no verdict here\n",
+    ]
+    for lf in replies:
+        crlf = lf.replace("\n", "\r\n")
+        cr = lf.replace("\n", "\r")
+        assert parse_reply(crlf, _ID) == parse_reply(lf, _ID) == parse_reply(cr, _ID)
+        assert parse_reply(lf.rstrip("\n"), _ID) == parse_reply(lf, _ID)

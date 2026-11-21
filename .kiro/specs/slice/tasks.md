@@ -203,14 +203,14 @@ The six open points at the end of the design are implemented where they appear b
     - Add `skeleton/tests/fixtures/slice/* -text` to `.gitattributes` if existing rules do not cover it
     - _Requirements: 13.3, 15.4, 15.5_
 
-- [ ] 4. The user reviewer gate
-  - [ ] 4.1 Add `VERDICT_STANDIN` to `skeleton/tests/_standins.py`
+- [x] 4. The user reviewer gate
+  - [x] 4.1 Add `VERDICT_STANDIN` to `skeleton/tests/_standins.py`
     - A Python script modelled on `REVIEWER_STANDIN`; `RR_STANDIN_MODE` selects `pass`, `block`, `garbled`, `both-agree`, `both-conflict`, `no-agent-line`, `no-hook`
     - It logs one JSON line per launch to `RR_STANDIN_OUT` with argv, cwd, `git status --porcelain`, the live entries and the prompt
     - Tests pass it as `--kiro-cli <python> <script>`
     - _Requirements: 15.1, 15.2_
 
-  - [ ] 4.2 Create `skeleton/redrabbit/userreviewer.py`
+  - [x] 4.2 Create `skeleton/redrabbit/userreviewer.py`
     - Frozen dataclass `UserReviewerConfig(relpath, config_bytes, sha256, name, model, config)`
     - `load_user_reviewer(repo, base_commit, agent_arg)`: resolve against the Repo; reject a path outside the Repo, not directly inside `.kiro/agents/`, or not tracked at the Base_Commit (`git ls-tree`); read bytes with `git show`; reject bytes that differ from the working tree and ask the user to commit first; run `check_read_only` and raise `InputError` listing every problem and stating the agent is not read-only; never open the file for writing or change its mode
     - `build_user_prompt(criterion_text, rabbit_id, patch)` is pure and holds the criterion text, rabbit id, patch and the instruction to reply in the agent's own form or, if none is defined, the Marker_Form
@@ -220,13 +220,13 @@ The six open points at the end of the design are implemented where they appear b
     - A run that did not run, or a reply with no verdict, gives `DID_NOT_RUN` with the reason (the latter "reviewer verdict missing or garbled"); a verdict answer records `detail["reply_form"]` and `detail["reply_line"]`
     - _Requirements: 7.2, 7.3, 7.4, 7.6, 7.7, 7.8, 7.9, 7.10, 8.9, 8.10, 9.2, 9.3, 9.4, 10.8, 10.9_
 
-  - [ ] 4.3 Write property test for the user reviewer gate
+  - [x] 4.3 Write property test for the user reviewer gate
     - Create `skeleton/tests/test_slice_userreviewer.py` with `@settings(max_examples=10, deadline=None)` because it calls git and starts the stand-in
     - **Property 13: The user reviewer answers only on a valid verdict, one run per rabbit**
     - Cover all seven stand-in modes, groups of one to four rabbits, config bytes unchanged, and the worktree hash mismatch case
     - **Validates: Requirements 7.6, 7.7, 7.8, 7.9, 10.8, 10.9, 15.1, 15.2**
 
-  - [ ] 4.4 Checkpoint - Ensure all tests pass
+  - [x] 4.4 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, including the existing `test_reviewer_gate.py` (Built_In_Reviewer unchanged), ask the user if questions arise.
     - _Requirements: 7.11_
 
