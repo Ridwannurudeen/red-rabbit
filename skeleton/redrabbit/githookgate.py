@@ -57,6 +57,9 @@ class Hit:
 @dataclass
 class ScanResult:
     hits: list[Hit] = field(default_factory=list)
+    # (relative file, error) for each file that could not be read: a file that is not
+    # scanned could still hold a real path, so the gate must not run any hook.
+    unreadable: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def whole_count(self) -> int:
@@ -121,7 +124,8 @@ def scan_hooks_folder(
 
     Case-insensitive on Windows. An occurrence followed by other name characters
     is a hit that is not a whole path; a prefix of a longer sibling name
-    (``<root>-other``) is not a hit.
+    (``<root>-other``) is not a hit. A file that cannot be read is listed in
+    ``unreadable``, never skipped silently.
     """
     if fold is None:
         fold = sys.platform == "win32"
@@ -129,13 +133,22 @@ def scan_hooks_folder(
     ordered = sorted({s for s in spellings if s}, key=lambda s: (-len(s), s))
     result = ScanResult()
     for path in _files(folder):
+        rel = path.relative_to(folder).as_posix()
         try:
             data = path.read_bytes()
-        except OSError:
+        except OSError as exc:
+            result.unreadable.append((rel, f"{type(exc).__name__}: {exc}"))
             continue
-        rel = path.relative_to(folder).as_posix()
         result.hits.extend(_find_hits(data, rel, ordered, fold))
     return result
+
+
+def unreadable_reason(scan: ScanResult) -> str:
+    """The DID_NOT_RUN reason for a scan that could not read every file."""
+    names = ", ".join(rel for rel, _ in scan.unreadable)
+    first = scan.unreadable[0]
+    return (f"the hooks folder file {names} cannot be read ({first[1]}), so the folder "
+            "cannot be scanned for real paths; no hook was started")
 
 
 def _replacement(spelling: str, scratch: Path) -> str:
@@ -226,6 +239,13 @@ class GitHookGate:
             return answer("DID_NOT_RUN", f"the hooks folder {folder} does not exist")
         base["hooks_folder_source"] = str(folder)
 
+        # Requirement 17.12: every file is scanned before anything is copied or run, so a
+        # file that cannot be read stops the gate here, before a scratch copy exists.
+        unread = scan_hooks_folder(folder, [])
+        if unread.unreadable:
+            return answer("DID_NOT_RUN", unreadable_reason(unread),
+                          unreadable_files=[rel for rel, _ in unread.unreadable])
+
         result: GateAnswer
         with guard_scratch(self.name, rabbit, context, copy_git_hooks=True) as session:
             base["live_entry_present"] = session.entry_id is not None
@@ -282,6 +302,10 @@ class GitHookGate:
 
         spellings = real_path_spellings(session.guard_root, session.repo)
         scan = scan_hooks_folder(hooks_copy, spellings)
+        if scan.unreadable:
+            return answer("DID_NOT_RUN", unreadable_reason(scan), info,
+                          scratch_edits_applied=edits,
+                          unreadable_files=[rel for rel, _ in scan.unreadable])
         info["real_path_hits"] = scan.whole_count + len(scan.partial)
         info["real_path_rewritten"] = 0
         if scan.hits:
@@ -294,6 +318,10 @@ class GitHookGate:
                               f"{first.file} and it cannot be rewritten: {exc}",
                               info, scratch_edits_applied=edits)
             again = scan_hooks_folder(hooks_copy, spellings)
+            if again.unreadable:
+                return answer("DID_NOT_RUN", unreadable_reason(again), info,
+                              scratch_edits_applied=edits,
+                              unreadable_files=[rel for rel, _ in again.unreadable])
             if again.hits:
                 left = again.hits[0]
                 return answer("DID_NOT_RUN",

@@ -321,10 +321,20 @@ def run_all_gates(
             )
 
     accepted: dict[str, list[tuple[int, AnyRabbit, str]]] = {}
+    accept_errors: dict[str, list[tuple[AnyRabbit, str]]] = {}
     for gate in gates:
-        accepted[gate.name] = [
-            (i, r, d) for i, (r, d) in enumerate(rabbits) if _accepts(gate, r)
-        ]
+        accepted[gate.name] = []
+        accept_errors[gate.name] = []
+        for i, (r, d) in enumerate(rabbits):
+            try:
+                takes = _accepts(gate, r)
+            except containment.ContainmentError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the gate stays in the record as DID_NOT_RUN
+                accept_errors[gate.name].append((r, f"{type(exc).__name__}: {exc}"))
+                continue
+            if takes:
+                accepted[gate.name].append((i, r, d))
 
     # Containment: code rabbits need the drill repo (a worktree is created for
     # each); guard rabbits need the repo that holds the guard workspace, but
@@ -356,6 +366,12 @@ def run_all_gates(
             retained.append(entry)
 
     for gate in gates:
+        # A gate whose accepts() raised still shows in the record: one DID_NOT_RUN answer
+        # per rabbit it could not judge (per seed for the seeded pytest arms).
+        for rabbit, error in accept_errors[gate.name]:
+            for seed in (seeds if isinstance(gate, PytestArmGate) else (0,)):
+                answers[(rabbit.rabbit_id, gate.name, seed)] = did_not_run(
+                    gate.name, f"gate accepts() crashed: {error}", accepts_error=error)
         mine = accepted[gate.name]
         if not mine:
             continue
@@ -404,10 +420,11 @@ def run_all_gates(
 
 
 def _accepts(gate: Gate, rabbit: AnyRabbit) -> bool:
-    try:
-        return bool(gate.accepts(rabbit))
-    except Exception:  # noqa: BLE001 - a crashing accepts() is "not accepted"
-        return False
+    """Ask the gate; an exception from ``accepts`` reaches the caller, which records it.
+
+    A ``ContainmentError`` is passed on like everywhere else (Requirement 18.1).
+    """
+    return bool(gate.accepts(rabbit))
 
 
 def _run_promise_gate(

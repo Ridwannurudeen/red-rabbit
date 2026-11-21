@@ -225,7 +225,7 @@ class PermissionRuleGate:
         if guard_root is None or not Path(guard_root).is_dir():
             return answer("DID_NOT_RUN", f"the guard workspace {guard_root} is not a directory")
 
-        with guard_scratch(self.name, rabbit, context) as session:
+        with guard_scratch(self.name, rabbit, context, watch_workspace=False) as session:
             result = self._body(context, rabbit, session, answer, base["deliberate_probe"])
         return session.finalize(result)
 

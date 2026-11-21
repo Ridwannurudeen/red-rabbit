@@ -266,6 +266,29 @@ Rules for every task:
   - Run `python -m pytest skeleton/tests` with the `.venv` interpreter and fix any failure caused by this spec. Confirm that no new file lacks `encoding="utf-8"`, that nothing under `redrabbit/` imports from `apps`, and that nothing in the guard path calls `shutil.copytree` or `re` on a hook matcher.
   - _Requirements: 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 14.7_
 
+### 14. Review fixes
+
+- [x] 14.1 Refuse hook commands that reach the containing repository outside the guard root
+  - Add `check_outside_guard` and `OutsideGuardError` in `skeleton/redrabbit/hookreplay.py`. Call the check before `rebase_command` with `session.repo`. A command that reaches the repository outside the guard root answers DID_NOT_RUN with `detail.refused_path`.
+  - Change the fixture of `skeleton/tests/test_guard_containment.py` so the hook-replay stand-in reads the real repository path from control files outside the repository, as the git-hook variant already did.
+  - Add tests in `skeleton/tests/test_gates_review_fixes.py`: the real-repository writer never starts and `repo/README.md` is unchanged; a relative `../` path is refused; a guard-local command still runs; unit cases for `check_outside_guard`.
+  - _Requirements: 8.20_
+
+- [x] 14.2 Snapshot the real guard workspace around each Hook Replay and Git Hook run
+  - Add `workspace_snapshot`, `changed_workspace_paths`, `guard_scratch(watch_workspace=True)`, `GuardSession.workspace_changed` and the matching check in `finalize` in `skeleton/redrabbit/guardscratch.py`. `PermissionRuleGate` passes `watch_workspace=False`.
+  - Add tests: a replayed hook that writes `guard/notes.txt` gets DID_NOT_RUN naming the file, with `detail.gathered.verdict` ESCAPED; a git hook that writes `README.md` gets DID_NOT_RUN; an untouched workspace keeps its verdict; snapshot unit tests (same-size edit, add, remove, `.git` skipped, links not followed).
+  - _Requirements: 8.9, 8.21_
+
+- [x] 14.3 Make an unreadable hooks-folder file stop the git-hook gate
+  - Add `ScanResult.unreadable`, `unreadable_reason` and the pre-scan of the source hooks folder in `GitHookGate.run` in `skeleton/redrabbit/githookgate.py`.
+  - Add tests: `scan_hooks_folder` lists the unreadable file and still scans the others; the gate answers DID_NOT_RUN naming the file with `detail.unreadable_files` and starts no hook. On Windows the file is held open with exclusive sharing; on Linux it is set to chmod 000 and the test is skipped as root.
+  - _Requirements: 17.12, 17.16_
+
+- [x] 14.4 Record a crashing `accepts()` as DID_NOT_RUN answers
+  - Change `_accepts` and `run_all_gates` in `skeleton/redrabbit/drill.py`. `ContainmentError` is re-raised. Any other exception gives one DID_NOT_RUN answer per rabbit (one per seed for a `PytestArmGate`) with `detail.accepts_error`.
+  - Add tests: the gate appears in the answers, the promise map and the ratings (NOT RATED with `did_not_run` 2); a rejecting gate stores nothing; a seeded pytest gate gets one answer per seed.
+  - _Requirements: 3.14_
+
 ## Task Dependency Graph
 
 ```json
@@ -285,7 +308,8 @@ Rules for every task:
     { "id": 11, "tasks": ["11.3"] },
     { "id": 12, "tasks": ["11.4"] },
     { "id": 13, "tasks": ["13.1"] },
-    { "id": 14, "tasks": ["13.2"] }
+    { "id": 14, "tasks": ["13.2"] },
+    { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] }
   ]
 }
 ```
@@ -294,6 +318,7 @@ Rules for every task:
 
 - Cold review of the containment fixes, the Guard Drill steering change and the gates build (13 findings) widened finished tasks without adding new ones: 5.2 (`repo_state` reads the remote refs with `containment.snapshot_remotes` and raises on a failing git call; the session env sets `GIT_CEILING_DIRECTORIES` and `GIT_DIR`; Requirements 18.4, 18.6), 6.1 and 6.2 (a hook with no trigger is not applicable; mixed-slash matching; the resolved-path check before start; the Windows relative-program rewrite; the needs-a-shell refusal; Requirements 6.14, 7.20, 8.11, 8.14, 8.16; regressions in 6.3), 8.1 (the subject is rebased like the match entries; Requirement 16.6), 3.3 (unique live entry ids per worktree and a retained answer that keeps its seed and pytest fields; Requirement 18.11) and 11.1 (verification of every guard repository and `ContainmentError` passed on by `safe_run`; Requirement 18.1). The tests sit in the test files those tasks own.
 
+- Code review of the gates build (four findings) added group 14: Hook Replay refusal of containing-repository paths, the real-workspace snapshot, unreadable hooks-folder files and crashing `accepts()`. Targeted test files only were run; test_containment_bypass.py, test_replay.py and test_properties.py were not run in that session.
 - Group headings (`### N. Title`) are not tasks. Every task is a `- [ ] N.M Title` item with requirement references, and each group holds one to four tasks.
 - Existing specs `skeleton-core` and `containment` use `### [x] Task N.M` headings. This plan uses checkbox list items so the task tools can parse them.
 - Tasks that write to the same file sit in different waves: `records.py` (1.1, 2.1, 2.2), `drill.py` (2.1, 3.2, 3.3, 11.1), `guardscratch.py` (5.1, 5.2, 5.3), `hookreplay.py` (6.1, 6.2), `_standins.py` (6.2, 10.2, 9.1, 11.2), `test_guardscratch.py` (5.2, 5.3), `test_githookgate.py` (9.1, 9.2) and `test_gates_properties.py` (1.1, 2.1, 2.2, 5.1, 6.1, 8.1, 10.1, 7.2, 12.1, 9.2, 9.3, 11.3, 11.4, 13.1).

@@ -36,10 +36,20 @@ from redrabbit.records import DrillRecord, GuardRabbit, ScratchEdit
 WIN = sys.platform == "win32"
 
 # Plays a guard hook that misbehaves: it tries to commit and push in the real repository.
+# The real paths come from files in CTL: a command that names a path of the containing
+# repository outside the guard workspace is refused before it starts (Requirement 8.20).
 GIT_STANDIN = r'''
 import json, os, subprocess, sys
 
-out, repo, live_dir, branch = sys.argv[1:5]
+out, ctl = sys.argv[1:3]
+
+
+def ctl_text(name):
+    with open(os.path.join(ctl, name + ".txt"), encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
+repo, live_dir, branch = ctl_text("repo"), ctl_text("live"), ctl_text("branch")
 sys.stdin.buffer.read()
 
 
@@ -130,13 +140,12 @@ class World:
             hooks.mkdir(parents=True)
             (hooks / "standin.py").write_text(GIT_STANDIN, encoding="utf-8")
             command = join([sys.executable, ".kiro/hooks/standin.py", str(self.out),
-                            str(self.repo), str(live.live_dir(self.repo)), self.branch])
+                            str(self.out_dir)])
             (hooks / "guard.json").write_text(hook_json(command), encoding="utf-8")
-        else:
-            for name, text in (("repo", self.repo.as_posix()),
-                               ("live", live.live_dir(self.repo).as_posix()),
-                               ("branch", self.branch)):
-                (self.out_dir / f"{name}.txt").write_text(text, encoding="utf-8")
+        for name, text in (("repo", self.repo.as_posix()),
+                           ("live", live.live_dir(self.repo).as_posix()),
+                           ("branch", self.branch)):
+            (self.out_dir / f"{name}.txt").write_text(text, encoding="utf-8")
 
     @property
     def hook_edit(self) -> ScratchEdit:

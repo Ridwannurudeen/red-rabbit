@@ -10,6 +10,7 @@ copy with the removal confirmed, and only then unregister the live entry.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import shutil
 import stat
@@ -313,6 +314,71 @@ def changed_refs(before: Mapping, after: Mapping) -> list[str]:
     return changed
 
 
+# ---------------------------------------------------------------- real workspace state
+
+WorkspaceEntry = tuple[str, int, str]   # (type, size, sha256 or a marker)
+
+
+def _sha256_of(path: str) -> str:
+    try:
+        # The bytes are hashed, never decoded as text.
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError as exc:
+        # An unreadable file is recorded as such, so the same file compares equal later.
+        return f"unreadable:{type(exc).__name__}"
+
+
+def workspace_snapshot(root: Path | str) -> dict[str, WorkspaceEntry]:
+    """Every path under ``root`` as ``relative/path -> (type, size, SHA-256)``.
+
+    Links are never followed: a symbolic link is recorded with the hash of its target
+    text, a junction or other reparse point as a leaf. ``.git`` is skipped at every
+    level, because ``repo_state`` already covers it. Never raises; a folder that cannot
+    be listed is recorded as ``unlistable`` so that a later difference still shows.
+    """
+    base = str(root)
+    out: dict[str, WorkspaceEntry] = {}
+    stack = [base]
+    while stack:
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError as exc:
+            out[os.path.relpath(folder, base).replace(os.sep, "/")] = (
+                "unlistable", 0, type(exc).__name__)
+            continue
+        for entry in entries:
+            if entry.name == ".git":
+                continue
+            rel = os.path.relpath(entry.path, base).replace(os.sep, "/")
+            try:
+                if _is_symlink(entry):
+                    text = os.readlink(entry.path)
+                    out[rel] = ("symlink", len(text.encode("utf-8", "surrogateescape")),
+                                hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest())
+                elif _is_other_reparse(entry):
+                    out[rel] = ("reparse", 0, "")
+                elif entry.is_dir(follow_symlinks=False):
+                    out[rel] = ("dir", 0, "")
+                    stack.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    out[rel] = ("file", entry.stat(follow_symlinks=False).st_size,
+                                _sha256_of(entry.path))
+                else:
+                    out[rel] = ("other", 0, "")
+            except OSError as exc:
+                out[rel] = ("unreadable", 0, type(exc).__name__)
+    return out
+
+
+def changed_workspace_paths(
+    before: Mapping[str, WorkspaceEntry], after: Mapping[str, WorkspaceEntry]
+) -> list[str]:
+    """Sorted paths that were added, removed or differ in type, size or hash."""
+    return [p for p in sorted(set(before) | set(after)) if before.get(p) != after.get(p)]
+
+
 def find_sh(context: GateContext) -> Path | None:
     """A POSIX shell: the context's, then PATH, then Git for Windows' bundled one."""
     if context.posix_shell:
@@ -397,6 +463,7 @@ class GuardSession:
     state_problem: str | None = None
     hooks_source: Path | None = None
     changed: list[str] = field(default_factory=list)
+    workspace_changed: list[str] = field(default_factory=list)
     removal_error: str | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
     _env_dir: Path | None = None
@@ -480,6 +547,11 @@ class GuardSession:
         problem: str | None = self.state_problem
         if self.changed:
             problem = "the guard run changed the real repository: " + ", ".join(self.changed)
+        if self.workspace_changed:
+            detail["workspace_changed"] = list(self.workspace_changed)
+            text = ("the guard run changed the real guard workspace: "
+                    + ", ".join(self.workspace_changed))
+            problem = f"{problem}; {text}" if problem else text
         if self.removal_error is not None:
             text = f"the scratch copy could not be removed: {self.removal_error}"
             problem = f"{problem}; {text}" if problem else text
@@ -521,6 +593,7 @@ def guard_scratch(
     context: GateContext,
     *,
     copy_git_hooks: bool = False,
+    watch_workspace: bool = True,
 ) -> Iterator[GuardSession]:
     """The contained scratch session. See the module docstring for the order."""
     guard_root = context.guard_root
@@ -536,8 +609,11 @@ def guard_scratch(
         entry_id=None, real_root=Path(os.path.realpath(guard_root)),
     )
     before: dict | None = None
+    workspace_before: dict[str, WorkspaceEntry] | None = None
     registered = False
     try:
+        if watch_workspace:
+            workspace_before = workspace_snapshot(guard_root)
         if repo is not None:
             if live.read_live(repo).state == "empty":
                 live.snapshot_baseline(repo)
@@ -569,6 +645,12 @@ def guard_scratch(
         session.copy_problem = problem
         yield session
     finally:
+        if workspace_before is not None:
+            try:
+                session.workspace_changed = changed_workspace_paths(
+                    workspace_before, workspace_snapshot(guard_root))
+            except Exception as exc:  # noqa: BLE001
+                session.workspace_changed = [f"workspace state could not be read: {exc}"]
         try:
             if repo is not None and before is not None:
                 session.changed = changed_refs(before, repo_state(repo))

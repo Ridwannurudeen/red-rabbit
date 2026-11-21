@@ -51,6 +51,14 @@ class RebaseError(Exception):
     """The command holds a real workspace path that cannot be rebased safely."""
 
 
+class OutsideGuardError(RebaseError):
+    """The command names a path inside the containing repository but outside the guard root."""
+
+    def __init__(self, path: str, message: str) -> None:
+        super().__init__(message)
+        self.path = path
+
+
 # ---------------------------------------------------------------- stdin
 
 
@@ -383,6 +391,69 @@ def _check_no_real_path(command: str, real_root: Path, scratch: Path) -> None:
                     f"{os.fspath(real_root)}; refusing to start it")
 
 
+_PATH_TOKEN = re.compile(r"""[^\s"']*""")
+
+
+def check_outside_guard(
+    command: str, repo: Path | None, guard_root: Path, scratch: Path
+) -> None:
+    """Raise ``OutsideGuardError`` if the command names a path inside the containing
+    repository ``repo`` that lies outside ``guard_root``.
+
+    Two passes. Every spelling of the repository path found anywhere in the text
+    (script text included) is read as a path up to the next space or quote. Every
+    argument with a path separator (and the value after a leading ``--name=``) is
+    resolved, a relative one both against the real guard root, where Kiro would run
+    it, and against the scratch copy. A path inside the guard root is fine: the rebase
+    moves it to the scratch copy.
+    """
+    if repo is None:
+        return
+    repo_norm = os.path.normcase(os.path.realpath(os.fspath(repo)))
+    guard_norm = os.path.normcase(os.path.realpath(os.fspath(guard_root)))
+    if repo_norm == guard_norm:
+        return
+
+    def outside(resolved: str) -> bool:
+        return path_within(repo_norm, resolved) and not path_within(guard_norm, resolved)
+
+    def refuse(text: str) -> None:
+        raise OutsideGuardError(
+            text,
+            f"the command names the path '{text}', which is inside the repository "
+            f"{os.fspath(repo)} but outside the guard workspace {os.fspath(guard_root)}; "
+            "refusing to start it")
+
+    for start, _end in _occurrences(command, real_path_spellings(repo)):
+        text = _PATH_TOKEN.match(command, start).group(0)
+        try:
+            resolved = os.path.normcase(os.path.realpath(text))
+        except (OSError, ValueError):
+            continue
+        if outside(resolved):
+            refuse(text)
+    try:
+        args = split_command(command)
+    except SplitError:
+        return  # the rebase that follows refuses a command that cannot be split
+    for arg in args:
+        candidates = [arg]
+        if arg.startswith("-") and "=" in arg:
+            candidates.append(arg.split("=", 1)[1])
+        for text in candidates:
+            if not any(sep in text for sep in _SEPARATORS):
+                continue
+            bases = [""] if os.path.isabs(text) else [os.fspath(guard_root), os.fspath(scratch)]
+            for base in bases:
+                full = os.path.join(base, text) if base else text
+                try:
+                    resolved = os.path.normcase(os.path.realpath(full))
+                except (OSError, ValueError):
+                    continue
+                if outside(resolved):
+                    refuse(arg)
+
+
 def rebase_command(command: str, real_root: Path, scratch: Path) -> tuple[str, int]:
     """Move top-level argument paths from the real workspace to the scratch copy.
 
@@ -624,8 +695,12 @@ class HookReplayGate:
                 "the hook command needs a shell; the Engine does not emulate Kiro's shell",
                 info, scratch_edits_applied=edits)
         try:
+            check_outside_guard(hook.command, session.repo, session.guard_root, scratch)
             command, count = rebase_command(hook.command, session.guard_root, scratch)
             command, anchored = anchor_executable(command, scratch)
+        except OutsideGuardError as exc:
+            return answer("DID_NOT_RUN", str(exc), info, scratch_edits_applied=edits,
+                          refused_path=exc.path)
         except (RebaseError, SplitError) as exc:
             return answer("DID_NOT_RUN", str(exc), info, scratch_edits_applied=edits)
         if anchored is not None:
