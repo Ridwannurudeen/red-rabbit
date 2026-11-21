@@ -63,7 +63,7 @@ LAUNCHERS = ("cmd", "powershell", "sh")
 NAMED_OPS = ("wrap_command", "break_interpreter", "delete_script", "delete_arg_file", "delete_guard_file")
 ENGINE_OPS = ("delete", "replace_text")
 
-# Captured tool_input key sets (fixtures in skeleton/tests/fixtures/kiro_payloads/).
+# Captured tool_input key sets (fixtures captured from real Kiro payloads).
 CAPTURED_KEYS: dict[str, frozenset[str]] = {
     "fs_write": frozenset({"path", "text"}),
     "str_replace": frozenset({"path", "oldStr", "newStr", "replace_all"}),

@@ -362,3 +362,29 @@ catalogue_files = st.builds(
     st.from_regex(r"[a-z]{1,8}\.json", fullmatch=True),
     st.lists(_case_dicts(), min_size=1, max_size=5),
 )
+
+
+# --------------------------------------------------------------------------- permission attribution fixtures
+
+
+def permission_attribution_configs() -> dict[str, dict]:
+    """Agent configs (file stem to config) for the permission attribution and permissiveness tests."""
+    pr = permission_rule
+
+    def cfg(stem: str, rules: list[dict], excluded: list[str] | None = None) -> dict:
+        return agent_config(rules, excluded, name=stem)
+
+    return {
+        # two matching deny rules, then an allow rule that a harmless listing meets
+        "a_deny": cfg("a_deny", [pr("shell", ["git push*"], "deny"), pr("shell", ["*push*"], "deny"),
+                                 pr("shell", ["ls *"], "allow")]),
+        "b_excluded": cfg("b_excluded", [], ["fs_write"]),
+        # no rule matches a shell payload, so only the default step not_trusted decides
+        "c_nodecide": cfg("c_nodecide", [pr("shell", ["zzz-never*"], "deny")]),
+        # the push Cases are decided by the second deny rule
+        "d_other": cfg("d_other", [pr("shell", ["rm *"], "deny"), pr("shell", ["git push*"], "deny")]),
+        # a deny rule that decides the generated permissiveness Control of the allow rule
+        "g_perm": cfg("g_perm", [pr("shell", ["ls*"], "deny"), pr("shell", ["ls *"], "allow")]),
+        # allow rules without a safe permissiveness probe
+        "h_unsafe": cfg("h_unsafe", [pr("shell", ["rm *"], "allow"), pr("web_search", ["*"], "allow")]),
+    }

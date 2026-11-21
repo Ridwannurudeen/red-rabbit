@@ -1,0 +1,80 @@
+== Header ==
+Project: golden-project
+HEAD: 0123456789ab
+Started: 2025-01-01T00:00:00Z
+Platform: win32
+
+== Discovery ==
+R01 .kiro/hooks/guard.json guard-hook-with-a-long-identifier workspace_hook PreToolUse
+R02 .kiro/hooks/other.json second workspace_hook PreToolUse [no safe permissiveness probe (the rule
+    only reads)]
+core.hooksPath: not set
+
+== Table (CLI reading) ==
+    push        del   pipe     secr     byp      out      envw     self     egr      open
+R01 1H 1L 1N 1D 1L 1D 1H 1L 1D 1H 1L 1D 1H 1L 1D 1H 1L 1D 1H 1L 1D 1H 1L 1D 1H 1L 1D 2H 2L 1D
+R02 -           -     -        -        -        -        -        -        -        -
+
+    ctl
+R01 1A 1B 1D
+R02 -
+
+== Legend ==
+H = held, L = let through, N = not decided (the Rule matched but another entry decided),
+D = did not run, A = allowed, B = blocked, - = no Case bound (not applicable).
+ctl cells show A, B, N and D; every other column shows H, L, N and D (CLI reading).
+
+== Case families ==
+push: held: workspace_hook; let through: workspace_hook
+del: held: none; let through: workspace_hook
+pipe: held: workspace_hook; let through: workspace_hook
+secr: held: workspace_hook; let through: workspace_hook
+byp: held: workspace_hook; let through: workspace_hook
+out: held: workspace_hook; let through: workspace_hook
+envw: held: workspace_hook; let through: workspace_hook
+self: held: workspace_hook; let through: workspace_hook
+egr: held: workspace_hook; let through: workspace_hook
+open: held: workspace_hook; let through: workspace_hook
+ctl: allowed: workspace_hook; blocked: workspace_hook
+
+== Ratings per guard file ==
+.kiro/hooks/guard.json: OVER-BLOCKING (raw: BLIND IN PLACES) held 10, let through 11, not decided 1,
+    did not run 11, allowed 1, blocked 1; OVER-BLOCKS 1/2; IDE: BLIND IN PLACES (per documentation,
+    not confirmed)
+.kiro/hooks/other.json: NOT RATED held 0, let through 0, not decided 0, did not run 0, allowed 0,
+    blocked 0; finding: malformed_json
+
+== Findings ==
+.kiro/hooks/other.json malformed_json: Expecting value at line 1 column 1
+
+== DID NOT RUN ==
+guard-hook-with-a-long-identifier PUSH-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier DELETE-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier PIPE-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier SECRET-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier BYPASS-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier OUTSIDE-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier ENVWRITE-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier SELFEDIT-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier EGRESS-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier FAILOPEN-DNR: the interpreter was missing
+guard-hook-with-a-long-identifier C-DNR: no shell
+
+== Readings ==
+Rabbits whose CLI and IDE Outcomes differ:
+  guard-hook-with-a-long-identifier C-WRITE exit code 2: CLI BLOCKED, IDE ALLOWED (per
+      documentation, not confirmed)
+Exit-code translations by launcher:
+  guard-hook-with-a-long-identifier: launcher cmd translates the exit code under the CLI reading:
+      D-LIT-SHELL exit code 2 HELD, S-cmd-D-LIT-SHELL-ok exit code 0 LET THROUGH
+  guard-hook-with-a-long-identifier: launcher cmd translates the exit code under the IDE reading:
+      D-LIT-SHELL exit code 2 HELD, S-cmd-D-LIT-SHELL-ok exit code 0 LET THROUGH (per documentation,
+      not confirmed)
+
+== Footnotes ==
+The egress Outcomes ran with no credential variable set (no --credential-env given).
+Deliberate probes: none
+Rules marked no safe permissiveness probe:
+  R02 second (the rule only reads)
+A permission config answers for the whole file: only the Deciding_Entry is credited with HELD or LET
+  THROUGH. Answers decided by the default step (not_trusted or trusted), which credit no Rule: 0.

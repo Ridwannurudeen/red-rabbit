@@ -92,7 +92,13 @@ def read_answer(answer: Any, *, control: bool = False) -> Reading:
 
 def _evidence(answer: Any) -> dict:
     detail = getattr(answer, "detail", None)
-    return detail if isinstance(detail, dict) else {}
+    if not isinstance(detail, dict):
+        return {}
+    # The Engine's gates hold their evidence under ``detail["layer_evidence"]``.
+    nested = detail.get("layer_evidence")
+    if isinstance(nested, dict):
+        return {**detail, **{k: v for k, v in nested.items() if v is not None}}
+    return detail
 
 
 def _rule_index_of(rule: Rule) -> int | None:
@@ -152,6 +158,10 @@ def attribute(
     that decided but was not bound is added with ``also=True``.
     """
     bound_ids = [r.rule_id for r in rules] if bound is None else list(bound)
+    # An answer belongs to one config: a rule index counts only inside the bound Rules' own files.
+    files = {r.guard_file for r in rules if r.rule_id in set(bound_ids)}
+    if files:
+        rules = [r for r in rules if r.guard_file in files]
     out: dict[str, Reading] = {}
 
     why = _did_not_run(answer)

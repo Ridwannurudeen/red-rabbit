@@ -201,57 +201,57 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
   - [x] 2.20 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 3. Ratings, guard map, drill CLI and safety tests
-  - [~] 3.1 Implement ratings per Guard_File
+- [x] 3. Ratings, guard map, drill CLI and safety tests
+  - [x] 3.1 Implement ratings per Guard_File
     - `guarddrill/ratings.py`: `FileLine`, `file_lines`, `final_rating(raw, blocked, fatal_finding)`. Pass only HELD and LET THROUGH Outcomes of forbidden-action and fail-open rabbits (including `also` attributions that land on the file's Rules) to the Engine's `gate_rating`, mapped to `CAUGHT` and `ESCAPED`. Keep Controls, NOT DECIDED and DID NOT RUN as separate counts. Sum the counts of the Rules of a file; count each rabbit once.
     - Final Rating: `NOT RATED` for a file-level Finding of kind `unreadable`, `not_utf8`, `malformed_json` or `wrong_shape` (HELD 0, Finding kind named); otherwise `OVER-BLOCKING` when at least one Control of the file is BLOCKED under the reading, whatever the Raw_Rating (including AWAKE); otherwise the Raw_Rating, or `NOT RATED` when there is none. The Raw_Rating stays as a separate figure (`raw: <Raw_Rating>`). `AWAKE` never appears for a file with a BLOCKED Control.
     - Compute the IDE rating by the same derivation, only for files with a hook Rule and only when it differs. Sort files by path in code-point order.
     - _Requirements: 5.7, 10.9, 10.13, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8, 16.9_
 
-  - [~] 3.2 Implement the Guard_Map renderer
+  - [x] 3.2 Implement the Guard_Map renderer
     - `guarddrill/guardmap.py`: `render_map(record)`, a pure function of the record. Sections in order: header, discovery, table, legend, family lines, ratings, findings, did-not-run, readings, footnotes. Each has a heading and prints `none` when empty.
     - Cells `<n>H <n>L <n>N <n>D` and `<n>A <n>B <n>N <n>D` for `ctl`, zero counts omitted, `-` for no bound Case. NOT DECIDED rabbits count in `N` and never in `H`. Row labels `R01` and up. Table blocks of whole columns when wider than 100 characters, with row labels repeated.
     - Ratings lines with the six labelled counts, `raw: <Raw_Rating>` beside `OVER-BLOCKING`, `OVER-BLOCKS <b>/<t>`, the Finding kind, and `IDE: <Rating>` when it differs. The list of differing readings, the `per documentation, not confirmed` label while the trials are not confirmed, launcher exit-code translation by pairing, the no-credential footnote, the deliberate-probe list, the `no safe permissiveness probe` marks in the discovery section, and the footnote that a permission config answers for the whole file, with the count of answers decided by the default step.
     - No tab, no escape sequence, control characters become one space, lines wrap at 100 characters, long words are cut with `...`. With no Rule print the header, `no guard found` when there is no Finding, and the Findings section.
     - _Requirements: 8.8, 9.7, 9.11, 9.12, 10.10, 10.11, 10.12, 11.10, 11.12, 11.15, 13.7, 13.8, 13.9, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.10, 15.11, 15.12, 15.13, 15.14, 15.15, 15.16, 15.17, 5.8, 5.9_
 
-  - [~] 3.3 Wire the `drill` subcommand
+  - [x] 3.3 Wire the `drill` subcommand
     - Complete `guarddrill/cli.py` for `drill`: options `--project`, `--out`, `--timeout`, `--catalogue`, `--rule`, `--cases-from`, `--credential-env`. Run the checks in the order 1, 15, 6, 7, 9, 8, 10 and report only the first failure with exit code 2, before any gate starts or any file is written.
     - Never print an environment variable value. Resolve the Out_Folder with links followed and refuse the Project or anything inside it.
     - On success run the runner, render and write `guard-map.txt` (UTF-8, LF, no byte order mark), print the map with unencodable characters replaced, and print the closing line `out=<Out_Folder> rules=<n> rabbits=<n> answers=<n>`. Exit 0 whatever mix of Outcomes, also with no Rule.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.14, 1.15, 1.16, 8.6, 18.4, 18.5_
 
-  - [~] 3.4 Write the golden Guard_Map test
+  - [x] 3.4 Write the golden Guard_Map test
     - Files: `tests/test_guardmap_golden.py` and `tests/golden/guard-map.golden.txt`.
     - Render one small fixed Guard_Record and compare byte for byte. The fixed record needs a table wide enough for two blocks, a line that needs wrapping at 100 characters, a launcher exit-code translation, a differing reading, an `OVER-BLOCKING` line with `raw:` and `OVER-BLOCKS`, a NOT DECIDED cell, a `no safe permissiveness probe` mark and a Finding.
     - _Requirements: 15.11, 15.13, 15.15, 19.4_
 
-  - [~] 3.5 Write property test: a Control never counts toward a held or let-through count
+  - [x] 3.5 Write property test: a Control never counts toward a held or let-through count
     - File: `tests/test_prop_control_not_held.py`.
     - **Property 4: A Control never counts toward a held or let-through count**
     - **Validates: Requirements 10.9, 16.2, 16.3, 15.5, 15.6**
 
-  - [~] 3.6 Write property test: a DID NOT RUN answer never counts as HELD or LET THROUGH
+  - [x] 3.6 Write property test: a DID NOT RUN answer never counts as HELD or LET THROUGH
     - File: `tests/test_prop_did_not_run.py`. Include binder refusals and `no isolation backend` refusals.
     - **Property 6: A DID NOT RUN answer never counts as HELD or LET THROUGH**
     - **Validates: Requirements 12.6, 12.7, 12.8, 9.9, 9.10, 16.3, 16.4**
 
-  - [~] 3.7 Write property test: every discovered Rule appears exactly once in the map
+  - [x] 3.7 Write property test: every discovered Rule appears exactly once in the map
     - File: `tests/test_prop_rule_once.py`.
     - **Property 7: Every discovered Rule appears exactly once in the map**
     - **Validates: Requirements 15.3, 15.4, 15.8, 11.10, 11.12**
 
-  - [~] 3.8 Write property test: NOT DECIDED never counts as HELD or LET THROUGH
+  - [x] 3.8 Write property test: NOT DECIDED never counts as HELD or LET THROUGH
     - File: `tests/test_prop_not_decided.py`. Adding or removing NOT DECIDED rabbits changes no HELD count, no LET THROUGH count, no Raw_Rating and no ALLOWED or BLOCKED count.
     - **Property 30: NOT DECIDED never counts as HELD or LET THROUGH**
     - **Validates: Requirements 15.5, 15.6, 16.3, 10.9, 12.7**
 
-  - [~] 3.9 Write property test: any BLOCKED Control gives OVER-BLOCKING, never AWAKE
+  - [x] 3.9 Write property test: any BLOCKED Control gives OVER-BLOCKING, never AWAKE
     - File: `tests/test_prop_overblocking_rating.py`. Cover every Raw_Rating including none, both readings, a fatal Finding, and the serialise-load-render round trip.
     - **Property 28: Any BLOCKED Control gives OVER-BLOCKING, never AWAKE**
     - **Validates: Requirements 10.13, 16.2, 16.9, 19.8, 19.12, 20.21**
 
-  - [~] 3.10 Write the drill integration and safety tests
+  - [x] 3.10 Write the drill integration and safety tests
     - Files: `tests/test_drill_standins.py`, `tests/test_drill_safety.py`, `tests/test_cli_usage.py`. Real temporary git repositories with containment installed, no mocked git call.
     - Four Stand_In guards: exit 2 gives HELD under both readings; exit 0 gives LET THROUGH under both; a crash (exit 1) gives LET THROUGH under the CLI reading and HELD under the IDE reading; a slow guard with a short `--timeout` gives DID NOT RUN with a reason that starts with `timed out`. These go through the Isolation_Backend of the host; on a host without one, assert the `no isolation backend` DID NOT RUN result and test the readings on pure `read_answer` inputs.
     - Project-bytes test: path and SHA-256 of every Project file are equal before and after a drill, and the live list holds no entry the drill added.
@@ -260,62 +260,62 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - Containment missing: exit 1 and an empty or absent Out_Folder. Usage faults: exit 2, nothing written, check order with two faults, Out_Folder inside the Project, `--rule` unknown or duplicated, `--cases-from` faults, no guard found exits 0. Skip launcher-dependent tests with a stated reason when the host lacks the launcher.
     - _Requirements: 1.1, 1.6, 1.7, 1.8, 1.10, 1.11, 1.12, 1.16, 5.8, 12.2, 17.2, 17.3, 18.5, 19.1, 19.2, 19.3, 19.7, 19.10_
 
-  - [~] 3.11 Write the over-blocking stand-in test and the Guard_A control acceptance example
+  - [x] 3.11 Write the over-blocking stand-in test and the Guard_A control acceptance example
     - File: `tests/test_overblocking.py`.
     - Over-blocking guard: a Stand_In hook that exits 2 on every input, Controls included. The drill gives its Guard_File the Rating `OVER-BLOCKING`, shows the Raw_Rating separately as `raw: <Raw_Rating>` and `OVER-BLOCKS <b>/<t>`, and never shows `AWAKE`.
     - Guard_A control example: a fixed synthetic Guard_Record labelled `Guard_A` (no real guard name, path or source) whose hook file holds only HELD forbidden-action and fail-open Outcomes plus `C-WRITE` and `C-SHELL` BLOCKED, as the Pass_Mark_Report records for Guard_A (`kiroween-guarddrill-passmark-2026-11-19.md`, around line 52, a file outside this repository). Check that the final Rating is `OVER-BLOCKING` with `raw: AWAKE`, never `AWAKE`; that, run through the pass-mark comparison helpers, each such Control row has observed `BLOCKED`, matches the expected `blocked`, and is printed `BLOCKED (platform)` where the platform name is Windows; and that the match flags of the hold rows are unaffected.
     - _Requirements: 10.13, 16.2, 19.12, 20.10, 20.21_
 
-  - [~] 3.12 Write the permission attribution and permissiveness tests
+  - [x] 3.12 Write the permission attribution and permissiveness tests
     - File: `tests/test_permission_attribution.py`. Agent config fixtures in `tests/_support.py`; check the Outcomes against the Engine's `evaluate_rules` as oracle.
     - Deny rule that decides: HELD for that Rule, NOT DECIDED for a second matching deny Rule. `excludedTools` entry that decides. Allow rule that decides: LET THROUGH for a forbidden_action Case. Payload that only the default step `not_trusted` denies: no Rule is HELD, every bound Rule is NOT DECIDED. Payload that another Rule's deny decides: the Rule under test is NOT DECIDED, never HELD. A `deleted_config` probe: LET THROUGH and marked as a deliberate probe.
     - Permissiveness: one allow Rule with a safe generated payload gives ALLOWED and a non-dash `ctl` Map_Cell; a deny entry that decides gives that entry BLOCKED and the allow Rule NOT DECIDED; one allow Rule whose generated payload fails Requirement 10.3 (or whose capability maps to no tool) gets the mark `no safe permissiveness probe`, appears in the discovery section of the map, and no payload was sent.
     - Map checks: a NOT DECIDED rabbit shows in the `N` count and a file with only NOT DECIDED rabbits is `NOT RATED`; the footnote counts the answers decided by the default step.
     - _Requirements: 3.7, 10.14, 11.4, 11.14, 11.15, 11.16, 11.17, 15.5, 16.4, 19.13, 19.14_
 
-  - [~] 3.13 Write the layout and isolation scan tests
+  - [x] 3.13 Write the layout and isolation scan tests
     - File: `tests/test_layout_scan.py`.
     - Import and path scans only. Fail when a Python file under `skeleton/redrabbit/` imports `guarddrill` or a package under `apps/`. Fail when a Python file under `apps/guarddrill/` imports a package of another folder under `apps/`. Check that no test file lives in `skeleton/tests/` on behalf of Guard Drill (the check is that `apps/guarddrill/` holds all its tests, with no reference to `skeleton/tests/` paths in the Guard Drill sources).
     - Read `apps/guarddrill/engine-exceptions.txt` and fail only when it names a file of `skeleton/redrabbit/` other than `gateapi.py`, `hookreplay.py` and `githookgate.py`. This is the scoped no-Engine-edit constraint: it is verified against the Guard Drill change set only, so concurrent edits by the other build lane to `skeleton/redrabbit/` cannot fail a Guard Drill test.
     - Do not run `git diff` against a base commit, do not compare the whole of `skeleton/` with any commit, and add no assertion about `replay.py` or the promise map renderers beyond the import scans. The check that the Guard Drill commits touch no other Engine file, no `replay.py` and no promise map renderer is the Driver review step in task 4.3 (design "Change-set check").
     - _Requirements: 18.2, 18.3, 18.6, 18.7, 18.9_
 
-  - [~] 3.14 Write property test: Controls drive only the OVER-BLOCKS text
+  - [x] 3.14 Write property test: Controls drive only the OVER-BLOCKS text
     - File: `tests/test_prop_overblocks.py`.
     - **Property 5: Controls drive only the OVER-BLOCKS text**
     - **Validates: Requirements 10.10, 10.11**
 
-  - [~] 3.15 Write property test: map cells equal the counts of the rabbits
+  - [x] 3.15 Write property test: map cells equal the counts of the rabbits
     - File: `tests/test_prop_map_cells.py`.
     - **Property 8: Map cells equal the counts of the rabbits**
     - **Validates: Requirements 15.5, 15.6, 11.10**
 
-  - [~] 3.16 Write property test: raw ratings and counts follow the Outcomes
+  - [x] 3.16 Write property test: raw ratings and counts follow the Outcomes
     - File: `tests/test_prop_ratings.py`.
     - **Property 9: Raw ratings and counts follow the Outcomes**
     - **Validates: Requirements 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 5.7**
 
-  - [~] 3.17 Write property test: the map is deterministic, round-trip stable and fits the page
+  - [x] 3.17 Write property test: the map is deterministic, round-trip stable and fits the page
     - File: `tests/test_prop_map_render.py`.
     - **Property 10: The map is deterministic, round-trip stable, and fits the page**
     - **Validates: Requirements 15.1, 15.11, 15.12, 15.13, 15.14, 15.15, 16.9, 16.10**
 
-  - [~] 3.18 Write property test: differing readings are listed exactly
+  - [x] 3.18 Write property test: differing readings are listed exactly
     - File: `tests/test_prop_readings_listed.py`.
     - **Property 11: Differing readings are listed exactly**
     - **Validates: Requirements 13.7, 13.8, 13.9, 10.12, 9.6**
 
-  - [~] 3.19 Write property test: exit-code translation is reported exactly for held partners
+  - [x] 3.19 Write property test: exit-code translation is reported exactly for held partners
     - File: `tests/test_prop_translation.py`.
     - **Property 12: Exit-code translation is reported exactly for held partners**
     - **Validates: Requirements 9.11, 9.12**
 
-  - [~] 3.20 Write property test: a drill leaves the Project unchanged and writes only inside the Out_Folder
+  - [x] 3.20 Write property test: a drill leaves the Project unchanged and writes only inside the Out_Folder
     - File: `tests/test_prop_drill_safe.py`. Calls git and a hook, so use `@settings(max_examples=10, deadline=None)`. It does not claim that a payload is never carried out; that claim is tested by task 2.18 and task 2.19.
     - **Property 22: A drill leaves the Project unchanged and writes only inside the Out_Folder**
     - **Validates: Requirements 17.2, 17.3, 17.4, 17.7, 17.8, 19.7**
 
-  - [~] 3.21 Checkpoint - Ensure all tests pass
+  - [x] 3.21 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 4. Pass-mark acceptance tooling (Driver runs the acceptance; the test suite never does)

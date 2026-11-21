@@ -99,8 +99,7 @@ def _exit_code_of(answer: Any) -> int | None:
 
 
 def _evidence(answer: Any) -> dict:
-    detail = getattr(answer, "detail", None)
-    return detail if isinstance(detail, dict) else {}
+    return readings._evidence(answer)
 
 
 def _rabbit_id(b: binding.Bound) -> str:
