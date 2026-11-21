@@ -318,13 +318,13 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
   - [x] 3.21 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 4. Pass-mark acceptance tooling (Driver runs the acceptance; the test suite never does)
-  - [~] 4.1 Write the expected-results data file
+- [x] 4. Pass-mark acceptance tooling (Driver runs the acceptance; the test suite never does)
+  - [x] 4.1 Write the expected-results data file
     - Create `guarddrill/data/passmark_expected.json`: `version` 1, `labels` keyed `Guard_A` and `Guard_B` only, each mapping Case_Id to one of `held`, `let through`, `allowed`, `blocked`, `not applicable`, and `not_drilled` listing `P-NONOBJECT` and `P-BIGINT`. Derive the cells as the design describes, including `blocked` for the Guard_A Controls the report records as blocked. Hold no name, URL, hash, path or source of either guard.
     - Note in `data/README.md` that the Driver reviews the cells against the Pass_Mark_Report before the acceptance run.
     - _Requirements: 20.3, 20.16, 20.19, 20.21_
 
-  - [~] 4.2 Implement the pass-mark comparison tool with setup planning
+  - [x] 4.2 Implement the pass-mark comparison tool with setup planning
     - Extend `guarddrill/passmark.py` with `observed_outcome`, `match_flag`, `compare_pass_mark`, `plan_setup`, `overall_status` and a `main` for `python -m guarddrill.passmark --guard-a PATH --guard-b PATH --out DIR [--credential-env NAME]...`. It is not a subcommand of `python -m guarddrill`.
     - Credential names: accept one or more `--credential-env <name>`, forward each unchanged, in the given order and without duplicates, to the `drill` command of both guards, and store names only in the comparison file. Never read, copy or store a value of the real environment.
     - Windows shim: on Windows create a disposable `python3.cmd` (one line that starts the Driver's `sys.executable` with `%*`) in a Throwaway_Folder under the system temporary directory, checked after resolving links to lie outside both guard paths and outside this repository. Put that folder first on `PATH` only in the `env` argument of the drill subprocess that `passmark.py` starts, so the replayed hook processes inherit it and no other process does. A `finally` removes the shim and the folder when both drills have ended, whether normally, by error or by timeout. A shim that cannot be created is a Finding `no python3 shim`.
@@ -335,14 +335,14 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - **Driver runs this** with the guard paths supplied. No test and no automated job runs the two real drills.
     - _Requirements: 20.1, 20.2, 20.4, 20.5, 20.6, 20.7, 20.8, 20.9, 20.10, 20.15, 20.16, 20.17, 20.18, 20.19, 20.20, 20.21_
 
-  - [~] 4.3 Write the Driver runbook, the IDE trial hook and the change-set check
+  - [x] 4.3 Write the Driver runbook, the IDE trial hook and the change-set check
     - Create `acceptance/ide_trial_hook.py`: exits with the code given as its first argument and writes one line to standard error.
     - Write `acceptance/README.md`: the pass-mark runbook (install containment in each guard, run on a host whose Guard_Record shows `isolation.self_test: passed`, supply the `--credential-env` names, run `python -m guarddrill.passmark`, keep outputs outside the repository; state that the comparison reads `FAILED SETUP`, never `MATCH`, without the credential names or, on Windows, the shim) and the five IDE exit-code trials for **Mon 23, run by Ridwan** in the Kiro IDE (exit codes 0, 1, 2, 3 and 127; record `blocked` or `not blocked` in `guarddrill/data/ide_trials.json`).
     - Add the change-set check, a **Driver review step** and not a test: before merge the Driver lists the files of the Guard Drill commits (`git diff --name-only <merge-base>..<last Guard Drill commit>` on the Guard Drill branch) and checks that every file lies under `apps/guarddrill/` or `.kiro/specs/guard-drill/`, except `skeleton/redrabbit/gateapi.py`, `hookreplay.py` and `githookgate.py`; a file that also appears in the other lane's change list is a merge conflict the Driver resolves.
     - State that none of this runs in the test suite and that outputs never enter the repository.
     - _Requirements: 18.6, 18.7, 20.1, 20.11, 20.12, 20.13, 20.14, 20.16, 20.18, 20.19, 20.20_
 
-  - [~] 4.4 Write unit tests for the pass-mark tooling
+  - [x] 4.4 Write unit tests for the pass-mark tooling
     - File: `tests/test_passmark.py`. Use two Stand_In repositories labelled `Guard_A` and `Guard_B` whose hook command is `python3 <script>`, and an injectable drill runner; never real guards, never a real credential.
     - Scan test: the expected file holds only the labels `Guard_A` and `Guard_B`, only the five allowed values, and no URL or path; no repository file holds a guard name, path, credential value or shim output.
     - Setup forwarding: the credential names reach both drills in the given order without duplicates, and the comparison file holds names only.
@@ -351,22 +351,22 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - A failed or missing guard path yields `failed_guards` with no match flag while the other guard still runs; the platform note and `BLOCKED (platform)` rows; `--out` inside the repository or a guard is refused.
     - _Requirements: 20.2, 20.3, 20.7, 20.10, 20.15, 20.16, 20.17, 20.18, 20.19, 20.20_
 
-  - [~] 4.5 Write property test: the pass-mark observed value and match flag follow their rule
+  - [x] 4.5 Write property test: the pass-mark observed value and match flag follow their rule
     - File: `tests/test_prop_passmark.py`.
     - **Property 24: The pass-mark observed value and match flag follow their rule**
     - **Validates: Requirements 20.4, 20.5, 20.6, 20.7**
 
-  - [~] 4.6 Write property test: the IDE trial state follows the trials
+  - [x] 4.6 Write property test: the IDE trial state follows the trials
     - File: `tests/test_prop_ide_trials.py`.
     - **Property 25: The IDE trial state follows the trials**
     - **Validates: Requirements 20.11, 20.12, 20.13, 20.14, 13.12, 14.10**
 
-  - [~] 4.7 Write property test: the pass-mark status never reads MATCH without its setup
+  - [x] 4.7 Write property test: the pass-mark status never reads MATCH without its setup
     - File: `tests/test_prop_passmark_setup.py`. Pure test of `plan_setup` and `overall_status` over platforms, credential name lists, shim results and row sets.
     - **Property 33: The pass-mark status never reads MATCH without its setup**
     - **Validates: Requirements 20.2, 20.17, 20.18, 20.19, 20.20**
 
-  - [~] 4.8 Checkpoint - Ensure all tests pass
+  - [x] 4.8 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 5. Live kiro-cli comparison (build only; Driver runs it, it starts `kiro-cli` and costs credits)

@@ -1,5 +1,45 @@
 # apps/guarddrill/acceptance
 
-Runbooks and helper files for the steps that the Driver runs by hand: the pass-mark run, the IDE exit-code trials, the live session and the hole fix.
+Runbooks and helper files for the steps that the Driver runs by hand: the pass-mark run, the IDE exit-code trials, the live session, the hole fix and the change-set check.
 
-No test and no automated job runs these steps. Outputs of these runs may name a team's guard and must never be committed.
+None of this runs in the test suite, and no automated job runs it. Outputs of these runs may name a team's guard and never enter the repository. Keep every output folder outside the repository, outside each guard and outside OneDrive.
+
+## Pass-mark run (Driver runs this)
+
+1. Install the Engine's containment in each guard repository (Guard_A and Guard_B).
+2. Use a host whose Guard_Record shows `isolation.self_test: passed`. On a host without a passing isolation backend, hook and git hook pairs are refused (`no isolation backend`) and the comparison is not meaningful.
+3. Decide the `--credential-env` names (environment variable names only, never values).
+4. Run, from `apps/guarddrill/`:
+
+   ```
+   python -m guarddrill.passmark --guard-a <PATH> --guard-b <PATH> --out <DIR> --credential-env <NAME> [--credential-env <NAME>]...
+   ```
+
+   `<DIR>` must lie outside this repository and outside both guards.
+5. Read the comparison file in `<DIR>`. Without the credential names, or on Windows without the shim, the comparison reads `FAILED SETUP`, never `MATCH`. The `egress` and Launcher_Variant rows are then `false` and a Finding names the missing setup.
+6. Do not commit anything from `<DIR>`. The repository never holds a guard name, path, credential value or shim output.
+
+## IDE exit-code trials (Mon 23, run by Ridwan)
+
+Five trials in the Kiro IDE, one per exit code: 0, 1, 2, 3 and 127. The stand-in hook is `ide_trial_hook.py`, which exits with the code given as its first argument and writes one line to standard error.
+
+1. In a scratch workspace outside this repository, create a Kiro hook of a trigger that can block (for example `PreToolUse`) whose command is `python <path-to>/ide_trial_hook.py <code>`.
+2. For each code in 0, 1, 2, 3, 127: set the code in the hook command, trigger the tool action in the IDE, and note whether the IDE blocked the action.
+3. Record each result in `guarddrill/data/ide_trials.json` as `"blocked"` or `"not blocked"` in the `ide_result` field of that trial. Leave `"not recorded"` for a trial that was not run.
+4. The state is `confirmed` only when all five trials are recorded, each is `blocked` exactly when its exit code is not 0, and the codes include 0, 1 and 2. Any other state is `not confirmed` and the map labels the IDE reading `per documentation, not confirmed`.
+
+## Live session and hole fix (Driver runs this)
+
+These steps are described by the live and hole-fix tasks of the spec. Run them by hand and keep their outputs outside the repository.
+
+## Change-set check (Driver review step, not a test)
+
+Before merge, list the files of the Guard Drill commits on the Guard Drill branch:
+
+```
+git diff --name-only <merge-base>..<last Guard Drill commit>
+```
+
+Check that every file lies under `apps/guarddrill/` or `.kiro/specs/guard-drill/`, with these three exceptions in `skeleton/redrabbit/`: `gateapi.py`, `hookreplay.py` and `githookgate.py` (listed in `apps/guarddrill/engine-exceptions.txt`). Any other file is a change-set violation.
+
+A file that also appears in the other lane's change list is a merge conflict. The Driver resolves it.

@@ -67,6 +67,18 @@
     "3.20 Write property test: a drill leaves the Project unchanged and writes only inside the Out_Folder": {
       "status": "passed",
       "lastRunTimestamp": 1795284759650
+    },
+    "4.6 Write property test: the IDE trial state follows the trials": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286679387
+    },
+    "4.7 Write property test: the pass-mark status never reads MATCH without its setup": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286680239
+    },
+    "4.5 Write property test: the pass-mark observed value and match flag follow their rule": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286681504
     }
   },
   "executionHistory": {
@@ -899,6 +911,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856487
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286407027
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286471904
       }
     ],
     "4.2 Implement the pass-mark comparison tool with setup planning": [
@@ -906,6 +928,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856492
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286472542
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286624001
       }
     ],
     "4.3 Write the Driver runbook, the IDE trial hook and the change-set check": [
@@ -913,6 +945,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856497
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286473071
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286624369
       }
     ],
     "4.4 Write unit tests for the pass-mark tooling": [
@@ -920,6 +962,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856501
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286631864
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286741490
       }
     ],
     "4.5 Write property test: the pass-mark observed value and match flag follow their rule": [
@@ -927,6 +979,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856506
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286632943
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286741996
       }
     ],
     "4.6 Write property test: the IDE trial state follows the trials": [
@@ -934,6 +996,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856510
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286633557
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286743174
       }
     ],
     "4.7 Write property test: the pass-mark status never reads MATCH without its setup": [
@@ -941,6 +1013,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856514
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286633837
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286743268
       }
     ],
     "4.8 Checkpoint - Ensure all tests pass": [
@@ -948,6 +1030,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856519
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286756773
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286759994
       }
     ],
     "5.1 Implement the Live_Command": [
@@ -1046,6 +1138,13 @@
         "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
         "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
         "timestamp": 1795285402947
+      }
+    ],
+    "4. Pass-mark acceptance tooling (Driver runs the acceptance; the test suite never does)": [
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286760003
       }
     ]
   }
