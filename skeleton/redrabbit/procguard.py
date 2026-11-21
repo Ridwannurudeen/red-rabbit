@@ -62,6 +62,19 @@ session other than the engine's (then the run is answered DID_NOT_RUN).
 Every containment failure is also recorded in a ledger that the headcount reads
 (:func:`take_escapes`).
 
+One contained run at a time per machine and session (Windows): the watch cannot tell a
+process that another run started through a launcher (a second copy of the suite, a test that
+creates processes through WMI) from one the command started, because a launcher-created
+process does not record its caller. Overlapping runs would therefore fail each other with
+"cannot be attributed" whenever they happen to coincide, and the same drill would give a
+different verdict on a busy machine. `run_contained` holds a named mutex from before the
+first process snapshot until after the last one. The wait for it is not part of the command's
+timeout; a wait of `LOCK_WAIT_SECONDS` raises :class:ContainError, so the answer is
+`DID_NOT_RUN` with the reason, never a verdict. A command started inside a held run carries
+`RR_RUN_LOCK_HELD` in its environment, so an engine running inside it does not wait for its
+own parent. The lock does not cover processes that something other than a contained run
+starts through a launcher (the user's scheduled tasks); those still fail closed, as above.
+
 Output goes to temporary files, not pipes. A child that inherited a pipe would
 keep ``communicate()`` waiting until the child exits.
 """
@@ -75,12 +88,17 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 __all__ = ["ContainError", "run_contained", "take_escapes"]
 
 JOB_KILL_WAIT_SECONDS = 10.0
+# How long a run waits for another contained run on the machine to finish (Windows).
+LOCK_WAIT_SECONDS = 1800.0
+RUN_LOCK_ENV = "RR_RUN_LOCK_HELD"
+_RUN_LOCK_NAME = "Local\\RedRabbit-contained-run"
 
 
 class ContainError(OSError):
@@ -144,7 +162,71 @@ def take_escapes() -> list[str]:
     return taken
 
 
+@contextmanager
+def _exclusive_run(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
+    """Hold the machine-wide run lock (Windows) and yield the environment for the command.
+
+    The yielded environment is a copy of `env` that carries `RR_RUN_LOCK_HELD`. An
+    engine started inside the run sees the marker and does not wait for the lock its own
+    parent holds (it would otherwise wait until the parent's timeout). Elsewhere, and when
+    the marker is already present, nothing is locked.
+    """
+    run_env = dict(env)
+    if sys.platform != "win32" or run_env.get(RUN_LOCK_ENV):
+        yield run_env
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = k32.CreateMutexW(None, False, _RUN_LOCK_NAME)
+    if not handle:
+        raise ContainError(f"cannot create the run lock: error {ctypes.get_last_error()}")
+    try:
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while True:
+            # WAIT_OBJECT_0, or WAIT_ABANDONED (the holder died; the lock is ours now).
+            if k32.WaitForSingleObject(handle, 250) in (0x00000000, 0x00000080):
+                break
+            if time.monotonic() >= deadline:
+                raise ContainError(
+                    f"another contained run held the run lock for {LOCK_WAIT_SECONDS:.0f}s; "
+                    "the command was not started")
+        try:
+            run_env[RUN_LOCK_ENV] = "1"
+            yield run_env
+        finally:
+            k32.ReleaseMutex(handle)
+    finally:
+        k32.CloseHandle(handle)
+
+
 def run_contained(
+    cmd: Sequence[str] | str,
+    cwd: Path | str,
+    env: Mapping[str, str],
+    timeout: float | None = None,
+    stdin_bytes: bytes | None = None,
+    command_string: bool = False,
+    attribution_paths: Sequence[Path | str] = (),
+) -> subprocess.CompletedProcess | None:
+    """Run `cmd` and kill everything it started before returning (see `_run_contained`).
+
+    On Windows only one contained run per machine and session is in progress at a time;
+    the wait is outside `timeout`. Raises :class:ContainError when the wait runs out.
+    """
+    with _exclusive_run(env) as run_env:
+        return _run_contained(
+            cmd, cwd, run_env, timeout, stdin_bytes, command_string, attribution_paths)
+
+
+def _run_contained(
     cmd: Sequence[str] | str,
     cwd: Path | str,
     env: Mapping[str, str],
