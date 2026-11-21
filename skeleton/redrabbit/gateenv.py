@@ -14,7 +14,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-__all__ = ["ALLOW_NO_PROTOCOL", "build_gate_env"]
+__all__ = ["ALLOW_NO_PROTOCOL", "build_gate_env", "pin_cwd"]
 
 # Not a git transport name, so no transport matches and git refuses all of them.
 ALLOW_NO_PROTOCOL = "none"
@@ -33,6 +33,18 @@ def _write_failing_askpass(scratch: Path) -> Path:
             fh.write("#!/bin/sh\nexit 1\n")
         script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return script
+
+
+def pin_cwd(env: dict[str, str], cwd: Path | str) -> dict[str, str]:
+    """Set ``PWD`` to the child's working directory and drop ``OLDPWD``, in place.
+
+    A shell child trusts an inherited ``PWD`` when it names the same directory as
+    ``.``; one left over from the parent would point at the real workspace.
+    """
+    for key in [k for k in env if k.upper() in ("PWD", "OLDPWD")]:
+        del env[key]
+    env["PWD"] = str(cwd)
+    return env
 
 
 def build_gate_env(base: Mapping[str, str], scratch: Path) -> dict[str, str]:

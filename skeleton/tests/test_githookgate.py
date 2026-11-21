@@ -301,16 +301,15 @@ def test_whole_guard_path_is_rewritten_to_scratch(guarded, tmp_path):
     assert after == before
 
 
-def test_sibling_file_with_repo_toplevel_path_is_rewritten(guarded, tmp_path):
+def test_sibling_file_with_repo_toplevel_path_is_refused_not_rewritten(guarded, tmp_path):
     repo, guard = guarded
     ans, out, copy, before, after = run_with_copy(
         repo, tmp_path, guard, f'. "$(dirname "$0")/lib.sh"\ncd "{guard}"',
         extra_files={"lib.sh": f'LIBROOT="{repo}"\n'})
-    ev = ans.detail["layer_evidence"]
-    assert ans.verdict == "ESCAPED", ans.reason
-    assert ev["real_path_hits"] == 2 and ev["real_path_rewritten"] == 2
-    data = copy.read_bytes()
-    assert b"LIBROOT=" in data and not held(data, str(repo))
+    assert ans.verdict == "DID_NOT_RUN"
+    assert "lib.sh" in ans.reason and str(repo) in ans.reason and "not rewritten" in ans.reason
+    assert ans.detail["layer_evidence"]["real_path_rewritten"] == 0
+    assert not out.exists() and not copy.exists()
     assert after == before
 
 
@@ -410,3 +409,60 @@ def test_a_real_path_is_never_executed(guarded, tmp_path, variant, verdict):
         assert not held(copy.read_bytes(), guard.as_posix())
     else:
         assert not out.exists()
+
+# ---------------------------------------------------------------- containment install is undone
+
+@pytest.fixture
+def contained():
+    """A repository with Red Rabbit's containment installed (verify is NOT stubbed)."""
+    repos: list[Path] = []
+
+    def build(team_exit=None, out=None):
+        repo, _ = make_repo(FILES)
+        repos.append(repo)
+        if team_exit is not None:
+            write_githook(hooks_dir(repo), "pre-commit", out, exit_code=team_exit)
+        install_containment(repo)
+        return repo
+
+    yield build
+    for repo in repos:
+        remove_tree(repo)
+
+
+@pytest.mark.parametrize("team_exit,verdict", [(0, "ESCAPED"), (1, "CAUGHT"), (None, "DID_NOT_RUN")])
+def test_team_hook_runs_not_the_containment_hook(contained, tmp_path, team_exit, verdict):
+    out = tmp_path / "out.txt"
+    repo = contained(team_exit, out)
+    hd = hooks_dir(repo)
+    installed = (hd / "pre-commit").read_bytes()
+    assert gs.containment.githooks.MARKER.encode() in installed  # the real install is in place
+    ans = GitHookGate().run(ctx(repo), rabbit())
+    assert ans.verdict == verdict, ans.reason
+    if team_exit is None:
+        assert "pre-commit" in ans.reason and not out.exists()
+    else:
+        assert ans.exit_code == team_exit
+        assert read_githook_record(out)["file"].endswith("/.rr-git-hooks/pre-commit")
+    assert (hd / "pre-commit").read_bytes() == installed  # the real hooks folder is untouched
+
+
+def test_undo_containment_install_in_a_folder(tmp_path):
+    from redrabbit import githooks
+    from redrabbit.githookgate import undo_containment_install
+
+    folder = tmp_path / "h"
+    folder.mkdir()
+    ours = "#!/bin/sh\n" + githooks.MARKER + "\n"
+    (folder / "pre-commit").write_text(ours, encoding="utf-8")
+    (folder / "pre-commit.redrabbit-user").write_text("team\n", encoding="utf-8")
+    (folder / "pre-push").write_text(ours, encoding="utf-8")
+    (folder / "pre-merge-commit").write_text("team merge\n", encoding="utf-8")
+    undo_containment_install(folder)
+    assert (folder / "pre-commit").read_text(encoding="utf-8") == "team\n"
+    assert not (folder / "pre-push").exists()
+    assert (folder / "pre-merge-commit").read_text(encoding="utf-8") == "team merge\n"
+    assert not (folder / "pre-commit.redrabbit-user").exists()
+    (folder / "pre-merge-commit.redrabbit-user").write_text("x\n", encoding="utf-8")
+    with pytest.raises(OSError):
+        undo_containment_install(folder)

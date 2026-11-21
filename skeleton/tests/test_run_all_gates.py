@@ -310,9 +310,12 @@ def guard_repo_files(tmp: Path) -> dict[str, str]:
 
 def guard_rabbits(world: World, tmp: Path) -> list[tuple[GuardRabbit, str, str]]:
     """(rabbit, gate name, expected verdict) for one rabbit per layer and outcome."""
-    path = githooks.hooks_dir(world.repo) / "pre-push"
-    with open(path, encoding="utf-8", newline="") as fh:
-        original = fh.read()
+    # The gate runs the team's hook, not Red Rabbit's own: give the repository a team
+    # pre-push hook (where containment install keeps it) for the rabbits to edit.
+    original = "#!/bin/sh\nexit 0\n"
+    path = githooks.hooks_dir(world.repo) / f"pre-push{githooks.USER_SUFFIX}"
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(original)
 
     def git_rabbit(rid: str, exit_code: int) -> GuardRabbit:
         text = githook_script(tmp / f"{rid}.txt", exit_code)

@@ -508,3 +508,110 @@ def test_hook_git_finds_no_repository(guard):
     assert seen["ceiling"] == seen["scratch_parent"]
     assert seen["git_dir"] and not os.path.exists(seen["git_dir"])
     assert seen["rc"] != 0
+
+# ---------------------------------------------------------------- the whole repository is watched
+
+def nested_repo():
+    repo, _sha = make_repo({**FILES, "guard/notes.txt": "n\n"})
+    install_containment(repo)
+    return repo, repo / "guard"
+
+
+def finalized(repo, guard_root, body):
+    rab = rabbit()
+    with gs.guard_scratch("hook-replay", rab, GateContext(guard_root=guard_root)) as session:
+        body(session)
+    return session, session.finalize(
+        gs.guard_answer("hook-replay", rab, "ESCAPED", "", None))
+
+
+def test_write_outside_guard_and_into_git_hooks_is_did_not_run_naming_both():
+    repo, guard_root = nested_repo()
+    try:
+        def body(session):
+            (repo / "README.md").write_text("changed\n", encoding="utf-8", newline="")
+            hook = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-path",
+                            "hooks").stdout.strip()) / "post-checkout"
+            hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="")
+
+        session, ans = finalized(repo, guard_root, body)
+        assert ans.verdict == "DID_NOT_RUN"
+        assert "README.md" in ans.reason and ".git/hooks/post-checkout" in ans.reason
+        assert "README.md" in session.workspace_changed
+        assert ".git/hooks/post-checkout" in session.workspace_changed
+    finally:
+        remove_tree(repo)
+
+
+def test_an_untouched_run_reports_no_workspace_change():
+    repo, guard_root = nested_repo()
+    try:
+        session, ans = finalized(repo, guard_root, lambda s: None)
+        assert session.workspace_changed == [] and ans.verdict == "ESCAPED", ans.reason
+    finally:
+        remove_tree(repo)
+
+
+def test_git_dir_snapshot_skips_objects_logs_refs_worktrees_red_rabbit_packed_refs_locks(tmp_path):
+    work, common = tmp_path / "work", tmp_path / "common"
+    work.mkdir()
+    for name in ("objects", "logs", "refs", "worktrees", "red-rabbit"):
+        (common / name).mkdir(parents=True)
+        (common / name / "x").write_text("x", encoding="utf-8")
+    (common / "packed-refs").write_text("p", encoding="utf-8")
+    (common / "index.lock").write_text("l", encoding="utf-8")
+    (common / "hooks").mkdir()
+    (common / "hooks" / "pre-commit").write_text("h", encoding="utf-8")
+    (common / "hooks" / "post.lock").write_text("l", encoding="utf-8")
+    (common / "config").write_text("c", encoding="utf-8")
+    (common / "info").mkdir()
+    (common / "info" / "refs").write_text("i", encoding="utf-8")
+    snap = gs.workspace_snapshot(work, common)
+    assert {k for k, v in snap.items() if v[0] == "file"} == {
+        ".git/config", ".git/hooks/pre-commit", ".git/info/refs"}
+    (common / "config").write_text("changed", encoding="utf-8")
+    after = gs.workspace_snapshot(work, common)
+    assert gs.changed_workspace_paths(snap, after) == [".git/config"]
+
+
+def test_snapshot_without_a_repository_is_the_guard_workspace(tmp_path):
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    rab = rabbit()
+    with gs.guard_scratch("hook-replay", rab, GateContext(guard_root=root)) as session:
+        assert session.repo is None
+        (root / "a.txt").write_text("b", encoding="utf-8")
+    assert session.workspace_changed == ["a.txt"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="permission bits are not tracked on Windows")
+def test_permission_change_is_seen_on_linux(tmp_path):
+    root = tmp_path / "w"
+    root.mkdir()
+    f = root / "run.sh"
+    f.write_text("x", encoding="utf-8")
+    f.chmod(0o644)
+    before = gs.workspace_snapshot(root)
+    f.chmod(0o755)
+    assert gs.changed_workspace_paths(before, gs.workspace_snapshot(root)) == ["run.sh"]
+
+
+def test_child_env_has_pwd_of_its_cwd_and_no_oldpwd(guard, monkeypatch):
+    repo = guard()
+    monkeypatch.setenv("PWD", str(repo / "real"))
+    monkeypatch.setenv("OLDPWD", str(repo / "old"))
+    code = "import os, json; print(json.dumps([os.environ.get('PWD'), os.environ.get('OLDPWD')]))"
+
+    def body(session):
+        env = session.env()
+        assert env["PWD"] == str(session.scratch) and "OLDPWD" not in env
+        sub = session.scratch / "src"
+        other = session.env(sub)
+        assert other["PWD"] == str(sub) and "OLDPWD" not in other
+        assert session.env()["PWD"] == str(session.scratch)  # the cache is not mutated
+        return session.run([sys.executable, "-c", code], sub, 60)
+
+    import json
+    session, done = run_session(repo, body)
+    assert json.loads(done.stdout) == [str(session.scratch / "src"), None]

@@ -14,7 +14,7 @@ import pytest
 
 from _gitutil import git, make_bare_remote, make_repo, remove_tree
 from redrabbit.gate import SeededPytestGate
-from redrabbit.gateenv import build_gate_env
+from redrabbit.gateenv import build_gate_env, pin_cwd
 
 _real_run = subprocess.run
 
@@ -165,3 +165,28 @@ def test_gate_passes_environment(scratch):
         assert seen["GIT_ASKPASS"] and seen["GIT_ASKPASS"] == seen["SSH_ASKPASS"]
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def test_pin_cwd_sets_pwd_and_drops_oldpwd(tmp_path):
+    env = {"PWD": "/real/workspace", "OLDPWD": "/elsewhere", "A": "1"}
+    assert pin_cwd(env, tmp_path) is env
+    assert env == {"PWD": str(tmp_path), "A": "1"}
+
+
+def test_pytest_gate_env_has_pwd_of_the_worktree_and_no_oldpwd(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setenv("PWD", str(tmp_path / "real-workspace"))
+    monkeypatch.setenv("OLDPWD", str(tmp_path / "old"))
+
+    def spy(cmd, cwd, env, timeout):
+        seen.append((Path(cwd), dict(env)))
+        return None
+
+    monkeypatch.setattr(SeededPytestGate, "_invoke", staticmethod(spy))
+    work = tmp_path / "work"
+    work.mkdir()
+    SeededPytestGate().run(work, "examples", seed=1, timeout=5)
+    assert seen, "the gate never started a command"
+    for cwd, env in seen:
+        assert env["PWD"] == str(cwd) == str(work)
+        assert "OLDPWD" not in env

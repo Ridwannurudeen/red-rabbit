@@ -19,7 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from redrabbit.gateenv import build_gate_env
+from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.procguard import ContainError, run_contained
 from redrabbit.gateapi import GateContext, did_not_run
 from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer, SeedWarning, excerpt
@@ -201,6 +201,7 @@ class SeededPytestGate:
 
         scratch = Path(tempfile.mkdtemp(prefix="redrabbit-gateenv-"))
         env = build_gate_env(os.environ, scratch)
+        pin_cwd(env, worktree)
         import_paths = [str(p) for p in _import_roots(worktree.resolve())]
         if env.get("PYTHONPATH"):
             import_paths.append(env["PYTHONPATH"])

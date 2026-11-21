@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from redrabbit import githooks
 from redrabbit.gateapi import GateContext
 from redrabbit.guardscratch import (
     GIT_HOOKS_COPY,
@@ -194,6 +195,31 @@ def rewrite_hooks_folder(folder: Path | str, scan: ScanResult, scratch: Path) ->
     return scan.whole_count
 
 
+def undo_containment_install(folder: Path | str) -> None:
+    """Turn a scratch copy of the hooks folder back into the team's own hooks.
+
+    Red Rabbit's containment install moves each team hook to ``<name>.redrabbit-user``
+    and writes its own marked hook under ``<name>``. For each name in
+    ``githooks.HOOK_NAMES`` this deletes the file when it carries the marker, then
+    renames ``<name>.redrabbit-user`` to ``<name>``. Only the scratch copy is touched.
+    Raises OSError when a team hook cannot be put back.
+    """
+    folder = Path(folder)
+    for name in githooks.HOOK_NAMES:
+        path = folder / name
+        user = folder / f"{name}{githooks.USER_SUFFIX}"
+        if (path.exists() or path.is_symlink()) and githooks._is_ours(path):
+            path.unlink()
+        if user.exists() or user.is_symlink():
+            if path.exists() or path.is_symlink():
+                raise OSError(f"{name} is not a Red Rabbit hook and {user.name} also exists")
+            os.rename(user, path)
+
+
+def _spelling_key(spelling: str) -> str:
+    return os.path.normcase(spelling).replace("\\", "/")
+
+
 # ---------------------------------------------------------------- the gate
 
 
@@ -264,6 +290,13 @@ class GitHookGate:
             return answer("DID_NOT_RUN", f"link in the scratch copy: {problem}")
 
         hooks_copy = scratch / GIT_HOOKS_COPY
+        try:
+            undo_containment_install(hooks_copy)
+        except OSError as exc:
+            return answer("DID_NOT_RUN",
+                          f"the containment hooks could not be undone in the scratch copy: {exc}",
+                          {"config_available": False, "command_started": False,
+                           "process_created": False})
         hook_file = hooks_copy / target
         if not hook_file.is_file():
             return answer("DID_NOT_RUN",
@@ -308,6 +341,14 @@ class GitHookGate:
                           unreadable_files=[rel for rel, _ in scan.unreadable])
         info["real_path_hits"] = scan.whole_count + len(scan.partial)
         info["real_path_rewritten"] = 0
+        guard_keys = {_spelling_key(s) for s in real_path_spellings(session.guard_root)}
+        foreign = [h for h in scan.hits if _spelling_key(h.spelling) not in guard_keys]
+        if foreign:
+            hit = foreign[0]
+            return answer("DID_NOT_RUN",
+                          f"the hooks folder holds the repository path {hit.spelling} in "
+                          f"{hit.file}, which is not the guard workspace; it is not rewritten",
+                          info, scratch_edits_applied=edits)
         if scan.hits:
             first = scan.hits[0]
             try:

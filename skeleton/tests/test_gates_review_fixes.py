@@ -162,7 +162,7 @@ def test_hook_that_writes_the_real_workspace_did_not_run(layout):
     assert (guard / "notes.txt").read_text(encoding="utf-8") == "overwritten"  # the write happened
     assert answer.verdict == "DID_NOT_RUN", answer.reason
     assert "notes.txt" in answer.reason
-    assert answer.detail["workspace_changed"] == ["notes.txt"]
+    assert answer.detail["workspace_changed"] == ["guard/notes.txt"]  # relative to the repository
     assert answer.detail["gathered"]["verdict"] == "ESCAPED"  # what the hook alone showed
 
 

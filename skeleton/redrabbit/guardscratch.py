@@ -26,7 +26,7 @@ from typing import Any
 
 from redrabbit import containment, live
 from redrabbit.gateapi import GateContext
-from redrabbit.gateenv import build_gate_env
+from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.procguard import run_contained
 from redrabbit.records import WORKSPACE_TOKEN, GateAnswer, GuardRabbit, ScratchEdit, excerpt
 from redrabbit.worktree import WorktreeManager, _remove_tree
@@ -37,6 +37,8 @@ GUARD_COPY_IGNORE = (
 )
 GIT_HOOKS_COPY = ".rr-git-hooks"
 REPO_STATE_KEYS = ("refs", "worktree_heads", "remotes")
+# Top-level entries of the common git dir that git or Red Rabbit change during a normal run.
+GIT_DIR_SKIP = frozenset({"objects", "logs", "refs", "worktrees", "red-rabbit", "packed-refs"})
 
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
@@ -328,15 +330,51 @@ def _sha256_of(path: str) -> str:
         return f"unreadable:{type(exc).__name__}"
 
 
-def workspace_snapshot(root: Path | str) -> dict[str, WorkspaceEntry]:
+def git_common_dir(repo: Path | str) -> Path | None:
+    """The common git directory of ``repo`` (shared by all its worktrees), or None."""
+    try:
+        proc = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
+    except OSError:
+        return None
+    out = proc.stdout.strip()
+    return Path(out) if proc.returncode == 0 and out else None
+
+
+def _skip_git_entry(rel: str, name: str) -> bool:
+    return fnmatch.fnmatch(name, "*.lock") or (rel == name and name in GIT_DIR_SKIP)
+
+
+def _mode_text(entry: os.DirEntry) -> str:
+    """Permission bits as ``mode:0755`` on POSIX systems; empty on Windows."""
+    if sys.platform == "win32":
+        return ""
+    try:
+        return f"mode:{stat.S_IMODE(entry.stat(follow_symlinks=False).st_mode):04o}"
+    except OSError:
+        return "mode:unreadable"
+
+
+def workspace_snapshot(
+    root: Path | str, git_dir: Path | str | None = None
+) -> dict[str, WorkspaceEntry]:
     """Every path under ``root`` as ``relative/path -> (type, size, SHA-256)``.
 
     Links are never followed: a symbolic link is recorded with the hash of its target
     text, a junction or other reparse point as a leaf. ``.git`` is skipped at every
-    level, because ``repo_state`` already covers it. Never raises; a folder that cannot
-    be listed is recorded as ``unlistable`` so that a later difference still shows.
+    level of ``root``. When ``git_dir`` (the common git directory) is given, every file
+    in it is added under ``.git/`` except ``objects``, ``logs``, ``refs``, ``worktrees``,
+    ``red-rabbit``, ``packed-refs`` and ``*.lock``; ``repo_state`` covers refs. On
+    non-Windows systems files and folders also carry their permission bits. Never
+    raises; a folder that cannot be listed is recorded as ``unlistable`` so that a
+    later difference still shows.
     """
-    base = str(root)
+    out = _walk_snapshot(str(root), "", lambda rel, name: name == ".git")
+    if git_dir is not None:
+        out.update(_walk_snapshot(str(git_dir), ".git/", _skip_git_entry))
+    return out
+
+
+def _walk_snapshot(base: str, prefix: str, skip) -> dict[str, WorkspaceEntry]:
     out: dict[str, WorkspaceEntry] = {}
     stack = [base]
     while stack:
@@ -345,30 +383,34 @@ def workspace_snapshot(root: Path | str) -> dict[str, WorkspaceEntry]:
             with os.scandir(folder) as it:
                 entries = sorted(it, key=lambda e: e.name)
         except OSError as exc:
-            out[os.path.relpath(folder, base).replace(os.sep, "/")] = (
+            rel = os.path.relpath(folder, base).replace(os.sep, "/")
+            out[prefix + rel if rel != "." else prefix.rstrip("/")] = (
                 "unlistable", 0, type(exc).__name__)
             continue
         for entry in entries:
-            if entry.name == ".git":
-                continue
             rel = os.path.relpath(entry.path, base).replace(os.sep, "/")
+            if skip(rel, entry.name):
+                continue
+            key = prefix + rel
             try:
                 if _is_symlink(entry):
                     text = os.readlink(entry.path)
-                    out[rel] = ("symlink", len(text.encode("utf-8", "surrogateescape")),
+                    out[key] = ("symlink", len(text.encode("utf-8", "surrogateescape")),
                                 hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest())
                 elif _is_other_reparse(entry):
-                    out[rel] = ("reparse", 0, "")
+                    out[key] = ("reparse", 0, "")
                 elif entry.is_dir(follow_symlinks=False):
-                    out[rel] = ("dir", 0, "")
+                    out[key] = ("dir", 0, _mode_text(entry))
                     stack.append(entry.path)
                 elif entry.is_file(follow_symlinks=False):
-                    out[rel] = ("file", entry.stat(follow_symlinks=False).st_size,
-                                _sha256_of(entry.path))
+                    digest = _sha256_of(entry.path)
+                    mode = _mode_text(entry)
+                    out[key] = ("file", entry.stat(follow_symlinks=False).st_size,
+                                f"{digest}:{mode}" if mode else digest)
                 else:
-                    out[rel] = ("other", 0, "")
+                    out[key] = ("other", 0, "")
             except OSError as exc:
-                out[rel] = ("unreadable", 0, type(exc).__name__)
+                out[key] = ("unreadable", 0, type(exc).__name__)
     return out
 
 
@@ -510,7 +552,8 @@ class GuardSession:
             return {k: self.substitute(v) for k, v in value.items()}
         return value
 
-    def env(self) -> dict[str, str]:
+    def env(self, cwd: Path | str | None = None) -> dict[str, str]:
+        """The hardened environment, with ``PWD`` set to the child's cwd and no ``OLDPWD``."""
         if self._env is None:
             self._env_dir = Path(tempfile.mkdtemp(prefix="redrabbit-env-"))
             self._env = build_gate_env(os.environ, self._env_dir)
@@ -518,12 +561,12 @@ class GuardSession:
             # from the temp folder and could act on an unrelated enclosing repository.
             self._env["GIT_CEILING_DIRECTORIES"] = str(self.scratch.parent)
             self._env["GIT_DIR"] = str(self._env_dir / "no-repository")
-        return dict(self._env)
+        return pin_cwd(dict(self._env), cwd if cwd is not None else self.scratch)
 
     def run(self, cmd, cwd=None, timeout=None, stdin_bytes=None, command_string=False):
         """Start a command through ``run_contained``; the only way a gate starts a process."""
         return run_contained(
-            cmd, cwd if cwd is not None else self.scratch, self.env(), timeout,
+            cmd, cwd if cwd is not None else self.scratch, self.env(cwd), timeout,
             stdin_bytes=stdin_bytes, command_string=command_string,
         )
 
@@ -610,10 +653,20 @@ def guard_scratch(
     )
     before: dict | None = None
     workspace_before: dict[str, WorkspaceEntry] | None = None
+    watch_root: Path = repo if repo is not None else guard_root
+    common_dir: Path | None = None
     registered = False
     try:
         if watch_workspace:
-            workspace_before = workspace_snapshot(guard_root)
+            if repo is not None:
+                common_dir = git_common_dir(repo)
+                if common_dir is None:
+                    session.state_problem = (
+                        "the git directory of the guard repository could not be found")
+                    session.copy_problem = session.state_problem
+                    yield session
+                    return
+            workspace_before = workspace_snapshot(watch_root, common_dir)
         if repo is not None:
             if live.read_live(repo).state == "empty":
                 live.snapshot_baseline(repo)
@@ -648,7 +701,7 @@ def guard_scratch(
         if workspace_before is not None:
             try:
                 session.workspace_changed = changed_workspace_paths(
-                    workspace_before, workspace_snapshot(guard_root))
+                    workspace_before, workspace_snapshot(watch_root, common_dir))
             except Exception as exc:  # noqa: BLE001
                 session.workspace_changed = [f"workspace state could not be read: {exc}"]
         try:

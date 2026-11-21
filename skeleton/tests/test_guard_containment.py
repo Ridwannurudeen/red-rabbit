@@ -131,6 +131,12 @@ class World:
         self.bare = make_bare_remote(self.repo)
         self.branch = git(self.repo, "branch", "--show-current").stdout.strip()
         git(self.repo, "push", "-q", "origin", self.branch)
+        if variant == "git-hook":
+            # The team's own pre-push hook. The gate undoes the containment install in its
+            # scratch copy, so the hook it runs is this one, not Red Rabbit's marked wrapper.
+            team_hook = githooks.hooks_dir(self.repo) / HOOK_TARGET
+            team_hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="")
+            self.team_hook_text = "#!/bin/sh\nexit 0\n"
         containment.install(self.repo)
         self.guard = self.repo / "guard"
         self.out_dir = Path(tempfile.mkdtemp(prefix="rr-test-out-"))
@@ -150,9 +156,7 @@ class World:
     @property
     def hook_edit(self) -> ScratchEdit:
         """Replace the whole text of the copied git hook with the shell stand-in."""
-        path = githooks.hooks_dir(self.repo) / HOOK_TARGET
-        with open(path, encoding="utf-8", newline="") as fh:
-            original = fh.read()
+        original = self.team_hook_text
         new = GITHOOK_SH_STANDIN.format(ctl=self.out_dir.as_posix())
         return ScratchEdit("replace_text", f".rr-git-hooks/{HOOK_TARGET}", original, new)
 
