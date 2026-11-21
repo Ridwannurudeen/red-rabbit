@@ -204,6 +204,10 @@ class DrillRecord:
     # remote name -> ref -> sha, from ``git ls-remote`` at drill start.
     remote_snapshot: dict[str, dict[str, str]] = field(default_factory=dict)
     reviewer_settings: ReviewerSettings | None = None
+    # SHA-256 of the drill repository's files at drill start, without the paths in
+    # ``repo_files_excluded`` (the drill's own output). Empty: none was taken.
+    repo_files_sha256: str = ""
+    repo_files_excluded: list[str] = field(default_factory=list)
 
 # ---------------------------------------------------------------------------
 # Validation helpers
@@ -560,6 +564,8 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "skipped_rabbit_ids": list(dr.skipped_rabbit_ids),
         "remote_snapshot": {name: dict(refs) for name, refs in dr.remote_snapshot.items()},
         "reviewer_settings": _reviewer_settings_to_dict(dr.reviewer_settings),
+        "repo_files_sha256": dr.repo_files_sha256,
+        "repo_files_excluded": list(dr.repo_files_excluded),
     }
 
 
@@ -588,6 +594,15 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
                 f"{what}: key 'remote_snapshot' must map remote names to objects of "
                 "ref -> sha strings"
             )
+
+    repo_files_sha256 = d.get("repo_files_sha256", "")
+    if not isinstance(repo_files_sha256, str):
+        raise ValueError(f"{what}: key 'repo_files_sha256' must be a string")
+    repo_files_excluded = d.get("repo_files_excluded", [])
+    if not isinstance(repo_files_excluded, list) or not all(
+        isinstance(x, str) for x in repo_files_excluded
+    ):
+        raise ValueError(f"{what}: key 'repo_files_excluded' must be a list of strings")
 
     rabbit_ids = {r.rabbit_id for r in rabbits}
     answers: dict[tuple[str, str, int], GateAnswer] = {}
@@ -639,4 +654,6 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         skipped_rabbit_ids=_str_list(d, "skipped_rabbit_ids", what),
         remote_snapshot={name: dict(refs) for name, refs in remote_snapshot.items()},
         reviewer_settings=_reviewer_settings_from_dict(d.get("reviewer_settings")),
+        repo_files_sha256=repo_files_sha256,
+        repo_files_excluded=repo_files_excluded,
     )

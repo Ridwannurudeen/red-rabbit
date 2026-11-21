@@ -9,13 +9,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
-from redrabbit import containment
+from redrabbit import containment, guardscratch
 from redrabbit.drill import DrillLedger, run_gate_with_baseline
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
 from redrabbit.records import (
@@ -121,6 +122,19 @@ def _cleanup(ledger: DrillLedger, repo: Path) -> None:
         manager.remove(Path(p), repo)
 
 
+def _output_exclusion(repo: Path, out: Path) -> list[str]:
+    """Repository-relative path of the drill's output folder, when it lies inside ``repo``.
+
+    When the output file sits directly in the repository root, only that file is left out.
+    """
+    try:
+        rel = Path(os.path.abspath(out)).resolve().relative_to(Path(os.path.abspath(repo)).resolve())
+    except (ValueError, OSError):
+        return []
+    parent = rel.parent
+    return [(rel if parent == Path(".") else parent).as_posix()]
+
+
 def replay(
     repo: Path,
     base_commit: str,
@@ -138,9 +152,13 @@ def replay(
     rabbits = _load_rabbits(diff_folder, repo)
     # Remote refs before the first worktree exists; raises when a remote cannot be queried.
     remote_snapshot = containment.snapshot_remotes(repo)
+    # The repository's files before the first worktree exists, without the drill's output.
+    excluded = _output_exclusion(repo, out)
+    repo_files_sha256 = guardscratch.snapshot_sha256(
+        guardscratch.repo_files_snapshot(repo, excluded))
 
     started_at = datetime.now(timezone.utc).isoformat()
-    ledger = DrillLedger()
+    ledger = DrillLedger(watch_exclude=list(excluded))
     answers: dict[tuple[str, str, int], GateAnswer] = {}
     try:
         for arm in ARMS:
@@ -187,6 +205,8 @@ def replay(
         plant_errors=dict(ledger.plant_errors),
         skipped_rabbit_ids=skipped,
         remote_snapshot=remote_snapshot,
+        repo_files_sha256=repo_files_sha256,
+        repo_files_excluded=list(excluded),
     )
 
     out.parent.mkdir(parents=True, exist_ok=True)

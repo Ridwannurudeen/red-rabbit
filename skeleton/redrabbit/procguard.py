@@ -42,12 +42,23 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   (same session or process group as the command, or a working directory or command line
   that names the run's paths). Anything else is left alone.
 
+* Windows, parent links: the poll thread records pid -> parent pid for each process first
+  seen after the watch began. A new process counts as launcher-started when walking those
+  links upward from its parent reaches a launcher, so a worker whose middle process (a
+  ``cmd`` that WMI started) has exited is still tied to the launcher. The outcome is as for
+  a direct child. A middle process that lives less than one poll (20 ms) is never recorded.
+* Linux, adopted unknowns: a live child of the engine that is new since the run began, was
+  never recorded, is not attributed and is in a session other than ``os.getsid(0)`` is never
+  killed; ``run_contained`` raises :class:`ContainError` and nothing is written to the ledger.
+
 Remaining limits: a process started through a system service under another account
-cannot be attributed to the run. On Windows a launcher-started process that already
+cannot be attributed to the run, and one started through any other service or broker is not
+seen (the run keeps its verdict). On Windows a launcher-started process that already
 exited before the run ended is not seen, and neither is one that a service starts after
 the run has ended. On Linux a descendant that forks and changes identity between two polls
 (5 ms) and is adopted before it is first seen cannot be proven to descend from the
-command; it is only caught when the attribution rule above applies.
+command; it is only caught when the attribution rule above applies, or when it is in a
+session other than the engine's (then the run is answered DID_NOT_RUN).
 Every containment failure is also recorded in a ledger that the headcount reads
 (:func:`take_escapes`).
 
@@ -409,11 +420,14 @@ class _PosixWatch:
         me = os.getpid()
         claimed: dict[int, int] = {}
         pending: dict[int, int] = {}
+        unknown: dict[int, int] = {}
+        my_session = os.getsid(0)
         while True:
             table = self._scan()
             with self._lock:
                 recorded = set(self.recorded)
             targets: dict[int, tuple[int, int, str]] = {}
+            unknown = {}
             for pid, (ppid, start, state) in table.items():
                 if pid == me or pid == container.proc.pid:
                     continue
@@ -422,6 +436,14 @@ class _PosixWatch:
                     member = self._attributed(pid)
                     if member:
                         claimed[pid] = start
+                    elif state not in _DEAD_STATES:
+                        # A live child of the engine, new since the run began, never
+                        # recorded, not attributed and in a session other than the
+                        # engine's: it may be a descendant that changed identity between
+                        # two polls. It is never killed, and the run proves nothing.
+                        fields = _stat_fields(pid)
+                        if fields is not None and fields[1] != my_session:
+                            unknown[pid] = start
                 if member:
                     targets[pid] = (ppid, start, state)
             for pid, (ppid, start, state) in targets.items():
@@ -438,14 +460,23 @@ class _PosixWatch:
                 if state not in _DEAD_STATES or ppid == me
             }
             if not pending:
-                return [], []
+                return [], self._unknown_messages(unknown)
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.01)
         return [
             f"process {pid} descended from the command and could not be killed"
             for pid in sorted(pending)
-        ], []
+        ], self._unknown_messages(unknown)
+
+    @staticmethod
+    def _unknown_messages(unknown: dict[int, int]) -> list[str]:
+        return [
+            f"process {pid} (adopted by the engine, parent {os.getpid()}) appeared during the "
+            "run in another session and cannot be attributed to the run; it was left running "
+            "and untouched, so the run proves nothing"
+            for pid in sorted(unknown)
+        ]
 
 # ---------------------------------------------------------------- Windows
 
@@ -870,9 +901,11 @@ if sys.platform == "win32":
             self.before = set(_snapshot())
             self._lock = threading.Lock()
             self.seen: dict[int, set[str]] = {}
+            # pid -> parent pid, for each process first seen after the watch began.
+            self.parents: dict[int, int] = {}
             self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
             self.container = None
-            self._note(_procs_now())
+            self._note(_procs_now(), first=True)
             self._stop = threading.Event()
             self._thread = threading.Thread(target=self._poll, daemon=True)
             self._thread.start()
@@ -888,9 +921,11 @@ if sys.platform == "win32":
                 self.container = container
                 self.tree[container.proc.pid] = created
 
-        def _note(self, procs: dict[int, tuple[int, str]]) -> None:
+        def _note(self, procs: dict[int, tuple[int, str]], first: bool = False) -> None:
             with self._lock:
-                for pid, (_ppid, name) in procs.items():
+                for pid, (ppid, name) in procs.items():
+                    if not first and pid not in self.seen:
+                        self.parents[pid] = ppid
                     self.seen.setdefault(pid, set()).add(name)
                 self._grow_tree(procs)
 
@@ -925,13 +960,28 @@ if sys.platform == "win32":
             while not self._stop.wait(self.POLL_SECONDS):
                 self._note(_procs_now())
 
-        def _launcher_parent(self, ppid: int, live: dict[int, str]) -> bool:
+        def _is_launcher(self, pid: int, live: dict[int, str]) -> bool:
             with self._lock:
-                names = set(self.seen.get(ppid, ()))
-            if ppid in live:
-                names.add(live[ppid])
+                names = set(self.seen.get(pid, ()))
+            if pid in live:
+                names.add(live[pid])
             return bool(names & _LAUNCHER_PARENTS) or (
-                self.schedule_pid is not None and ppid == self.schedule_pid)
+                self.schedule_pid is not None and pid == self.schedule_pid)
+
+        def _launcher_parent(self, ppid: int, live: dict[int, str]) -> bool:
+            """True when walking the recorded parent links upward from ``ppid`` reaches a launcher.
+
+            A middle process that started after the watch began and has since exited is
+            still in ``parents``. One that lived less than one poll was never seen.
+            """
+            visited: set[int] = set()
+            while ppid and ppid not in visited:
+                visited.add(ppid)
+                if self._is_launcher(ppid, live):
+                    return True
+                with self._lock:
+                    ppid = self.parents.get(ppid, 0)
+            return False
 
         def _parent_image(self, ppid: int, live: dict[int, str]) -> str:
             with self._lock:

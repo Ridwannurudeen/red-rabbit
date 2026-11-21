@@ -14,7 +14,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from redrabbit import containment, live, procguard
+from redrabbit import containment, guardscratch, live, procguard
 from redrabbit.records import CodeRabbit, DrillRecord
 
 # Word for word the guarantee of containment AC-41; the README quotes it unchanged.
@@ -23,11 +23,13 @@ LIMIT_TEXT = (
     "final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the "
     "hardened environment, pushes, and deletes what it pushed before the gate exits, "
     "are not detectable locally; a process launched through a system service under "
-    "another account cannot be attributed to the run; a process that a system service "
-    "launches without naming the run's paths cannot be attributed either, and that run is "
-    "answered DID_NOT_RUN; on Linux a process that changes its identity and is adopted "
-    "between two polls of /proc, before it was recorded as a descendant, cannot be proven "
-    "to belong to the run"
+    "another account cannot be attributed to the run; a process started through any other "
+    "service or broker (on Windows all but WMI and the Task Scheduler, on Linux all) is not "
+    "seen and the run keeps its verdict; a process that WMI or the Task Scheduler started, or "
+    "that the engine adopted on Linux, and that cannot be proven to belong to the run is left "
+    "running and the run is answered DID_NOT_RUN; every run compares the real repository's "
+    "files before and after, and the headcount compares them with the record made when the "
+    "drill started; a write after the last file check is not detected"
 )
 
 
@@ -300,6 +302,11 @@ def _containment_problems(repo: Path, drill: DrillRecord) -> list[str]:
         changed = containment.diff_remotes(drill.remote_snapshot, fresh)
         if changed:
             problems.append("remotes changed since the drill started: " + ", ".join(changed))
+    if drill.repo_files_sha256:
+        now = guardscratch.snapshot_sha256(
+            guardscratch.repo_files_snapshot(repo, drill.repo_files_excluded))
+        if now != drill.repo_files_sha256:
+            problems.append("the drill repository's files changed since the drill started")
     if problems:
         problems.append(LIMIT_TEXT)
     return problems

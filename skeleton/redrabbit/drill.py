@@ -56,6 +56,8 @@ class DrillLedger:
     commands: list[list[str]] = field(default_factory=list)
     # Live entries whose worktree removal was not confirmed; still on the live list.
     retained_entries: list[RetainedEntry] = field(default_factory=list)
+    # Repository-relative paths left out of the repository file check: the drill's output.
+    watch_exclude: list[str] = field(default_factory=list)
 
     @property
     def planted_count(self) -> int:
@@ -81,6 +83,52 @@ def _did_not_run(arm: str, seed: int, reason: str = "baseline is red") -> GateAn
         tests_executed=0,
         failing_test_ids=[],
         warnings=[],
+    )
+
+
+@dataclass
+class RepoWatch:
+    """Files of the drill repository that differ between two points of one gate run."""
+
+    changed: list[str] = field(default_factory=list)
+
+
+@contextmanager
+def _repo_watch(repo: Path, ledger: DrillLedger) -> Iterator[RepoWatch]:
+    """Compare the drill repository's files before and after the body.
+
+    A concurrent edit by the user or an agent reads as a difference, so a drill needs a
+    quiet repository. ``changed`` is filled in on the way out.
+    """
+    from redrabbit import guardscratch
+
+    watch = RepoWatch()
+    try:
+        before = guardscratch.repo_files_snapshot(repo, ledger.watch_exclude)
+    except Exception as exc:  # noqa: BLE001 - no proof the files stayed the same
+        before = None
+        watch.changed = [f"repository files could not be read: {exc}"]
+    try:
+        yield watch
+    finally:
+        if before is not None:
+            try:
+                watch.changed = guardscratch.changed_workspace_paths(
+                    before, guardscratch.repo_files_snapshot(repo, ledger.watch_exclude))
+            except Exception as exc:  # noqa: BLE001
+                watch.changed = [f"repository files could not be read: {exc}"]
+
+
+def _repo_changed_answer(answer: GateAnswer, gate_name: str, paths: list[str]) -> GateAnswer:
+    """DID_NOT_RUN: the repository's files changed while the gate ran, so nothing was proven."""
+    kept = {k: answer.detail[k] for k in _KEPT_DETAIL_KEYS if k in answer.detail}
+    shown = ", ".join(paths[:50]) + (f" and {len(paths) - 50} more" if len(paths) > 50 else "")
+    return did_not_run(
+        gate_name,
+        f"the drill repository's files changed while the gate ran: {shown}",
+        **kept,
+        repo_changed=list(paths),
+        gathered=_answer_to_dict(answer),
     )
 
 
@@ -207,13 +255,18 @@ def run_gate_with_baseline(
 
     if key not in ledger.baseline_answers:
         with _live_worktree(repo, base_commit, _entry_id("baseline", arm, seed), None, ledger) as handle:
-            answer = gate.baseline(handle.path, seed, timeout)
-            ledger.baseline_answers[key] = answer
+            with _repo_watch(repo, ledger) as watch:
+                answer = gate.baseline(handle.path, seed, timeout)
             ledger.commands.extend(answer.commands)
+            if watch.changed:
+                answer = _repo_changed_answer(answer, arm, watch.changed)
+            ledger.baseline_answers[key] = answer
 
     if not _is_green(ledger.baseline_answers[key]):
         ledger.skipped_ids.update(rabbit.rabbit_id for rabbit, _ in rabbits)
-        return {rabbit.rabbit_id: _did_not_run(arm, seed) for rabbit, _ in rabbits}
+        baseline = ledger.baseline_answers[key]
+        reason = baseline.reason if "repo_changed" in baseline.detail else "baseline is red"
+        return {rabbit.rabbit_id: _did_not_run(arm, seed, reason) for rabbit, _ in rabbits}
 
     results: dict[str, GateAnswer] = {}
     for rabbit, diff_text in rabbits:
@@ -228,12 +281,15 @@ def run_gate_with_baseline(
                     seed=seed,
                     timeout=timeout,
                 )
-                answer = safe_run(gate, context, rabbit)
+                with _repo_watch(repo, ledger) as watch:
+                    answer = safe_run(gate, context, rabbit)
                 if answer is None:
                     answer = _did_not_run(arm, seed, "gate does not accept this rabbit")
+                ledger.commands.extend(answer.commands)
+                if watch.changed:
+                    answer = _repo_changed_answer(answer, arm, watch.changed)
             if handle.removal_error is not None:
                 answer = _retained_answer(answer, handle, arm)
-            ledger.commands.extend(answer.commands)
             results[rabbit.rabbit_id] = answer
         except PatchApplyError as exc:
             # The patch does not apply; nothing was planted. Record why.
@@ -450,7 +506,13 @@ def _run_promise_gate(
                     context, repo=repo, base_commit=base_commit,
                     worktree=handle.path, seed=0,
                 )
-                result = safe_run_group(gate, group_context, group)
+                with _repo_watch(repo, ledger) as watch:
+                    result = safe_run_group(gate, group_context, group)
+                if watch.changed:
+                    result = {
+                        rid: _repo_changed_answer(a, gate.name, watch.changed)
+                        for rid, a in result.items()
+                    }
             if handle.removal_error is not None:
                 entry = RetainedEntry(entry_id, str(handle.path))
                 result = {
@@ -494,9 +556,12 @@ def _run_rabbit_gate(
                 context, repo=repo, base_commit=base_commit,
                 worktree=handle.path, seed=0,
             )
-            answer = safe_run(gate, rabbit_context, rabbit)
+            with _repo_watch(repo, ledger) as watch:
+                answer = safe_run(gate, rabbit_context, rabbit)
             if answer is None:
                 return
+            if watch.changed:
+                answer = _repo_changed_answer(answer, gate.name, watch.changed)
         if handle.removal_error is not None:
             answer = _retained_replacement(
                 answer, gate.name, RetainedEntry(entry_id, str(handle.path)),

@@ -485,6 +485,95 @@ def test_double_forked_child_that_changed_session_cwd_and_argv_is_killed(tmp_pat
     assert not marker.exists(), "the disowned descendant outlived the call and wrote its marker"
 
 
+# The middle parent exits at once, so the poll thread never records the grandchild. The
+# grandchild leaves the session, then execs a command line that names no run path.
+ORPHAN_HOOK = """
+import os, sys, time
+from pathlib import Path
+
+up, code = sys.argv[1], sys.argv[2]
+if os.fork() == 0:
+    if os.fork() == 0:
+        os.setsid()
+        os.chdir("/")
+        os.execv(sys.executable, [sys.executable, "-c", code, up])
+    os._exit(0)
+deadline = time.monotonic() + 30
+while not Path(up).exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+"""
+
+# The grandchild after exec: record its pid, then stay alive until the test kills it.
+ORPHAN_CHILD = """
+import os, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(str(os.getpid()), encoding="utf-8")
+time.sleep(120)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only: fork, setsid and /proc")
+def test_unrecorded_adopted_child_in_another_session_is_never_killed_and_fails_the_run(
+    tmp_path, escapes
+):
+    scratch = tmp_path / "scratch"
+    outside = tmp_path / "outside"
+    scratch.mkdir()
+    outside.mkdir()
+    hook = scratch / "hook.py"
+    hook.write_text(ORPHAN_HOOK, encoding="utf-8")
+    up = outside / "up"
+    pid = 0
+    try:
+        with pytest.raises(ContainError, match="cannot be attributed"):
+            run_contained([sys.executable, str(hook), str(up), ORPHAN_CHILD], scratch, _env(), 60)
+        assert _wait_until(lambda: up.exists() and up.read_text(encoding="utf-8").strip() != "", 10)
+        pid = int(up.read_text(encoding="utf-8"))
+        assert _pid_alive(pid), "an adopted child that could not be attributed was killed"
+        assert escapes() == [], "an unattributed process must not enter the escape ledger"
+    finally:
+        if up.exists() and up.read_text(encoding="utf-8").strip():
+            pid = int(up.read_text(encoding="utf-8"))
+        if pid:
+            _kill_tree(pid)
+            _wait_until(lambda: not _pid_alive(pid), 15)
+
+
+# The command line of the cmd that WMI starts: it starts the worker, stays about one second
+# and exits. The worker's parent is then a process that is gone.
+WMI_MIDDLE = "cmd.exe /c start \"\" /b \"{python}\" -c \"import time; time.sleep(60)\" & ping -n 2 127.0.0.1 >nul"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: WMI starts the process")
+def test_worker_started_by_a_short_lived_wmi_process_is_left_running_and_the_run_fails(
+    tmp_path, escapes
+):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    powershell = shutil.which("powershell")
+    assert powershell, "powershell is not on PATH"
+    script = (
+        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+        "-Arguments @{CommandLine='" + WMI_MIDDLE.format(python=sys.executable).replace("'", "''")
+        + "'}; $mid = [int]$r.ProcessId; "
+        "while (Get-Process -Id $mid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 100 }"
+    )
+    pids: list[int] = []
+    try:
+        with pytest.raises(ContainError) as raised:
+            run_contained([powershell, "-NoProfile", "-Command", script], scratch, _env(), 90)
+        text = str(raised.value)
+        found = re.findall(r"process (\d+) \(([^,]+),", text)
+        pids = [int(n) for n, _ in found]
+        workers = [int(n) for n, name in found if name.startswith("python")]
+        assert workers, f"the worker is not named: {text!r}"
+        assert all(_pid_alive(pid) for pid in workers), "an unattributed process was killed"
+        assert escapes() == [], "an unattributed process must not enter the escape ledger"
+    finally:
+        for pid in pids:
+            _kill_tree(pid)
+        _wait_until(lambda: not any(_pid_alive(pid) for pid in pids), 15)
+
 def test_take_escapes_returns_and_clears(escapes):
     procguard._record_escape("one")
     assert procguard.take_escapes() == ["one"]

@@ -421,6 +421,33 @@ def changed_workspace_paths(
     return [p for p in sorted(set(before) | set(after)) if before.get(p) != after.get(p)]
 
 
+def repo_files_snapshot(
+    repo: Path | str, exclude: Sequence[str] = ()
+) -> dict[str, WorkspaceEntry]:
+    """The files of a drill repository: its working tree and common git directory.
+
+    ``exclude`` lists repository-relative paths (``/`` separated) that are left out
+    together with everything below them: the drill's own output. ``.git/info/exclude`` is
+    left out as well: the reviewer's agent setup appends exact patterns to it by design.
+    """
+    snap = workspace_snapshot(repo, git_common_dir(repo))
+    snap.pop(".git/info/exclude", None)
+    prefixes = [e.strip("/") for e in exclude if e.strip("/")]
+    return {
+        key: value for key, value in snap.items()
+        if not any(key == p or key.startswith(p + "/") for p in prefixes)
+    }
+
+
+def snapshot_sha256(snapshot: Mapping[str, WorkspaceEntry]) -> str:
+    """One SHA-256 over every entry of a snapshot, in path order."""
+    digest = hashlib.sha256()
+    for path in sorted(snapshot):
+        kind, size, content = snapshot[path]
+        digest.update(f"{path}\0{kind}\0{size}\0{content}\n".encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
+
+
 def find_sh(context: GateContext) -> Path | None:
     """A POSIX shell: the context's, then PATH, then Git for Windows' bundled one."""
     if context.posix_shell:
