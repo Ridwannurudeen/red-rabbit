@@ -128,8 +128,10 @@ def test_user_reviewer_answers_only_on_valid_verdict(mode, count, mismatch):
         assert len(launches) == count
         for rec, r in zip(launches, rabbits):
             argv = rec["argv"]
-            assert argv[:5] == ["chat", "--no-interactive", "--agent", NAME, "--trust-tools=read_file"]
-            assert len(argv) == 6 and r.rabbit_id in argv[5]
+            assert argv[:6] == [
+                "chat", "--v3", "--no-interactive", "--agent", NAME, "--trust-tools=read_file"
+            ]
+            assert len(argv) == 7 and r.rabbit_id in argv[6]
             assert _same(rec["cwd"], worktree)
             assert rec["status"] == ""
             assert any(_same(p, worktree) for p in rec["entries"].values())

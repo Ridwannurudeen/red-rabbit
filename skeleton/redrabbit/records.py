@@ -182,6 +182,7 @@ class ReviewerSettings:
     kind: str = "built-in"
     config_path: str | None = None
     config_sha256: str | None = None
+    engine: str = "v3"
 
 
 @dataclass
@@ -527,6 +528,7 @@ def _reviewer_settings_to_dict(s: ReviewerSettings | None) -> dict | None:
         "kind": s.kind,
         "config_path": s.config_path,
         "config_sha256": s.config_sha256,
+        "engine": s.engine,
     }
 
 
@@ -539,6 +541,10 @@ def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
     model = _require(d, "model", what)
     if model is not None and not isinstance(model, str):
         raise ValueError(f"{what}: key 'model' must be a string or null")
+    # Records written before the engine was recorded ran on the default V2 engine.
+    engine = d.get("engine", "v2")
+    if not isinstance(engine, str) or engine == "":
+        raise ValueError(f"{what}: key 'engine' must be a non-empty string")
     # Legacy settings lack all three identity keys: they are the built-in reviewer.
     kind = d.get("kind", "built-in")
     config_path = d.get("config_path")
@@ -564,6 +570,7 @@ def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
         launch_args=_str_list(d, "launch_args", what),
         timeout_seconds=float(_typed(d, "timeout_seconds", what, (int, float))),
         model=model,
+        engine=engine,
     )
 
 

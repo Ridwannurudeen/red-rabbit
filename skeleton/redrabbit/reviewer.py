@@ -105,6 +105,7 @@ def reviewer_settings(context: GateContext, timeout: float | None) -> ReviewerSe
         launch_args=agents.launch_args(spec, "<prompt>", ["kiro-cli"]),
         timeout_seconds=float(timeout if timeout is not None else DEFAULT_TIMEOUT),
         model=context.reviewer_model,
+        engine=agents.ENGINE,
     )
 
 

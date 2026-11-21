@@ -29,6 +29,15 @@ def test_round_trip_equals_record(record):
     assert drill_record_from_dict(_via_json(d)) == record
 
 
+def test_legacy_settings_without_engine_load_as_v2():
+    from redrabbit.records import ReviewerSettings, _reviewer_settings_from_dict, _reviewer_settings_to_dict
+
+    d = _reviewer_settings_to_dict(ReviewerSettings("a", {}, ["read_file"], [], 1.0))
+    assert d["engine"] == "v3"
+    del d["engine"]
+    assert _reviewer_settings_from_dict(d).engine == "v2"
+
+
 # Feature: slice, Property 9: The drill record round-trips
 @SETTINGS
 @given(st_drill_record())

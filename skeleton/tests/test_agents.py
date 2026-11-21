@@ -132,7 +132,8 @@ def test_launch_args_trust_read_file_only(kind):
     spec = SPECS[kind]()
     args = agents.launch_args(spec, "do the task")
     assert isinstance(args, list) and all(isinstance(a, str) for a in args)
-    assert args[:5] == ["kiro-cli", "chat", "--no-interactive", "--agent", spec.name]
+    assert args[:6] == ["kiro-cli", "chat", "--v3", "--no-interactive", "--agent", spec.name]
+    assert args[6] == "--trust-tools=read_file"
     assert args[-1] == "do the task"
     assert args.count("--trust-tools=read_file") == 1
     assert [a for a in args if a.startswith("--trust-tools")] == ["--trust-tools=read_file"]

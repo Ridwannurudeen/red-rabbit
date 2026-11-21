@@ -103,7 +103,7 @@ def test_user_spec_trust_flags_and_shape():
     assert spec.tools == ("read",)
     assert spec.write_root is None
     args = agents.launch_args(spec, "p", ["py", "script"])
-    assert args == ["py", "script", "chat", "--no-interactive", "--agent", "abc",
+    assert args == ["py", "script", "chat", "--v3", "--no-interactive", "--agent", "abc",
                     "--trust-tools=read_file", "p"]
 
 

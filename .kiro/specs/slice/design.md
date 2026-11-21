@@ -15,6 +15,7 @@ These decisions carry over from the requirements phase and are not reopened here
 - **A reply counts only with a well-formed verdict line.** Anything else is `DID_NOT_RUN`.
 - **One computed view feeds both maps.** `Map_View` is built from a `DrillRecord` alone. The text and HTML renderers only format it.
 - **The maps are rendered from the record read back from disk.** The drill and `render` therefore write the same bytes (Requirement 14.8).
+- **The reviewer runs on Kiro's V3 engine.** Every reviewer launch passes `--v3` right after `chat`, because the V2 engine in kiro-cli 3.5 does not load project agents in headless mode; the drill record keeps `engine: v3` in the reviewer settings.
 - **The acceptance run is the driver's job.** No test and no Kiro session starts `kiro-cli` (Requirements 15 and 16).
 
 ### Research summary
@@ -106,7 +107,7 @@ All new modules live in `skeleton/redrabbit/`. None imports from `apps/`.
 
 | Module | Change |
 |---|---|
-| `records.py` | `DrillRecord.criteria: list[Promise]` (default empty). `ReviewerSettings` gains `kind`, `config_path`, `config_sha256` (defaults `"built-in"`, `None`, `None`). The codec reads and writes them. `RABBIT_ID_RE` becomes a public alias of `_RABBIT_ID_RE`. |
+| `records.py` | `DrillRecord.criteria: list[Promise]` (default empty). `ReviewerSettings` gains `kind`, `config_path`, `config_sha256` (defaults `"built-in"`, `None`, `None`) and `engine` (default `"v3"`). The codec reads and writes them. `RABBIT_ID_RE` becomes a public alias of `_RABBIT_ID_RE`. |
 | `agents.py` | New `ExistingConfig(relpath, sha256)` and `user_spec(name)`. `guarded_run(..., existing_config=None)` skips `write_config` when given and returns `DID_NOT_RUN` with both hashes when the file differs at launch. |
 | `permissionrule.py` | `_validate_rules` is renamed `validate_rules`; the old name stays as an alias. |
 | `replay.py` | `main` registers `drill` and `render` through `drillcmd.add_subparsers`, imported inside `main`. The `replay` command and `replay._cleanup` (which propagates `WorktreeRemoveError`) are unchanged; the drill uses its own capturing `drillcmd.cleanup_captured`. |
@@ -456,6 +457,7 @@ class ReviewerSettings:
     kind: str = "built-in"                     # new: "built-in" or "user"
     config_path: str | None = None             # new: Repo-relative, "/" separators
     config_sha256: str | None = None           # new: lower-case hex of the config bytes
+    engine: str = "v3"                          # new: Kiro engine of the launch; a legacy record without it loads as "v2"
 ```
 
 JSON form, new keys only:

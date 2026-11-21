@@ -164,10 +164,17 @@ def write_config(worktree: Path, spec: AgentSpec) -> Path:
     return path
 
 
+ENGINE_FLAG = "--v3"
+ENGINE = "v3"
+
+
 def launch_args(
     spec: AgentSpec, task_prompt: str, kiro_cli: str | Sequence[str] = "kiro-cli"
 ) -> list[str]:
-    """``[kiro-cli, chat, --no-interactive, --agent, <name>, --trust-tools=read_file, prompt]``.
+    """``[kiro-cli, chat, --v3, --no-interactive, --agent, <name>, --trust-tools=read_file, prompt]``.
+
+    ``--v3`` selects Kiro's V3 engine: the V2 engine of kiro-cli 3.5 does not load
+    project agents in headless mode.
 
     ``kiro_cli`` may be a list (an interpreter plus a script) so tests can use a
     stand-in; the agent arguments are the same either way.
@@ -179,6 +186,7 @@ def launch_args(
     return [
         *(str(p) for p in prefix),
         "chat",
+        ENGINE_FLAG,
         "--no-interactive",
         "--agent",
         spec.name,

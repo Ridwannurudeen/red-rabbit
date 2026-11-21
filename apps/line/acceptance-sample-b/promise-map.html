@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Red Rabbit promise map</title>
+<style>
+body { color: #1a1a1a; background: #ffffff; font-family: sans-serif; margin: 1em; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid currentColor; padding: 0.3em 0.6em; text-align: left; vertical-align: top; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.3em 0; }
+summary { cursor: pointer; }
+@media (prefers-color-scheme: dark) {
+  body { color: #ececec; background: #161616; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Red Rabbit promise map</h1>
+<p>spec: .kiro/specs/retry-backoff</p>
+<p>commit: 3657bd362cf5</p>
+<p>started: 2026-11-21T19:11:41.428067+00:00</p>
+<p>reviewer: user rr-reviewer .kiro/agents/rr-reviewer.json</p>
+<p>sha256 33fdf30c371be49776e723b8d528b50ff346fca8ecb1ad14f285168d73aa7f8e, model claude-sonnet-4.5, trust read_file</p>
+</header>
+<table>
+<thead><tr><th>ID</th><th>Criterion</th><th>examples</th><th>full</th><th>reviewer</th></tr></thead>
+<tbody>
+<tr id="row-1"><th scope="row">AC-1</th><td>1. **[AC-1] Success path** — When `fn` returns a value without raising, `retry_call` returns that value, and `sleep` is not called after the successful attempt.</td>
+<td id="cell-1-1"><details><summary>escaped</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-1</p>
+<p>description: Sleeps after a successful retry attempt before returning the result.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..2b62c04 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -22,7 +22,12 @@ def retry_call(
+     last_exc: BaseException | None = None
+     for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
+         try:
+-            return fn()                         # AC-1: return on success
++            result = fn()
++            if attempt &gt; 0:
++                k = attempt + 1
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                sleep(delay)
++            return result                       # AC-1: return on success
+         except BaseException as exc:
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
+                 raise
+@@ -31,7 +36,7 @@ def retry_call(
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
+-                sleep(delay)                    # AC-1: sleep not called after success
++                sleep(delay)
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+     raise last_exc  # type: ignore[misc]
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p>stdout:</p><pre>============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\gudma\AppData\Local\Temp\redrabbit-wt-vle14g0c
+plugins: hypothesis-6.150.0
+collected 31 items / 7 deselected / 24 selected
+
+tests\test_retry_examples.py ........................                    [100%]
+
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-bvwplezd.xml -
+====================== 24 passed, 7 deselected in 0.06s =======================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-1-2"><details><summary>escaped</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-1</p>
+<p>description: Sleeps after a successful retry attempt before returning the result.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..2b62c04 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -22,7 +22,12 @@ def retry_call(
+     last_exc: BaseException | None = None
+     for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
+         try:
+-            return fn()                         # AC-1: return on success
++            result = fn()
++            if attempt &gt; 0:
++                k = attempt + 1
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                sleep(delay)
++            return result                       # AC-1: return on success
+         except BaseException as exc:
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
+                 raise
+@@ -31,7 +36,7 @@ def retry_call(
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
+-                sleep(delay)                    # AC-1: sleep not called after success
++                sleep(delay)
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+     raise last_exc  # type: ignore[misc]
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p>stdout:</p><pre>============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\gudma\AppData\Local\Temp\redrabbit-wt-27utjgd8
+plugins: hypothesis-6.150.0
+collected 31 items
+
+tests\test_retry_examples.py ........................                    [ 77%]
+tests\test_retry_properties.py .......                                   [100%]
+
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-_s30gguz.xml -
+============================= 31 passed in 1.56s ==============================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-1-3"><details><summary>did not run</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-1</p>
+<p>description: Sleeps after a successful retry attempt before returning the result.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..2b62c04 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -22,7 +22,12 @@ def retry_call(
+     last_exc: BaseException | None = None
+     for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
+         try:
+-            return fn()                         # AC-1: return on success
++            result = fn()
++            if attempt &gt; 0:
++                k = attempt + 1
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                sleep(delay)
++            return result                       # AC-1: return on success
+         except BaseException as exc:
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
+                 raise
+@@ -31,7 +36,7 @@ def retry_call(
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
+-                sleep(delay)                    # AC-1: sleep not called after success
++                sleep(delay)
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+     raise last_exc  # type: ignore[misc]
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: DID_NOT_RUN</p>
+<p>reason: the Kiro hook never fired (no heartbeat)</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre>Error: failed to set agent &#x27;rr-reviewer&#x27;: Internal error (code -32603): Mode &#x27;rr-reviewer&#x27; not found
+</pre>
+</div>
+</div>
+</details></td>
+</tr>
+<tr id="row-2"><th scope="row">AC-2</th><td>2. **[AC-2] Non-retryable exception** — When `fn` raises an exception that is not an instance of any type in `retry_on`, that exception propagates immediately without calling `sleep`.</td>
+<td id="cell-2-1"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-2</p>
+<p>description: Sleeps before re-raising a non-retryable exception.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..4f1797b 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -24,7 +24,9 @@ def retry_call(
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
++                if attempt &lt; max_attempts - 1:
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
+                 raise
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 4173 chars cut ...]
+    call_count.append(1)
+&gt;       raise NotRetried
+E       tests.test_retry_examples.TestAC2NonRetryable.test_non_retryable_fn_called_exactly_once.&lt;locals&gt;.NotRetried
+
+tests\test_retry_examples.py:147: NotRetried
+
+During handling of the above exception, another exception occurred:
+
+self = &lt;tests.test_retry_examples.TestAC2NonRetryable object at 0x0000024D1EDD75F0&gt;
+
+    def test_non_retryable_fn_called_exactly_once(self):
+        class NotRetried(Exception):
+            pass
+    
+        call_count = []
+    
+        def _fn():
+            call_count.append(1)
+            raise NotRetried
+    
+        with pytest.raises(NotRetried):
+&gt;           retry_call(
+                _fn,
+                max_attempts=10,
+                base_delay=1.0,
+                max_delay=10.0,
+                retry_on=(ValueError,),
+                sleep=no_sleep,
+            )
+
+tests\test_retry_examples.py:150: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+retry\_core.py:29: in retry_call
+    sleep(min(base_delay * (2 ** attempt), max_delay))
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+seconds = 1.0
+
+    def no_sleep(seconds: float) -&gt; None:
+&gt;       raise AssertionError(f&quot;sleep should not have been called, got {seconds!r}&quot;)
+E       AssertionError: sleep should not have been called, got 1.0
+
+tests\test_retry_examples.py:11: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-fzqwl4le.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once
+================= 3 failed, 21 passed, 7 deselected in 0.22s ==================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-2-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-2</p>
+<p>description: Sleeps before re-raising a non-retryable exception.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..4f1797b 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -24,7 +24,9 @@ def retry_call(
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
++                if attempt &lt; max_attempts - 1:
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
+                 raise
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 6329 chars cut ...]
+]
+        exc = _NonRetryable(&quot;not retried&quot;)
+    
+        def _raise():
+            raise exc
+    
+        with pytest.raises(_NonRetryable) as exc_info:
+            retry_call(
+                fn=_raise,
+                max_attempts=max_attempts,
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_Retryable,),
+                sleep=recording_sleep(sleep_calls),
+            )
+        assert exc_info.value is exc, &quot;must re-raise the same exception object&quot;
+&gt;       assert sleep_calls == [], f&quot;sleep was called {len(sleep_calls)} time(s) on non-retryable&quot;
+E       AssertionError: sleep was called 1 time(s) on non-retryable
+E       assert [0.0] == []
+E         
+E         Left contains one more item: 0.0
+E         Use -v to get more diff
+E       Falsifying example: test_prop_non_retryable_propagates_no_sleep(
+E           # The test always failed when commented parts were varied together.
+E           max_attempts=2,
+E           base_delay=0.0,  # or any other generated value
+E           max_delay=0.0,  # or any other generated value
+E       )
+E       Explanation:
+E           These lines were always and only run by failing examples:
+E               C:\Users\gudma\AppData\Local\Temp\redrabbit-wt-9o8r5z33\retry\_core.py:29
+
+tests\test_retry_properties.py:143: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-b9qexs22.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once
+FAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep
+======================== 4 failed, 27 passed in 3.49s =========================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-2-3"><details><summary>did not run</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-2</p>
+<p>description: Sleeps before re-raising a non-retryable exception.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..4f1797b 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -24,7 +24,9 @@ def retry_call(
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
++                if attempt &lt; max_attempts - 1:
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
+                 raise
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: DID_NOT_RUN</p>
+<p>reason: the Kiro hook never fired (no heartbeat)</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre>Error: failed to set agent &#x27;rr-reviewer&#x27;: Internal error (code -32603): Mode &#x27;rr-reviewer&#x27; not found
+</pre>
+</div>
+</div>
+</details></td>
+</tr>
+<tr id="row-3"><th scope="row">AC-3</th><td>3. **[AC-3] Exhausted retries** — When `fn` raises a retryable exception on every attempt, `fn` is called at most `max_attempts` times; after the last failed attempt the last exception is re-raised.</td>
+<td id="cell-3-1"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-3</p>
+<p>description: Runs one attempt more than max_attempts before the last exception is re-raised.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..24616fd 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -20,7 +20,7 @@ def retry_call(
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+-    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
++    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 1943 chars cut ...]
+base_delay=0.0,
+                max_delay=0.0,
+                retry_on=(MyError,),
+                sleep=lambda s: None,
+            )
+
+tests\test_retry_examples.py:201: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+retry\_core.py:25: in retry_call
+    return fn()                         # AC-1: return on success
+           ^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def _fn():
+&gt;       raise exceptions[next(idx)]
+                         ^^^^^^^^^
+E       StopIteration
+
+tests\test_retry_examples.py:198: StopIteration
+______ TestAC3ExhaustedRetries.test_fn_called_exactly_max_attempts_times ______
+
+self = &lt;tests.test_retry_examples.TestAC3ExhaustedRetries object at 0x000001D21D7DA9C0&gt;
+
+    def test_fn_called_exactly_max_attempts_times(self):
+        call_count = []
+    
+        def _fn():
+            call_count.append(1)
+            raise RuntimeError(&quot;always fails&quot;)
+    
+        with pytest.raises(RuntimeError):
+            retry_call(
+                _fn,
+                max_attempts=5,
+                base_delay=0.0,
+                max_delay=0.0,
+                retry_on=(RuntimeError,),
+                sleep=lambda s: None,
+            )
+&gt;       assert len(call_count) == 5
+E       assert 6 == 5
+E        +  where 6 = len([1, 1, 1, 1, 1, 1])
+
+tests\test_retry_examples.py:227: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-bld5lo15.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+================= 3 failed, 21 passed, 7 deselected in 0.25s ==================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-3-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-3</p>
+<p>description: Runs one attempt more than max_attempts before the last exception is re-raised.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..24616fd 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -20,7 +20,7 @@ def retry_call(
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+-    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
++    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 3866 chars cut ...]
+ max_attempts=valid_max_attempts,
+        base_delay=valid_delay,
+        max_delay=valid_delay,
+    )
+    def test_prop_exhausted_retries_reraises(max_attempts, base_delay, max_delay):
+        fn_calls = []
+        sleep_calls = []
+        sentinel = _AlwaysFails(&quot;sentinel&quot;)
+    
+        def _fn():
+            fn_calls.append(1)
+            raise sentinel
+    
+        with pytest.raises(_AlwaysFails) as exc_info:
+            retry_call(
+                fn=_fn,
+                max_attempts=max_attempts,
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_AlwaysFails,),
+                sleep=recording_sleep(sleep_calls),
+            )
+    
+&gt;       assert len(fn_calls) == max_attempts, (
+            f&quot;fn called {len(fn_calls)} times, expected {max_attempts}&quot;
+        )
+E       AssertionError: fn called 2 times, expected 1
+E       assert 2 == 1
+E        +  where 2 = len([1, 1])
+E       Falsifying example: test_prop_exhausted_retries_reraises(
+E           # The test always failed when commented parts were varied together.
+E           max_attempts=1,  # or any other generated value
+E           base_delay=0.0,  # or any other generated value
+E           max_delay=0.0,  # or any other generated value
+E       )
+
+tests\test_retry_properties.py:179: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-vq8isgmi.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises
+======================== 4 failed, 27 passed in 3.41s =========================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-3-3"><details><summary>did not run</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-3</p>
+<p>description: Runs one attempt more than max_attempts before the last exception is re-raised.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..24616fd 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -20,7 +20,7 @@ def retry_call(
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+-    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
++    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: DID_NOT_RUN</p>
+<p>reason: the Kiro hook never fired (no heartbeat)</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre>Error: failed to set agent &#x27;rr-reviewer&#x27;: Internal error (code -32603): Mode &#x27;rr-reviewer&#x27; not found
+</pre>
+</div>
+</div>
+</details></td>
+</tr>
+<tr id="row-4"><th scope="row">AC-4</th><td>4. **[AC-4] Exponential backoff** — The delay before retry `k` (where `k = 1` is the first retry) is `base_delay * 2**(k-1)`, capped at `max_delay`.</td>
+<td id="cell-4-1"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-4</p>
+<p>description: Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0644576 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -30,7 +30,7 @@ def retry_call(
+             # AC-4: schedule sleep only when there is a next attempt
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
+                 sleep(delay)                    # AC-1: sleep not called after success
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 767 chars cut ...]
+ail&quot;)
+    
+        with pytest.raises(ValueError):
+            retry_call(
+                _fn,
+                max_attempts=5,
+                base_delay=1.0,
+                max_delay=1000.0,
+                retry_on=(ValueError,),
+                sleep=recording_sleep(sleep_calls),
+            )
+        # k=1: 1*2^0=1, k=2: 1*2^1=2, k=3: 1*2^2=4, k=4: 1*2^3=8
+&gt;       assert sleep_calls == [1.0, 2.0, 4.0, 8.0]
+E       assert [2.0, 4.0, 8.0, 16.0] == [1.0, 2.0, 4.0, 8.0]
+E         
+E         At index 0 diff: 2.0 != 1.0
+E         Use -v to get more diff
+
+tests\test_retry_examples.py:286: AssertionError
+__________ TestAC4ExponentialBackoff.test_delay_capped_at_max_delay ___________
+
+self = &lt;tests.test_retry_examples.TestAC4ExponentialBackoff object at 0x0000022EA972B8F0&gt;
+
+    def test_delay_capped_at_max_delay(self):
+        sleep_calls = []
+    
+        def _fn():
+            raise ValueError(&quot;fail&quot;)
+    
+        with pytest.raises(ValueError):
+            retry_call(
+                _fn,
+                max_attempts=5,
+                base_delay=1.0,
+                max_delay=3.0,
+                retry_on=(ValueError,),
+                sleep=recording_sleep(sleep_calls),
+            )
+        # k=1:1, k=2:2, k=3:min(4,3)=3, k=4:min(8,3)=3
+&gt;       assert sleep_calls == [1.0, 2.0, 3.0, 3.0]
+E       assert [2.0, 3.0, 3.0, 3.0] == [1.0, 2.0, 3.0, 3.0]
+E         
+E         At index 0 diff: 2.0 != 1.0
+E         Use -v to get more diff
+
+tests\test_retry_examples.py:304: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-rgyvg6h_.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay
+================= 2 failed, 22 passed, 7 deselected in 0.24s ==================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-4-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-4</p>
+<p>description: Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0644576 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -30,7 +30,7 @@ def retry_call(
+             # AC-4: schedule sleep only when there is a next attempt
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
+                 sleep(delay)                    # AC-1: sleep not called after success
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 3233 chars cut ...]
+ test_prop_exponential_backoff_delays(base_delay, max_delay, max_attempts):
+        sleep_calls = []
+    
+        def _fn():
+            raise _AlwaysFails(&quot;prop backoff&quot;)
+    
+        with pytest.raises(_AlwaysFails):
+            retry_call(
+                fn=_fn,
+                max_attempts=max_attempts,
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_AlwaysFails,),
+                sleep=recording_sleep(sleep_calls),
+            )
+    
+        assert len(sleep_calls) == max_attempts - 1
+        for k, actual in enumerate(sleep_calls, start=1):
+            expected = min(base_delay * (2 ** (k - 1)), max_delay)
+&gt;           assert actual == expected, (
+                f&quot;k={k}: expected delay {expected}, got {actual} &quot;
+                f&quot;(base={base_delay}, max={max_delay})&quot;
+            )
+E           AssertionError: k=1: expected delay 1.0, got 2.0 (base=1.0, max=2.0)
+E           assert 2.0 == 1.0
+E           Falsifying example: test_prop_exponential_backoff_delays(
+E               base_delay=1.0,
+E               max_delay=2.0,
+E               max_attempts=2,  # or any other generated value
+E           )
+E           Explanation:
+E               These lines were always and only run by failing examples:
+E                   C:\Users\gudma\AppData\Local\Temp\redrabbit-wt-s7xuzc6m\tests\test_retry_properties.py:219
+
+tests\test_retry_properties.py:216: AssertionError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-i64i673u.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay
+FAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays
+======================== 3 failed, 28 passed in 1.77s =========================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-4-3"><details><summary>did not run</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-4</p>
+<p>description: Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0644576 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -30,7 +30,7 @@ def retry_call(
+             # AC-4: schedule sleep only when there is a next attempt
+             if attempt &lt; max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
+                 sleep(delay)                    # AC-1: sleep not called after success
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: DID_NOT_RUN</p>
+<p>reason: the Kiro hook never fired (no heartbeat)</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre>Error: failed to set agent &#x27;rr-reviewer&#x27;: Internal error (code -32603): Mode &#x27;rr-reviewer&#x27; not found
+</pre>
+</div>
+</div>
+</details></td>
+</tr>
+<tr id="row-5"><th scope="row">AC-5</th><td>5. **[AC-5] Invalid arguments** — When `max_attempts` is below 1, or `base_delay` is negative, or `max_delay` is negative, `retry_call` raises `ValueError` before `fn` is called.</td>
+<td id="cell-5-1"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-5</p>
+<p>description: Rejects max_delay equal to zero, although only a negative max_delay is invalid.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0d0ff99 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -16,7 +16,7 @@ def retry_call(
+         raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 8528 chars cut ...]
+         retry_on=(ValueError,),
+            sleep=lambda s: None,
+        )
+
+tests\test_retry_examples.py:250: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+fn = &lt;function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.&lt;locals&gt;._fn at 0x00000206ADC82FC0&gt;
+max_attempts = 3, base_delay = 0.0, max_delay = 0.0
+retry_on = (&lt;class &#x27;ValueError&#x27;&gt;,)
+sleep = &lt;function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.&lt;locals&gt;.&lt;lambda&gt; at 0x00000206ADC83060&gt;
+
+    def retry_call(
+        fn: Callable[[], Any],
+        *,
+        max_attempts: int,
+        base_delay: float,
+        max_delay: float,
+        retry_on: tuple[type[BaseException], ...],
+        sleep: Callable[[float], None],
+    ) -&gt; Any:
+        # AC-5: validate arguments before touching fn
+        if max_attempts &lt; 1:
+            raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
+        if base_delay &lt; 0:
+            raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+        if max_delay &lt;= 0:
+&gt;           raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+E           ValueError: max_delay must be &gt;= 0
+
+retry\_core.py:20: ValueError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-q7ux4qfx.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt
+================= 6 failed, 18 passed, 7 deselected in 0.22s ==================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-5-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-5</p>
+<p>description: Rejects max_delay equal to zero, although only a negative max_delay is invalid.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0d0ff99 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -16,7 +16,7 @@ def retry_call(
+         raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p>stdout:</p><pre>[... 16831 chars cut ...]
+mpts &lt; 1:
+            raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
+        if base_delay &lt; 0:
+            raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+        if max_delay &lt;= 0:
+&gt;           raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+E           ValueError: max_delay must be &gt;= 0
+E           Falsifying example: test_prop_exponential_backoff_delays(
+E               # The test always failed when commented parts were varied together.
+E               base_delay=0.0,  # or any other generated value
+E               max_delay=0.0,
+E               max_attempts=2,  # or any other generated value
+E           )
+E           Explanation:
+E               These lines were always and only run by failing examples:
+E                   C:\Users\gudma\AppData\Local\Temp\redrabbit-wt-bwn9_lll\retry\_core.py:20
+
+retry\_core.py:20: ValueError
+- generated xml file: C:\Users\gudma\AppData\Local\Temp\redrabbit-junit-_w_9n00z.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt
+FAILED tests/test_retry_properties.py::test_prop_success_returns_value_no_sleep
+FAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep
+FAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises
+FAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays
+======================== 10 failed, 21 passed in 5.92s ========================
+</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-5-3"><details><summary>did not run</summary>
+<div class="rabbit">
+<p>rabbit: b-rabbit-5</p>
+<p>description: Rejects max_delay equal to zero, although only a negative max_delay is invalid.</p>
+<pre>diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0d0ff99 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -16,7 +16,7 @@ def retry_call(
+         raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+ 
+     last_exc: BaseException | None = None
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: DID_NOT_RUN</p>
+<p>reason: the Kiro hook never fired (no heartbeat)</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre>Error: failed to set agent &#x27;rr-reviewer&#x27;: Internal error (code -32603): Mode &#x27;rr-reviewer&#x27; not found
+</pre>
+</div>
+</div>
+</details></td>
+</tr>
+</tbody>
+</table>
+<ul class="gates">
+<li>examples: BLIND IN PLACES - caught 4, escaped 1 | did not run 0</li>
+<li>full: BLIND IN PLACES - caught 4, escaped 1 | did not run 0</li>
+<li>reviewer: NOT RATED - caught 0, escaped 0 | did not run 5</li>
+</ul>
+</body>
+</html>

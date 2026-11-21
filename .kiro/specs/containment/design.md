@@ -341,7 +341,7 @@ The planter and the hardener carry the one allow rule. The reviewer carries only
 ### Launch
 
 ```
-[kiro_cli, "chat", "--no-interactive", "--agent", spec.name, "--trust-tools=read_file", task_prompt]
+[kiro_cli, "chat", "--v3", "--no-interactive", "--agent", spec.name, "--trust-tools=read_file", task_prompt]
 ```
 
 Never `fs_write`, a shell name, `--trust-all-tools` or `-a`. `subprocess.run(args, cwd=worktree, encoding="utf-8", errors="replace", timeout=timeout)`. No test starts `kiro-cli`; tests substitute a small Python script for the executable.

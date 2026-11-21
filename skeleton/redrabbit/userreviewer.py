@@ -153,6 +153,7 @@ class UserReviewerGate:
             kind="user",
             config_path=self.cfg.relpath,
             config_sha256=self.cfg.sha256,
+            engine=agents.ENGINE,
         )
 
     def run(self, context: GateContext, rabbit: AnyRabbit) -> GateAnswer:

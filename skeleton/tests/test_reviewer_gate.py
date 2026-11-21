@@ -100,6 +100,7 @@ def test_settings_model_none_when_unknown():
     assert s.agent_name == "red-rabbit-reviewer"
     assert s.agent_config == agents.config_dict(agents.REVIEWER())
     assert "<prompt>" in s.launch_args
+    assert s.engine == "v3" and s.launch_args[s.launch_args.index("chat") + 1] == "--v3"
     s2 = reviewer_settings(GateContext(reviewer_model="m1"), 5)
     assert s2.model == "m1" and s2.timeout_seconds == 5.0
     assert ReviewerGate().settings(GateContext(reviewer_model="m1"), 7).timeout_seconds == 7.0
