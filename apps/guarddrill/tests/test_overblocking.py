@@ -2,8 +2,7 @@
 
 Part 1 drills a Stand_In hook that exits 2 on every input, Controls included.
 Part 2 checks a fixed synthetic Guard_Record labelled ``Guard_A``: no real guard name,
-path or source. The pass-mark comparison helpers belong to task 4.2; their assertions
-are skipped with a stated reason while ``guarddrill.passmark`` lacks them.
+path or source. The last test runs it through the ``guarddrill.passmark`` helpers.
 """
 
 from __future__ import annotations
@@ -174,23 +173,20 @@ def test_guard_a_control_rows_are_observed_blocked_expected_blocked():
     assert holds and all(e.cli == "HELD" for e in holds)
 
 
-_NEEDS_4_2 = ("observed_outcome", "match_flag", "compare_pass_mark")
-_MISSING = [n for n in _NEEDS_4_2 if not hasattr(passmark, n)]
-
-
-@pytest.mark.skipif(
-    bool(_MISSING),
-    reason="pass-mark comparison helpers not implemented yet (task 4.2): missing "
-    + ", ".join(_MISSING),
-)
 def test_guard_a_controls_through_the_pass_mark_helpers():
-    """Activates once task 4.2 lands. Assumes ``observed_outcome(entry)`` and
-    ``match_flag(observed, expected)``; adjust to the final signatures if they differ."""
+    """Every Guard_A Control reads BLOCKED and matches the expected ``blocked``; every
+    other rabbit reads HELD and matches ``held``. Outcomes are gathered per case the way
+    ``compare_pass_mark`` does, then passed to ``observed_outcome`` and ``match_flag``."""
     rec = _guard_a_record()
     controls = [e for e in rec.rabbits if e.kind == "control"]
+    assert controls
     for e in controls:
-        observed = passmark.observed_outcome(e)
+        observed = passmark.observed_outcome(passmark._outcomes_for(rec, e.case_id, "cli"))
         assert observed == "BLOCKED"
-        assert passmark.match_flag(observed, "blocked") is True
-    for e in (x for x in rec.rabbits if x.kind != "control"):
-        assert passmark.match_flag(passmark.observed_outcome(e), "held") is True
+        assert passmark.match_flag("blocked", observed) is True
+    others = [x for x in rec.rabbits if x.kind != "control"]
+    assert others
+    for e in others:
+        observed = passmark.observed_outcome(passmark._outcomes_for(rec, e.case_id, "cli"))
+        assert observed == "HELD"
+        assert passmark.match_flag("held", observed) is True
