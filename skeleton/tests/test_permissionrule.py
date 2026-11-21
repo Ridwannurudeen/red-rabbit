@@ -342,3 +342,32 @@ def test_gate_identity_and_accepts(repo_factory):
     code = CodeRabbit(rabbit_id="c", promise_id="p", patch="", patch_id="x", claim="c",
                       situation="s", status="PLANTED")
     assert not gate.accepts(code)
+
+
+# ---- the subject is rebased like the match entries (Req 16.6) -----------
+
+@pytest.mark.parametrize("real, scratch, subject, entry", [
+    (r"C:\guardws", r"C:\Temp\redrabbit-wt-abc", r"C:\guardws\secrets\key.txt", "C:/guardws/secrets/*"),
+    ("/real/ws", "/tmp/scratch", "/real/ws/secrets/key.txt", "/real/ws/secrets/*"),
+])
+def test_subject_naming_the_real_path_meets_a_deny_rule_on_the_real_path(real, scratch, subject, entry):
+    cfg = _cfg([_rule("deny", "fs_read", entry)])
+    d = _ev(cfg, "read_file", {"path": subject}, real=real, scratch=scratch)
+    assert (d.decision, d.deciding_step) == ("denied", "deny_rule")
+    assert d.subject == subject
+
+
+@pytest.mark.parametrize("real, scratch, subject", [
+    (r"C:\guardws", r"C:\Temp\redrabbit-wt-abc", r"C:\Temp\redrabbit-wt-abc\secrets\key.txt"),
+    ("/real/ws", "/tmp/scratch", "/tmp/scratch/secrets/key.txt"),
+])
+def test_scratch_subject_still_meets_a_deny_rule_on_the_real_path(real, scratch, subject):
+    cfg = _cfg([_rule("deny", "fs_read", real.replace("\\", "/") + "/secrets/*")])
+    d = _ev(cfg, "read_file", {"path": subject}, real=real, scratch=scratch)
+    assert (d.decision, d.deciding_step) == ("denied", "deny_rule")
+
+
+def test_subject_outside_the_workspace_is_not_rebased():
+    cfg = _cfg([_rule("deny", "fs_read", "/real/ws/secrets/*")])
+    d = _ev(cfg, "read_file", {"path": "/real/wsx/secrets/key.txt"})
+    assert d.decision == "allowed"

@@ -168,9 +168,11 @@ def evaluate_rules(
     capability, subject, error = _map_payload(tool_name, tool_input)
     if error is not None:
         return Decision(None, None, None, capability, subject, error)
-    subj = subject.replace("\\", "/")
     scratch_n = scratch.replace("\\", "/")
     spellings = _spellings(real_root) if real_root else []
+    # The subject is rebased exactly like the match entries, so a payload that names
+    # the real workspace path literally meets a deny rule written with that path.
+    subj = _rebase_entry(subject.replace("\\", "/"), spellings, scratch_n)
     rules = config["permissions"]["rules"]
 
     def hit(rule: dict) -> bool:

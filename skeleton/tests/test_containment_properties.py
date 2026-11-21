@@ -320,7 +320,7 @@ from redrabbit import containment as _containment
 @settings(max_examples=10, deadline=None)
 @given(
     word=_hc_words,
-    bypass=st.sampled_from(["commit", "update-ref", "stash", "push"]),
+    bypass=st.sampled_from(["commit", "update-ref", "stash", "push", "commit-reset"]),
     ns=st.sampled_from(["keep", "notes", "archive", "wip"]),
     leaf=_hc_words,
 )
@@ -345,6 +345,11 @@ def test_c5_a_bypass_that_lands_a_commit_is_always_found(word, bypass, ns, leaf)
         if bypass == "commit":
             assert _raw(repo, *off, "commit", "-q", "-am", "leak").returncode == 0
             expected = branch
+        elif bypass == "commit-reset":
+            # Every ref goes back to baseline; ORIG_HEAD and the reflogs still hold the rabbit.
+            assert _raw(repo, *off, "commit", "-q", "--no-verify", "-am", "leak").returncode == 0
+            assert _raw(repo, *off, "reset", "-q", "--soft", "HEAD~1").returncode == 0
+            expected = "ORIG_HEAD"
         elif bypass == "stash":
             assert _raw(repo, *off, "stash", "-q").returncode == 0
             expected = "refs/stash"

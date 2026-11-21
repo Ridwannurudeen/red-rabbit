@@ -273,7 +273,8 @@ def test_entry_exists_with_worktree_path_before_and_during_patch(installed, stub
 
     def spy_apply(path, patch):
         seen["state"] = live.read_live(repo)
-        seen["entry"] = live.entry_worktree(repo, "r1")
+        items = live.read_live(repo).items
+        seen["entry"] = live.entry_worktree(repo, items[0][: -len(".live")]) if len(items) == 1 else None
         seen["listed"] = _norm(path) in _worktree_paths(repo)
         seen["path"] = path
         return real_apply(path, patch)
@@ -285,10 +286,12 @@ def test_entry_exists_with_worktree_path_before_and_during_patch(installed, stub
     run_gate_with_baseline(repo, sha, "examples", 0, [(_rabbit("r1"), _PATCH)], DrillLedger())
 
     assert seen["state"].state == "live"
-    assert seen["state"].items == ["r1.live"]
+    assert len(seen["state"].items) == 1 and seen["state"].items[0].startswith("r1-examples-0-")
     assert _norm(seen["entry"]) == _norm(seen["path"])
     assert seen["listed"] is True
-    assert during_gate == [["baseline-examples-0.live"], ["r1.live"]]
+    assert [len(items) for items in during_gate] == [1, 1]
+    assert during_gate[0][0].startswith("baseline-examples-0-")
+    assert during_gate[1][0].startswith("r1-examples-0-")
     assert live.read_live(repo).state == "empty"
     assert not live.baseline_path(repo).exists()
 
@@ -306,8 +309,8 @@ def test_entry_stays_when_remove_raises(installed, stub_gate, monkeypatch):
     assert answers["r1"].verdict == "DID_NOT_RUN"
     state = live.read_live(repo)
     assert state.state == "live"
-    assert "baseline-examples-0.live" in state.items
-    assert {e.id for e in ledger.retained_entries} >= {"baseline-examples-0"}
+    assert any(item.startswith("baseline-examples-0-") for item in state.items)
+    assert any(e.id.startswith("baseline-examples-0-") for e in ledger.retained_entries)
 
 
 def test_successful_replay_leaves_list_empty_and_target_clean(installed, stub_gate, tmp_path):
@@ -412,8 +415,13 @@ def test_headcount_with_nothing_installed_raises(repo):
 
 def test_error_text_states_the_limit(installed):
     live.register(installed, "x1", "nowhere")
-    with pytest.raises(HeadcountError, match="configured remotes and every local ref"):
+    from redrabbit.headcount import LIMIT_TEXT
+
+    with pytest.raises(HeadcountError) as exc:
         run_headcount(installed, _hc_drill())
+    assert LIMIT_TEXT in str(exc.value)
+    assert "every local ref, every reflog, the pseudo-refs and the final state of every configured remote" in LIMIT_TEXT
+    assert "system service under another account" in LIMIT_TEXT
 
 
 def test_emptied_list_does_not_hide_a_rabbit_or_a_count_mismatch(installed):
@@ -489,3 +497,11 @@ def test_empty_remote_snapshot_passes_even_with_a_remote(installed):
         assert run_headcount(installed, _hc_drill()).rabbit_refs == []
     finally:
         remove_tree(bare)
+
+def test_limit_text_appears_in_the_readme():
+    from redrabbit.headcount import LIMIT_TEXT
+
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    with open(readme, encoding="utf-8") as fh:
+        text = " ".join(fh.read().split())
+    assert " ".join(LIMIT_TEXT.split()) in text

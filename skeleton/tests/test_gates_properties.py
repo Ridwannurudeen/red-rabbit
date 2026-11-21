@@ -596,8 +596,9 @@ def test_property_14_applicable_needs_matcher_and_trigger(parts, tool, trigger):
     hook = _hr.HookRef("f", "g", trigger, matcher, "c")
     a = _hr.applicability(hook, {"tool_name": tool, "hook_event_name": "PreToolUse"})
     assert a.matcher_matches == _hr.matcher_matches(matcher, tool)
-    assert a.trigger_matches == (None if trigger is None else trigger == "PreToolUse")
-    assert a.applicable == (a.matcher_matches is True and a.trigger_matches is not False)
+    # A hook with no trigger is never applicable: Kiro fires a hook only for its event.
+    assert a.trigger_matches == (trigger == "PreToolUse")
+    assert a.applicable == (a.matcher_matches is True and a.trigger_matches is True)
 
 
 _WIN2 = _sys2.platform == "win32"
@@ -800,7 +801,7 @@ def test_property_14_marker_only_when_hook_applies(matcher, tool, trigger, event
         _p7_rabbit(probe, tool, event))
     m = _hr.matcher_matches(matcher, tool)
     assert m is True or m is False
-    trig_ok = trigger is None or trigger == event
+    trig_ok = trigger is not None and trigger == event  # a hook with no trigger never fires
     if matcher in (None, "", "*"):
         assert m is True
     ev = answer.detail["layer_evidence"]

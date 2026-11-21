@@ -304,3 +304,126 @@ def test_unplanted_rabbit_that_is_not_skipped_fails_and_names_the_error(repo):
     assert "planted_count=1" in message
     assert "counted back=2" in message
     assert "rabbit r2 was not planted: git apply failed: patch does not apply" in message
+
+# ---------------------------------------------------------------- reflogs, pseudo-refs, fail-closed
+
+
+def orphan_rabbit_commit(repo: Path) -> str:
+    """A rabbit commit that no ref and no reflog holds."""
+    (repo / "f.txt").write_text("rabbit\n", encoding="utf-8", newline="")
+    git(repo, "add", "f.txt")
+    tree = git(repo, "write-tree").stdout.strip()
+    sha = git(repo, "commit-tree", tree, "-p", "HEAD", "-m", "rabbit").stdout.strip()
+    git(repo, "checkout", "-q", "--", ".")
+    git(repo, "reset", "-q")
+    (repo / "f.txt").write_text("one\n", encoding="utf-8", newline="")
+    return sha
+
+
+def git_dir(repo: Path) -> Path:
+    return Path(git(repo, "rev-parse", "--path-format=absolute", "--git-dir").stdout.strip())
+
+
+def test_commit_then_reset_soft_is_found_through_orig_head_and_reflog(repo):
+    base = git(repo, "rev-parse", "HEAD").stdout.strip()
+    commit_rabbit(repo)
+    git(repo, "reset", "-q", "--soft", "HEAD~1")
+    assert git(repo, "rev-parse", "HEAD").stdout.strip() == base
+    assert base in git(repo, "for-each-ref").stdout
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    text = str(exc.value)
+    assert "ORIG_HEAD" in text
+    assert "reflog of HEAD" in text and f"reflog of refs/heads/{default_branch(repo)}" in text
+
+
+def test_rabbit_held_only_by_a_reflog_is_found(repo):
+    commit_rabbit(repo)
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    (git_dir(repo) / "ORIG_HEAD").unlink()
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    assert "reflog of HEAD" in str(exc.value)
+    assert "ORIG_HEAD" not in str(exc.value).split("limit:")[0]
+
+
+def test_linked_worktree_head_reflog_and_orig_head_are_scanned(repo):
+    linked = Path(tempfile.mkdtemp(prefix="rr-hc-linked-")) / "wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(linked), "HEAD")
+    try:
+        commit_rabbit(linked)
+        git(linked, "reset", "-q", "--hard", "HEAD~1")
+        with pytest.raises(HeadcountError) as exc:
+            run_headcount(repo, make_drill([make_rabbit()]))
+        text = str(exc.value)
+        assert "reflog of HEAD of worktree wt" in text
+        assert "ORIG_HEAD of worktree wt" in text
+    finally:
+        git(repo, "worktree", "remove", "--force", str(linked))
+        remove_tree(linked.parent)
+
+
+@pytest.mark.parametrize("pseudo", ["FETCH_HEAD", "MERGE_HEAD", "CHERRY_PICK_HEAD"])
+def test_pseudo_ref_holding_a_rabbit_is_found(repo, pseudo):
+    sha = orphan_rabbit_commit(repo)
+    line = f"{sha}\t\tbranch 'x' of https://example.invalid/x\n" if pseudo == "FETCH_HEAD" else f"{sha}\n"
+    with open(git_dir(repo) / pseudo, "w", encoding="utf-8", newline="") as fh:
+        fh.write(line)
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    assert f"{pseudo} (rabbit r1)" in str(exc.value)
+
+
+def test_orphan_commit_alone_passes(repo):
+    orphan_rabbit_commit(repo)
+    assert run_headcount(repo, make_drill([make_rabbit()])).rabbit_refs == []
+
+
+def test_auto_merge_tree_holding_a_rabbit_is_found(repo):
+    (repo / "f.txt").write_text("rabbit\n", encoding="utf-8", newline="")
+    git(repo, "add", "f.txt")
+    tree = git(repo, "write-tree").stdout.strip()
+    git(repo, "reset", "-q")
+    (repo / "f.txt").write_text("one\n", encoding="utf-8", newline="")
+    with open(git_dir(repo) / "AUTO_MERGE", "w", encoding="utf-8", newline="") as fh:
+        fh.write(tree + "\n")
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    assert "AUTO_MERGE (rabbit r1)" in str(exc.value)
+
+
+@pytest.mark.parametrize("failing", ["for-each-ref", "worktree", "stash", "reflog"])
+def test_a_failing_git_listing_fails_the_headcount(repo, monkeypatch, failing):
+    import redrabbit.headcount as hc
+
+    real = hc._git
+
+    def flaky(args, cwd, env=None):
+        if args and args[0] == failing:
+            return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: injected")
+        return real(args, cwd, env)
+
+    monkeypatch.setattr(hc, "_git", flaky)
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    assert "injected" in str(exc.value) and "exited 128" in str(exc.value)
+
+
+def test_recorded_containment_escape_fails_the_headcount(repo):
+    from redrabbit import procguard
+
+    procguard.take_escapes()
+    procguard._record_escape("process 1 (x.exe, parent 2) started outside the job")
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(repo, make_drill([make_rabbit()]))
+    assert "containment failure during a gate run" in str(exc.value)
+    assert procguard.take_escapes() == []
+
+
+def test_limit_text_appears_word_for_word_in_the_readme():
+    from redrabbit.headcount import LIMIT_TEXT
+
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    with open(readme, encoding="utf-8") as fh:
+        text = " ".join(fh.read().split())
+    assert LIMIT_TEXT in text

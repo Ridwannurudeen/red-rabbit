@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from redrabbit.gateenv import build_gate_env
-from redrabbit.procguard import run_contained
+from redrabbit.procguard import ContainError, run_contained
 from redrabbit.gateapi import GateContext, did_not_run
 from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer, SeedWarning, excerpt
 
@@ -238,6 +238,10 @@ class SeededPytestGate:
                     run_stdout = finished.stdout or ""
                     run_stderr = finished.stderr or ""
                     executed, failing = self._read_junit(junit, selected_ids)
+        except ContainError as exc:
+            # Something escaped the container, or it could not be set up: no answer.
+            exit_code, executed, failing = None, 0, []
+            reason = f"containment failed: {exc}"
         finally:
             try:
                 junit.unlink()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
+import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -151,10 +152,25 @@ def _live_worktree(
                 live.clear_baseline(repo)
 
 
+_KEPT_DETAIL_KEYS = ("seed", "arm", "tests_selected", "tests_executed", "failing_test_ids", "warnings")
+
+
+def _entry_id(label: str, arm: str, seed: int) -> str:
+    """A live entry id unique to one worktree.
+
+    An entry retained after a failed removal stays on the list, so the next seed or
+    arm for the same rabbit must not reuse its id (``live.register`` would refuse it).
+    """
+    return f"{label[:48]}-{arm}-{seed}-{uuid.uuid4().hex[:8]}"
+
+
 def _retained_answer(answer: GateAnswer, handle: WorktreeHandle, arm: str) -> GateAnswer:
+    # Keep the seed and pytest fields so the answer stays under its own (rabbit, gate, seed) key.
+    kept = {k: answer.detail[k] for k in _KEPT_DETAIL_KEYS if k in answer.detail}
     return did_not_run(
         arm,
         f"worktree removal not confirmed: {handle.removal_error}",
+        **kept,
         gathered=_answer_to_dict(answer),
         retained_live_entry={"id": handle.entry_id, "path": str(handle.path)},
     )
@@ -190,7 +206,7 @@ def run_gate_with_baseline(
     key = (arm, seed)
 
     if key not in ledger.baseline_answers:
-        with _live_worktree(repo, base_commit, f"baseline-{arm}-{seed}", None, ledger) as handle:
+        with _live_worktree(repo, base_commit, _entry_id("baseline", arm, seed), None, ledger) as handle:
             answer = gate.baseline(handle.path, seed, timeout)
             ledger.baseline_answers[key] = answer
             ledger.commands.extend(answer.commands)
@@ -201,8 +217,9 @@ def run_gate_with_baseline(
 
     results: dict[str, GateAnswer] = {}
     for rabbit, diff_text in rabbits:
+        entry_id = _entry_id(rabbit.rabbit_id, arm, seed)
         try:
-            with _live_worktree(repo, base_commit, rabbit.rabbit_id, diff_text, ledger) as handle:
+            with _live_worktree(repo, base_commit, entry_id, diff_text, ledger) as handle:
                 ledger.planted_ids.add(rabbit.rabbit_id)
                 context = GateContext(
                     repo=repo,
@@ -223,7 +240,7 @@ def run_gate_with_baseline(
             ledger.plant_errors[rabbit.rabbit_id] = str(exc)
             answer = _did_not_run(arm, seed, f"patch did not apply: {exc}")
             for kept in ledger.retained_entries:
-                if kept.id == rabbit.rabbit_id:
+                if kept.id == entry_id:
                     kept_handle = WorktreeHandle(Path(kept.path), kept.id)
                     kept_handle.removal_error = "removal not confirmed after failed patch"
                     answer = _retained_answer(answer, kept_handle, arm)

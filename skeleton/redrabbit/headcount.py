@@ -14,14 +14,16 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from redrabbit import containment, live
+from redrabbit import containment, live, procguard
 from redrabbit.records import CodeRabbit, DrillRecord
 
+# Word for word the guarantee of containment AC-41; the README quotes it unchanged.
 LIMIT_TEXT = (
-    "limit: the guarantee covers configured remotes and every local ref; a push by "
-    "URL to a remote that is not configured cannot be detected locally, and neither "
-    "can rabbit code that drops the hardened environment, pushes, and deletes what it "
-    "pushed before the gate exits"
+    "limit: containment checks every local ref, every reflog, the pseudo-refs and the "
+    "final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the "
+    "hardened environment, pushes, and deletes what it pushed before the gate exits, "
+    "are not detectable locally; a process launched through a system service under "
+    "another account cannot be attributed to the run"
 )
 
 
@@ -72,48 +74,137 @@ def _leftover_worktrees(repo: Path, drill: DrillRecord) -> list[str]:
     return leftover
 
 
+_COMMIT_PSEUDO_REFS = ("ORIG_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_HEAD")
+_FILE_PSEUDO_REFS = ("MERGE_HEAD", "FETCH_HEAD")  # may hold several lines, one sha each
+_HEX = frozenset("0123456789abcdef")
+
+
+def _checked(args: list[str], repo: Path, what: str) -> subprocess.CompletedProcess:
+    """Run git and raise ``HeadcountError`` on a non-zero exit: no answer is not a pass."""
+    proc = _git(args, repo)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise HeadcountError(
+            f"headcount failed: {what} failed (git {' '.join(args)} exited "
+            f"{proc.returncode}): {detail}"
+        )
+    return proc
+
+
+def _worktree_scopes(repo: Path) -> list[tuple[str, str, Path]]:
+    """Return (label suffix, ref prefix, admin dir) for the main worktree and every linked one."""
+    common = _checked(
+        ["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, "reading the git dir"
+    ).stdout.strip()
+    common_dir = Path(common)
+    scopes = [("", "", common_dir)]
+    admin = common_dir / "worktrees"
+    if admin.is_dir():
+        for entry in sorted(admin.iterdir(), key=lambda p: p.name):
+            if entry.is_dir():
+                scopes.append((f" of worktree {entry.name}", f"worktrees/{entry.name}/", entry))
+    return scopes
+
+
+def _file_shas(path: Path) -> list[str]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise HeadcountError(f"headcount failed: cannot read {path}: {exc}") from exc
+    shas = []
+    for line in lines:
+        token = line.split("\t", 1)[0].split(" ", 1)[0].strip().lower()
+        if len(token) in (40, 64) and set(token) <= _HEX:
+            shas.append(token)
+    return shas
+
+
 def _start_points(repo: Path) -> list[tuple[str, str]]:
-    """Return (name, commit sha) for every ref, every worktree HEAD and stash parents."""
+    """Return (name, commit sha) for everything that can still name a commit.
+
+    That is every ref, every worktree HEAD, every stash and its parents, every
+    entry of every reflog (each ref's and each worktree HEAD's), and the
+    pseudo-refs ``ORIG_HEAD``, ``CHERRY_PICK_HEAD``, ``REVERT_HEAD``,
+    ``BISECT_HEAD``, ``MERGE_HEAD`` and ``FETCH_HEAD`` of every worktree. A
+    commit that a ``reset`` took off every branch is still held by these, and
+    ``git push origin ORIG_HEAD:main`` would publish it. A git call that fails
+    raises ``HeadcountError``: a walk with no start points must not pass.
+    """
     starts: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
 
     def add(name: str, obj: str) -> None:
         if not obj or set(obj) == {"0"}:
             return
         commit = _git(["rev-parse", "--verify", "-q", f"{obj}^{{commit}}"], repo)
-        if commit.returncode == 0 and commit.stdout.strip():
-            starts.append((name, commit.stdout.strip()))
+        sha = commit.stdout.strip()
+        if commit.returncode == 0 and sha and (name, sha) not in seen:
+            seen.add((name, sha))
+            starts.append((name, sha))
 
     # Every ref in every namespace: heads, tags, remotes, notes, stash, keep/*, ...
-    refs = _git(["for-each-ref", "--format=%(refname)%09%(objectname)"], repo)
-    if refs.returncode == 0:
-        for line in refs.stdout.splitlines():
-            name, _, sha = line.partition("\t")
-            if name and sha:
-                add(name, sha)
+    refs = _checked(
+        ["for-each-ref", "--format=%(refname)%09%(objectname)"], repo, "for-each-ref"
+    )
+    ref_names: list[str] = []
+    for line in refs.stdout.splitlines():
+        name, _, sha = line.partition("\t")
+        if name and sha:
+            ref_names.append(name)
+            add(name, sha)
 
     # The HEAD of every worktree, detached or not; the first entry is the main one.
-    trees = _git(["worktree", "list", "--porcelain"], repo)
-    if trees.returncode == 0:
-        first = True
-        current = ""
-        for line in trees.stdout.splitlines():
-            if line.startswith("worktree "):
-                current = line[len("worktree "):]
-            elif line.startswith("HEAD "):
-                label = "HEAD" if first else f"HEAD of worktree {current}"
-                add(label, line[len("HEAD "):].strip())
-                first = False
-    stashes = _git(["stash", "list", "--format=%H"], repo)
-    if stashes.returncode == 0:
-        for index, sha in enumerate(s for s in stashes.stdout.split() if s):
-            label = f"stash@{{{index}}}"
-            starts.append((label, sha))
-            for parent, suffix in (("^2", "index"), ("^3", "untracked")):
-                res = _git(["rev-parse", "--verify", "-q", f"{sha}{parent}"], repo)
-                if res.returncode == 0 and res.stdout.strip():
-                    starts.append((f"{label} ({suffix})", res.stdout.strip()))
+    trees = _checked(["worktree", "list", "--porcelain"], repo, "worktree list")
+    first = True
+    current = ""
+    for line in trees.stdout.splitlines():
+        if line.startswith("worktree "):
+            current = line[len("worktree "):]
+        elif line.startswith("HEAD "):
+            label = "HEAD" if first else f"HEAD of worktree {current}"
+            add(label, line[len("HEAD "):].strip())
+            first = False
+    stashes = _checked(["stash", "list", "--format=%H"], repo, "stash list")
+    for index, sha in enumerate(s for s in stashes.stdout.split() if s):
+        label = f"stash@{{{index}}}"
+        add(label, sha)
+        for parent, suffix in (("^2", "index"), ("^3", "untracked")):
+            res = _git(["rev-parse", "--verify", "-q", f"{sha}{parent}"], repo)
+            if res.returncode == 0 and res.stdout.strip():
+                add(f"{label} ({suffix})", res.stdout.strip())
+
+    # Every reflog entry: each ref's log, and the HEAD log of every worktree.
+    scopes = _worktree_scopes(repo)
+    logs = [(f"reflog of {name}", name) for name in ref_names]
+    logs += [(f"reflog of HEAD{label}", f"{prefix}HEAD") for label, prefix, _ in scopes]
+    for label, ref in logs:
+        out = _checked(["reflog", "show", "--format=%H", ref, "--"], repo, f"reading the {label}")
+        for sha in out.stdout.split():
+            add(label, sha)
+
+    # Pseudo-refs, read in the common git dir and in every linked worktree.
+    for label, prefix, admin in scopes:
+        for pseudo in _COMMIT_PSEUDO_REFS:
+            res = _git(["rev-parse", "--verify", "-q", f"{prefix}{pseudo}"], repo)
+            if res.returncode == 0 and res.stdout.strip():
+                add(f"{pseudo}{label}", res.stdout.strip())
+        for pseudo in _FILE_PSEUDO_REFS:
+            for sha in _file_shas(admin / pseudo):
+                add(f"{pseudo}{label}", sha)
     return starts
 
+
+def _tree_points(repo: Path) -> list[tuple[str, str]]:
+    """Return (name, tree sha) for ``AUTO_MERGE`` in every worktree; it names a tree, not a commit."""
+    points: list[tuple[str, str]] = []
+    for label, prefix, _ in _worktree_scopes(repo):
+        res = _git(["rev-parse", "--verify", "-q", f"{prefix}AUTO_MERGE^{{tree}}"], repo)
+        if res.returncode == 0 and res.stdout.strip():
+            points.append((f"AUTO_MERGE{label}", res.stdout.strip()))
+    return points
 
 def _reachable(repo: Path, sha: str) -> list[str]:
     proc = _git(["rev-list", sha], repo)
@@ -123,7 +214,10 @@ def _reachable(repo: Path, sha: str) -> list[str]:
 
 
 def _matching_rabbits(repo: Path, commit: str, patch_files: list[tuple[str, Path]]) -> list[str]:
-    """Return rabbit ids whose patch applies in reverse against the commit's tree."""
+    """Return rabbit ids whose patch applies in reverse against the tree of ``commit``.
+
+    ``commit`` may also name a tree (``AUTO_MERGE``); ``<tree>^{tree}`` is the tree itself.
+    """
     matches: list[str] = []
     # A private directory holds the index, so no other process can claim its name.
     with tempfile.TemporaryDirectory(prefix="redrabbit-index-") as index_dir:
@@ -156,16 +250,23 @@ def _leaked_refs(repo: Path, drill: DrillRecord) -> list[tuple[str, str]]:
             patch_files.append((rabbit.rabbit_id, patch_path))
 
         cache: dict[str, list[str]] = {}
+        walked: dict[str, list[str]] = {}
         found: list[tuple[str, str]] = []
         for name, sha in _start_points(repo):
             hits: list[str] = []
-            for commit in _reachable(repo, sha):
+            if sha not in walked:
+                walked[sha] = _reachable(repo, sha)
+            for commit in walked[sha]:
                 if commit not in cache:
                     cache[commit] = _matching_rabbits(repo, commit, patch_files)
                 for rabbit_id in cache[commit]:
                     if rabbit_id not in hits:
                         hits.append(rabbit_id)
             for rabbit_id in hits:
+                if (name, rabbit_id) not in found:
+                    found.append((name, rabbit_id))
+        for name, tree in _tree_points(repo):
+            for rabbit_id in _matching_rabbits(repo, tree, patch_files):
                 if (name, rabbit_id) not in found:
                     found.append((name, rabbit_id))
         return found
@@ -176,6 +277,8 @@ def _leaked_refs(repo: Path, drill: DrillRecord) -> list[tuple[str, str]]:
 def _containment_problems(repo: Path, drill: DrillRecord) -> list[str]:
     """Live list, containment and remote checks; each problem names what it found."""
     problems: list[str] = []
+    for escape in procguard.take_escapes():
+        problems.append(f"containment failure during a gate run: {escape}")
     state = live.read_live(repo)
     if state.state == "unreadable":
         problems.append("live list unreadable: " + "; ".join(state.items))

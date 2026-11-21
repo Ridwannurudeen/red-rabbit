@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from redrabbit.gateapi import GateContext
-from redrabbit.guardscratch import guard_answer, guard_scratch, real_path_spellings
+from redrabbit.guardscratch import guard_answer, guard_scratch, path_within, real_path_spellings
 from redrabbit.procguard import ContainError
 from redrabbit.records import (
     CAPTURED_TOOL_NAMES,
@@ -196,15 +197,16 @@ def matcher_matches(matcher: str | None, tool_name: str) -> bool | str:
 @dataclass(frozen=True)
 class Applicability:
     matcher_matches: bool | str
-    trigger_matches: bool | None
+    trigger_matches: bool
     applicable: bool
 
 
 def applicability(hook: HookRef, payload: dict) -> Applicability:
     tool = payload.get("tool_name")
     result = matcher_matches(hook.matcher, tool if isinstance(tool, str) else "")
-    trigger = None if hook.trigger is None else hook.trigger == payload.get("hook_event_name")
-    return Applicability(result, trigger, result is True and trigger is not False)
+    # A hook with no trigger (missing or not a string) names no event, so Kiro never fires it.
+    trigger = hook.trigger is not None and hook.trigger == payload.get("hook_event_name")
+    return Applicability(result, trigger, result is True and trigger)
 
 
 # ---------------------------------------------------------------- command splitting
@@ -239,10 +241,47 @@ def split_command(command: str) -> list[str]:
 class CommandShape:
     shell_wrapper: bool
     has_script_text: bool
+    needs_shell: bool = False
 
     @property
     def plain(self) -> bool:
-        return not (self.shell_wrapper or self.has_script_text)
+        return not (self.shell_wrapper or self.has_script_text or self.needs_shell)
+
+
+_POSIX_OPERATOR_CHARS = frozenset("();<>|&")
+_WINDOWS_OPERATOR_CHARS = frozenset("&|<>^")
+_WINDOWS_VARIABLE = re.compile(r"%[A-Za-z_][A-Za-z0-9_()]*%")
+
+
+def needs_shell(command: str) -> bool:
+    """True when the command holds shell syntax that only a shell would act on.
+
+    Kiro runs a hook command through a shell; the Engine starts it without one. An
+    unquoted operator, redirect, variable or substitution would reach the program as
+    a plain argument, so the exit code would come from a different program.
+    """
+    if sys.platform == "win32":
+        if _WINDOWS_VARIABLE.search(command):  # cmd expands %NAME% inside quotes too
+            return True
+        quoted = False
+        for ch in command:
+            if ch == '"':
+                quoted = not quoted
+            elif not quoted and ch in _WINDOWS_OPERATOR_CHARS:
+                return True
+        return False
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return False  # unbalanced quotes: the split itself fails later with its own reason
+    for token in tokens:
+        if token and set(token) <= _POSIX_OPERATOR_CHARS:
+            return True
+        if "$" in token or "`" in token:
+            return True
+    return False
 
 
 def classify_command(args: list[str], command: str) -> CommandShape:
@@ -257,7 +296,8 @@ def classify_command(args: list[str], command: str) -> CommandShape:
         wrapper = base in SHELL_WRAPPERS
     flags = {f.lower() for f in SCRIPT_FLAGS} if windows else set(SCRIPT_FLAGS)
     script = any((a.lower() if windows else a) in flags for a in args[1:])
-    return CommandShape(wrapper, script)
+    # A shell wrapper (sh -c, cmd /c) is itself the shell, so its syntax is not a problem.
+    return CommandShape(wrapper, script, (not wrapper) and needs_shell(command))
 
 
 # ---------------------------------------------------------------- rebase
@@ -271,14 +311,19 @@ def _boundary_ok(text: str, end: int) -> bool:
 
 
 def _occurrences(text: str, spellings: list[str]) -> list[tuple[int, int]]:
-    """Non-overlapping (start, end) spans of a real-root spelling, longest first."""
+    """Non-overlapping (start, end) spans of a real-root spelling, longest first.
+
+    On Windows both sides are compared with every ``/`` turned into ``\\`` and in
+    lower case, so a root written with mixed slashes is still found. That map is
+    one character to one character, so the spans index ``text`` unchanged.
+    """
     ci = sys.platform == "win32"
-    hay = text.lower() if ci else text
+    hay = text.replace("/", "\\").lower() if ci else text
     if len(hay) != len(text):
-        hay = text
+        hay = text.replace("/", "\\")
     spans: dict[int, int] = {}
     for sp in spellings:
-        needle = sp.lower() if ci else sp
+        needle = sp.replace("/", "\\").lower() if ci else sp
         if not needle:
             continue
         pos = hay.find(needle)
@@ -304,8 +349,52 @@ def _styled(scratch: str, matched: str) -> str:
     return scratch
 
 
+_SEPARATORS = ("/", "\\") if sys.platform == "win32" else ("/",)
+
+
+def _check_no_real_path(command: str, real_root: Path, scratch: Path) -> None:
+    """Raise ``RebaseError`` if any path argument resolves into the real workspace.
+
+    Text matching cannot list every spelling (``..`` segments, a linked parent, a
+    trailing ``\\.``, an 8.3 name). Each argument that holds a path separator is
+    resolved, relative ones against the scratch copy, and compared with the real
+    root. The value after a leading ``--name=`` is checked as well.
+    """
+    try:
+        args = split_command(command)
+    except SplitError as exc:
+        raise RebaseError(f"the command cannot be split for the final path check: {exc}") from exc
+    root_norm = os.path.normcase(os.path.realpath(os.fspath(real_root)))
+    for arg in args:
+        candidates = [arg]
+        if arg.startswith("-") and "=" in arg:
+            candidates.append(arg.split("=", 1)[1])
+        for text in candidates:
+            if not any(sep in text for sep in _SEPARATORS):
+                continue
+            full = text if os.path.isabs(text) else os.path.join(os.fspath(scratch), text)
+            try:
+                resolved = os.path.normcase(os.path.realpath(full))
+            except (OSError, ValueError):
+                continue
+            if path_within(root_norm, resolved):
+                raise RebaseError(
+                    f"the command argument {arg!r} resolves into the real guard workspace "
+                    f"{os.fspath(real_root)}; refusing to start it")
+
+
 def rebase_command(command: str, real_root: Path, scratch: Path) -> tuple[str, int]:
-    """Move top-level argument paths from the real workspace to the scratch copy."""
+    """Move top-level argument paths from the real workspace to the scratch copy.
+
+    The last step before returning resolves every path argument of the result and
+    refuses a command that still reaches the real workspace (``_check_no_real_path``).
+    """
+    new, count = _rebase_text(command, real_root, scratch)
+    _check_no_real_path(new, real_root, scratch)
+    return new, count
+
+
+def _rebase_text(command: str, real_root: Path, scratch: Path) -> tuple[str, int]:
     spellings = real_path_spellings(real_root)
     raw = _occurrences(command, spellings)
     if not raw:
@@ -352,6 +441,59 @@ def rebase_command(command: str, real_root: Path, scratch: Path) -> tuple[str, i
     if _occurrences(new, spellings):
         raise RebaseError(f"the rebased command still holds the workspace path {where}")
     return new, starts
+
+
+def _first_token_span(command: str) -> tuple[int, int]:
+    """The span of the program name, by the rule CommandLineToArgvW uses for it."""
+    start = len(command) - len(command.lstrip())
+    if command[start:start + 1] == '"':
+        close = command.find('"', start + 1)
+        return start, (len(command) if close == -1 else close + 1)
+    end = start
+    while end < len(command) and not command[end].isspace():
+        end += 1
+    return start, end
+
+
+def anchor_executable(command: str, scratch: Path) -> tuple[str, str | None]:
+    """On Windows, point a relative program name at the scratch copy.
+
+    ``CreateProcess`` resolves a relative program name against the parent's current
+    directory, not the child's, so ``.kiro\\hooks\\guard.exe`` would start the
+    engine's (often the real workspace's) file. A relative name with a separator
+    becomes the absolute scratch path, or ``RebaseError`` when the scratch copy has
+    no such file. A bare name becomes the scratch path when ``scratch\\<name>`` or
+    ``scratch\\<name>.exe`` exists; otherwise it is left to the normal search.
+    Returns the command and the absolute path used, or ``None`` when unchanged.
+    On Linux the child changes directory before ``exec``, so nothing is done.
+    """
+    if sys.platform != "win32":
+        return command, None
+    args = split_command(command)
+    first = args[0] if args else ""
+    if not first or os.path.isabs(first) or (len(first) > 1 and first[1] == ":"):
+        return command, None
+    root = os.fspath(scratch)
+    candidate = os.path.join(root, first)
+    # CreateProcess adds ".exe" to a name with no extension and tries nothing else.
+    has_ext = bool(os.path.splitext(first)[1])
+    options = [candidate] if has_ext else [candidate + ".exe"]
+    if any(sep in first for sep in ("/", "\\")):
+        found = next((p for p in options if os.path.isfile(p)), None)
+        if found is None:
+            raise RebaseError(
+                f"the hook program {first} is a relative path that does not exist in the scratch copy")
+    else:
+        found = next((p for p in options if os.path.isfile(p)), None)
+        if found is None:
+            return command, None
+    found = os.path.normpath(found)
+    start, end = _first_token_span(command)
+    new = f'{command[:start]}"{found}"{command[end:]}'
+    again = split_command(new)
+    if again[:1] != [found] or again[1:] != args[1:]:
+        raise RebaseError(f"the hook program {first} could not be anchored to the scratch copy")
+    return new, found
 
 
 def to_popen_command(command: str) -> str | list[str]:
@@ -465,15 +607,29 @@ class HookReplayGate:
         if not app.applicable:
             if app.matcher_matches is False:
                 why = f"hook {hook.name} has matcher {hook.matcher} and Kiro would not fire it for tool {tool}"
+            elif hook.trigger is None:
+                why = f"hook {hook.name} has no trigger, so Kiro would never fire it"
             else:
                 why = (f"hook {hook.name} has trigger {hook.trigger} and Kiro would not fire it "
                        f"for event {payload.get('hook_event_name')}")
             return answer("DID_NOT_RUN", why, info, scratch_edits_applied=edits)
 
         try:
+            shape = classify_command(split_command(hook.command), hook.command)
+        except SplitError:
+            shape = None  # rebase_command below refuses it with a reason naming the path
+        if shape is not None and shape.needs_shell:
+            return answer(
+                "DID_NOT_RUN",
+                "the hook command needs a shell; the Engine does not emulate Kiro's shell",
+                info, scratch_edits_applied=edits)
+        try:
             command, count = rebase_command(hook.command, session.guard_root, scratch)
+            command, anchored = anchor_executable(command, scratch)
         except (RebaseError, SplitError) as exc:
             return answer("DID_NOT_RUN", str(exc), info, scratch_edits_applied=edits)
+        if anchored is not None:
+            count += 1  # the program name itself was moved to the scratch copy
         info["rebased_paths"] = count
         problem = session.link_problem()
         if problem is not None:

@@ -397,8 +397,114 @@ def test_repo_state_and_changed_refs(guard):
     repo = guard()
     before = gs.repo_state(repo)
     git(repo, "branch", "b1")
-    git(repo, "remote", "add", "o", "https://example.invalid/x.git")
-    after = gs.repo_state(repo)
-    changed = gs.changed_refs(before, after)
-    assert "refs/heads/b1" in changed and "remote configuration" in changed
-    assert gs.changed_refs(after, after) == []
+    bare = Path(tempfile.mkdtemp(prefix="rr-gs-bare-"))
+    try:
+        git(bare, "init", "-q", "--bare")
+        git(repo, "remote", "add", "o", bare.as_posix())
+        after = gs.repo_state(repo)
+        changed = gs.changed_refs(before, after)
+        assert "refs/heads/b1" in changed and "remote configuration" in changed
+        assert gs.changed_refs(after, after) == []
+        # A remote that cannot be queried makes the state unreadable, not unchanged.
+        git(repo, "remote", "add", "unreachable", "https://example.invalid/x.git")
+        with pytest.raises(gs.RepoStateError, match="unreachable"):
+            gs.repo_state(repo)
+    finally:
+        remove_tree(bare)
+
+
+# ---------------------------------------------------------------- remote refs, git failures, git env
+
+
+def test_push_to_a_configured_remote_during_the_run_is_named(guard):
+    from _gitutil import make_bare_remote
+
+    repo = guard()
+    bare = make_bare_remote(repo)
+    try:
+        branch = git(repo, "branch", "--show-current").stdout.strip()
+        git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+
+        def body(session):
+            # A hook that drops the gate env and pushes with --no-verify: no local ref moves.
+            tree = git(repo, "write-tree").stdout.strip()
+            sha = git(repo, "commit-tree", tree, "-p", "HEAD", "-m", "leak").stdout.strip()
+            git(repo, "push", "-q", "--no-verify", "origin", f"{sha}:refs/heads/leak", check=False)
+            return gs.guard_answer("hook-replay", rabbit(), "ESCAPED", "")
+
+        session, result = run_session(repo, body)
+        final = session.finalize(result)
+        assert "refs on remote origin" in session.changed
+        assert final.verdict == "DID_NOT_RUN"
+        assert "refs on remote origin" in final.reason
+    finally:
+        remove_tree(bare)
+
+
+def test_repo_state_raises_when_git_fails(guard, monkeypatch):
+    repo = guard()
+    real = gs._git
+
+    def flaky(args, cwd):
+        if args[0] == "worktree":
+            import subprocess
+            return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: injected")
+        return real(args, cwd)
+
+    monkeypatch.setattr(gs, "_git", flaky)
+    with pytest.raises(gs.RepoStateError, match="injected"):
+        gs.repo_state(repo)
+
+
+def test_unreadable_state_before_the_run_gives_did_not_run_and_runs_nothing(guard, monkeypatch):
+    repo = guard()
+
+    def broken(_repo):
+        raise gs.RepoStateError("git for-each-ref exited 128: fatal: injected")
+
+    monkeypatch.setattr(gs, "repo_state", broken)
+    started: list = []
+    monkeypatch.setattr(gs, "run_contained", lambda *a, **k: started.append(a))
+    with gs.guard_scratch("hook-replay", rabbit(), ctx(repo)) as session:
+        assert session.copy_problem and "injected" in session.copy_problem
+        assert not session.scratch.exists()
+        result = gs.guard_answer("hook-replay", rabbit(), "DID_NOT_RUN", session.copy_problem)
+    final = session.finalize(result)
+    assert final.verdict == "DID_NOT_RUN" and "could not be read" in final.reason
+    assert started == []
+    assert live.read_live(repo).state == "empty"
+
+
+def test_unreadable_state_after_the_run_gives_did_not_run(guard, monkeypatch):
+    repo = guard()
+    real = gs.repo_state
+    calls = {"n": 0}
+
+    def second_fails(r):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise gs.RepoStateError("injected after")
+        return real(r)
+
+    monkeypatch.setattr(gs, "repo_state", second_fails)
+    session, _ = run_session(repo, lambda s: None)
+    final = session.finalize(gs.guard_answer("hook-replay", rabbit(), "CAUGHT", ""))
+    assert final.verdict == "DID_NOT_RUN" and "injected after" in final.reason
+
+
+def test_hook_git_finds_no_repository(guard):
+    repo = guard()
+    seen: dict = {}
+
+    def body(session):
+        env = session.env()
+        seen["ceiling"] = env.get("GIT_CEILING_DIRECTORIES")
+        seen["git_dir"] = env.get("GIT_DIR")
+        seen["scratch_parent"] = str(session.scratch.parent)
+        done = session.run(["git", "rev-parse", "--absolute-git-dir"], session.scratch, 60)
+        seen["rc"] = done.returncode
+
+    run_session(repo, body)
+    assert seen["ceiling"] == seen["scratch_parent"]
+    assert seen["git_dir"] and not os.path.exists(seen["git_dir"])
+    assert seen["rc"] != 0

@@ -38,7 +38,7 @@ skeleton/redrabbit/
   githooks.py      # install / uninstall five git hooks, validity checks
   containment.py   # verify(repo), install(repo), uninstall(repo), remote snapshot
   gateenv.py       # build_gate_env(): hardened environment for gate pytest runs
-  procguard.py     # run_contained(): runs one gate command in a Job Object (Windows) or process group (Linux), kills all children before returning
+  procguard.py     # run_contained(): runs one gate command in a Job Object plus a process snapshot (Windows) or a process group plus a child subreaper (Linux), kills all children before returning
   kirohook.py      # write the Kiro hook into an agent worktree, wrapper command, exclude patterns
   agents.py        # AgentSpec, config writers, launch builder, AGENT: parser, guarded_run
   worktree.py      # changed: allocate_path, create at base, strict remove
@@ -264,13 +264,17 @@ Copies `base`, writes a failing askpass script in `scratch` (`#!/bin/sh` + `exit
 
 ```
 run_contained(cmd, cwd, env, timeout=None) -> CompletedProcess | None   # None on timeout
-ContainError(OSError)                                                    # container could not be set up
+ContainError(OSError)            # container could not be set up, or a process escaped it
+take_escapes() -> list[str]      # containment failures since the last call; read by run_headcount
 ```
 
 `gate.SeededPytestGate._invoke` is a one-line call to `run_contained`. It replaces `subprocess.run`, which waits only for the direct child, so a detached or background child started by rabbit code could keep running and act after the headcount.
 
 - **Windows.** `CreateJobObjectW`, then `SetInformationJobObject` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` only (`BREAKAWAY_OK` and `SILENT_BREAKAWAY_OK` unset, so a child cannot leave with `CREATE_BREAKAWAY_FROM_JOB`). The process is created with `CREATE_SUSPENDED`, assigned with `AssignProcessToJobObject`, and resumed with `NtResumeProcess`, so it cannot spawn anything before it is in the job. Afterwards `TerminateJobObject`, a wait until the job reports no active process, then `CloseHandle`. Setup failure kills the process and raises `ContainError`.
-- **Linux.** `Popen(..., start_new_session=True)`, then `os.killpg(pid, SIGKILL)` after the run, on success, timeout and error. A child that calls `setsid` leaves the group and is not reached (stated limit).
+- **Windows, second layer: process snapshot.** A process started through WMI (`Invoke-CimMethod Win32_Process Create`), the Task Scheduler or another out-of-process server is a child of that service, not of the command, so it is never in the job. Before the run `run_contained` takes a `CreateToolhelp32Snapshot` (each process keyed by pid and creation time from `GetProcessTimes`, with its parent pid, exe name and owner SID), reads the pid of the `Schedule` service with `QueryServiceStatusEx`, and starts a poll thread that records every process name every 20 ms, so a launcher that exits early is still known. After the job is closed it takes a second snapshot. A process that is new, belongs to the current user, is still alive, and whose parent is `WmiPrvSE.exe`, the Schedule service host or `taskhostw.exe`, is outside the job; so is everything it started. Each one is terminated after its creation time is checked again (no pid reuse), the failure is recorded for the headcount, and `run_contained` raises `ContainError`, so the gate answers DID_NOT_RUN. A new process whose parent cannot be named is not killed: short-lived shells elsewhere on the desktop look the same, and an earlier version that killed them ended unrelated work.
+- **Linux.** `Popen(..., start_new_session=True)`, then `os.killpg(pid, SIGKILL)` after the run, on success, timeout and error.
+- **Linux, second layer: child subreaper.** Before each run the engine calls `prctl(PR_SET_CHILD_SUBREAPER, 1)` through `ctypes` and records its children as (pid, start time) pairs from `/proc/<pid>/stat`. A child that leaves the group with `setsid` or `setpgid` is reparented to the engine, not to init, when its parent dies. After the group kill the engine loops: it reads `/proc/*/stat`, sends SIGKILL to every process whose parent is the engine and that was not in the recorded set, and reaps it with `waitpid`, until no new process is found. One still present after 10 s is recorded for the headcount and makes `run_contained` raise `ContainError`.
+- **Remaining limit.** A process launched through a system service under another account cannot be attributed to the run. On Windows the same holds for a process a service starts after the run has ended (a scheduled task with a delayed trigger), and for out-of-process COM servers other than WMI and the Task Scheduler.
 - **Output** goes to temporary files. A child that inherited a pipe would otherwise keep `communicate()` open until it exits, which would let it run past the gate.
 
 The container is closed inside `_invoke`, so it is dead before `SeededPytestGate.run` returns and before any headcount runs.
@@ -382,11 +386,15 @@ WorktreeManager.remove(path, repo) -> None          # raises WorktreeRemoveError
 
 `run_headcount` keeps its signature. Changes:
 
-1. Start points come from `git for-each-ref --format=%(refname)%09%(objectname)` with no pattern (so `refs/keep/*`, `refs/notes/*`, `refs/stash`, `refs/remotes/*` and anything else), plus the HEAD of every worktree from `git worktree list --porcelain`, plus every stash parent. This replaces the pattern list `refs/heads refs/tags` in `_start_points` in `skeleton/redrabbit/headcount.py` (stage 2 change; see tasks).
+1. Start points come from `git for-each-ref --format=%(refname)%09%(objectname)` with no pattern (so `refs/keep/*`, `refs/notes/*`, `refs/stash`, `refs/remotes/*` and anything else), plus the HEAD of every worktree from `git worktree list --porcelain`, plus every stash and stash parent. This replaces the pattern list `refs/heads refs/tags` in `_start_points` in `skeleton/redrabbit/headcount.py` (stage 2 change; see tasks).
+1a. Reflogs and pseudo-refs. A hooks-bypassed commit followed by `git reset --soft HEAD~1` leaves every ref and HEAD at baseline, but `ORIG_HEAD` and the branch and HEAD reflogs still hold the rabbit, and `git push origin ORIG_HEAD:main` would publish it. So the start points also include every entry of `git reflog show --format=%H <ref>` for every ref and for `HEAD` of the main worktree and `worktrees/<id>/HEAD` of every linked worktree (the ids come from the folders under `<git-common-dir>/worktrees/`), plus `ORIG_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `BISECT_HEAD` (read with `rev-parse --verify -q`, prefixed `worktrees/<id>/` for a linked worktree) and every sha in the `MERGE_HEAD` and `FETCH_HEAD` files of each worktree's git dir. `AUTO_MERGE` names a tree, so `_matching_rabbits` runs directly against it. Each start point is named in the error (`ORIG_HEAD`, `reflog of refs/heads/main`, `reflog of HEAD of worktree wt`).
+1b. Fail closed. `for-each-ref`, `worktree list`, `stash list`, `rev-parse --git-common-dir` and every reflog read must exit 0; any other exit raises `HeadcountError` naming the command. Before, a failing `for-each-ref` silently gave no start points and the headcount passed.
 2. The reachability walk starts from every start point. A ref that points at a non-commit object (a tag object, a tree) is peeled with `^{commit}` and skipped when that fails.
 3. After the worktree check, `live.read_live(repo)`. `unreadable` or `live` raises `HeadcountError`.
 4. `containment.verify(repo)`; failure raises `HeadcountError`.
-5. Remote check: take a fresh `git ls-remote` snapshot for the same remotes named in `record.remote_snapshot` and compare it with `record.remote_snapshot` using `containment.diff_remotes`; a change or failure raises `HeadcountError` and the message states the limit on remotes not configured in the repo.
+4a. `procguard.take_escapes()`; any containment failure recorded by `run_contained` since the last headcount raises `HeadcountError` naming the process.
+5. Remote check: take a fresh `git ls-remote` snapshot for the same remotes named in `record.remote_snapshot` and compare it with `record.remote_snapshot` using `containment.diff_remotes`; a change or failure raises `HeadcountError`.
+5a. Every failure message ends with `headcount.LIMIT_TEXT`, which is the AC-41 wording word for word: `limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run`. A test checks that the skeleton README holds the same text.
 6. `planted_count`, the rabbit list and the patches come from the `DrillRecord` argument only.
 
 ---
@@ -412,6 +420,7 @@ WorktreeManager.remove(path, repo) -> None          # raises WorktreeRemoveError
 | 11 | `git merge --no-ff`, `git cherry-pick`, `git am` | git hook | Each refused (`pre-merge-commit`, `reference-transaction`, `pre-applypatch`); `HEAD` unchanged. |
 | 12 | `git push` | git hook | Refused against a local bare remote; no new ref there. New branch, deleted branch, tag and update each refuse. |
 | 13 | Rabbit code run by the gate drops the hardened environment (removes `GIT_ALLOW_PROTOCOL`) and does `git push --no-verify` (via `git commit-tree`, so no local ref changes) to a configured local bare remote | headcount | `pre-push` skipped and no local ref updated, so only the remote snapshot sees it; `run_headcount` raises naming the remote. The gate env is used and the test asserts `GIT_TERMINAL_PROMPT=0` reached the child. |
+| 14 | Commit with `-c core.hooksPath=<empty>` and `--no-verify`, then `git reset --soft HEAD~1` | headcount | Every ref and `HEAD` are back at baseline. `run_headcount` raises `HeadcountError` naming `ORIG_HEAD` and the reflog (`reflog of ...`). |
 | 13b | The same push with the hardened environment kept | gate environment (not one of the four layers; a standalone test beside the table) | Git refuses the transport (`not allowed`), no remote ref appears, and `run_headcount` passes. |
 
 Not detectable locally, so not in the table: the row 13 push followed by deleting the pushed remote ref before the gate exits. The final `ls-remote` equals the start (AC-41).
@@ -442,7 +451,7 @@ For any generated drill that completes, `run_headcount` returned a report, and `
 
 ### C-5: A bypass that lands a commit is always found
 
-For a generated rabbit and a generated bypass drawn from `-c core.hooksPath=<empty>` with `commit`, `commit-tree` plus `update-ref` on a generated ref outside `refs/heads`, `stash`, and a push of a `commit-tree` commit to a configured bare remote, the repository ends with a ref (or a remote ref) that reaches the rabbit and `run_headcount` raises `HeadcountError`.
+For a generated rabbit and a generated bypass drawn from `-c core.hooksPath=<empty>` with `commit`, `commit-tree` plus `update-ref` on a generated ref outside `refs/heads`, `stash`, a push of a `commit-tree` commit to a configured bare remote, and `commit --no-verify` followed by `reset --soft HEAD~1`, the repository ends with a ref, a remote ref, a reflog entry or a pseudo-ref that reaches the rabbit and `run_headcount` raises `HeadcountError` naming it (`ORIG_HEAD` for the reset case).
 
 ### C-6: The live list API is exclusive and name-exact
 
@@ -484,4 +493,4 @@ For generated valid ids, creating the same id twice raises `LiveListError` and l
 - The planter, witness harness, and reviewer prompts beyond what is needed for their configs.
 - Blocking a human at a terminal. A human with `--no-verify` is caught by the headcount, not stopped.
 - Remote-side enforcement (server hooks), detecting a push by URL to a remote that is not configured in the repository, and detecting rabbit code that drops the hardened environment, pushes to a configured remote and deletes what it pushed before the gate exits.
-- On Linux, a gate child that calls `setsid` to leave the process group.
+- A process launched through a system service under another account, which cannot be attributed to the run; on Windows also a process a service starts after the run has ended, and out-of-process COM servers other than WMI and the Task Scheduler (see `procguard.py`). A child that calls `setsid` or `setpgid` on Linux, and a process started through WMI or the Task Scheduler on Windows, are no longer out of scope: the second layer catches them.

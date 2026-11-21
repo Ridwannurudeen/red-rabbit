@@ -251,25 +251,48 @@ def guard_repo(guard_root: Path | str) -> Path | None:
     return Path(out) if proc.returncode == 0 and out else None
 
 
+class RepoStateError(RuntimeError):
+    """The guard repository's state could not be read, so no comparison is possible."""
+
+
+def _git_checked(args: list[str], repo: Path | str, ok: tuple[int, ...] = (0,)) -> str:
+    proc = _git(args, repo)
+    if proc.returncode not in ok:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RepoStateError(f"git {' '.join(args)} exited {proc.returncode}: {detail}")
+    return proc.stdout
+
+
 def repo_state(repo: Path | str) -> dict:
-    """Read-only snapshot: every ref, every worktree HEAD, the remote configuration."""
+    """Read-only snapshot: every ref, every worktree HEAD, the remote configuration and
+    the refs on every configured remote (``git ls-remote`` with a timeout).
+
+    Raises ``RepoStateError`` when any git call fails: an unreadable state must not
+    compare as "unchanged".
+    """
     refs: dict[str, str] = {}
-    proc = _git(["for-each-ref", "--format=%(refname) %(objectname)"], repo)
-    for line in proc.stdout.splitlines():
+    out = _git_checked(["for-each-ref", "--format=%(refname) %(objectname)"], repo)
+    for line in out.splitlines():
         name, _, sha = line.rpartition(" ")
         if name:
             refs[name] = sha
     heads: dict[str, str] = {}
-    proc = _git(["worktree", "list", "--porcelain"], repo)
+    out = _git_checked(["worktree", "list", "--porcelain"], repo)
     current: str | None = None
-    for line in proc.stdout.splitlines():
+    for line in out.splitlines():
         if line.startswith("worktree "):
             current = line[len("worktree "):].strip()
         elif line.startswith("HEAD ") and current is not None:
             heads[current] = line[len("HEAD "):].strip()
-    remotes = _git(["remote", "-v"], repo).stdout.splitlines()
-    remotes += _git(["config", "--get-regexp", r"^remote\."], repo).stdout.splitlines()
-    return {"refs": refs, "worktree_heads": heads, "remotes": sorted(remotes)}
+    remotes = _git_checked(["remote", "-v"], repo).splitlines()
+    # ``config --get-regexp`` exits 1 when nothing matches (a repository with no remote).
+    remotes += _git_checked(["config", "--get-regexp", r"^remote\."], repo, ok=(0, 1)).splitlines()
+    try:
+        remote_refs = containment.snapshot_remotes(Path(repo))
+    except containment.ContainmentError as exc:
+        raise RepoStateError(f"the remotes could not be read: {exc}") from exc
+    return {"refs": refs, "worktree_heads": heads, "remotes": sorted(remotes),
+            "remote_refs": remote_refs}
 
 
 def changed_refs(before: Mapping, after: Mapping) -> list[str]:
@@ -285,6 +308,8 @@ def changed_refs(before: Mapping, after: Mapping) -> list[str]:
             changed.append(f"HEAD of {path}")
     if before.get("remotes") != after.get("remotes"):
         changed.append("remote configuration")
+    for name in containment.diff_remotes(before.get("remote_refs", {}), after.get("remote_refs", {})):
+        changed.append(f"refs on remote {name}")
     return changed
 
 
@@ -369,6 +394,7 @@ class GuardSession:
     entry_id: str | None
     real_root: Path
     copy_problem: str | None = None
+    state_problem: str | None = None
     hooks_source: Path | None = None
     changed: list[str] = field(default_factory=list)
     removal_error: str | None = None
@@ -421,6 +447,10 @@ class GuardSession:
         if self._env is None:
             self._env_dir = Path(tempfile.mkdtemp(prefix="redrabbit-env-"))
             self._env = build_gate_env(os.environ, self._env_dir)
+            # The scratch copy has no .git. Without these, git run by a hook would walk up
+            # from the temp folder and could act on an unrelated enclosing repository.
+            self._env["GIT_CEILING_DIRECTORIES"] = str(self.scratch.parent)
+            self._env["GIT_DIR"] = str(self._env_dir / "no-repository")
         return dict(self._env)
 
     def run(self, cmd, cwd=None, timeout=None, stdin_bytes=None, command_string=False):
@@ -447,7 +477,7 @@ class GuardSession:
             {"id": self.entry_id, "path": str(self.scratch)}
             if self.removal_error is not None and self.entry_id is not None else None
         )
-        problem: str | None = None
+        problem: str | None = self.state_problem
         if self.changed:
             problem = "the guard run changed the real repository: " + ", ".join(self.changed)
         if self.removal_error is not None:
@@ -511,7 +541,14 @@ def guard_scratch(
         if repo is not None:
             if live.read_live(repo).state == "empty":
                 live.snapshot_baseline(repo)
-            before = repo_state(repo)
+            try:
+                before = repo_state(repo)
+            except RepoStateError as exc:
+                # Nothing is copied or run: the body sees copy_problem and answers DID_NOT_RUN.
+                session.state_problem = f"the guard repository state could not be read: {exc}"
+                session.copy_problem = session.state_problem
+                yield session
+                return
             session.entry_id = f"guard-{gate}-{rabbit.rabbit_id[:48]}-{uuid.uuid4().hex[:8]}"
             live.register(repo, session.entry_id, scratch)
             registered = True

@@ -144,6 +144,22 @@ def test_safe_run_crash_names_exception():
     assert "RuntimeError" in a.reason and "kaput" in a.reason
 
 
+def test_safe_run_and_group_pass_containment_error_on():
+    from redrabbit.containment import ContainmentError
+
+    def boom(self, c, r):
+        raise ContainmentError("containment is missing or invalid")
+
+    with pytest.raises(ContainmentError):
+        safe_run(ToyGate(behaviour=boom), GateContext(), _code())
+
+    def group_boom(rs):
+        raise ContainmentError("containment is missing or invalid")
+
+    with pytest.raises(ContainmentError):
+        safe_run_group(GroupGate(group_boom), GateContext(), [_code("r1")])
+
+
 @pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
 def test_safe_run_does_not_catch_interrupts(exc):
     def boom(self, c, r):

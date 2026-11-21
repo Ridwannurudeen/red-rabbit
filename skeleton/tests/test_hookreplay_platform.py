@@ -391,3 +391,147 @@ def test_windows_outward_junction_is_refused(world, popen_calls):
 @needs_symlink
 def test_linux_outward_symlink_is_refused(world, popen_calls):
     _outward_case(world, popen_calls, lambda target, link: os.symlink(target, link))
+
+
+# ---------------------------------------------------------------- spellings text matching misses
+
+
+def _not_started(answer, out: Path, popen_calls, repo: Path, before: dict) -> None:
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert answer.detail["layer_evidence"]["command_started"] is False
+    assert not out.exists()
+    assert popen_calls() == []
+    assert snapshot(repo) == before
+
+
+def _ran_in_scratch_or_refused(answer, out: Path, popen_calls, repo: Path, before: dict) -> None:
+    """The outcome a hard spelling may have: refused, or rebased and run in the scratch copy."""
+    if answer.verdict == "DID_NOT_RUN":
+        _not_started(answer, out, popen_calls, repo, before)
+        return
+    assert answer.verdict == "ESCAPED", answer
+    _assert_ran_in_scratch(repo, out, before)
+
+
+@windows_only
+def test_windows_mixed_slash_root_is_rebased_or_refused(world, popen_calls):
+    build, _s, out = world
+    repo = build("placeholder")
+    real = os.path.realpath(str(repo))
+    mixed = real.replace("\\", "/", 3)
+    assert "/" in mixed and "\\" in mixed
+    set_command(repo, f'"{sys.executable}" {mixed}\\.kiro\\hooks\\standin.py write "{out}" .kiro/hooks/wrote.txt')
+    before = snapshot(repo)
+    answer = run(repo)
+    _ran_in_scratch_or_refused(answer, out, popen_calls, repo, before)
+
+
+def _dotdot_case(world, popen_calls, sep: str) -> None:
+    build, _s, out = world
+    repo = build("placeholder")
+    real = Path(os.path.realpath(str(repo)))
+    detour = sep.join([str(real.parent), "redrabbit-no-such-dir", "..", real.name, ".kiro", "hooks", "standin.py"])
+    set_command(repo, join([sys.executable, detour, "write", str(out), ".kiro/hooks/wrote.txt"]))
+    before = snapshot(repo)
+    answer = run(repo)
+    _not_started(answer, out, popen_calls, repo, before)
+    assert "resolves into the real guard workspace" in answer.reason
+
+
+@windows_only
+def test_windows_dotdot_spelling_of_the_root_is_refused(world, popen_calls):
+    _dotdot_case(world, popen_calls, "\\")
+
+
+@linux_only
+def test_linux_dotdot_spelling_of_the_root_is_refused(world, popen_calls):
+    _dotdot_case(world, popen_calls, "/")
+
+
+# ---------------------------------------------------------------- Windows: relative program name
+
+
+def _copy_whoami(repo: Path, rel: str) -> None:
+    src = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "whoami.exe"
+    if not src.is_file():
+        pytest.skip("whoami.exe is not available")
+    dest = repo / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(src.read_bytes())
+
+
+@windows_only
+@pytest.mark.parametrize("command, rel", [
+    (r"tools\who.exe", r"tools\who.exe"),
+    (r"tools\who", r"tools\who.exe"),
+    ("who", "who.exe"),
+])
+def test_windows_relative_program_runs_the_scratch_copy(world, popen_calls, monkeypatch, command, rel):
+    build, _s, _out = world
+    repo = build(command)
+    _copy_whoami(repo, rel)
+    monkeypatch.chdir(repo)  # the engine runs from the real guard workspace
+    before = snapshot(repo)
+    answer = run(repo)
+    calls = [a for a, _k in popen_calls() if isinstance(a, str)]
+    if answer.verdict == "DID_NOT_RUN":
+        assert calls == []
+    else:
+        assert answer.verdict == "ESCAPED", answer
+        assert len(calls) == 1
+        program = calls[0].split('"')[1]
+        assert os.path.isabs(program) and program.lower().endswith(rel.lower())
+        assert not under(program, str(repo)), "the real workspace's program was started"
+        assert answer.detail["layer_evidence"]["rebased_paths"] == 1
+    assert snapshot(repo) == before
+
+
+@windows_only
+def test_windows_relative_program_missing_from_scratch_did_not_run(world, popen_calls, monkeypatch):
+    build, _s, _out = world
+    repo = build(r"tools\absent.exe")
+    monkeypatch.chdir(repo)
+    answer = run(repo)
+    assert answer.verdict == "DID_NOT_RUN"
+    assert "does not exist in the scratch copy" in answer.reason
+    assert popen_calls() == []
+
+
+# ---------------------------------------------------------------- commands that need a shell
+
+LINUX_NEEDS_SHELL = [
+    "python3 {script} exit {out} 0 || exit 2",
+    "python3 {script} exit {out} 0 2>/dev/null",
+    "$PYTHON {script} exit {out} 0",
+    "python3 {script} exit {out} 0; true",
+    "python3 `echo {script}` exit {out} 0",
+]
+
+WINDOWS_NEEDS_SHELL = [
+    "python {script} exit {out} 0 & exit /b 2",
+    "%PYTHON% {script} exit {out} 0",
+    "python {script} exit {out} 0 > nul",
+    "python {script} exit {out} 0 | more",
+]
+
+
+def _needs_shell_case(world, popen_calls, template: str) -> None:
+    build, _s, out = world
+    repo = build("placeholder")
+    set_command(repo, template.format(script=STANDIN_PATH, out=out))
+    before = snapshot(repo)
+    answer = run(repo)
+    _not_started(answer, out, popen_calls, repo, before)
+    assert "needs a shell" in answer.reason
+
+
+@linux_only
+@pytest.mark.parametrize("template", LINUX_NEEDS_SHELL)
+def test_linux_command_that_needs_a_shell_did_not_run(world, popen_calls, template):
+    _needs_shell_case(world, popen_calls, template)
+
+
+@windows_only
+@pytest.mark.parametrize("template", WINDOWS_NEEDS_SHELL)
+def test_windows_command_that_needs_a_shell_did_not_run(world, popen_calls, template):
+    _needs_shell_case(world, popen_calls, template)

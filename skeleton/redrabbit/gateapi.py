@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from redrabbit import containment
 from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer
 
 GATE_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -104,6 +105,8 @@ def safe_run(
         if not gate.accepts(rabbit):
             return None
         answer = gate.run(context, rabbit)
+    except containment.ContainmentError:
+        raise  # missing containment refuses the drill (Req 18.1); it is not a gate crash
     except Exception as exc:  # KeyboardInterrupt and SystemExit pass through
         return did_not_run(gate.name, _crash_reason(exc))
     return _check_answer(gate.name, answer)
@@ -117,6 +120,8 @@ def safe_run_group(
         raw = gate.run_group(context, rabbits)  # type: ignore[attr-defined]
         if not isinstance(raw, Mapping):
             raise TypeError(f"run_group returned {type(raw).__name__}")
+    except containment.ContainmentError:
+        raise  # missing containment refuses the drill (Req 18.1); it is not a gate crash
     except Exception as exc:
         reason = _crash_reason(exc)
         return {r.rabbit_id: did_not_run(gate.name, reason) for r in rabbits}

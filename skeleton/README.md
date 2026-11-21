@@ -41,14 +41,24 @@ Containment keeps a planted bug (rabbit) from reaching a real branch, a ref or a
 | Human at a terminal | Anything, including `--no-verify` | Not blocked; the headcount finds the result |
 | Rabbit code run by the gate's `pytest` | Run any process as the user: `git commit`, `git push`, delete live entries, edit hooks, leave a detached child running | `reference-transaction` (not skipped by `--no-verify`), hardened gate environment, process container, remote snapshot, headcount |
 
-**Guarantee: every local ref and the final state of every configured remote.** Two things cannot be detected locally:
+**Guarantee: every local ref, every reflog, the pseudo-refs and the final state of every configured remote.** The headcount walks every ref, every worktree HEAD, every stash, every entry of every reflog (each ref's and each worktree HEAD's) and the pseudo-refs `ORIG_HEAD`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_HEAD`, `FETCH_HEAD` and `AUTO_MERGE` of every worktree, so a hooks-bypassed commit followed by `git reset --soft HEAD~1` is still found. A git listing that fails makes the headcount fail. Three things cannot be detected locally:
 
 - A push by URL to a remote that is not configured in the repository.
 - Rabbit code that drops the hardened gate environment, pushes to a configured remote, and deletes what it pushed before the gate exits. The final `git ls-remote` then equals the one taken at the start. This is the same kind of limit as a push by URL: nothing local shows it, and a remote-side audit is impossible for remotes we do not control.
+- A process launched through a system service under another account (see Gate processes).
+
+The headcount error text states this limit word for word:
+
+> limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run
 
 The hardened gate environment sets `GIT_ALLOW_PROTOCOL=none`, so `git` run from gate code with that environment refuses every fetch and push. Code that removes the variable first is not bound by it. Credentials usable without a prompt (an SSH agent, for example) and server-side enforcement are also outside what a local check controls.
 
-**Gate processes.** Every gate command runs in a Windows Job Object (kill on close, no breakaway) or, on Linux, its own process group, and everything it started is killed before the gate returns. On Linux a child that calls `setsid` leaves the group and is not reached.
+**Gate processes.** Every gate command runs in a Windows Job Object (kill on close, no breakaway) or, on Linux, its own process group, and everything it started is killed before the gate returns. Each layer has a second check behind it:
+
+- Windows: a process snapshot (`CreateToolhelp32Snapshot`) is taken before and after each run. A process of the current user that was created during the run, is still alive, and was started by the WMI provider host (`WmiPrvSE.exe`, for example through `Invoke-CimMethod Win32_Process Create`), the Task Scheduler's service host or the task host is outside the job. It is killed, the gate answers DID_NOT_RUN, and the headcount fails naming it. Only those launchers count: a new process whose parent cannot be named is left alone, because killing it could end unrelated work on the same desktop.
+- Linux: the engine makes itself a child subreaper (`prctl(PR_SET_CHILD_SUBREAPER)`), so a child that leaves the group with `setsid` or `setpgid` is adopted by the engine when its parent dies. Every adopted descendant is killed and reaped after the run, and one that survives fails the gate and the headcount.
+
+Remaining limit: a process launched through a system service under another account cannot be attributed to the run. On Windows the same holds for a process a service starts after the run has ended (a scheduled task with a delayed trigger, for example), and for out-of-process COM servers other than WMI and the Task Scheduler.
 
 **Residual risk.** Kiro treats a hook that cannot start as no block. Three measures cover this: a preflight run before each agent starts, a heartbeat file the hook writes on every call, and the rule that agents have no shell.
 

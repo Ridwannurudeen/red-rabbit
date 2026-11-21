@@ -361,3 +361,15 @@ Acceptance criteria covered: AC-37, AC-29.
 `githooks.canonical_python` (`os.path.realpath`, then `os.path.normcase`) is applied in install and check. Test: several spellings of one executable install and verify as equal.
 
 Acceptance criteria covered: AC-35, AC-7.
+
+### [x] Task 12.1 - Processes that leave the job or the group (cold review finding 1)
+
+`procguard.run_contained` keeps the Job Object (Windows) and the process group (Linux) as the first layer and adds a second. Windows: a `CreateToolhelp32Snapshot` before and after the run, a poll thread that records process names while it runs, and the pid of the `Schedule` service; a live process of the current user created during the run whose parent is `WmiPrvSE.exe`, the Schedule service host or `taskhostw.exe` is killed with what it started (after its creation time is checked again) and the call raises `ContainError`. Linux: `prctl(PR_SET_CHILD_SUBREAPER, 1)` through `ctypes`; after the group kill every new process whose parent is the engine is killed and reaped until none is left, and one that survives raises `ContainError`. Each failure is recorded and `run_headcount` fails naming it (`procguard.take_escapes`). `SeededPytestGate` answers DID_NOT_RUN on `ContainError`. Tests: a Windows-only `Invoke-CimMethod Win32_Process Create` child with a delayed marker; Linux-only children started with `start_new_session=True` and `os.setpgid(0, 0)`; the gate's DID_NOT_RUN on `ContainError`; the headcount failing on a recorded escape. The remaining limit (a process launched through a system service under another account cannot be attributed) is stated in AC-41, AC-47, design.md, the README and `LIMIT_TEXT`.
+
+Acceptance criteria covered: AC-47, AC-41.
+
+### [x] Task 12.2 - Reflogs, pseudo-refs and failing listings in the headcount (cold review findings 2 and 13)
+
+`headcount._start_points` adds every reflog entry (each ref's log, and the HEAD log of the main worktree and of every linked worktree as `worktrees/<id>/HEAD`), `ORIG_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_HEAD`, `MERGE_HEAD` and `FETCH_HEAD` of every worktree, and tests the `AUTO_MERGE` tree directly. `for-each-ref`, `worktree list`, `stash list`, the git-dir read and every reflog read raise `HeadcountError` on a non-zero exit. Bypass row 14 (hooks-bypassed commit, then `reset --soft HEAD~1`) expects `HeadcountError` naming `ORIG_HEAD` and the reflog, and property C-5 draws it. `LIMIT_TEXT` uses the AC-41 wording word for word, and a test checks the skeleton README holds it.
+
+Acceptance criteria covered: AC-44, AC-41, AC-29.

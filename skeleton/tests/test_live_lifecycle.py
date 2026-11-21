@@ -85,19 +85,20 @@ def test_failed_removal_retains_entry_and_keeps_drill_going(make, monkeypatch):
     stuck = state["failed_path"]
     assert answers["r1"].verdict == "DID_NOT_RUN"
     assert answers["r1"].detail["gathered"]["verdict"] == "CAUGHT"
-    assert answers["r1"].detail["retained_live_entry"] == {"id": "r1", "path": str(stuck)}
+    kept_id = answers["r1"].detail["retained_live_entry"]["id"]
+    assert kept_id.startswith("r1-examples-0-")
+    assert answers["r1"].detail["retained_live_entry"] == {"id": kept_id, "path": str(stuck)}
     assert answers["r2"].verdict == "ESCAPED"
-    assert ledger.retained_entries == [RetainedEntry("r1", str(stuck))]
+    assert ledger.retained_entries == [RetainedEntry(kept_id, str(stuck))]
     assert live_state(repo) != "empty"
-    assert (live.live_dir(repo) / "r1.live").exists()
-    assert not (live.live_dir(repo) / "r2.live").exists()
+    assert live.read_live(repo).items == [f"{kept_id}.live"]
     assert baseline_present(repo)
     containment.verify(repo)
 
     # Later manual removal and unregister clears it.
     WorktreeManager().remove(stuck, repo)
     assert not stuck.exists()
-    assert live.unregister(repo, "r1") is True
+    assert live.unregister(repo, kept_id) is True
     assert live_state(repo) == "empty"
     live.clear_baseline(repo)
     assert not baseline_present(repo)
@@ -120,8 +121,9 @@ def test_path_that_survives_removal_is_retained(make, monkeypatch):
         repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger
     )
     assert answers["r1"].verdict == "DID_NOT_RUN"
-    assert answers["r1"].detail["retained_live_entry"]["id"] == "r1"
-    assert (live.live_dir(repo) / "r1.live").exists()
+    kept_id = answers["r1"].detail["retained_live_entry"]["id"]
+    assert kept_id.startswith("r1-examples-0-")
+    assert (live.live_dir(repo) / f"{kept_id}.live").exists()
     assert baseline_present(repo)
     remove_tree(seen[1])
 
@@ -191,9 +193,11 @@ def test_only_the_failing_worktree_is_retained(fail_index):
         WorktreeManager.remove = real
     try:
         ids = ["r1", "r2"]
-        stuck_id = ids[fail_index]
-        assert [e.id for e in ledger.retained_entries] == [stuck_id]
-        assert answers[stuck_id].verdict == "DID_NOT_RUN"
+        stuck_rabbit = ids[fail_index]
+        assert len(ledger.retained_entries) == 1
+        stuck_id = ledger.retained_entries[0].id
+        assert stuck_id.startswith(f"{stuck_rabbit}-examples-0-")
+        assert answers[stuck_rabbit].verdict == "DID_NOT_RUN"
         assert (live.live_dir(repo) / f"{stuck_id}.live").exists()
         assert baseline_present(repo)
         WorktreeManager().remove(calls["path"], repo)
@@ -201,3 +205,45 @@ def test_only_the_failing_worktree_is_retained(fail_index):
         assert live_state(repo) == "empty"
     finally:
         remove_tree(repo)
+
+
+def test_retained_entry_on_seed_0_does_not_stop_seed_1(make, monkeypatch):
+    """Req 18.11: a kept entry must not crash the next seed with LiveListError."""
+    repo, sha = make()
+    state = fail_nth_removal(monkeypatch, 2)  # call 1 = seed-0 baseline, call 2 = r1 on seed 0
+    ledger = DrillLedger()
+    rabbits = [(rabbit("r1"), PATCH_CAUGHT)]
+
+    seed0 = run_gate_with_baseline(repo, sha, "examples", 0, rabbits, ledger)
+    assert seed0["r1"].verdict == "DID_NOT_RUN"
+    assert len(ledger.retained_entries) == 1
+
+    seed1 = run_gate_with_baseline(repo, sha, "examples", 1, rabbits, ledger)
+    assert seed1["r1"].verdict == "CAUGHT"
+    assert seed1["r1"].detail["seed"] == 1
+    assert len(ledger.retained_entries) == 1  # only the seed-0 worktree is kept
+    kept = ledger.retained_entries[0]
+    assert live.read_live(repo).items == [f"{kept.id}.live"]
+
+    WorktreeManager().remove(state["failed_path"], repo)
+    live.unregister(repo, kept.id)
+    live.clear_baseline(repo)
+
+
+def test_retained_answer_keeps_its_seed_and_pytest_fields(make, monkeypatch):
+    repo, sha = make()
+    state = fail_nth_removal(monkeypatch, 2)
+    ledger = DrillLedger()
+    answers = run_gate_with_baseline(repo, sha, "examples", 7, [(rabbit("r1"), PATCH_CAUGHT)], ledger)
+    detail = answers["r1"].detail
+    assert answers["r1"].verdict == "DID_NOT_RUN"
+    assert answers["r1"].seed == 7
+    assert detail["seed"] == 7 and detail["arm"] == "examples"
+    assert detail["tests_selected"] == detail["gathered"]["detail"]["tests_selected"] >= 1
+    for key in ("tests_executed", "failing_test_ids", "warnings"):
+        assert key in detail
+    assert detail["retained_live_entry"]["id"] == ledger.retained_entries[0].id
+
+    WorktreeManager().remove(state["failed_path"], repo)
+    live.unregister(repo, ledger.retained_entries[0].id)
+    live.clear_baseline(repo)

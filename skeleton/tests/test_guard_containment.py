@@ -244,9 +244,10 @@ def test_removed_hooks_stop_replay_before_any_scratch_path(world):
     temp_before = temp_leftovers()
     with pytest.raises(containment.ContainmentError):
         world.gate.run(world.context(), world.rabbit())
-    answer = world.run()
-    assert answer.verdict == "DID_NOT_RUN"
-    assert "ContainmentError" in answer.reason
+    # safe_run passes it on: missing containment refuses the drill (Req 18.1), it is not
+    # a gate crash that would read as DID_NOT_RUN.
+    with pytest.raises(containment.ContainmentError):
+        world.run()
     assert temp_leftovers() == temp_before
     assert live.read_live(world.repo).state == "empty"
     assert not world.ran()

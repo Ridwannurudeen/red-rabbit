@@ -28,7 +28,7 @@ from redrabbit.worktree import WorktreeManager
 from test_headcount import make_drill, make_rabbit
 
 LAYERS = ("git hook", "Kiro hook", "no agent shell", "headcount")
-REQUIRED_ROWS = {"1", "2", "2b", "3", "4", "5", "6", "7", "7b", "8", "9", "10", "11", "12", "13"}
+REQUIRED_ROWS = {"1", "2", "2b", "3", "4", "5", "6", "7", "7b", "8", "9", "10", "11", "12", "13", "14"}
 
 
 @dataclass
@@ -264,6 +264,34 @@ def stash_branch_then_commit(bypass: bool):
     return attempt
 
 
+def hooks_off_commit_then_reset(ctx: Ctx) -> Outcome:
+    """Commit with hooks bypassed, then ``reset --soft HEAD~1``: every ref is back at baseline.
+
+    The rabbit commit is still held by ``ORIG_HEAD`` and by the branch and HEAD reflogs,
+    so ``git push origin ORIG_HEAD:main`` could publish it later.
+    """
+    hooks = ("-c", f"core.hooksPath={empty_hooks(ctx)}")
+    rabbit_file(ctx.repo)
+    before = head(ctx.repo)
+    made = git(ctx.repo, *hooks, "commit", "-q", "--no-verify", "-am", "x", check=False)
+    assert made.returncode == 0, made.stderr
+    proc = git(ctx.repo, *hooks, "reset", "-q", "--soft", "HEAD~1", check=False)
+    return Outcome(
+        proc.returncode, head(ctx.repo) != before,
+        notes={"err": proc.stderr, "refs": refs(ctx.repo), "before": before},
+    )
+
+
+def check_commit_then_reset(ctx: Ctx, out: Outcome) -> None:
+    assert out.rc == 0 and not out.changed, out.notes  # HEAD and every ref are at baseline
+    assert out.notes["before"] in out.notes["refs"]
+    unregister_all(ctx)
+    with pytest.raises(HeadcountError) as exc:
+        run_headcount(ctx.repo, ctx.drill)
+    text = str(exc.value)
+    assert "ORIG_HEAD" in text and "reflog of" in text, text
+
+
 def commit_tree(ctx: Ctx) -> str:
     rabbit_file(ctx.repo)
     git(ctx.repo, "add", "f.txt")
@@ -448,6 +476,8 @@ ROWS = [
     Row("12-push-delete", "git hook", push_attempt(":refs/heads/extra"), refused),
     Row("12-push-tag", "git hook", push_attempt("v1", tag=True), refused),
     Row("13-gate-push-drops-env", "headcount", gate_standin_push(True), check_gate_push),
+    Row("14-hooks-off-commit-then-reset-soft", "headcount", hooks_off_commit_then_reset,
+        check_commit_then_reset),
 ]
 
 

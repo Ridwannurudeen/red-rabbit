@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from redrabbit.gate import SeededPytestGate
-from redrabbit.procguard import run_contained
+from redrabbit import procguard
+from redrabbit.procguard import ContainError, run_contained
 
 SLEEP_SECONDS = 4
 
@@ -225,3 +226,79 @@ def test_command_that_cannot_start_raises_os_error(tmp_path):
     else:
         with pytest.raises(OSError):
             run_contained([missing], tmp_path, _env(), 30)
+
+# ---------------------------------------------------------------- escapes the job or group cannot hold
+
+
+@pytest.fixture
+def escapes():
+    procguard.take_escapes()
+    yield procguard.take_escapes
+    procguard.take_escapes()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: WMI starts the process")
+def test_wmi_created_process_is_found_killed_and_recorded(tmp_path, escapes):
+    child = tmp_path / "child.py"
+    child.write_text(CHILD, encoding="utf-8")
+    started, marker = tmp_path / "up", tmp_path / "late"
+    command_line = f"\"{sys.executable}\" \"{child}\" \"{started}\" \"{marker}\" {SLEEP_SECONDS}"
+    script = (
+        "Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+        "-Arguments @{CommandLine='" + command_line.replace("'", "''") + "'} | Out-Null"
+    )
+    with pytest.raises(ContainError, match="outside the job"):
+        run_contained(["powershell", "-NoProfile", "-Command", script], tmp_path, _env(), 60)
+    recorded = escapes()
+    assert recorded and "outside the job" in recorded[0]
+    time.sleep(SLEEP_SECONDS + 3)
+    assert not marker.exists(), "the WMI-created process was left running"
+
+
+SESSION_LAUNCHERS = {
+    "setsid": "subprocess.Popen(ARGS, start_new_session=True, stdin=subprocess.DEVNULL, "
+              "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+    "setpgid": "subprocess.Popen(ARGS, preexec_fn=lambda: os.setpgid(0, 0), "
+               "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only: setsid and setpgid")
+@pytest.mark.parametrize("how", sorted(SESSION_LAUNCHERS))
+def test_child_that_leaves_the_group_is_adopted_and_killed(tmp_path, how, escapes):
+    child = tmp_path / "child.py"
+    child.write_text(CHILD, encoding="utf-8")
+    started, marker = tmp_path / "up", tmp_path / "late"
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        f"ARGS = [sys.executable, {str(child)!r}, {str(started)!r}, {str(marker)!r}, '3']\n"
+        + SESSION_LAUNCHERS[how] + "\n"
+        f"while not Path({str(started)!r}).exists(): time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    done = run_contained([sys.executable, str(launcher)], tmp_path, _env(), 30)
+    assert done is not None and started.exists()
+    assert escapes() == [], "the adopted child was killed, so this is not an escape"
+    time.sleep(4.5)
+    assert not marker.exists(), "a child that left the group outlived the call"
+
+
+def test_take_escapes_returns_and_clears(escapes):
+    procguard._record_escape("one")
+    assert procguard.take_escapes() == ["one"]
+    assert procguard.take_escapes() == []
+
+
+def test_gate_answers_did_not_run_when_containment_fails(folder, monkeypatch):
+    from redrabbit import gate as gate_module
+
+    def escaped(*a, **k):
+        raise ContainError("a process escaped the container: process 7 (x.exe, parent 8)")
+
+    monkeypatch.setattr(gate_module, "run_contained", escaped)
+    (folder / "test_ok.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
+    answer = SeededPytestGate().run(folder, "examples", seed=1, timeout=60)
+    assert answer.verdict == "DID_NOT_RUN"
+    assert "containment failed" in answer.reason and "process 7" in answer.reason

@@ -175,7 +175,7 @@ def test_applicability_trigger_cases():
     differs = applicability(HookRef("f", "g", "PostToolUse", "*", "c"), payload)
     assert (differs.trigger_matches, differs.applicable) == (False, False)
     absent = applicability(HookRef("f", "g", None, "*", "c"), payload)
-    assert (absent.trigger_matches, absent.applicable) == (None, True)
+    assert (absent.trigger_matches, absent.applicable) == (False, False)
     miss = applicability(HookRef("f", "g", "PreToolUse", "read_file", "c"), payload)
     assert (miss.matcher_matches, miss.applicable) == (False, False)
     unsup = applicability(HookRef("f", "g", "PreToolUse", "write", "c"), payload)
@@ -295,6 +295,39 @@ def test_classify_command():
     assert classify_command(["/usr/bin/bash.exe"], "").shell_wrapper
     assert classify_command(["python", "-c", "x"], "").has_script_text
     assert classify_command(["python", "g.py"], "").plain
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell syntax")
+@pytest.mark.parametrize("command, expected", [
+    ("node g.js || exit 2", True), ("python guard.py 2>/dev/null", True), ("a | b", True),
+    ("a && b", True), ("a; b", True), ("a < in", True), ("(a)", True), ("$PY g.py", True),
+    ("python `which g`", True), ("a &", True), ("python g.py", False),
+    ("python 'a|b' \"c && d\"", False), ("python --x=1 ./g.py", False),
+])
+def test_needs_shell_posix(command, expected):
+    from redrabbit.hookreplay import needs_shell
+
+    assert needs_shell(command) is expected
+    args = command.split()
+    assert classify_command(args, command).needs_shell is expected
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd syntax")
+@pytest.mark.parametrize("command, expected", [
+    ("guard.exe & exit /b 2", True), ("%PYTHON% guard.py", True), ("a > out", True),
+    ("a | b", True), ("a < in", True), ("a ^& b", True), ('"%PY%" g.py', True),
+    ("python g.py", False), ('python "a|b" "c & d"', False), ('"C:\\x y\\g.exe" --flag', False),
+])
+def test_needs_shell_windows(command, expected):
+    from redrabbit.hookreplay import needs_shell
+
+    assert needs_shell(command) is expected
+
+
+def test_shell_wrapper_never_needs_shell():
+    command = "sh -c 'a || b'" if sys.platform != "win32" else "cmd /d /c a & exit /b 2"
+    args = ["sh", "-c", "a || b"] if sys.platform != "win32" else ["cmd", "/d", "/c", "a", "&", "exit", "/b", "2"]
+    assert classify_command(args, command).needs_shell is False
 
 
 # ---------------------------------------------------------------- HookReplayGate.run
