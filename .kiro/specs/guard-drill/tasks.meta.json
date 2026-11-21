@@ -1,0 +1,141 @@
+{
+  "pbtResults": {
+    "1.7 Write property test for discovery": {
+      "status": "passed",
+      "lastRunTimestamp": 1795270369856
+    },
+    "1.5 Write property test for the catalogue round trip": {
+      "status": "passed",
+      "lastRunTimestamp": 1795270410613
+    }
+  },
+  "executionHistory": {
+    "1.1 Create the package scaffold, shared model and test support": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795269902245
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270072445
+      }
+    ],
+    "1.2 Implement the Synthetic_Credential module and the catalogue loader, validator and canonical printer": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270078177
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270299825
+      }
+    ],
+    "1.4 Implement read-only discovery of hooks, agent permission rules and git hooks": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270078199
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270300297
+      }
+    ],
+    "1.3 Write the built-in catalogue data files": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270305218
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270496059
+      }
+    ],
+    "1.5 Write property test for the catalogue round trip": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270305406
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270496516
+      }
+    ],
+    "1.6 Write property test for loader rejection of off-schema catalogues": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270306054
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270497218
+      }
+    ],
+    "1.7 Write property test for discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270306761
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270497980
+      }
+    ],
+    "1.8 Write property test for Synthetic_Credentials and environment restore": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270307105
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270498252
+      }
+    ],
+    "1.9 Write unit tests for the catalogue data and for discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270502193
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270588639
+      }
+    ],
+    "1.10 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270595517
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270842603
+      }
+    ],
+    "1. Scaffold, catalogue and discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270842608
+      }
+    ]
+  }
+}

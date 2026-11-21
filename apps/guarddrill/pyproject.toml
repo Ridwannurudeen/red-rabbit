@@ -1,0 +1,10 @@
+[project]
+name = "guarddrill"
+version = "0.1.0"
+description = "Guard Drill: drills a team's own Kiro guards"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

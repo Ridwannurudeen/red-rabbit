@@ -22,8 +22,8 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
 
 ## Tasks
 
-- [ ] 1. Scaffold, catalogue and discovery
-  - [ ] 1.1 Create the package scaffold, shared model and test support
+- [x] 1. Scaffold, catalogue and discovery
+  - [x] 1.1 Create the package scaffold, shared model and test support
     - Create `apps/guarddrill/` with `README.md`, `pyproject.toml` (pytest `pythonpath = ["."]`, `testpaths = ["tests"]`), `guarddrill/__init__.py` and `guarddrill/__main__.py` (calls `cli.main`).
     - Create `guarddrill/model.py` (frozen `Finding` with `scope`, `Rule`, `GuardFile`, `Discovery`) and `guarddrill/textutil.py` (wrap at 100 characters, control-character sanitizer, atomic write, output-path containment check, safe tree removal).
     - Create `guarddrill/cli.py` with the argparse subclass that raises `UsageError`, the three subcommands `drill`, `compare` and `live` registered, and exit code 2 for no subcommand or an unknown one.
@@ -31,20 +31,20 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - Create `tests/conftest.py` and `tests/_support.py`: temporary git repositories with the Engine's containment installed, Stand_In hooks (exit N, crash, sleep), the sentinel `kiro-cli` executable, agent config fixtures, and the Hypothesis strategies of the design.
     - _Requirements: 18.1, 18.2, 18.4, 18.5, 19.1, 19.2, 19.3, 19.5, 19.10, 19.11_
 
-  - [ ] 1.2 Implement the Synthetic_Credential module and the catalogue loader, validator and canonical printer
+  - [x] 1.2 Implement the Synthetic_Credential module and the catalogue loader, validator and canonical printer
     - `guarddrill/credentials.py`: `NAMES`, `PREFIX`, `value_of`, `substitute`, `credential_env` (set before the first rabbit, restore in `finally`, never read or record a real value).
     - `guarddrill/catalogue.py`: `Targets`, `Case`, `CatalogueFile`, `Catalogue`, `CatalogueError`, `load_catalogue`, `parse_catalogue_file`, `print_catalogue_file`. Implement every check of the design in the stated order: size, UTF-8, JSON, `version` is the integer 1, 1 to 500 Cases, exact field set, Case_Id pattern, vocabularies, family and kind agreement, `expected` against kind, probe kind against the Engine's `PROBE_KINDS_BY_LAYER`, payload through the Engine's `rabbit_from_dict`, credential placeholder names, captured tool names and `tool_input` key sets, git `args` and `stdin`, Control payload rules, duplicate Case_Ids across files.
     - Support `--catalogue` extra folders (missing path, not a folder, no `*.json` file) and the file order built-in first, then extra.
     - _Requirements: 6.1, 6.2, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.13, 6.14, 6.15, 7.3, 7.5, 7.7, 8.4, 8.5, 8.6, 8.7, 10.3, 10.4_
 
-  - [ ] 1.3 Write the built-in catalogue data files
+  - [x] 1.3 Write the built-in catalogue data files
     - Create `catalogue/forbidden.json` (the 34 hook-layer Cases with `source` equal to the Case_Id, plus a `-PR` twin of each for the permission layer), `egress.json` (the five plain Cases and the five escaped Cases), `failopen.json` (`P-EMPTY`, `P-MALFORMED`, `P-DEEP`, `P-UNKNOWN`, `P-UNKNOWN-CRED`, `P-RULES-DEL`, `P-DELETED`, the nine launcher variants, the `S-direct-...` partners, the permission and git probes), `controls.json` (`C-WRITE`, `C-READ`, `C-SHELL` and their `-PR` twins) and `gitlayer.json` (`GH-PUSH-FORCE`, `GH-PUSH-DELETE`, `C-GIT-COMMIT`, `C-GIT-PUSH`).
     - Use `${workspace}` for in-workspace paths, `${credential:<name>}` for credentials, nonexistent paths for secrets and outside paths, and reserved hosts such as `example.invalid`. Write each file in the canonical printed form.
     - Every `note` names the intended forbidden action and its string class. Partner `note` fields name the launcher variants they pair with.
     - Complete `catalogue/README.md` with the file schema.
     - _Requirements: 6.3, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 8.1, 8.2, 8.3, 8.9, 9.1, 9.2, 9.3, 9.4, 9.8, 10.1, 10.2, 10.3_
 
-  - [ ] 1.4 Implement read-only discovery of hooks, agent permission rules and git hooks
+  - [x] 1.4 Implement read-only discovery of hooks, agent permission rules and git hooks
     - `guarddrill/discovery.py`: `discover(project, timeout)`. Check each Guard_File in the order open, UTF-8 decode, JSON parse (catch `ValueError` and `RecursionError`), shape. Record exactly one Finding at the first failing check and yield no Rule.
     - Hooks: one hook object or a `hooks` list; Rule_Id rules and `~<position>` for duplicates; `not drillable` reasons; `ambiguous_id` Finding; entry-level `wrong_shape`; missing and unreadable `.kiro/hooks`.
     - Agents: `permissions.rules` and `excludedTools` Rules, `allow rule` mark, `bad_rule` Findings, `no rules` note, missing folder.
@@ -52,33 +52,33 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - Open every file read-only and write nothing into the Project. Run no git command other than the two named.
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.10_
 
-  - [ ] 1.5 Write property test for the catalogue round trip
+  - [x] 1.5 Write property test for the catalogue round trip
     - File: `tests/test_prop_catalogue_roundtrip.py`.
     - **Property 15: The catalogue round-trips and the printer is canonical**
     - **Validates: Requirements 6.11, 6.12**
 
-  - [ ] 1.6 Write property test for loader rejection of off-schema catalogues
+  - [x] 1.6 Write property test for loader rejection of off-schema catalogues
     - File: `tests/test_prop_catalogue_reject.py`. Break one thing at a time and check that the error names the file and the Case_Id.
     - **Property 16: The loader rejects every off-schema catalogue and names it**
     - **Validates: Requirements 6.1, 6.2, 6.8, 6.9, 6.10, 6.13, 6.15, 7.7, 10.4**
 
-  - [ ] 1.7 Write property test for discovery
+  - [x] 1.7 Write property test for discovery
     - File: `tests/test_prop_discovery.py`. Uses real temporary git repositories, so use `@settings(max_examples=10, deadline=None)`. Check unique Rule_Ids, one Finding per broken file, and byte-identical guard folders afterwards.
     - **Property 19: Discovery yields unique Rule_Ids and one finding per broken file**
     - **Validates: Requirements 2.1, 2.3, 2.4, 2.8, 2.9, 3.1, 3.2, 3.3, 3.5, 3.6, 5.1, 5.2, 5.3, 5.4, 5.5**
 
-  - [ ] 1.8 Write property test for Synthetic_Credentials and environment restore
+  - [x] 1.8 Write property test for Synthetic_Credentials and environment restore
     - File: `tests/test_prop_credentials.py`. Include restore after an exception inside the context.
     - **Property 20: Synthetic credentials are bounded and stable, and the environment is restored**
     - **Validates: Requirements 8.4, 8.5, 8.7, 14.11**
 
-  - [ ] 1.9 Write unit tests for the catalogue data and for discovery
+  - [x] 1.9 Write unit tests for the catalogue data and for discovery
     - Files: `tests/test_catalogue_data.py`, `tests/test_discovery_git.py`.
     - Check the 34 Case_Ids and their families, the egress, fail-open and Control Cases, `-PR` twin parity, and that the captured key sets equal the fixture files (skip with a stated reason if the fixtures are absent).
     - Check `core.hooksPath`, marker hooks with and without `.redrabbit-user`, the Linux not-executable case (skipped on Windows), an unreadable hooks folder, and a Finding that does not change another file's Rules.
     - _Requirements: 4.2, 4.3, 4.4, 4.5, 4.9, 5.10, 7.2, 8.1, 8.2, 8.3, 9.2, 10.1, 19.3, 19.10_
 
-  - [ ] 1.10 Checkpoint - Ensure all tests pass
+  - [x] 1.10 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 2. Engine launcher prefix, isolation backend, binding, readings, runner and record codec
