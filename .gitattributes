@@ -6,5 +6,6 @@
 *.txt text eol=lf
 *.sh text eol=lf
 skeleton/tests/fixtures/** text=auto eol=lf
+skeleton/tests/fixtures/slice/* -text
 *.png binary
 *.jpg binary

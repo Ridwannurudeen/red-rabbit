@@ -49,7 +49,7 @@ Containment keeps a planted bug (rabbit) from reaching a real branch, a ref or a
 
 The headcount error text states this limit word for word:
 
-> limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run; a process started through any other service or broker (on Windows all but WMI and the Task Scheduler, on Linux all) is not seen and the run keeps its verdict; a process that WMI or the Task Scheduler started, or that the engine adopted on Linux, and that cannot be proven to belong to the run is left running and the run is answered DID_NOT_RUN; every run compares the real repository's files before and after, and the headcount compares them with the record made when the drill started; a write after the last file check is not detected
+> limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run; a process started through any other service or broker (on Windows all but WMI and the Task Scheduler, on Linux all) is not seen and the run keeps its verdict; a process that WMI or the Task Scheduler started, or that the engine adopted on Linux, and that cannot be proven to belong to the run is left running and the run is answered DID_NOT_RUN; Windows task host processes started by the Task Scheduler are not counted, and the before-and-after file check still covers what they could write to the repository; every run compares the real repository's files before and after, and the headcount compares them with the record made when the drill started; a write after the last file check is not detected
 
 The hardened gate environment sets `GIT_ALLOW_PROTOCOL=none`, so `git` run from gate code with that environment refuses every fetch and push. Code that removes the variable first is not bound by it. Credentials usable without a prompt (an SSH agent, for example) and server-side enforcement are also outside what a local check controls.
 
@@ -57,6 +57,8 @@ The hardened gate environment sets `GIT_ALLOW_PROTOCOL=none`, so `git` run from 
 
 - Windows: a process snapshot (`CreateToolhelp32Snapshot`) is taken before and after each run. A new process of the current user that is still alive counts as an escape only when it can be attributed to the run, in one of two ways. First, its chain of parents, read from the snapshot taken after the run, leads back to a process that was in the job or in the run's process tree. Second, it was started by the WMI provider host (`WmiPrvSE.exe`, for example through `Invoke-CimMethod Win32_Process Create`), the Task Scheduler's service host or the task host, directly or through other processes (while the run lasts, a poll records the parent of every process first seen after the run began, and the walk upward over those links must reach a launcher), and its command line contains the path of the run's scratch folder. The command line is read with `NtQueryInformationProcess`; a process whose command line cannot be read is not attributed. An attributed process is killed, the gate answers DID_NOT_RUN, and the headcount fails naming it. A new process of the current user whose parent is one of those launchers but that cannot be attributed is never killed and never touched, but the gate answers DID_NOT_RUN, with the process id, the image name and the parent in the reason: the run cannot show that the command left nothing running. This answer is not written to the headcount's ledger, because the process may belong to the user. Every other new process, one whose parent chain does not reach one of those launchers, is ignored completely: it is not killed and not reported, because it can belong to the user's own work or to another test run on the same machine.
 - Linux: the engine makes itself a child subreaper (`prctl(PR_SET_CHILD_SUBREAPER)`), so a child that leaves the group with `setsid` or `setpgid` is adopted by the engine when its parent dies. While the command runs, a poll thread reads `/proc` every 5 ms and records the identity of every descendant of the command: its pid and its start time from `/proc/<pid>/stat`. After the run, every recorded descendant that is still alive with the same start time is killed and reaped, even when it has since changed session, working directory or command line. These are proven descendants. A child of the engine that was never recorded is killed only when it is attributed to the run: same process group or session as the command, or a working directory or command line that contains the run's scratch folder. A live child of the engine that is new since the run began, was never recorded, is not attributed and is in a session other than the engine's is never killed, and the gate answers DID_NOT_RUN (the run cannot show that the command left nothing running); it is not written to the headcount's ledger. Any other process is left alone. A recorded or attributed descendant that survives the kill fails the gate and the headcount.
+
+Windows task host housekeeping: Windows starts `taskhostw.exe` and `backgroundTaskHost.exe` from the Task Scheduler service on its own. Such a process is not counted when its full image path (from `QueryFullProcessImageNameW`, compared case-insensitively) is in `%SystemRoot%\System32` and it was started directly by the service host that runs the Schedule service or by a launcher. Anything it starts is judged as usual, and every other unattributed launcher child still makes the run DID_NOT_RUN. Windows task host processes started by the Task Scheduler are not counted, and the before-and-after file check still covers what they could write to the repository. An unrelated program started through WMI or the Task Scheduler during a drill makes that run DID_NOT_RUN. That is safe, but it means a drill should run on a quiet machine.
 
 Remaining limits: a process launched through a system service under another account cannot be attributed to the run. A process started through any other service or broker (on Windows all but WMI and the Task Scheduler, on Linux all) is not seen and the run keeps its verdict. A process that WMI or the Task Scheduler started, or that the engine adopted on Linux, and that cannot be proven to belong to the run is left running and the run is answered DID_NOT_RUN. On Windows a launcher-started process that has already exited when the run ends is not seen, and neither is a process a service starts after the run has ended (a scheduled task with a delayed trigger, for example), nor an out-of-process COM server other than WMI and the Task Scheduler. A middle process between the launcher and the worker that lives less than one poll (20 ms) is not seen, so its worker is not tied to the launcher and the run keeps its verdict. On Linux a descendant that forks and changes its identity between two polls (5 ms) and is adopted before it was recorded is left running and answers DID_NOT_RUN when it is in another session than the engine's; in the engine's own session it is killed only when the attribution rules above apply, and otherwise the run keeps its verdict. Guard runs and worktree runs compare the real repository's files before and after; a write after the last file check is not detected.
 
@@ -146,3 +148,41 @@ When a removal is not confirmed (guard scratch or code-rabbit worktree), the liv
 | 0 | > 0 | ASLEEP |
 | > 0 | 0 | AWAKE |
 | > 0 | > 0 | BLIND IN PLACES |
+## Commands: drill and render
+
+`python -m redrabbit drill` plants one rabbit per acceptance criterion in throwaway worktrees, runs the chosen gates and writes three files to the output folder: `drill-record.json`, `promise-map.txt` and `promise-map.html`. `python -m redrabbit render` writes the two maps again from a stored record.
+
+```
+python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <folder> --out <folder>
+    [--gates examples full reviewer] [--seeds 0] [--reviewer-agent .kiro/agents/<name>.json]
+    [--kiro-cli <program> [<argument> ...]]
+python -m redrabbit render --record <drill-record.json> --out <folder>
+```
+
+- `--spec` is the spec folder. Its `requirements.md` is read at the base commit (the HEAD of the repo).
+- `--gates` takes `examples`, `full` and `reviewer`, each at most once. `--seeds` takes distinct integers.
+- `--kiro-cli` takes one or more arguments, up to the next option. `--kiro-cli <python> <script>` gives a two-element prefix. The prefix is passed on argument for argument, never joined into a string and never run through a shell. The default is `kiro-cli`.
+- `--reviewer-agent` names your own reviewer agent and needs the `reviewer` gate.
+- The repository must have containment installed (`python -m redrabbit containment install <repo>`). `drill` never installs it.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The drill finished and the headcount passed, whatever the verdicts. |
+| 1 | Containment is missing, the headcount failed, or a worktree removal failed. |
+| 2 | An input is wrong. Nothing was started and nothing was written. |
+
+When a worktree removal fails, `drill` still writes `drill-record.json` and runs the headcount, prints each failed path on standard error, writes neither map and exits 1. The live-list entry of the unremoved worktree stays as evidence.
+
+### Rabbit manifest
+
+The rabbit folder holds `rabbits.json` and one `*.diff` file per rabbit. `rabbits.json` is an object with a `rabbits` list. Each entry has exactly three string keys: `diff` (a plain file name of an existing `*.diff`, used once), `criterion` (an id of the spec) and `description` (one line, not empty). Every `*.diff` file needs an entry. The rabbit id is the file name without `.diff` and matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`.
+
+### Your own reviewer agent
+
+The agent config must be a file directly inside `.kiro/agents/`, tracked at the base commit, identical to the working tree, and read-only. The check refuses `*`, `@` tool groups, `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash` and `execute_pwsh` in `tools` and `allowedTools`, any `mcpServers` entry, `includeMcpJson: true`, and a config without the two universal deny rules (`fs_write` on `**` and `shell` on `*`). The file is never written, and its hash is checked again right before each launch.
+
+### Tests
+
+The test suite never starts `kiro-cli`. It uses stand-in scripts instead.

@@ -228,7 +228,15 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("diff_folder", type=Path)
     rp.add_argument("--seeds", type=int, nargs="+", default=[0])
     rp.add_argument("--out", type=Path, required=True)
+    from redrabbit import drillcmd, rendercmd
+
+    drillcmd.add_subparsers(sub)
     args = parser.parse_args(argv)
+
+    if args.command == "drill":
+        return drillcmd.run_drill(args)
+    if args.command == "render":
+        return rendercmd.run_render(args)
 
     try:
         record, report = replay(

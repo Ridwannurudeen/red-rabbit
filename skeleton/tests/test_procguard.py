@@ -124,10 +124,15 @@ def test_run_contained_does_not_wait_for_a_child_holding_the_output(folder):
     parent = _write(folder, "parent.py", PARENT)
     marker, started = folder / "late.marker", folder / "started.marker"
     cmd = [sys.executable, str(parent), str(child), str(started), str(marker), str(SLEEP_SECONDS), "exit"]
-    start = time.monotonic()
-    done = run_contained(cmd, folder, _env(), timeout=60)
+    # The machine-wide run lock makes a run wait for any other contained run on the machine
+    # (another checkout, another test process). That wait is not part of the command, so take
+    # the lock first and time only the run inside it.
+    with procguard._exclusive_run(_env()) as held_env:
+        start = time.monotonic()
+        done = run_contained(cmd, folder, held_env, timeout=60)
+        elapsed = time.monotonic() - start
     assert done is not None and done.returncode == 0
-    assert time.monotonic() - start < SLEEP_SECONDS, "waited for the child"
+    assert elapsed < SLEEP_SECONDS, "waited for the child"
     time.sleep(SLEEP_SECONDS + 3)
     assert not marker.exists()
 
@@ -606,3 +611,104 @@ def test_gate_answers_did_not_run_when_containment_fails(folder, monkeypatch):
     answer = SeededPytestGate().run(folder, "examples", seed=1, timeout=60)
     assert answer.verdict == "DID_NOT_RUN"
     assert "containment failed" in answer.reason and "process 7" in answer.reason
+# ---------------------------------------------------------------- task host housekeeping
+
+_SYS_ROOT = r"C:\Windows"
+_SCHEDULE_PID = 900
+_HOST_PID = 100
+
+
+def _fake_watch(monkeypatch, after, images):
+    """A Windows watch over a made-up process table: ``after`` maps (pid, created) to
+    (parent, image, sid); ``images`` maps pid to its full image path."""
+    watch = object.__new__(procguard._WindowsWatch)
+    watch.sid = "S-1"
+    watch.schedule_pid = _SCHEDULE_PID
+    watch.needles = ()
+    watch.before = set()
+    watch._lock = threading.Lock()
+    watch.seen = {}
+    watch.parents = {}
+    watch.tree = {}
+    watch.container = None
+    watch._stop = threading.Event()
+    watch._thread = threading.Thread(target=lambda: None)
+    watch._thread.start()
+    procs = {key[0]: (info[0], info[1]) for key, info in after.items()}
+    procs[_SCHEDULE_PID] = (4, "svchost.exe")
+    monkeypatch.setattr(procguard, "_procs_now", lambda: procs)
+    monkeypatch.setattr(procguard, "_snapshot", lambda: after)
+    monkeypatch.setattr(procguard, "_command_line", lambda pid: "")
+    monkeypatch.setattr(procguard, "_image_path", lambda pid: images.get(pid))
+    monkeypatch.setenv("SystemRoot", _SYS_ROOT)
+    return watch
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows only: task host rule")
+
+
+@windows_only
+@pytest.mark.parametrize("name, path, expected", [
+    ("taskhostw.exe", r"C:\Windows\System32\taskhostw.exe", True),
+    ("taskhostw.exe", r"c:\WINDOWS\system32\TASKHOSTW.EXE", True),
+    ("backgroundtaskhost.exe", r"C:\Windows\System32\backgroundTaskHost.exe", True),
+    ("taskhostw.exe", r"C:\Windows\SysWOW64\taskhostw.exe", False),
+    ("taskhostw.exe", r"C:\Users\me\System32\taskhostw.exe", False),
+    ("taskhostw.exe", r"C:\Windows\System32\sub\taskhostw.exe", False),
+    ("taskhostw.exe", None, False),
+    ("cmd.exe", r"C:\Windows\System32\cmd.exe", False),
+    ("python.exe", r"C:\Windows\System32\python.exe", False),
+])
+def test_housekeeping_image_rule(name, path, expected):
+    assert procguard._is_housekeeping_image(name, path, _SYS_ROOT) is expected
+    assert procguard._is_housekeeping_image(name, path, None) is False
+
+
+@windows_only
+@pytest.mark.parametrize("parent", [_SCHEDULE_PID, 77])
+def test_task_host_started_by_the_scheduler_or_a_launcher_is_ignored(monkeypatch, parent):
+    after = {(_HOST_PID, 5): (parent, "taskhostw.exe", "S-1")}
+    if parent == 77:  # a launcher: the WMI provider host
+        after[(77, 4)] = (4, "wmiprvse.exe", "S-1")
+    watch = _fake_watch(monkeypatch, after, {_HOST_PID: _SYS_ROOT + r"\System32\taskhostw.exe"})
+    suspects, unknown = watch._suspects()
+    assert suspects == {} and unknown == {}
+    watch._stop.set()
+
+
+@windows_only
+@pytest.mark.parametrize("name", ["cmd.exe", "python.exe"])
+def test_other_children_of_the_same_launcher_still_fail_the_run(monkeypatch, name):
+    after = {
+        (_HOST_PID, 5): (_SCHEDULE_PID, "taskhostw.exe", "S-1"),
+        (200, 6): (_SCHEDULE_PID, name, "S-1"),
+    }
+    watch = _fake_watch(monkeypatch, after, {
+        _HOST_PID: _SYS_ROOT + r"\System32\taskhostw.exe", 200: _SYS_ROOT + rf"\System32\{name}"})
+    suspects, unknown = watch._suspects()
+    assert suspects == {}
+    assert [key[0] for key in unknown] == [200]
+    errors, left = watch.finish(None)
+    assert errors == [] and len(left) == 1 and "cannot be attributed" in left[0]
+
+
+@windows_only
+def test_a_process_the_ignored_task_host_starts_is_still_counted(monkeypatch):
+    after = {
+        (_HOST_PID, 5): (_SCHEDULE_PID, "taskhostw.exe", "S-1"),
+        (200, 6): (_HOST_PID, "cmd.exe", "S-1"),
+    }
+    watch = _fake_watch(monkeypatch, after, {_HOST_PID: _SYS_ROOT + r"\System32\taskhostw.exe"})
+    _, unknown = watch._suspects()
+    assert [key[0] for key in unknown] == [200]
+    watch._stop.set()
+
+
+@windows_only
+def test_task_host_outside_system32_or_with_an_unreadable_path_still_fails(monkeypatch):
+    after = {(_HOST_PID, 5): (_SCHEDULE_PID, "taskhostw.exe", "S-1")}
+    for images in ({_HOST_PID: r"C:\Temp\taskhostw.exe"}, {}):
+        watch = _fake_watch(monkeypatch, after, images)
+        _, unknown = watch._suspects()
+        assert [key[0] for key in unknown] == [_HOST_PID]
+        watch._stop.set()

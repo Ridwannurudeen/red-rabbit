@@ -1,0 +1,13 @@
+diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..0644576 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -30,7 +30,7 @@ def retry_call(
+             # AC-4: schedule sleep only when there is a next attempt
+             if attempt < max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
+                 sleep(delay)                    # AC-1: sleep not called after success
+ 
+     # AC-3: re-raise last exception after max_attempts failures

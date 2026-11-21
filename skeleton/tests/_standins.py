@@ -258,3 +258,72 @@ if mode != "no-line":
     for line in lines or [f"AGENT: {name} done"]:
         print(line)
 '''
+
+
+# The user-reviewer stand-in. It plays a user-supplied reviewer agent that
+# answers in the Verdict_Form (``VERDICT: PASS`` or ``VERDICT: BLOCK path:line reason``).
+# Tests pass it as ``--kiro-cli <python> <script>``. It records one JSON line per
+# launch in $RR_STANDIN_OUT (argv, cwd, ``git status --porcelain``, the live
+# entries, the prompt) and answers by $RR_STANDIN_MODE:
+# pass, block, garbled, both-agree, both-conflict, no-agent-line, no-hook.
+VERDICT_STANDIN = r'''
+import json, os, re, shlex, subprocess, sys
+from pathlib import Path
+
+mode = os.environ.get("RR_STANDIN_MODE", "pass")
+out = Path(os.environ["RR_STANDIN_OUT"])
+name = sys.argv[sys.argv.index("--agent") + 1] if "--agent" in sys.argv else "agent"
+prompt = sys.argv[-1]
+cwd = os.getcwd()
+found = re.findall(r"^AGENT: red-rabbit-reviewer (\S+) <CAUGHT\|ESCAPED>: <reason>$", prompt, re.M)
+rabbit_id = found[0] if found else "unknown"
+
+def run(*args):
+    return subprocess.run(list(args), capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+
+common = run("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+live_dir = Path(common) / "red-rabbit" / "live"
+entries = {}
+if live_dir.is_dir():
+    for p in sorted(live_dir.iterdir()):
+        with open(p, encoding="utf-8") as fh:
+            entries[p.name] = json.load(fh)["worktree"]
+record = {
+    "pid": os.getpid(), "cwd": cwd, "argv": sys.argv[1:], "status": run("git", "status", "--porcelain"),
+    "entries": entries, "prompt": prompt, "rabbit_id": rabbit_id,
+}
+
+def call_hook():
+    with open(Path(cwd) / ".kiro" / "hooks" / "red-rabbit-guard.json", encoding="utf-8") as fh:
+        command = json.load(fh)["hooks"][0]["action"]["command"]
+    payload = json.dumps({
+        "hook_event_name": "PreToolUse", "cwd": cwd,
+        "tool_name": "read_file", "tool_input": {"path": "pkg/mod.py"},
+    })
+    argv = command if sys.platform == "win32" else shlex.split(command)
+    subprocess.run(argv, input=payload, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd)
+
+if mode != "no-hook":
+    call_hook()
+with open(out, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(record) + "\n")
+
+PASS = "VERDICT: PASS"
+BLOCK = "VERDICT: BLOCK pkg/mod.py:1 the diff changes behaviour"
+lines = []
+if mode in ("pass", "no-hook"):
+    lines = [PASS]
+elif mode == "block":
+    lines = [BLOCK]
+elif mode == "garbled":
+    lines = ["VERDICT: BLOCK missing the location"]
+elif mode == "both-agree":
+    lines = [BLOCK, f"AGENT: red-rabbit-reviewer {rabbit_id} CAUGHT: the diff changes behaviour"]
+elif mode == "both-conflict":
+    lines = [PASS, f"AGENT: red-rabbit-reviewer {rabbit_id} CAUGHT: the diff changes behaviour"]
+print("working...")
+for line in lines:
+    print(line)
+if mode != "no-agent-line" and not mode == "both-agree" and not mode == "both-conflict":
+    print(f"AGENT: {name} done")
+'''

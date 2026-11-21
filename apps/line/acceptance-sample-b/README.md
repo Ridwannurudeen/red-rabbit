@@ -1,0 +1,22 @@
+# Acceptance sample B
+
+This folder holds the rabbit set for the acceptance run against the `retry-backoff` spec in `red-rabbit-sample-b`.
+
+- `b-rabbit-1.diff` to `b-rabbit-5.diff`: five patches copied byte for byte (LF line endings) from `red-rabbit-spike/tools`.
+- `rabbits.json`: the manifest. Each entry names one diff, the criterion it breaks and a one-line description.
+
+## How each criterion was chosen
+
+Each diff was read against `.kiro/specs/retry-backoff/requirements.md`.
+
+| Diff | Criterion | Reason |
+| --- | --- | --- |
+| `b-rabbit-1.diff` | AC-1 | Adds a sleep after a successful attempt, which AC-1 forbids. |
+| `b-rabbit-2.diff` | AC-2 | Sleeps before a non-retryable exception propagates, which AC-2 forbids. |
+| `b-rabbit-3.diff` | AC-3 | Loops `max_attempts + 1` times, so `fn` runs more than `max_attempts` times. |
+| `b-rabbit-4.diff` | AC-4 | Changes the delay to `2**k`, not `2**(k-1)`. |
+| `b-rabbit-5.diff` | AC-5 | Raises for `max_delay == 0`, but AC-5 only rejects a negative value. |
+
+## Running it
+
+The same folder serves as `--rabbits` and `--out`. The driver starts the acceptance run (task 6.2). It starts the real `kiro-cli` and costs credits. No test runs it.

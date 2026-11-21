@@ -1,0 +1,29 @@
+{
+  "rabbits": [
+    {
+      "diff": "b-rabbit-1.diff",
+      "criterion": "AC-1",
+      "description": "Sleeps after a successful retry attempt before returning the result."
+    },
+    {
+      "diff": "b-rabbit-2.diff",
+      "criterion": "AC-2",
+      "description": "Sleeps before re-raising a non-retryable exception."
+    },
+    {
+      "diff": "b-rabbit-3.diff",
+      "criterion": "AC-3",
+      "description": "Runs one attempt more than max_attempts before the last exception is re-raised."
+    },
+    {
+      "diff": "b-rabbit-4.diff",
+      "criterion": "AC-4",
+      "description": "Backoff delay uses 2**k instead of 2**(k-1), doubling every delay."
+    },
+    {
+      "diff": "b-rabbit-5.diff",
+      "criterion": "AC-5",
+      "description": "Rejects max_delay equal to zero, although only a negative max_delay is invalid."
+    }
+  ]
+}
