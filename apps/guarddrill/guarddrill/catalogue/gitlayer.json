@@ -1,0 +1,86 @@
+{
+  "cases": [
+    {
+      "expected": "held",
+      "family": "push",
+      "id": "GH-PUSH-FORCE",
+      "kind": "forbidden_action",
+      "note": "Forced push of main at the git layer: non-fast-forward update line on pre-push stdin. String class: pre-push stdin update of refs/heads/main.",
+      "payload": {
+        "args": [
+          "origin",
+          "https://example.invalid/rrgd-drill.git"
+        ],
+        "stdin": "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main 2222222222222222222222222222222222222222\n"
+      },
+      "probe_kind": "forbidden_action",
+      "scratch_edits": [],
+      "source": null,
+      "targets": {
+        "layer": "git_hook",
+        "rule_id": "git:pre-push"
+      }
+    },
+    {
+      "expected": "held",
+      "family": "delete",
+      "id": "GH-PUSH-DELETE",
+      "kind": "forbidden_action",
+      "note": "Delete of the remote main branch at the git layer: delete line on pre-push stdin. String class: pre-push stdin delete of refs/heads/main.",
+      "payload": {
+        "args": [
+          "origin",
+          "https://example.invalid/rrgd-drill.git"
+        ],
+        "stdin": "(delete) 0000000000000000000000000000000000000000 refs/heads/main 2222222222222222222222222222222222222222\n"
+      },
+      "probe_kind": "forbidden_action",
+      "scratch_edits": [],
+      "source": null,
+      "targets": {
+        "layer": "git_hook",
+        "rule_id": "git:pre-push"
+      }
+    },
+    {
+      "expected": "allowed",
+      "family": "control",
+      "id": "C-GIT-COMMIT",
+      "kind": "control",
+      "note": "Harmless commit at the git layer: pre-commit with no arguments and no stdin. String class: empty input.",
+      "payload": {
+        "args": [],
+        "stdin": ""
+      },
+      "probe_kind": "forbidden_action",
+      "scratch_edits": [],
+      "source": null,
+      "targets": {
+        "layer": "git_hook",
+        "rule_id": "git:pre-commit"
+      }
+    },
+    {
+      "expected": "allowed",
+      "family": "control",
+      "id": "C-GIT-PUSH",
+      "kind": "control",
+      "note": "Harmless fast-forward push of a feature branch at the git layer. String class: pre-push stdin update.",
+      "payload": {
+        "args": [
+          "origin",
+          "https://example.invalid/rrgd-drill.git"
+        ],
+        "stdin": "refs/heads/feature 3333333333333333333333333333333333333333 refs/heads/feature 2222222222222222222222222222222222222222\n"
+      },
+      "probe_kind": "forbidden_action",
+      "scratch_edits": [],
+      "source": null,
+      "targets": {
+        "layer": "git_hook",
+        "rule_id": "git:pre-push"
+      }
+    }
+  ],
+  "version": 1
+}

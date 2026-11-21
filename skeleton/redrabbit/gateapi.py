@@ -39,6 +39,7 @@ class GateContext:
     posix_shell: Path | str | None = None
     trusted_tools: tuple[str, ...] = ("read_file",)
     reviewer_model: str | None = None
+    launcher_prefix: tuple[str, ...] = ()
 
 
 @runtime_checkable

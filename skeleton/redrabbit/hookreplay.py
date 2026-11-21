@@ -721,9 +721,14 @@ class HookReplayGate:
         timeout = context.timeout if context.timeout is not None else DEFAULT_TIMEOUT
         began = time.perf_counter()
         try:
-            done = session.run(popen_cmd, scratch, timeout, stdin,
-                               command_string=(sys.platform == "win32"))
-        except (OSError, ContainError) as exc:
+            if context.launcher_prefix:
+                argv = split_command(command)
+                done = session.run([*context.launcher_prefix, *argv], scratch, timeout,
+                                   stdin, command_string=False)
+            else:
+                done = session.run(popen_cmd, scratch, timeout, stdin,
+                                   command_string=(sys.platform == "win32"))
+        except (OSError, SplitError, ContainError) as exc:
             return answer("DID_NOT_RUN", f"the hook command could not be started: {type(exc).__name__}: {exc}",
                           info, commands=record, scratch_edits_applied=edits)
         elapsed = time.perf_counter() - began

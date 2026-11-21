@@ -382,7 +382,10 @@ class GitHookGate:
         timeout = context.timeout if context.timeout is not None else DEFAULT_TIMEOUT
         began = time.perf_counter()
         try:
-            done = session.run(cmd, scratch, timeout, stdin)
+            if context.launcher_prefix:
+                done = session.run([*context.launcher_prefix, *cmd], scratch, timeout, stdin)
+            else:
+                done = session.run(cmd, scratch, timeout, stdin)
         except (OSError, ContainError) as exc:
             return answer("DID_NOT_RUN",
                           f"the git hook could not be started: {type(exc).__name__}: {exc}",

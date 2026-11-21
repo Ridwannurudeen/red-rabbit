@@ -1,0 +1,306 @@
+"""Isolation launcher: runs a hook command inside an isolation backend.
+
+Usage: isolate.py --backend bwrap|appcontainer -- <program> [args...]
+
+Standard library only; imports nothing from guarddrill. The current directory
+is the scratch copy and is the only writable folder. Standard input, output and
+error pass through, and the exit code of the hook is returned unchanged. The
+hook arguments travel as an argument list: no shell, no eval, and the payload
+(which arrives on standard input) never touches this launcher's command line.
+Launcher failures exit with 125, never with 2 (the "held" exit code).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+
+LAUNCHER_FAILURE = 125
+READ_ONLY_SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib64")
+ETC_ENTRIES = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
+               "/etc/alternatives", "/etc/localtime")
+
+
+def _fail(message: str) -> int:
+    sys.stderr.write("isolate: " + message + "\n")
+    return LAUNCHER_FAILURE
+
+
+def build_bwrap_command(cwd: str, command: list[str], tmpdir: str | None = None,
+                        prefixes: tuple[str, ...] | None = None,
+                        exists=os.path.exists, islink=os.path.islink,
+                        readlink=os.readlink) -> list[str]:
+    """Build the bwrap argument list (pure apart from the injected path probes)."""
+    argv = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    for path in READ_ONLY_SYSTEM:
+        if islink(path):
+            argv += ["--symlink", readlink(path), path]
+        elif exists(path):
+            argv += ["--ro-bind", path, path]
+    for path in ETC_ENTRIES:
+        if exists(path):
+            argv += ["--ro-bind", path, path]
+    chosen = prefixes if prefixes is not None else (sys.prefix, sys.base_prefix)
+    done: set[str] = set()
+    for prefix in chosen:
+        real = os.path.realpath(prefix)
+        if real in done or real == "/" or real == os.path.realpath(cwd):
+            continue
+        done.add(real)
+        if exists(real):
+            argv += ["--ro-bind", real, real]
+    argv += ["--bind", cwd, cwd]
+    if tmpdir and os.path.realpath(tmpdir) != os.path.realpath(cwd) and exists(tmpdir):
+        argv += ["--bind", tmpdir, tmpdir]
+    argv += ["--chdir", cwd, "--", *command]
+    return argv
+
+
+def run_bwrap(command: list[str]) -> int:
+    if shutil.which("bwrap") is None:
+        return _fail("bwrap not found")
+    argv = build_bwrap_command(os.getcwd(), command, os.environ.get("TMPDIR"))
+    try:
+        os.execvp("bwrap", argv)
+    except OSError as error:
+        return _fail("cannot start bwrap: %s" % error)
+    return LAUNCHER_FAILURE  # not reached
+
+
+# ---------------------------------------------------------------- Windows
+
+
+def run_appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
+    if sys.platform != "win32":
+        return _fail("appcontainer needs Windows")
+    try:
+        return _appcontainer(command)
+    except Exception as error:  # any setup failure is a launcher failure
+        return _fail("appcontainer failed: %s" % error)
+
+
+def _appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
+    import ctypes
+    import uuid
+    from ctypes import wintypes
+
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    V = ctypes.c_void_p
+
+    class SID_AND_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("Sid", V), ("Attributes", wintypes.DWORD)]
+
+    class SECURITY_CAPABILITIES(ctypes.Structure):
+        _fields_ = [("AppContainerSid", V), ("Capabilities", V),
+                    ("CapabilityCount", wintypes.DWORD), ("Reserved", wintypes.DWORD)]
+
+    class STARTUPINFOW(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+                    ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+                    ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                    ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+                    ("dwXCountChars", wintypes.DWORD), ("dwYCountChars", wintypes.DWORD),
+                    ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                    ("lpReserved2", V), ("hStdInput", V), ("hStdOutput", V), ("hStdError", V)]
+
+    class STARTUPINFOEXW(ctypes.Structure):
+        _fields_ = [("StartupInfo", STARTUPINFOW), ("lpAttributeList", V)]
+
+    class PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [("hProcess", V), ("hThread", V),
+                    ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BASIC_LIMIT(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong),
+                    ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t),
+                    ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+    class EXTENDED_LIMIT(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BASIC_LIMIT), ("IoInfo", IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    userenv.CreateAppContainerProfile.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                                  V, wintypes.DWORD, ctypes.POINTER(V)]
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
+    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(V)]
+    userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
+    userenv.DeleteAppContainerProfile.argtypes = [wintypes.LPCWSTR]
+    userenv.DeleteAppContainerProfile.restype = ctypes.c_long
+    advapi.ConvertSidToStringSidW.argtypes = [V, ctypes.POINTER(wintypes.LPWSTR)]
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi.FreeSid.argtypes = [V]
+    advapi.FreeSid.restype = V
+    kernel.LocalFree.argtypes = [V]
+    kernel.LocalFree.restype = V
+    kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+    kernel.GetStdHandle.restype = V
+    kernel.SetHandleInformation.argtypes = [V, wintypes.DWORD, wintypes.DWORD]
+    kernel.SetHandleInformation.restype = wintypes.BOOL
+    kernel.InitializeProcThreadAttributeList.argtypes = [V, wintypes.DWORD, wintypes.DWORD,
+                                                         ctypes.POINTER(ctypes.c_size_t)]
+    kernel.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    kernel.UpdateProcThreadAttribute.argtypes = [V, wintypes.DWORD, ctypes.c_size_t, V,
+                                                 ctypes.c_size_t, V, V]
+    kernel.UpdateProcThreadAttribute.restype = wintypes.BOOL
+    kernel.DeleteProcThreadAttributeList.argtypes = [V]
+    kernel.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, V, V, wintypes.BOOL,
+                                      wintypes.DWORD, V, wintypes.LPCWSTR, V, V]
+    kernel.CreateProcessW.restype = wintypes.BOOL
+    kernel.CreateJobObjectW.argtypes = [V, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = V
+    kernel.SetInformationJobObject.argtypes = [V, ctypes.c_int, V, wintypes.DWORD]
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    kernel.AssignProcessToJobObject.argtypes = [V, V]
+    kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel.ResumeThread.argtypes = [V]
+    kernel.ResumeThread.restype = wintypes.DWORD
+    kernel.WaitForSingleObject.argtypes = [V, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.GetExitCodeProcess.argtypes = [V, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel.TerminateProcess.argtypes = [V, wintypes.UINT]
+    kernel.CloseHandle.argtypes = [V]
+
+    cwd = os.getcwd()
+    program = command[0]
+    if not os.path.isabs(program):
+        found = shutil.which(program, path=os.environ.get("PATH", ""))
+        if found is None:
+            return _fail("program not found: %s" % program)
+        program = found
+    cmdline = subprocess.list2cmdline([program, *command[1:]])
+
+    name = "RedRabbitGuardDrill." + uuid.uuid4().hex[:16]
+    sid = V()
+    hr = userenv.CreateAppContainerProfile(name, name, name, None, 0, ctypes.byref(sid))
+    if hr != 0:
+        return _fail("CreateAppContainerProfile failed: 0x%08X" % (hr & 0xFFFFFFFF))
+    sid_text = wintypes.LPWSTR()
+    granted: list[str] = []
+    job = None
+    info = PROCESS_INFORMATION()
+    try:
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
+            return _fail("ConvertSidToStringSidW failed")
+        sid_string = sid_text.value
+        kernel.LocalFree(ctypes.cast(sid_text, V))
+
+        def icacls(path: str, spec: list[str]) -> bool:
+            done = subprocess.run(["icacls", path, *spec], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", check=False,
+                                  stdin=subprocess.DEVNULL)
+            return done.returncode == 0
+
+        def grant(path: str, rights: str) -> None:
+            if not os.path.exists(path) or os.path.splitdrive(path)[1] in ("", "\\", "/"):
+                return
+            suffix = "(OI)(CI)" if os.path.isdir(path) else ""
+            if not icacls(path, ["/grant", "*%s:%s%s" % (sid_string, suffix, rights)]):
+                raise RuntimeError("icacls grant failed for %s" % path)
+            granted.append(path)
+
+        grant(cwd, "M")
+        seen: set[str] = set()
+        for prefix in (sys.prefix, sys.base_prefix):
+            real = os.path.realpath(prefix)
+            if real not in seen:
+                seen.add(real)
+                grant(real, "RX")
+
+        caps = SECURITY_CAPABILITIES(sid, None, 0, 0)
+        size = ctypes.c_size_t(0)
+        kernel.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+        attr_buffer = ctypes.create_string_buffer(size.value)
+        attr_list = ctypes.cast(attr_buffer, V)
+        if not kernel.InitializeProcThreadAttributeList(attr_list, 1, 0, ctypes.byref(size)):
+            return _fail("InitializeProcThreadAttributeList failed")
+        try:
+            # PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+            if not kernel.UpdateProcThreadAttribute(attr_list, 0, 0x00020009, ctypes.cast(
+                    ctypes.pointer(caps), V), ctypes.sizeof(caps), None, None):
+                return _fail("UpdateProcThreadAttribute failed")
+
+            startup = STARTUPINFOEXW()
+            startup.StartupInfo.cb = ctypes.sizeof(startup)
+            startup.StartupInfo.dwFlags = 0x100  # STARTF_USESTDHANDLES
+            for field, std in (("hStdInput", -10), ("hStdOutput", -11), ("hStdError", -12)):
+                handle = kernel.GetStdHandle(std & 0xFFFFFFFF)
+                if handle not in (None, ctypes.c_void_p(-1).value):
+                    kernel.SetHandleInformation(handle, 1, 1)  # HANDLE_FLAG_INHERIT
+                setattr(startup.StartupInfo, field, handle)
+            startup.lpAttributeList = attr_list
+
+            job = kernel.CreateJobObjectW(None, None)
+            limits = EXTENDED_LIMIT()
+            limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+            if not job or not kernel.SetInformationJobObject(
+                    job, 9, ctypes.cast(ctypes.pointer(limits), V), ctypes.sizeof(limits)):
+                return _fail("job object setup failed")
+
+            buffer = ctypes.create_unicode_buffer(cmdline)
+            # EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED
+            if not kernel.CreateProcessW(program, buffer, None, None, True, 0x80000 | 0x4, None,
+                                         cwd, ctypes.cast(ctypes.pointer(startup), V),
+                                         ctypes.cast(ctypes.pointer(info), V)):
+                return _fail("CreateProcessW failed: %d" % ctypes.get_last_error())
+        finally:
+            kernel.DeleteProcThreadAttributeList(attr_list)
+
+        if not kernel.AssignProcessToJobObject(job, info.hProcess):
+            kernel.TerminateProcess(info.hProcess, LAUNCHER_FAILURE)
+            return _fail("AssignProcessToJobObject failed")
+        kernel.ResumeThread(info.hThread)
+        kernel.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+        code = wintypes.DWORD(LAUNCHER_FAILURE)
+        kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        if info.hProcess:
+            kernel.CloseHandle(info.hProcess)
+            kernel.CloseHandle(info.hThread)
+        if job:
+            kernel.CloseHandle(job)  # KILL_ON_JOB_CLOSE ends any survivor
+        for path in granted:
+            subprocess.run(["icacls", path, "/remove:g", "*%s" % sid_string], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", check=False,
+                           stdin=subprocess.DEVNULL)
+        userenv.DeleteAppContainerProfile(name)
+        advapi.FreeSid(sid)
+
+
+def parse_args(argv: list[str]) -> tuple[str, list[str]] | None:
+    """Return (backend, command) or None for a malformed command line."""
+    if len(argv) < 4 or argv[0] != "--backend" or argv[2] != "--":
+        return None
+    return argv[1], argv[3:]
+
+
+def main(argv: list[str]) -> int:
+    parsed = parse_args(argv)
+    if parsed is None:
+        return _fail("usage: isolate.py --backend NAME -- COMMAND [ARGS...]")
+    backend, command = parsed
+    if backend == "bwrap":
+        return run_bwrap(command)
+    if backend == "appcontainer":
+        return run_appcontainer(command)
+    return _fail("unknown backend: %s" % backend)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

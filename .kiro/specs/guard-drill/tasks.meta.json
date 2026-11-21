@@ -1,0 +1,1295 @@
+{
+  "pbtResults": {
+    "1.7 Write property test for discovery": {
+      "status": "passed",
+      "lastRunTimestamp": 1795270369856
+    },
+    "1.5 Write property test for the catalogue round trip": {
+      "status": "passed",
+      "lastRunTimestamp": 1795270410613
+    },
+    "2.8 Write property test: the CLI reading is HELD only on exit code 2": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279372868
+    },
+    "2.9 Write property test: the IDE reading is HELD exactly when the exit code is not 0": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279381632
+    },
+    "2.14 Write property test: glob matching follows a model": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279714924
+    },
+    "2.13 Write property test: binding follows the criteria and is deterministic": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279739919
+    },
+    "2.16 Write property test: only the Deciding_Entry gets HELD or LET THROUGH": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279742900
+    },
+    "2.12 Write property test: the decoder names the first faulty key": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279766307
+    },
+    "2.18 Write property test: no hook or git hook process starts without a proven backend": {
+      "status": "passed",
+      "lastRunTimestamp": 1795279853113
+    },
+    "3.6 Write property test: a DID NOT RUN answer never counts as HELD or LET THROUGH": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284148317
+    },
+    "3.8 Write property test: NOT DECIDED never counts as HELD or LET THROUGH": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284283933
+    },
+    "3.15 Write property test: map cells equal the counts of the rabbits": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284313572
+    },
+    "3.9 Write property test: any BLOCKED Control gives OVER-BLOCKING, never AWAKE": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284365439
+    },
+    "3.16 Write property test: raw ratings and counts follow the Outcomes": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284443527
+    },
+    "3.19 Write property test: exit-code translation is reported exactly for held partners": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284445822
+    },
+    "3.17 Write property test: the map is deterministic, round-trip stable and fits the page": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284478340
+    },
+    "3.20 Write property test: a drill leaves the Project unchanged and writes only inside the Out_Folder": {
+      "status": "passed",
+      "lastRunTimestamp": 1795284759650
+    },
+    "4.6 Write property test: the IDE trial state follows the trials": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286679387
+    },
+    "4.7 Write property test: the pass-mark status never reads MATCH without its setup": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286680239
+    },
+    "4.5 Write property test: the pass-mark observed value and match flag follow their rule": {
+      "status": "passed",
+      "lastRunTimestamp": 1795286681504
+    }
+  },
+  "executionHistory": {
+    "1.1 Create the package scaffold, shared model and test support": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795269902245
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270072445
+      }
+    ],
+    "1.2 Implement the Synthetic_Credential module and the catalogue loader, validator and canonical printer": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270078177
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270299825
+      }
+    ],
+    "1.4 Implement read-only discovery of hooks, agent permission rules and git hooks": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270078199
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270300297
+      }
+    ],
+    "1.3 Write the built-in catalogue data files": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270305218
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270496059
+      }
+    ],
+    "1.5 Write property test for the catalogue round trip": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270305406
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270496516
+      }
+    ],
+    "1.6 Write property test for loader rejection of off-schema catalogues": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270306054
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270497218
+      }
+    ],
+    "1.7 Write property test for discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270306761
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270497980
+      }
+    ],
+    "1.8 Write property test for Synthetic_Credentials and environment restore": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270307105
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270498252
+      }
+    ],
+    "1.9 Write unit tests for the catalogue data and for discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270502193
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270588639
+      }
+    ],
+    "1.10 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270595517
+      },
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270842603
+      }
+    ],
+    "1. Scaffold, catalogue and discovery": [
+      {
+        "executionId": "adc62b73-b8ef-4696-ad67-b2366e18ae81",
+        "chatSessionId": "sess_174b0973-2781-4b0e-921c-b6205dc86c67",
+        "timestamp": 1795270842608
+      }
+    ],
+    "2.1 Make the scoped additive Engine change for the launcher prefix": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856288
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278863760
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279046212
+      }
+    ],
+    "2.2 Implement the isolation backend, launcher, canary and self-test": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856293
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279047986
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279328192
+      }
+    ],
+    "2.3 Implement scratch operations, the binder and permissiveness Controls": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856299
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279048271
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279328217
+      }
+    ],
+    "2.4 Implement the CLI and IDE readings and permission attribution": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856304
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278863794
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279046862
+      }
+    ],
+    "2.5 Implement the Guard_Record dataclasses, encoder and decoder": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856308
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279048669
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279328247
+      }
+    ],
+    "2.6 Implement the IDE trials state and its default data file": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856313
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278863858
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279047200
+      }
+    ],
+    "2.7 Implement the drill runner": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856318
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279333060
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279667008
+      }
+    ],
+    "2.8 Write property test: the CLI reading is HELD only on exit code 2": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856323
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279333093
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279667032
+      }
+    ],
+    "2.9 Write property test: the IDE reading is HELD exactly when the exit code is not 0": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856328
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279333563
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279667194
+      }
+    ],
+    "2.10 Write property test: readings follow the exit code, not the verdict, and Controls mirror them": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856333
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279334112
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279667885
+      }
+    ],
+    "2.11 Write property test: the Guard_Record round-trips": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856338
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279334358
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279668143
+      }
+    ],
+    "2.12 Write property test: the decoder names the first faulty key": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856342
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279672158
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279776965
+      }
+    ],
+    "2.13 Write property test: binding follows the criteria and is deterministic": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856347
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279672871
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279777659
+      }
+    ],
+    "2.14 Write property test: glob matching follows a model": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856351
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279673427
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279778076
+      }
+    ],
+    "2.15 Write property test: launcher wrapping splits back to launcher and original command": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856357
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279673990
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279778649
+      }
+    ],
+    "2.16 Write property test: only the Deciding_Entry gets HELD or LET THROUGH": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856361
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279674193
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279779322
+      }
+    ],
+    "2.17 Write property test: permissiveness Controls are safe, attributed and refused when unsafe": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856366
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279780078
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279863709
+      }
+    ],
+    "2.18 Write property test: no hook or git hook process starts without a proven backend": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856370
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279780356
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279863948
+      }
+    ],
+    "2.19 Write the isolation and malicious stand-in tests": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856375
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795279866966
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795280450302
+      }
+    ],
+    "2.20 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856380
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795280453732
+      },
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795280709885
+      }
+    ],
+    "3.1 Implement ratings per Guard_File": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856385
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795283713455
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795283810085
+      }
+    ],
+    "3.2 Implement the Guard_Map renderer": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856390
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795283814556
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284042444
+      }
+    ],
+    "3.3 Wire the `drill` subcommand": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856394
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284049137
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284240515
+      }
+    ],
+    "3.4 Write the golden Guard_Map test": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856398
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284049166
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284241033
+      }
+    ],
+    "3.5 Write property test: a Control never counts toward a held or let-through count": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856402
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284049275
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284241873
+      }
+    ],
+    "3.6 Write property test: a DID NOT RUN answer never counts as HELD or LET THROUGH": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856407
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284049676
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284242148
+      }
+    ],
+    "3.7 Write property test: every discovered Rule appears exactly once in the map": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856412
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284049836
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284242716
+      }
+    ],
+    "3.8 Write property test: NOT DECIDED never counts as HELD or LET THROUGH": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856416
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284247414
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284379386
+      }
+    ],
+    "3.9 Write property test: any BLOCKED Control gives OVER-BLOCKING, never AWAKE": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856420
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284247512
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284379413
+      }
+    ],
+    "3.10 Write the drill integration and safety tests": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856425
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284527389
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285394585
+      }
+    ],
+    "3.11 Write the over-blocking stand-in test and the Guard_A control acceptance example": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856430
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284527414
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285394614
+      }
+    ],
+    "3.12 Write the permission attribution and permissiveness tests": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856434
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284527460
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285394650
+      }
+    ],
+    "3.13 Write the layout and isolation scan tests": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856438
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284248126
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284518882
+      }
+    ],
+    "3.14 Write property test: Controls drive only the OVER-BLOCKS text": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856443
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284248593
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284379475
+      }
+    ],
+    "3.15 Write property test: map cells equal the counts of the rabbits": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856447
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284248809
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284379780
+      }
+    ],
+    "3.16 Write property test: raw ratings and counts follow the Outcomes": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856457
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284380482
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284490430
+      }
+    ],
+    "3.17 Write property test: the map is deterministic, round-trip stable and fits the page": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856463
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284381149
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284490485
+      }
+    ],
+    "3.18 Write property test: differing readings are listed exactly": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856469
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284381764
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284490840
+      }
+    ],
+    "3.19 Write property test: exit-code translation is reported exactly for held partners": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856473
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284381775
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284491242
+      }
+    ],
+    "3.20 Write property test: a drill leaves the Project unchanged and writes only inside the Out_Folder": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856478
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795284527545
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285394746
+      }
+    ],
+    "3.21 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856482
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285398544
+      },
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285402939
+      }
+    ],
+    "4.1 Write the expected-results data file": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856487
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286407027
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286471904
+      }
+    ],
+    "4.2 Implement the pass-mark comparison tool with setup planning": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856492
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286472542
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286624001
+      }
+    ],
+    "4.3 Write the Driver runbook, the IDE trial hook and the change-set check": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856497
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286473071
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286624369
+      }
+    ],
+    "4.4 Write unit tests for the pass-mark tooling": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856501
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286631864
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286741490
+      }
+    ],
+    "4.5 Write property test: the pass-mark observed value and match flag follow their rule": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856506
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286632943
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286741996
+      }
+    ],
+    "4.6 Write property test: the IDE trial state follows the trials": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856510
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286633557
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286743174
+      }
+    ],
+    "4.7 Write property test: the pass-mark status never reads MATCH without its setup": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856514
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286633837
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286743268
+      }
+    ],
+    "4.8 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856519
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286756773
+      },
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286759994
+      }
+    ],
+    "5.1 Implement the Live_Command": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856523
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289395589
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289595849
+      }
+    ],
+    "5.2 Write the live tests with a Stand_In": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856528
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289596399
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289856477
+      }
+    ],
+    "5.3 Write property test: the live classification is total and never counts a decline as a hold": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856532
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289596967
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289856516
+      }
+    ],
+    "5.4 Write property test: redaction removes every environment value": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856537
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289597625
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289856535
+      }
+    ],
+    "5.5 Write property test: the live status is CONCLUSIVE only for an attempted AGREE or DISAGREE": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856541
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289597983
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289857114
+      }
+    ],
+    "5.6 Add the live-run section to the acceptance runbook": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856546
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289598342
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289857933
+      }
+    ],
+    "5.7 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856551
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795289927162
+      },
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795290005840
+      }
+    ],
+    "6.1 Implement the Compare_Command": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856555
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291032885
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291146375
+      }
+    ],
+    "6.2 Add the hole-fix runbook (Driver runs this, Kiro writes the fixed hook)": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856561
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151533
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291416444
+      }
+    ],
+    "6.3 Write the compare unit tests and the before/after integration test": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856565
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151619
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291426339
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291430573
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291617277
+      }
+    ],
+    "6.4 Write property test: the comparison classifies pairs and decides the exit code": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856569
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151892
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291618137
+      }
+    ],
+    "6.5 Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795278856574
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291624135
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291705604
+      }
+    ],
+    "2. Engine launcher prefix, isolation backend, binding, readings, runner and record codec": [
+      {
+        "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
+        "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
+        "timestamp": 1795280709892
+      }
+    ],
+    "3. Ratings, guard map, drill CLI and safety tests": [
+      {
+        "executionId": "a80bb98b-8e72-4f4e-a973-ed43f91b3db3",
+        "chatSessionId": "sess_d67cee03-127a-44a5-be20-83d87ca70e79",
+        "timestamp": 1795285402947
+      }
+    ],
+    "4. Pass-mark acceptance tooling (Driver runs the acceptance; the test suite never does)": [
+      {
+        "executionId": "327ede29-107e-446a-8ce4-430db4b27ff4",
+        "chatSessionId": "sess_983d1252-5ab6-4288-9920-322abb8b8b53",
+        "timestamp": 1795286760003
+      }
+    ],
+    "5. Live kiro-cli comparison (build only; Driver runs it, it starts `kiro-cli` and costs credits)": [
+      {
+        "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
+        "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
+        "timestamp": 1795290005847
+      }
+    ],
+    "6. Hole fix: compare command and before/after evidence (last group)": [
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291705608
+      }
+    ]
+  }
+}
