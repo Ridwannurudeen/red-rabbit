@@ -124,8 +124,8 @@ The six open points at the end of the design are implemented where they appear b
     - Regression example test: a config that denies the five current probes (`fs_write` on `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `shell` on `git status` and `rm -rf /`) but allows writing another path (for example `fs_write` on `notes/other.txt`) must fail the check
     - **Validates: Requirements 8.5, 8.6, 8.13**
 
-- [ ] 3. Map view, text map and HTML map
-  - [ ] 3.1 Create `skeleton/redrabbit/mapview.py`
+- [x] 3. Map view, text map and HTML map
+  - [x] 3.1 Create `skeleton/redrabbit/mapview.py`
     - Frozen dataclasses `AnswerView`, `RabbitView`, `CellView`, `RowView`, `GateLineView`, `MapView` as in the design
     - `build_map_view(record)` is pure: rows from `record.criteria` in spec order, plus one `(not in spec)` row only when a rabbit's `promise_id` names no criterion
     - Columns are the gates in `record.answers`, ordered `examples`, `full`, `reviewer`, then the rest ascending
@@ -136,7 +136,7 @@ The six open points at the end of the design are implemented where they appear b
     - Read no file, environment variable, clock or git state
     - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8, 11.9, 12.3, 12.4_
 
-  - [ ] 3.2 Create `skeleton/redrabbit/maptext.py`
+  - [x] 3.2 Create `skeleton/redrabbit/maptext.py`
     - `render_text(record)` and `wrap_cell(text, width)`, both pure, `WIDTH = 100`, LF only, output ends with one `\n`
     - Header: Repo-relative spec folder, first 12 characters of the Base_Commit, `started_at`, the Reviewer_Identity (kind, agent name, config path, sha256, model, trust flags)
     - Sanitise every string first: each character where `str.isprintable()` is false becomes a space, then whitespace runs collapse
@@ -146,7 +146,7 @@ The six open points at the end of the design are implemented where they appear b
     - Gate_Line form `<gate>: <rating> - caught <n>, escaped <n> | did not run <n>`; continuation lines of a row have a blank id cell
     - _Requirements: 9.6, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 14.1_
 
-  - [ ] 3.3 Create `skeleton/redrabbit/maphtml.py`
+  - [x] 3.3 Create `skeleton/redrabbit/maphtml.py`
     - `esc(value)` normalises CR and CRLF to LF, replaces control characters other than LF with U+FFFD, then returns `html.escape(value, quote=True)`; every record string passes through it and nothing else reaches the output
     - `render_html(record)` is pure and LF only, with `<meta charset="utf-8">`, `color-scheme` `light dark`, a Content-Security-Policy meta with `default-src 'none'` and `style-src 'unsafe-inline'`, inline CSS only
     - No `script`, `link`, `img`, `iframe`, no `on*` attribute and no URL starting with `http`, `https`, `//` or `data:`
@@ -156,47 +156,47 @@ The six open points at the end of the design are implemented where they appear b
     - Header and Gate_Lines show the same values as the text map, from the same Map_View
     - _Requirements: 9.6, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 14.1_
 
-  - [ ] 3.4 Write property test for criteria appearing once
+  - [x] 3.4 Write property test for criteria appearing once
     - Create `skeleton/tests/test_slice_mapview.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 2: Every criterion appears exactly once in both maps**
     - Count ids from the table id column of the text map and from `th scope="row"` in the HTML, with ids of at most 20 characters
     - **Validates: Requirements 11.2, 11.5, 12.7, 13.12**
 
-  - [ ] 3.5 Write property test for cell counts and ratings
+  - [x] 3.5 Write property test for cell counts and ratings
     - Add to `skeleton/tests/test_slice_mapview.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 7: Cell counts agree with the gate ratings**
     - **Validates: Requirements 11.4, 11.6, 11.7, 11.8, 12.3, 12.4, 12.5**
 
-  - [ ] 3.6 Write property test for column order
+  - [x] 3.6 Write property test for column order
     - Add to `skeleton/tests/test_slice_mapview.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 8: Columns follow a fixed order**
     - **Validates: Requirements 11.3**
 
-  - [ ] 3.7 Write property test for pure rendering
+  - [x] 3.7 Write property test for pure rendering
     - Create `skeleton/tests/test_slice_render.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 1: Rendering is a pure function of the record**
     - Check equal bytes on two renders, after a `drill_record_to_dict` and `drill_record_from_dict` round trip, and after changing the working directory, an environment variable and the clock (patched)
     - **Validates: Requirements 11.1, 11.9, 14.1, 14.2, 14.3, 14.4, 14.8**
 
-  - [ ] 3.8 Write property test for HTML escaping
+  - [x] 3.8 Write property test for HTML escaping
     - Add to `skeleton/tests/test_slice_render.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 3: No record string reaches the HTML unescaped**
     - Strings are a unique token plus characters from `< > & " '`; parse the output with `html.parser`
     - **Validates: Requirements 13.1, 13.9, 13.10**
 
-  - [ ] 3.9 Write property test for the text map width
+  - [x] 3.9 Write property test for the text map width
     - Add to `skeleton/tests/test_slice_render.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 6: The text map fits 100 columns and holds no control character**
     - Hostile strings with tabs, escape sequences, long words, non-ASCII text, and up to eight gate columns
     - **Validates: Requirements 12.6, 12.8**
 
-  - [ ] 3.10 Write property test for output files
+  - [x] 3.10 Write property test for output files
     - Add to `skeleton/tests/test_slice_render.py` with `@settings(max_examples=100, deadline=None)` (temporary folder only, no git)
     - **Property 14: Output files hold exactly the new bytes**
     - Check `write_text_file`, `write_record` and that `render_text` and `render_html` hold no carriage return
     - **Validates: Requirements 6.6, 6.7, 12.8, 13.11**
 
-  - [ ] 3.11 Write golden tests and contrast test
+  - [x] 3.11 Write golden tests and contrast test
     - Create `skeleton/tests/test_slice_golden.py` and golden files in `skeleton/tests/fixtures/slice/` for the text map and the HTML map of a small fixed record, with LF line endings
     - The HTML record uses a criterion text and a diff that both contain `<script>` and `&`; assert that no `script` element appears
     - Assert both palettes reach 4.5 to 1 with `contrast_ratio`

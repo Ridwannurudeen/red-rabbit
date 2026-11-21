@@ -1,0 +1,14 @@
+Red Rabbit promise map
+spec:      .kiro/specs/demo/requirements.md
+commit:    0123456789ab
+started:   2025-01-02T03:04:05+00:00
+reviewer:  built-in rr-reviewer
+           trust read_file
+
+ID   Criterion                                                            examples      full
+---  -------------------------------------------------------------------  ------------  ------------
+1.1  Accept valid input                                                   caught        caught
+1.2  Reject bad input                                                     escaped       caught
+
+examples: BLIND IN PLACES - caught 1, escaped 1 | did not run 0
+full: AWAKE - caught 2, escaped 0 | did not run 0

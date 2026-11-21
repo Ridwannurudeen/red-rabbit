@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Red Rabbit promise map</title>
+<style>
+body { color: #1a1a1a; background: #ffffff; font-family: sans-serif; margin: 1em; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid currentColor; padding: 0.3em 0.6em; text-align: left; vertical-align: top; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.3em 0; }
+summary { cursor: pointer; }
+@media (prefers-color-scheme: dark) {
+  body { color: #ececec; background: #161616; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Red Rabbit promise map</h1>
+<p>spec: .kiro/specs/demo/requirements.md</p>
+<p>commit: 0123456789ab</p>
+<p>started: 2025-01-02T03:04:05+00:00</p>
+<p>reviewer: built-in rr-reviewer</p>
+<p>trust read_file</p>
+</header>
+<table>
+<thead><tr><th>ID</th><th>Criterion</th><th>examples</th><th>full</th></tr></thead>
+<tbody>
+<tr id="row-1"><th scope="row">1.1</th><td>Accept valid input</td>
+<td id="cell-1-1"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: r1</p>
+<p>description: flip a comparison</p>
+<pre>--- a/src/app.py
++++ b/src/app.py
+@@ -1,2 +1,2 @@
+-    return a &lt; b and ok
++    return a &lt;= b &amp;&amp; ok  # &lt;script&gt;alert(1)&lt;/script&gt; &amp; more
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: 1 failed</p>
+<p>stdout:</p><pre>out &lt;b&gt; &amp; text</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-1-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: r1</p>
+<p>description: flip a comparison</p>
+<pre>--- a/src/app.py
++++ b/src/app.py
+@@ -1,2 +1,2 @@
+-    return a &lt; b and ok
++    return a &lt;= b &amp;&amp; ok  # &lt;script&gt;alert(1)&lt;/script&gt; &amp; more
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: 1 failed</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+</tr>
+<tr id="row-2"><th scope="row">1.2</th><td>Reject &lt;script&gt;alert(1)&lt;/script&gt; &amp; bad input</td>
+<td id="cell-2-1"><details><summary>escaped</summary>
+<div class="rabbit">
+<p>rabbit: r2</p>
+<p>description: drop a check</p>
+<pre>--- a/src/app.py
++++ b/src/app.py
+@@ -1,2 +1,2 @@
+-    return a &lt; b and ok
++    return a &lt;= b &amp;&amp; ok  # &lt;script&gt;alert(1)&lt;/script&gt; &amp; more
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: ESCAPED</p>
+<p>reason: all passed</p>
+<p>stdout:</p><pre>out &lt;b&gt; &amp; text</pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+<td id="cell-2-2"><details><summary>caught</summary>
+<div class="rabbit">
+<p>rabbit: r2</p>
+<p>description: drop a check</p>
+<pre>--- a/src/app.py
++++ b/src/app.py
+@@ -1,2 +1,2 @@
+-    return a &lt; b and ok
++    return a &lt;= b &amp;&amp; ok  # &lt;script&gt;alert(1)&lt;/script&gt; &amp; more
+</pre>
+<div class="answer">
+<p>seed: 0; verdict: CAUGHT</p>
+<p>reason: property failed</p>
+<p>stdout:</p><pre></pre>
+<p>stderr:</p><pre></pre>
+</div>
+</div>
+</details></td>
+</tr>
+</tbody>
+</table>
+<ul class="gates">
+<li>examples: BLIND IN PLACES - caught 1, escaped 1 | did not run 0</li>
+<li>full: AWAKE - caught 2, escaped 0 | did not run 0</li>
+</ul>
+</body>
+</html>
