@@ -148,3 +148,41 @@ When a removal is not confirmed (guard scratch or code-rabbit worktree), the liv
 | 0 | > 0 | ASLEEP |
 | > 0 | 0 | AWAKE |
 | > 0 | > 0 | BLIND IN PLACES |
+## Commands: drill and render
+
+`python -m redrabbit drill` plants one rabbit per acceptance criterion in throwaway worktrees, runs the chosen gates and writes three files to the output folder: `drill-record.json`, `promise-map.txt` and `promise-map.html`. `python -m redrabbit render` writes the two maps again from a stored record.
+
+```
+python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <folder> --out <folder>
+    [--gates examples full reviewer] [--seeds 0] [--reviewer-agent .kiro/agents/<name>.json]
+    [--kiro-cli <program> [<argument> ...]]
+python -m redrabbit render --record <drill-record.json> --out <folder>
+```
+
+- `--spec` is the spec folder. Its `requirements.md` is read at the base commit (the HEAD of the repo).
+- `--gates` takes `examples`, `full` and `reviewer`, each at most once. `--seeds` takes distinct integers.
+- `--kiro-cli` takes one or more arguments, up to the next option. `--kiro-cli <python> <script>` gives a two-element prefix. The prefix is passed on argument for argument, never joined into a string and never run through a shell. The default is `kiro-cli`.
+- `--reviewer-agent` names your own reviewer agent and needs the `reviewer` gate.
+- The repository must have containment installed (`python -m redrabbit containment install <repo>`). `drill` never installs it.
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The drill finished and the headcount passed, whatever the verdicts. |
+| 1 | Containment is missing, the headcount failed, or a worktree removal failed. |
+| 2 | An input is wrong. Nothing was started and nothing was written. |
+
+When a worktree removal fails, `drill` still writes `drill-record.json` and runs the headcount, prints each failed path on standard error, writes neither map and exits 1. The live-list entry of the unremoved worktree stays as evidence.
+
+### Rabbit manifest
+
+The rabbit folder holds `rabbits.json` and one `*.diff` file per rabbit. `rabbits.json` is an object with a `rabbits` list. Each entry has exactly three string keys: `diff` (a plain file name of an existing `*.diff`, used once), `criterion` (an id of the spec) and `description` (one line, not empty). Every `*.diff` file needs an entry. The rabbit id is the file name without `.diff` and matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`.
+
+### Your own reviewer agent
+
+The agent config must be a file directly inside `.kiro/agents/`, tracked at the base commit, identical to the working tree, and read-only. The check refuses `*`, `@` tool groups, `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash` and `execute_pwsh` in `tools` and `allowedTools`, any `mcpServers` entry, `includeMcpJson: true`, and a config without the two universal deny rules (`fs_write` on `**` and `shell` on `*`). The file is never written, and its hash is checked again right before each launch.
+
+### Tests
+
+The test suite never starts `kiro-cli`. It uses stand-in scripts instead.

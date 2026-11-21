@@ -230,8 +230,8 @@ The six open points at the end of the design are implemented where they appear b
     - Ensure all tests pass, including the existing `test_reviewer_gate.py` (Built_In_Reviewer unchanged), ask the user if questions arise.
     - _Requirements: 7.11_
 
-- [ ] 5. The drill and render commands
-  - [ ] 5.1 Create `skeleton/redrabbit/drillcmd.py`
+- [x] 5. The drill and render commands
+  - [x] 5.1 Create `skeleton/redrabbit/drillcmd.py`
     - Frozen dataclass `DrillPlan` (includes `kiro_cli: tuple[str, ...]`); `add_subparsers(sub)` registers `drill` (required `--repo`, `--spec`, `--rabbits`, `--out`; optional `--gates` default `examples full reviewer`, `--seeds` default `0`, `--reviewer-agent`) and `render` (`--record`, `--out`)
     - `--kiro-cli` is a non-empty argument-list option: `nargs="+"` and `default=["kiro-cli"]`, it takes every following argument up to the next option, so `--kiro-cli <python-executable> <script-path>` gives the two-element prefix; `check_kiro_cli(argv)` is pure and raises `InputError` naming `--kiro-cli` for an empty list or any element that is the empty string (exit 2; argparse already exits 2 for the option with no argument); the tuple is stored in `DrillPlan.kiro_cli` and passed unchanged, argument for argument, to `GateContext.kiro_cli`, never joined into a string or run through a shell
     - `prepare(args)` runs the checks in order: gate names and seeds, `check_kiro_cli`, `resolve_repo`, `read_requirements`, `load_rabbits`, the check that `--reviewer-agent` needs the `reviewer` gate (message names both options), `load_user_reviewer`; it creates no worktree, starts no gate and writes no file
@@ -244,23 +244,23 @@ The six open points at the end of the design are implemented where they appear b
     - Install no containment, change no git configuration, write nothing into the Repo
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.9, 1.10, 2.6, 2.7, 2.8, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 7.1, 7.5, 9.5, 12.9_
 
-  - [ ] 5.2 Create `skeleton/redrabbit/rendercmd.py`
+  - [x] 5.2 Create `skeleton/redrabbit/rendercmd.py`
     - `load_record(path)` raises `InputError` naming the file when the file is missing, not JSON, or fails the codec
     - `run_render(args)` loads the record, renders both maps, then creates the folder and writes `promise-map.txt` and `promise-map.html` through `outfiles`; on any failure it writes nothing and exits 2
     - Start no git process, gate or agent
     - _Requirements: 14.5, 14.6, 14.7, 14.8_
 
-  - [ ] 5.3 Wire the subcommands into `skeleton/redrabbit/replay.py`
+  - [x] 5.3 Wire the subcommands into `skeleton/redrabbit/replay.py`
     - `main` imports `drillcmd` inside the function and calls `drillcmd.add_subparsers` so `python -m redrabbit --help` lists `replay`, `drill` and `render`
     - Dispatch `drill` to `run_drill` and `render` to `run_render`; leave the `replay` command unchanged
     - _Requirements: 1.6_
 
-  - [ ] 5.4 Write property test for the skipped list
+  - [x] 5.4 Write property test for the skipped list
     - Create `skeleton/tests/test_slice_drill.py` with `@settings(max_examples=100, deadline=None)` (pure function)
     - **Property 15: The skipped list follows the gates and the ledger**
     - **Validates: Requirements 5.4**
 
-  - [ ] 5.5 Write property test for failed input checks, plus the refusal examples
+  - [x] 5.5 Write property test for failed input checks, plus the refusal examples
     - Create `skeleton/tests/test_slice_inputs.py` using real temporary git repositories in the system temp directory and `@settings(max_examples=10, deadline=None)` because it calls git
     - **Property 12: A failed input check starts nothing and writes nothing**
     - Cover every fault class listed in the property; assert `git worktree list` shows one worktree, the live list is empty, the Out_Folder does not exist and the agent file bytes are unchanged
@@ -268,7 +268,7 @@ The six open points at the end of the design are implemented where they appear b
     - Include `--kiro-cli` faults (no argument, empty-string argument) among the fault classes: exit 2, message names `--kiro-cli`
     - **Validates: Requirements 1.7, 1.8, 1.10, 2.1, 2.2, 2.3, 2.4, 2.5, 2.8, 7.3, 7.4, 7.5, 8.9, 8.10, 15.6**
 
-  - [ ] 5.6 Write end-to-end drill tests
+  - [x] 5.6 Write end-to-end drill tests
     - Add to `skeleton/tests/test_slice_drill.py` using real temporary repos with containment installed and the `VERDICT_STANDIN`; any Hypothesis test here that calls git uses `max_examples=10, deadline=None`
     - Parser registration and argument defaults (`--help` lists `replay`, `drill`, `render`)
     - Full drill: exit 0, the three files, record fields, headcount passes, and `render` writes the same bytes as `drill`
@@ -282,19 +282,19 @@ The six open points at the end of the design are implemented where they appear b
     - Forced removal failure integration test: a test wrapper makes `WorktreeManager.remove` raise `WorktreeRemoveError` on every call for one worktree path (on Windows a stand-in child also keeps a file open inside it); assert exit 1, every other worktree was still attempted and removed, `drill-record.json` is written and loads, the live-list entry of the unremoved worktree is still present afterwards, `run_headcount` was called (a mismatch case checks that the `HeadcountError` message is printed as well), neither `promise-map.txt` nor `promise-map.html` exists, the error line names the path, and the process returns without a traceback or open handle so the temp folder can be deleted after the child is stopped
     - _Requirements: 1.6, 1.9, 1.10, 2.7, 4.3, 4.4, 4.5, 4.6, 4.8, 4.9, 5.1, 5.3, 5.4, 5.5, 5.6, 5.8, 12.9, 14.8, 15.1, 15.3_
 
-  - [ ] 5.7 Write render command tests
+  - [x] 5.7 Write render command tests
     - Create `skeleton/tests/test_slice_rendercmd.py`
     - Missing file, invalid JSON and codec failure each exit 2 and write nothing; `subprocess.run` is patched to fail the test if called
     - A good record exits 0 and writes both maps
     - _Requirements: 14.5, 14.6, 14.7_
 
-  - [ ] 5.8 Document the commands in `skeleton/README.md`
+  - [x] 5.8 Document the commands in `skeleton/README.md`
     - Describe `drill` and `render`, their arguments, exit codes, the rabbit manifest format and the read-only rule for a user reviewer agent
     - State that the test suite never starts `kiro-cli`
     - Document that `--kiro-cli` takes one or more arguments and that a failed worktree removal gives exit 1 with the record kept and no maps
     - _Requirements: 1.1, 1.2, 1.9, 3.2, 4.9, 5.1, 8.9, 15.1_
 
-  - [ ] 5.9 Checkpoint - Ensure all tests pass
+  - [x] 5.9 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Acceptance sample B folder and acceptance run
