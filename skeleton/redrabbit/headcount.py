@@ -23,7 +23,8 @@ LIMIT_TEXT = (
     "final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the "
     "hardened environment, pushes, and deletes what it pushed before the gate exits, "
     "are not detectable locally; a process launched through a system service under "
-    "another account cannot be attributed to the run"
+    "another account, or through a system service that does not name the run's paths, "
+    "cannot be attributed to the run"
 )
 
 

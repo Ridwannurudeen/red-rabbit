@@ -15,17 +15,25 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   the run every adopted descendant is killed and reaped, and one that survives is a
   containment failure.
 * Windows, second layer: a process snapshot (``CreateToolhelp32Snapshot``) is taken
-  before and after the run. A process of the current user that was created during the
-  run and is still alive afterwards, and whose parent is the WMI provider host, the
-  service host of the Task Scheduler or the task host, was started outside the job.
-  A poll thread records process names while the command runs, so a launcher that
-  exits early is still known. Such a process is killed with everything it started,
-  and the call raises :class:`ContainError`.
+  before and after the run. A process that is new, belongs to the current user and
+  is still alive afterwards is an escape only when it can be attributed to the run:
+  (a) its parent chain, walked through the snapshot taken after the run, reaches a
+  process that was in the job or in the run's process tree; or (b) its parent is a
+  launcher used for remote process creation (the WMI provider host, the task host or
+  the Task Scheduler's service host) and its command line names the run's working
+  directory or another path given in ``attribution_paths``. The command line is read
+  with ``NtQueryInformationProcess(ProcessCommandLineInformation)``. A process whose
+  command line cannot be read is not attributed. An attributed process is killed with
+  everything it started, and the call raises :class:`ContainError`. A process that is
+  not attributed is never killed and never reported: it may belong to the user.
+* Linux, same rule: only a child the engine adopted during the run counts, and it is
+  killed only when it is attributed to the run (same session or process group as the
+  command, or a working directory or command line that names the run's paths).
 
-Remaining limit: a process started through a system service under another account
-cannot be attributed to the run. A process that a service starts after the run has
-ended is not seen either.
-
+Remaining limit: a process started through a system service that does not name the
+run's paths cannot be attributed to the run, and neither can one started under
+another account. A process that a service starts after the run has ended is not
+seen either.
 Every containment failure is also recorded in a ledger that the headcount reads
 (:func:`take_escapes`).
 
@@ -61,6 +69,49 @@ def _record_escape(message: str) -> None:
     _ESCAPES.append(message)
 
 
+def _extra_variants(text: str) -> set[str]:
+    """Other spellings of an existing path (Windows short names); none elsewhere."""
+    return set()
+
+
+def _fold(text: str) -> str:
+    return text.replace("/", "\\").lower() if sys.platform == "win32" else text
+
+
+def _path_needles(paths: Sequence[Path | str]) -> tuple[str, ...]:
+    """Normalised spellings of the run's paths, for matching command lines."""
+    found: set[str] = set()
+    for item in paths:
+        text = str(item)
+        variants = {text, os.path.abspath(text), os.path.realpath(text)}
+        for variant in list(variants):
+            variants |= _extra_variants(variant)
+        for variant in variants:
+            folded = _fold(variant).rstrip("\\/")
+            if len(folded) >= 4:  # never match "c:" or "/"
+                found.add(folded)
+    return tuple(sorted(found))
+
+
+_PATH_END = frozenset("\\/\"' \t;,)")
+
+
+def _names_path(text: str, needles: tuple[str, ...]) -> bool:
+    """True when ``text`` contains one of the paths as a whole path prefix."""
+    hay = _fold(text)
+    for needle in needles:
+        start = 0
+        while True:
+            at = hay.find(needle, start)
+            if at < 0:
+                break
+            end = at + len(needle)
+            if end >= len(hay) or hay[end] in _PATH_END:
+                return True
+            start = at + 1
+    return False
+
+
 def take_escapes() -> list[str]:
     """Return and clear the containment failures recorded since the last call."""
     taken = list(_ESCAPES)
@@ -75,6 +126,7 @@ def run_contained(
     timeout: float | None = None,
     stdin_bytes: bytes | None = None,
     command_string: bool = False,
+    attribution_paths: Sequence[Path | str] = (),
 ) -> subprocess.CompletedProcess | None:
     """Run ``cmd`` and kill everything it started before returning.
 
@@ -86,6 +138,9 @@ def run_contained(
     ``None`` keeps stdin closed (DEVNULL). A ``str`` command is accepted only with
     ``command_string=True`` and only on Windows, where it goes to ``Popen``
     unchanged (``shell=False``).
+
+    ``attribution_paths`` are extra paths (besides ``cwd``) that tie a process started
+    through a system service to this run when its command line names one of them.
     """
     if isinstance(cmd, str):
         if not command_string:
@@ -103,12 +158,13 @@ def run_contained(
             stdin_file.flush()
             stdin_file.seek(0)
             stdin = stdin_file
-        watch = _start_watch()
+        watch = _start_watch([cwd, *attribution_paths])
         try:
             container = _start(popen_cmd, str(cwd), dict(env), out, err, stdin)
         except BaseException:
             watch.abandon()
             raise
+        watch.bind(container)
         timed_out = False
         try:
             try:
@@ -198,24 +254,65 @@ def _children_of_self() -> dict[int, int]:
     return found
 
 
-class _PosixWatch:
-    """Find, kill and reap every descendant the engine adopted during the run."""
+def _stat_fields(pid: int) -> tuple[int, int] | None:
+    """Return ``(process group, session)`` of ``pid`` from ``/proc``, or None."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as fh:
+            rest = fh.read().rsplit(")", 1)[-1].split()
+        return int(rest[2]), int(rest[3])
+    except (OSError, IndexError, ValueError):
+        return None
 
-    def __init__(self) -> None:
+
+class _PosixWatch:
+    """Find, kill and reap every descendant the engine adopted during the run.
+
+    Only children of this engine that are new since the run began are candidates,
+    and only those attributed to the run are killed: same process group or session
+    as the command, or a working directory or command line that names the run's
+    paths. Any other child of the engine is left alone.
+    """
+
+    def __init__(self, paths: Sequence[Path | str] = ()) -> None:
         _become_subreaper()
+        self.needles = _path_needles(paths)
+        self.root: int | None = None
         self.before = set(_children_of_self().items())
+
+    def bind(self, container) -> None:
+        self.root = container.proc.pid
 
     def abandon(self) -> None:
         """The command never started; nothing to watch."""
 
+    def _attributed(self, pid: int) -> bool:
+        fields = _stat_fields(pid)
+        if fields is not None and self.root is not None and self.root in fields:
+            return True
+        try:
+            if _names_path(os.readlink(f"/proc/{pid}/cwd"), self.needles):
+                return True
+        except OSError:
+            pass
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                line = fh.read().replace(b"\0", b" ").decode("utf-8", errors="replace")
+        except OSError:
+            return False
+        return _names_path(line, self.needles)
+
     def finish(self, container) -> list[str]:
         deadline = time.monotonic() + JOB_KILL_WAIT_SECONDS
+        claimed: dict[int, int] = {}
         survivors: dict[int, int] = {}
         while True:
-            fresh = {
-                pid: start for pid, start in _children_of_self().items()
-                if (pid, start) not in self.before and pid != container.proc.pid
-            }
+            children = _children_of_self()
+            for pid, start in children.items():
+                if (pid, start) in self.before or pid == container.proc.pid:
+                    continue
+                if claimed.get(pid) == start or self._attributed(pid):
+                    claimed[pid] = start
+            fresh = {pid: start for pid, start in children.items() if claimed.get(pid) == start}
             if not fresh:
                 return []
             for pid in fresh:
@@ -235,7 +332,6 @@ class _PosixWatch:
             f"process {pid} was adopted by the engine and could not be killed"
             for pid in sorted(survivors)
         ]
-
 
 # ---------------------------------------------------------------- Windows
 
@@ -543,46 +639,168 @@ if sys.platform == "win32":
         finally:
             _k32.CloseHandle(handle)
 
-    def _names_now() -> dict[int, str]:
-        """Map pid to exe name for every running process; cheap, opens no handles."""
+    _PROCESS_COMMAND_LINE_INFORMATION = 60
+    _JOB_OBJECT_PID_LIST_CLASS = 3
+    # STATUS_INFO_LENGTH_MISMATCH, STATUS_BUFFER_TOO_SMALL, STATUS_BUFFER_OVERFLOW
+    _STATUS_RETRY = frozenset({0xC0000004, 0xC0000023, 0x80000005})
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("Length", ctypes.c_ushort),
+            ("MaximumLength", ctypes.c_ushort),
+            ("Buffer", ctypes.c_void_p),
+        ]
+
+    class _PidList(ctypes.Structure):
+        _fields_ = [
+            ("NumberOfAssignedProcesses", wintypes.DWORD),
+            ("NumberOfProcessIdsInList", wintypes.DWORD),
+            ("ProcessIdList", ctypes.c_size_t * 512),
+        ]
+
+    _ntdll.NtQueryInformationProcess.restype = ctypes.c_long
+    _ntdll.NtQueryInformationProcess.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.ULONG,
+        ctypes.POINTER(wintypes.ULONG)]
+    _k32.GetShortPathNameW.restype = wintypes.DWORD
+    _k32.GetShortPathNameW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+
+    def _extra_variants(text: str) -> set[str]:  # noqa: F811 - Windows override
+        """The 8.3 short spelling of an existing path, which a command line may use."""
+        buf = ctypes.create_unicode_buffer(32768)
+        size = _k32.GetShortPathNameW(text, buf, 32768)
+        return {buf.value} if 0 < size < 32768 else set()
+
+    def _command_line(pid: int) -> str | None:
+        """Read a process's command line with NtQueryInformationProcess.
+
+        Uses ``ProcessCommandLineInformation`` (class 60, Windows 8.1 and later),
+        which needs only ``PROCESS_QUERY_LIMITED_INFORMATION``. Returns None when
+        the process cannot be opened or the line cannot be read.
+        """
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            size = 2048
+            for _ in range(4):
+                buf = ctypes.create_string_buffer(size)
+                needed = wintypes.ULONG(0)
+                status = _ntdll.NtQueryInformationProcess(
+                    handle, _PROCESS_COMMAND_LINE_INFORMATION, buf, size, ctypes.byref(needed))
+                status &= 0xFFFFFFFF
+                if status == 0:
+                    text = _UnicodeString.from_buffer(buf)
+                    if not text.Buffer or not text.Length:
+                        return ""
+                    return ctypes.wstring_at(text.Buffer, text.Length // 2)
+                if status not in _STATUS_RETRY:
+                    return None
+                size = max(int(needed.value), size * 2)
+            return None
+        finally:
+            _k32.CloseHandle(handle)
+
+    def _job_pids(job) -> list[int]:
+        """Process ids currently in the job (empty when the job is closed or too large)."""
+        if not job:
+            return []
+        info = _PidList()
+        if not _k32.QueryInformationJobObject(
+            job, _JOB_OBJECT_PID_LIST_CLASS, ctypes.byref(info), ctypes.sizeof(info), None
+        ):
+            return []
+        count = min(int(info.NumberOfProcessIdsInList), 512)
+        return [int(info.ProcessIdList[i]) for i in range(count)]
+
+    def _procs_now() -> dict[int, tuple[int, str]]:
+        """Map pid to ``(parent pid, exe name)`` for every running process; opens no handles."""
         snap = _k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
         if snap is None or snap == _INVALID_HANDLE:
             return {}
-        names: dict[int, str] = {}
+        procs: dict[int, tuple[int, str]] = {}
         try:
             entry = _ProcessEntry()
             entry.dwSize = ctypes.sizeof(entry)
             ok = _k32.Process32FirstW(snap, ctypes.byref(entry))
             while ok:
-                names[int(entry.th32ProcessID)] = entry.szExeFile.lower()
+                procs[int(entry.th32ProcessID)] = (
+                    int(entry.th32ParentProcessID), entry.szExeFile.lower())
                 ok = _k32.Process32NextW(snap, ctypes.byref(entry))
         finally:
             _k32.CloseHandle(snap)
-        return names
+        return procs
 
     class _WindowsWatch:
-        """Find processes the job cannot hold: ones a WMI or scheduler service started.
+        """Find processes the job cannot hold, and attribute each one to the run.
 
-        A WMI provider host can exit before the run ends, so a background thread
-        polls the process names while the command runs. That remembers what a
-        short-lived parent was, which the final snapshot can no longer show.
+        A new process counts as an escape only when it can be attributed:
+
+        (a) its parent chain, walked through the snapshot taken after the run,
+            reaches a process that was in the job or in the run's process tree
+            (recorded by a poll thread while the command runs); or
+        (b) its parent is a launcher used for remote process creation (WMI provider
+            host, task host, the Task Scheduler's service host) and its command
+            line names the run's paths. A command line that cannot be read does
+            not attribute.
+
+        Anything else is ignored: it is never killed and never reported.
         """
 
         POLL_SECONDS = 0.02
 
-        def __init__(self) -> None:
+        def __init__(self, paths: Sequence[Path | str] = ()) -> None:
             self.sid = _own_sid()
             self.schedule_pid = _schedule_service_pid()
+            self.needles = _path_needles(paths)
             self.before = set(_snapshot())
+            self._lock = threading.Lock()
             self.seen: dict[int, set[str]] = {}
-            self._note(_names_now())
+            self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
+            self.container = None
+            self._note(_procs_now())
             self._stop = threading.Event()
             self._thread = threading.Thread(target=self._poll, daemon=True)
             self._thread.start()
 
-        def _note(self, names: dict[int, str]) -> None:
-            for pid, name in names.items():
-                self.seen.setdefault(pid, set()).add(name)
+        def bind(self, container) -> None:
+            """Record the command's root process once it exists."""
+            created = 0
+            try:
+                created = _creation_time(wintypes.HANDLE(int(container.proc._handle))) or 0  # noqa: SLF001
+            except (OSError, ValueError, TypeError):
+                pass
+            with self._lock:
+                self.container = container
+                self.tree[container.proc.pid] = created
+
+        def _note(self, procs: dict[int, tuple[int, str]]) -> None:
+            with self._lock:
+                for pid, (_ppid, name) in procs.items():
+                    self.seen.setdefault(pid, set()).add(name)
+                self._grow_tree(procs)
+
+        def _grow_tree(self, procs: dict[int, tuple[int, str]]) -> None:
+            """Add job members and descendants of the run's processes (lock held)."""
+            me = os.getpid()
+            in_job = set(_job_pids(self.container.job)) if self.container is not None else set()
+            grew = True
+            while grew:
+                grew = False
+                for pid, (ppid, _name) in procs.items():
+                    if pid in self.tree or pid == me or not (ppid in self.tree or pid in in_job):
+                        continue
+                    handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                    if not handle:
+                        continue
+                    try:
+                        created = _creation_time(handle)
+                    finally:
+                        _k32.CloseHandle(handle)
+                    if created is None or (pid, created) in self.before:
+                        continue
+                    self.tree[pid] = created
+                    grew = True
 
         def abandon(self) -> None:
             """The command never started: stop the poll thread."""
@@ -591,33 +809,58 @@ if sys.platform == "win32":
 
         def _poll(self) -> None:
             while not self._stop.wait(self.POLL_SECONDS):
-                self._note(_names_now())
+                self._note(_procs_now())
+
+        def _launcher_parent(self, ppid: int, live: dict[int, str]) -> bool:
+            with self._lock:
+                names = set(self.seen.get(ppid, ()))
+            if ppid in live:
+                names.add(live[ppid])
+            return bool(names & _LAUNCHER_PARENTS) or (
+                self.schedule_pid is not None and ppid == self.schedule_pid)
+
         def _suspects(self) -> dict[tuple[int, int], tuple[int, str, str | None]]:
-            self._note(_names_now())
+            self._note(_procs_now())
             after = _snapshot()
+            by_pid = {key[0]: key for key in after}
+            live = {key[0]: info[1] for key, info in after.items()}
             me = os.getpid()
+            with self._lock:
+                tree = dict(self.tree)
             new = {
                 key: info for key, info in after.items()
                 if key not in self.before and info[2] == self.sid and key[0] != me
             }
-            flagged = {}
+            # (b) started by a remote-creation launcher and naming the run's paths.
+            launched: dict[tuple[int, int], tuple[int, str, str | None]] = {}
             for key, info in new.items():
-                names = self.seen.get(info[0], set())
-                # Only a known launcher counts. A parent that was never seen is not
-                # enough: short-lived shells elsewhere on the desktop look the same,
-                # and killing them would harm the user's own work.
-                if (names.intersection(_LAUNCHER_PARENTS)
-                        or (self.schedule_pid is not None and info[0] == self.schedule_pid)):
+                if key[0] in tree or not self._launcher_parent(info[0], live):
+                    continue
+                line = _command_line(key[0])
+                if line is not None and _names_path(line, self.needles):
+                    launched[key] = info
+            launched_pids = {key[0] for key in launched}
+
+            def chain_attributed(parent: int) -> bool:
+                """(a) walk the parents through the snapshot taken after the run."""
+                visited: set[int] = set()
+                while parent and parent not in visited:
+                    visited.add(parent)
+                    if parent in launched_pids:
+                        return True
+                    anc = by_pid.get(parent)
+                    if parent in tree:
+                        # Present now with another creation time: the pid was reused.
+                        return anc is None or tree[parent] == 0 or anc[1] == tree[parent]
+                    if anc is None or anc in self.before:
+                        return False
+                    parent = after[anc][0]
+                return False
+
+            flagged = dict(launched)
+            for key, info in new.items():
+                if key not in flagged and chain_attributed(info[0]):
                     flagged[key] = info
-            # Everything those processes started is outside the job as well.
-            grew = True
-            while grew:
-                grew = False
-                pids = {key[0] for key in flagged}
-                for key, info in new.items():
-                    if key not in flagged and info[0] in pids:
-                        flagged[key] = info
-                        grew = True
             return flagged
 
         def finish(self, container) -> list[str]:
@@ -638,10 +881,11 @@ if sys.platform == "win32":
                 )
             return problems
 
-def _start_watch():
+
+def _start_watch(paths: Sequence[Path | str] = ()):
     if sys.platform == "win32":
-        return _WindowsWatch()
-    return _PosixWatch()
+        return _WindowsWatch(paths)
+    return _PosixWatch(paths)
 
 
 def _start(cmd, cwd, env, out, err, stdin):

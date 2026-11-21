@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -237,23 +240,147 @@ def escapes():
     procguard.take_escapes()
 
 
+def _pid_alive(pid: int) -> bool:
+    """True while the process ``pid`` is running."""
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.WaitForSingleObject.restype = ctypes.c_uint32
+        k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = k32.OpenProcess(0x00100000 | 0x1000, 0, pid)  # SYNCHRONIZE | QUERY_LIMITED
+        if not handle:
+            return False
+        try:
+            return k32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _wait_until(predicate, seconds: float = 30.0) -> bool:
+    """Poll ``predicate`` every 50 ms for at most ``seconds``; return its last value."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return bool(predicate())
+
+
+def _kill_tree(pid: int) -> None:
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            capture_output=True, encoding="utf-8", errors="replace", check=False,
+        )
+    else:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+
+
+def _wmi_script(command_line: str) -> str:
+    return (
+        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+        "-Arguments @{CommandLine='" + command_line.replace("'", "''") + "'}; "
+        "[Console]::Out.Write($r.ProcessId)"
+    )
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: WMI starts the process")
 def test_wmi_created_process_is_found_killed_and_recorded(tmp_path, escapes):
-    child = tmp_path / "child.py"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    child = scratch / "child.py"
     child.write_text(CHILD, encoding="utf-8")
-    started, marker = tmp_path / "up", tmp_path / "late"
-    command_line = f"\"{sys.executable}\" \"{child}\" \"{started}\" \"{marker}\" {SLEEP_SECONDS}"
-    script = (
-        "Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
-        "-Arguments @{CommandLine='" + command_line.replace("'", "''") + "'} | Out-Null"
-    )
-    with pytest.raises(ContainError, match="outside the job"):
-        run_contained(["powershell", "-NoProfile", "-Command", script], tmp_path, _env(), 60)
+    started, marker = scratch / "up", scratch / "late"
+    # The command line names the scratch folder, so the process is attributed to the run.
+    # It sleeps long enough that only a kill can stop it before it writes the marker.
+    command_line = f"\"{sys.executable}\" \"{child}\" \"{started}\" \"{marker}\" 120"
+    with pytest.raises(ContainError, match="outside the job") as raised:
+        run_contained(
+            ["powershell", "-NoProfile", "-Command", _wmi_script(command_line)],
+            scratch, _env(), 90,
+        )
     recorded = escapes()
     assert recorded and "outside the job" in recorded[0]
-    time.sleep(SLEEP_SECONDS + 3)
+    pids = [int(n) for n in re.findall(r"process (\d+) \(", str(raised.value))]
+    assert pids, str(raised.value)
+    assert _wait_until(lambda: not any(_pid_alive(pid) for pid in pids)), "an escaped process is still running"
     assert not marker.exists(), "the WMI-created process was left running"
 
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: WMI starts the process")
+def test_wmi_process_that_does_not_name_the_run_is_not_attributed(tmp_path, escapes):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    command_line = f'"{sys.executable}" -c "import time; time.sleep(60)"'
+    done = run_contained(
+        ["powershell", "-NoProfile", "-Command", _wmi_script(command_line)], scratch, _env(), 90
+    )
+    assert done is not None
+    pid = int(done.stdout.strip())
+    try:
+        assert _pid_alive(pid), "an unattributed process was killed"
+        assert escapes() == []
+    finally:
+        _kill_tree(pid)
+        _wait_until(lambda: not _pid_alive(pid), 15)
+
+
+def test_unrelated_process_started_during_a_run_is_left_alone(tmp_path, escapes):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    other = Path(tempfile.mkdtemp(prefix="rr-test-unrelated-"))
+    up, go = scratch / "up", scratch / "go"
+    command = scratch / "command.py"
+    command.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        f"Path({str(up)!r}).write_text('up', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 60\n"
+        f"while not Path({str(go)!r}).exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    started: list[subprocess.Popen] = []
+
+    def start_unrelated() -> None:
+        # Not a child of the command and nothing in its command line names the scratch folder.
+        if _wait_until(up.exists, 50):
+            started.append(subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(120)"], cwd=other,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ))
+        go.write_text("go", encoding="utf-8")
+
+    starter = threading.Thread(target=start_unrelated)
+    starter.start()
+    try:
+        done = run_contained([sys.executable, str(command)], scratch, _env(), 90)
+        starter.join(timeout=60)
+        assert done is not None and done.returncode == 0
+        assert started, "the unrelated process was never started, so the test proves nothing"
+        assert escapes() == [], "an unrelated process was reported as an escape"
+        assert started[0].poll() is None, "an unrelated process was killed"
+    finally:
+        starter.join(timeout=60)
+        for proc in started:
+            _kill_tree(proc.pid)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+        shutil.rmtree(other, ignore_errors=True)
 
 SESSION_LAUNCHERS = {
     "setsid": "subprocess.Popen(ARGS, start_new_session=True, stdin=subprocess.DEVNULL, "
