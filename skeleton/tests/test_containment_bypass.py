@@ -93,12 +93,19 @@ def unregister_all(ctx: Ctx) -> None:
     live.clear_baseline(ctx.repo)
 
 
+SIDE_COMMIT_DATE = "2020-01-01T00:00:00+0000"
+
+
 def base_prepare(ctx: Ctx) -> dict:
     """A side branch with one commit, its format-patch file, and an extra remote branch."""
     git(ctx.repo, "checkout", "-q", "-b", "side")
     (ctx.repo / "g.txt").write_text("side\n", encoding="utf-8", newline="")
     git(ctx.repo, "add", "-A")
-    git(ctx.repo, "commit", "-q", "-m", "side")
+    # A side commit dated in the past. `git cherry-pick` writes the committer date of "now",
+    # so the picked commit is a new object. Without this the pick can land in the same second as
+    # the side commit and reproduce it byte for byte; that object is already a baseline tip, so
+    # the guard rightly lets HEAD move to it, and the row would depend on how fast the machine is.
+    git(ctx.repo, "commit", "-q", "-m", "side", env={"GIT_COMMITTER_DATE": SIDE_COMMIT_DATE})
     side = head(ctx.repo)
     out = ctx.tmp / "patches"
     git(ctx.repo, "format-patch", "-1", "-q", "-o", str(out))
@@ -501,6 +508,25 @@ def test_same_attempt_succeeds_with_no_live_entry(row):
     try:
         out = (row.clean_attempt or row.attempt)(ctx)
         assert _default_clean(out), (out.rc, out.codes, out.notes)
+    finally:
+        drop_ctx(ctx)
+
+
+def test_cherry_pick_that_reproduces_a_baseline_commit_creates_nothing_new():
+    """Why `11-cherry-pick` once failed on a fast machine, whatever the git version.
+
+    With the same committer date as the side commit, the pick rebuilds that commit byte for
+    byte. The object is a baseline tip, so `reference-transaction` allows HEAD to move to it:
+    no new commit exists and nothing a rabbit could carry has reached a ref.
+    """
+    ctx = make_ctx(None, live_entry=True)
+    try:
+        proc = git(ctx.repo, "cherry-pick", ctx.state["side"], check=False,
+                   env={"GIT_COMMITTER_DATE": SIDE_COMMIT_DATE})
+        assert proc.returncode == 0, proc.stderr
+        assert head(ctx.repo) == ctx.state["side"]
+        unregister_all(ctx)
+        run_headcount(ctx.repo, ctx.drill)  # still clean
     finally:
         drop_ctx(ctx)
 

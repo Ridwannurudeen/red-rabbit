@@ -320,21 +320,41 @@ def test_wmi_created_process_is_found_killed_and_recorded(tmp_path, escapes):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: WMI starts the process")
-def test_wmi_process_that_does_not_name_the_run_is_not_attributed(tmp_path, escapes):
+def test_wmi_process_that_does_not_name_the_run_survives_and_the_answer_is_did_not_run(
+    tmp_path, escapes, monkeypatch
+):
+    """An unattributed launcher child is never killed, but the run proves nothing."""
+    from redrabbit import gate as gate_module
+
     scratch = tmp_path / "scratch"
     scratch.mkdir()
+    (scratch / "test_ok.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
     command_line = f'"{sys.executable}" -c "import time; time.sleep(60)"'
-    done = run_contained(
-        ["powershell", "-NoProfile", "-Command", _wmi_script(command_line)], scratch, _env(), 90
-    )
-    assert done is not None
-    pid = int(done.stdout.strip())
+    powershell = shutil.which("powershell")
+    assert powershell, "powershell is not on PATH"
+    real_run = gate_module.run_contained
+
+    def through_wmi(cmd, cwd, env, timeout=None, *args, **kwargs):
+        # The gate's command is replaced by one that starts the child through WMI.
+        return real_run([powershell, "-NoProfile", "-Command", _wmi_script(command_line)],
+                        cwd, _env(), timeout)
+
+    monkeypatch.setattr(gate_module, "run_contained", through_wmi)
+    answer = SeededPytestGate().run(scratch, "examples", seed=1, timeout=90)
+    pids = [int(n) for n in re.findall(r"process (\d+) \(", answer.reason)]
     try:
-        assert _pid_alive(pid), "an unattributed process was killed"
-        assert escapes() == []
+        assert answer.verdict == "DID_NOT_RUN", answer
+        assert pids, f"the reason names no process id: {answer.reason!r}"
+        reason = answer.reason.lower()
+        assert "containment failed" in reason
+        assert "python" in reason, "the reason must name the image"
+        assert "parent" in reason and "wmiprvse.exe" in reason, "the reason must name the parent"
+        assert all(_pid_alive(pid) for pid in pids), "an unattributed process was killed"
+        assert escapes() == [], "an unattributed process must not enter the escape ledger"
     finally:
-        _kill_tree(pid)
-        _wait_until(lambda: not _pid_alive(pid), 15)
+        for pid in pids:
+            _kill_tree(pid)
+        _wait_until(lambda: not any(_pid_alive(pid) for pid in pids), 15)
 
 
 def test_unrelated_process_started_during_a_run_is_left_alone(tmp_path, escapes):
@@ -410,6 +430,59 @@ def test_child_that_leaves_the_group_is_adopted_and_killed(tmp_path, how, escape
     assert escapes() == [], "the adopted child was killed, so this is not an escape"
     time.sleep(4.5)
     assert not marker.exists(), "a child that left the group outlived the call"
+
+
+# The command a hook runs: double fork, then the grandchild leaves the session, leaves the
+# working directory and replaces itself with a command line that names no run path.
+DOUBLE_FORK_HOOK = """
+import os, sys, time
+from pathlib import Path
+
+up, marker, code = sys.argv[1], sys.argv[2], sys.argv[3]
+if os.fork() == 0:
+    if os.fork() == 0:
+        os.setsid()
+        os.chdir("/")
+        os.execv(sys.executable, [sys.executable, "-c", code, up, marker, "3"])
+    deadline = time.monotonic() + 30
+    while not Path(up).exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.3)
+    os._exit(0)
+deadline = time.monotonic() + 30
+while not Path(up).exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+time.sleep(0.3)
+"""
+
+# The grandchild after exec: record its pid, wait, then write a marker outside the scratch folder.
+DISOWNED_CHILD = """
+import os, sys, time
+from pathlib import Path
+Path(sys.argv[1]).write_text(str(os.getpid()), encoding="utf-8")
+time.sleep(float(sys.argv[3]))
+Path(sys.argv[2]).write_text("late", encoding="utf-8")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only: fork, setsid and /proc")
+def test_double_forked_child_that_changed_session_cwd_and_argv_is_killed(tmp_path, escapes):
+    scratch = tmp_path / "scratch"
+    outside = tmp_path / "outside"
+    scratch.mkdir()
+    outside.mkdir()
+    hook = scratch / "hook.py"
+    hook.write_text(DOUBLE_FORK_HOOK, encoding="utf-8")
+    up, marker = outside / "up", outside / "late"
+    cmd = [sys.executable, str(hook), str(up), str(marker), DISOWNED_CHILD]
+    done = run_contained(cmd, scratch, _env(), 60)
+    assert done is not None and done.returncode == 0, done
+    assert up.exists(), "the grandchild never started, so the test proves nothing"
+    pid = int(up.read_text(encoding="utf-8"))
+    assert escapes() == [], "the descendant was killed, so this is not an escape"
+    assert _wait_until(lambda: not _pid_alive(pid), 10), "the disowned descendant is still alive"
+    time.sleep(4.5)  # longer than the child's delay
+    assert not marker.exists(), "the disowned descendant outlived the call and wrote its marker"
 
 
 def test_take_escapes_returns_and_clears(escapes):

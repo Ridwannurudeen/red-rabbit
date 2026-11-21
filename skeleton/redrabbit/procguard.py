@@ -24,16 +24,30 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   directory or another path given in ``attribution_paths``. The command line is read
   with ``NtQueryInformationProcess(ProcessCommandLineInformation)``. A process whose
   command line cannot be read is not attributed. An attributed process is killed with
-  everything it started, and the call raises :class:`ContainError`. A process that is
-  not attributed is never killed and never reported: it may belong to the user.
-* Linux, same rule: only a child the engine adopted during the run counts, and it is
-  killed only when it is attributed to the run (same session or process group as the
-  command, or a working directory or command line that names the run's paths).
+  everything it started, and the call raises :class:`ContainError`.
+* Windows, fail closed without killing: a new process of the current user that is still
+  alive afterwards and whose parent is one of those launchers, but that cannot be
+  attributed, is never killed and never touched. The call raises :class:`ContainError`
+  anyway, naming the process id, the image name and the parent, so every caller answers
+  ``DID_NOT_RUN``: the run cannot show that the command left nothing running. This failure
+  is not written to the ledger of :func:`take_escapes`, because the process may belong
+  to the user. An ordinary new process whose parent is not one of those launchers is
+  ignored completely.
+* Linux: a poll thread walks ``/proc`` while the command runs and records the identity
+  (pid plus start time from ``/proc/<pid>/stat``) of every descendant of the command. After
+  the group kill, every recorded descendant that is still alive with the same start time
+  is killed and reaped, even after it changed session, working directory or command line.
+  Such a process is a proven descendant. A process that was never recorded is killed only
+  when it is a child the engine adopted during the run and it is attributed to the run
+  (same session or process group as the command, or a working directory or command line
+  that names the run's paths). Anything else is left alone.
 
-Remaining limit: a process started through a system service that does not name the
-run's paths cannot be attributed to the run, and neither can one started under
-another account. A process that a service starts after the run has ended is not
-seen either.
+Remaining limits: a process started through a system service under another account
+cannot be attributed to the run. On Windows a launcher-started process that already
+exited before the run ended is not seen, and neither is one that a service starts after
+the run has ended. On Linux a descendant that forks and changes identity between two polls
+(5 ms) and is adopted before it is first seen cannot be proven to descend from the
+command; it is only caught when the attribution rule above applies.
 Every containment failure is also recorded in a ledger that the headcount reads
 (:func:`take_escapes`).
 
@@ -171,13 +185,21 @@ def run_contained(
                 container.proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
+        except BaseException:
+            watch.abandon()  # stop the poll thread; the container is killed below
+            raise
         finally:
             container.kill()
-        escaped = watch.finish(container)
+        escaped, unattributed = watch.finish(container)
         if escaped:
             message = "a process escaped the container: " + "; ".join(escaped)
             _record_escape(message)
+            if unattributed:
+                message += "; " + "; ".join(unattributed)
             raise ContainError(message)
+        if unattributed:
+            # Nothing was killed and nothing is recorded: the process may belong to the user.
+            raise ContainError("; ".join(unattributed))
         if timed_out:
             return None
         out.seek(0)
@@ -228,62 +250,139 @@ def _become_subreaper() -> None:
         raise ContainError(f"prctl(PR_SET_CHILD_SUBREAPER) failed: errno {err}")
 
 
-def _children_of_self() -> dict[int, int]:
-    """Map pid to start time for every process whose parent is this process."""
-    me = os.getpid()
-    found: dict[int, int] = {}
-    try:
-        names = os.listdir("/proc")
-    except OSError:
-        return found
-    for name in names:
-        if not name.isdigit():
-            continue
-        try:
-            with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as fh:
-                raw = fh.read()
-        except OSError:
-            continue
-        rest = raw.rsplit(")", 1)[-1].split()
-        try:
-            ppid, start = int(rest[1]), int(rest[19])
-        except (IndexError, ValueError):
-            continue
-        if ppid == me:
-            found[int(name)] = start
-    return found
-
-
-def _stat_fields(pid: int) -> tuple[int, int] | None:
-    """Return ``(process group, session)`` of ``pid`` from ``/proc``, or None."""
+def _read_stat(pid: int) -> tuple[str, int, int, int, int] | None:
+    """Return (state, parent, process group, session, start time) from /proc, or None."""
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as fh:
             rest = fh.read().rsplit(")", 1)[-1].split()
-        return int(rest[2]), int(rest[3])
+        return rest[0], int(rest[1]), int(rest[2]), int(rest[3]), int(rest[19])
     except (OSError, IndexError, ValueError):
         return None
 
 
-class _PosixWatch:
-    """Find, kill and reap every descendant the engine adopted during the run.
+def _proc_table() -> dict[int, tuple[int, int, str]]:
+    """Map pid to (parent pid, start time, state) for every process in /proc."""
+    table: dict[int, tuple[int, int, str]] = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return table
+    for name in names:
+        if not name.isdigit():
+            continue
+        info = _read_stat(int(name))
+        if info is not None:
+            table[int(name)] = (info[1], info[4], info[0])
+    return table
 
-    Only children of this engine that are new since the run began are candidates,
-    and only those attributed to the run are killed: same process group or session
-    as the command, or a working directory or command line that names the run's
-    paths. Any other child of the engine is left alone.
+
+def _children_of_self() -> dict[int, int]:
+    """Map pid to start time for every process whose parent is this process."""
+    me = os.getpid()
+    return {pid: start for pid, (ppid, start, _state) in _proc_table().items() if ppid == me}
+
+
+def _stat_fields(pid: int) -> tuple[int, int] | None:
+    """Return (process group, session) of pid from /proc, or None."""
+    info = _read_stat(pid)
+    return None if info is None else (info[2], info[3])
+
+
+def _kill_if_same(pid: int, start: int) -> None:
+    """SIGKILL pid only while it is still the process that started at the given time.
+
+    A pidfd, when the kernel has one, pins the process between the check and the
+    signal, so a recycled pid cannot be hit. Without it the window is a few
+    microseconds wide.
     """
+    fd: int | None = None
+    try:
+        fd = os.pidfd_open(pid)
+    except (AttributeError, OSError):
+        fd = None
+    try:
+        info = _read_stat(pid)
+        if info is None or info[4] != start:
+            return
+        try:
+            send = getattr(signal, "pidfd_send_signal", None)
+            if fd is not None and send is not None:
+                send(fd, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+_DEAD_STATES = ("Z", "X")
+
+
+class _PosixWatch:
+    """Find, kill and reap every descendant of the command.
+
+    While the command runs a poll thread records each descendant as (pid, start
+    time): a process whose parent is the command or an already recorded descendant.
+    The start time makes the record immune to pid reuse. After the group kill, each
+    recorded process that is still alive with the same start time is killed and reaped,
+    whatever session, working directory or command line it has by then. These are
+    proven descendants.
+
+    A process that was never recorded is touched only when it is a child the engine
+    adopted during the run (new since the run began) and it is attributed to the run:
+    same process group or session as the command, or a working directory or command
+    line that names the run's paths. Any other process is left alone.
+    """
+
+    POLL_SECONDS = 0.005
 
     def __init__(self, paths: Sequence[Path | str] = ()) -> None:
         _become_subreaper()
         self.needles = _path_needles(paths)
         self.root: int | None = None
         self.before = set(_children_of_self().items())
+        self._lock = threading.Lock()
+        self.recorded: set[tuple[int, int]] = set()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
 
     def bind(self, container) -> None:
         self.root = container.proc.pid
+        info = _read_stat(self.root)
+        if info is not None:
+            with self._lock:
+                self.recorded.add((self.root, info[4]))
+        self._thread = threading.Thread(target=self._poll, daemon=True)
+        self._thread.start()
 
     def abandon(self) -> None:
         """The command never started; nothing to watch."""
+        self._stop.set()
+
+    def _poll(self) -> None:
+        while not self._stop.wait(self.POLL_SECONDS):
+            try:
+                self._scan()
+            except Exception:  # noqa: BLE001 - a failed scan must not end the watch
+                pass
+
+    def _scan(self) -> dict[int, tuple[int, int, str]]:
+        """Record every process whose parent is a recorded process; return the table."""
+        table = _proc_table()
+        me = os.getpid()
+        with self._lock:
+            grew = True
+            while grew:
+                grew = False
+                for pid, (ppid, start, _state) in table.items():
+                    if pid == me or (pid, start) in self.recorded or ppid not in table:
+                        continue
+                    if (ppid, table[ppid][1]) in self.recorded:
+                        self.recorded.add((pid, start))
+                        grew = True
+        return table
 
     def _attributed(self, pid: int) -> bool:
         fields = _stat_fields(pid)
@@ -296,42 +395,57 @@ class _PosixWatch:
             pass
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                line = fh.read().replace(b"\0", b" ").decode("utf-8", errors="replace")
+                line = fh.read().replace(bytes([0]), b" ").decode("utf-8", errors="replace")
         except OSError:
             return False
         return _names_path(line, self.needles)
 
-    def finish(self, container) -> list[str]:
+    def finish(self, container) -> tuple[list[str], list[str]]:
+        """Kill and reap every descendant; return (escaped, unattributed) messages."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
         deadline = time.monotonic() + JOB_KILL_WAIT_SECONDS
+        me = os.getpid()
         claimed: dict[int, int] = {}
-        survivors: dict[int, int] = {}
+        pending: dict[int, int] = {}
         while True:
-            children = _children_of_self()
-            for pid, start in children.items():
-                if (pid, start) in self.before or pid == container.proc.pid:
+            table = self._scan()
+            with self._lock:
+                recorded = set(self.recorded)
+            targets: dict[int, tuple[int, int, str]] = {}
+            for pid, (ppid, start, state) in table.items():
+                if pid == me or pid == container.proc.pid:
                     continue
-                if claimed.get(pid) == start or self._attributed(pid):
-                    claimed[pid] = start
-            fresh = {pid: start for pid, start in children.items() if claimed.get(pid) == start}
-            if not fresh:
-                return []
-            for pid in fresh:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                try:
-                    os.waitpid(pid, os.WNOHANG)
-                except ChildProcessError:
-                    pass
-            survivors = fresh
+                member = (pid, start) in recorded or claimed.get(pid) == start
+                if not member and ppid == me and (pid, start) not in self.before:
+                    member = self._attributed(pid)
+                    if member:
+                        claimed[pid] = start
+                if member:
+                    targets[pid] = (ppid, start, state)
+            for pid, (ppid, start, state) in targets.items():
+                if state not in _DEAD_STATES:
+                    _kill_if_same(pid, start)
+                if ppid == me:
+                    try:
+                        os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        pass
+            # A zombie that is not our child is for its parent to reap; it is dead.
+            pending = {
+                pid: start for pid, (ppid, start, state) in targets.items()
+                if state not in _DEAD_STATES or ppid == me
+            }
+            if not pending:
+                return [], []
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.01)
         return [
-            f"process {pid} was adopted by the engine and could not be killed"
-            for pid in sorted(survivors)
-        ]
+            f"process {pid} descended from the command and could not be killed"
+            for pid in sorted(pending)
+        ], []
 
 # ---------------------------------------------------------------- Windows
 
@@ -819,7 +933,23 @@ if sys.platform == "win32":
             return bool(names & _LAUNCHER_PARENTS) or (
                 self.schedule_pid is not None and ppid == self.schedule_pid)
 
-        def _suspects(self) -> dict[tuple[int, int], tuple[int, str, str | None]]:
+        def _parent_image(self, ppid: int, live: dict[int, str]) -> str:
+            with self._lock:
+                names = set(self.seen.get(ppid, ()))
+            if ppid in live:
+                names.add(live[ppid])
+            return "/".join(sorted(names)) or "unknown image"
+
+        def _suspects(self) -> tuple[
+            dict[tuple[int, int], tuple[int, str, str | None]],
+            dict[tuple[int, int], tuple[int, str, str | None, str]],
+        ]:
+            """Return ``(attributed, unattributed)``.
+
+            ``attributed`` are processes that belong to the run and are killed.
+            ``unattributed`` are new processes of the current user that a launcher
+            started and that cannot be attributed; they are reported, never touched.
+            """
             self._note(_procs_now())
             after = _snapshot()
             by_pid = {key[0]: key for key in after}
@@ -861,14 +991,22 @@ if sys.platform == "win32":
             for key, info in new.items():
                 if key not in flagged and chain_attributed(info[0]):
                     flagged[key] = info
-            return flagged
+            unattributed: dict[tuple[int, int], tuple[int, str, str | None, str]] = {}
+            for key, info in new.items():
+                if key in flagged or key[0] in tree or not self._launcher_parent(info[0], live):
+                    continue
+                unattributed[key] = (*info, self._parent_image(info[0], live))
+            return flagged, unattributed
 
-        def finish(self, container) -> list[str]:
+        def finish(self, container) -> tuple[list[str], list[str]]:
+            """Return ``(escaped, unattributed)`` messages; only ``escaped`` processes are killed."""
             try:
-                suspects = self._suspects()
-                if suspects:
+                suspects, unknown = self._suspects()
+                if suspects or unknown:
                     time.sleep(0.5)  # let processes the job just killed finish dying
-                    suspects = {k: v for k, v in self._suspects().items() if k in suspects}
+                    again, unknown_again = self._suspects()
+                    suspects = {k: v for k, v in again.items() if k in suspects}
+                    unknown = {k: v for k, v in unknown_again.items() if k in unknown}
             finally:
                 self._stop.set()
                 self._thread.join(timeout=2)
@@ -879,7 +1017,13 @@ if sys.platform == "win32":
                     f"process {pid} ({name}, parent {ppid}) started outside the job "
                     "while the command ran and was killed"
                 )
-            return problems
+            left = [
+                f"process {pid} ({name}, parent {ppid} {parent_image}) was started by a "
+                "remote-creation launcher while the command ran and cannot be attributed to the "
+                "run; it was left running and untouched, so the run proves nothing"
+                for (pid, _created), (ppid, name, _sid, parent_image) in sorted(unknown.items())
+            ]
+            return problems, left
 
 
 def _start_watch(paths: Sequence[Path | str] = ()):

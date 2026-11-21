@@ -15,7 +15,10 @@ from pathlib import Path
 _real_run = subprocess.run
 
 
-def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+def git(
+    repo: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    """Run git in ``repo``; ``env`` adds variables to the inherited environment."""
     return _real_run(
         ["git", *args],
         cwd=str(repo),
@@ -23,6 +26,7 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
         encoding="utf-8",
         errors="replace",
         check=check,
+        env=None if env is None else {**os.environ, **env},
     )
 
 
