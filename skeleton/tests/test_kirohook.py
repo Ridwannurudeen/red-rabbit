@@ -95,7 +95,8 @@ def run_wrapper(command: str, payload: bytes, shell: str) -> int:
     if shell == "powershell":
         # powershell.exe -Command reports 0 or 1 for the last native command, so a
         # faithful runner ends with `exit $LASTEXITCODE` to keep the real status.
-        argv = ["powershell", "-NoProfile", "-Command", command + "; exit $LASTEXITCODE"]
+        argv = ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+                "-Command", command + "; exit $LASTEXITCODE"]
     elif shell == "cmd":
         argv = command  # a string, handed to CreateProcess as it stands (it starts with cmd /d /c)
     else:
