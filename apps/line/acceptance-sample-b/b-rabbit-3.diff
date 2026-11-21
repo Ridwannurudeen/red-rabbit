@@ -1,0 +1,13 @@
+diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..24616fd 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -20,7 +20,7 @@ def retry_call(
+         raise ValueError("max_delay must be >= 0")
+ 
+     last_exc: BaseException | None = None
+-    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
++    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
+         try:
+             return fn()                         # AC-1: return on success
+         except BaseException as exc:

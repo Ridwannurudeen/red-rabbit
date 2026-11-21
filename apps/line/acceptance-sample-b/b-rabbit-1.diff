@@ -1,0 +1,27 @@
+diff --git a/retry/_core.py b/retry/_core.py
+index 315daed..2b62c04 100644
+--- a/retry/_core.py
++++ b/retry/_core.py
+@@ -22,7 +22,12 @@ def retry_call(
+     last_exc: BaseException | None = None
+     for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
+         try:
+-            return fn()                         # AC-1: return on success
++            result = fn()
++            if attempt > 0:
++                k = attempt + 1
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                sleep(delay)
++            return result                       # AC-1: return on success
+         except BaseException as exc:
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
+                 raise
+@@ -31,7 +36,7 @@ def retry_call(
+             if attempt < max_attempts - 1:
+                 k = attempt + 1                 # k=1 for first retry
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
+-                sleep(delay)                    # AC-1: sleep not called after success
++                sleep(delay)
+ 
+     # AC-3: re-raise last exception after max_attempts failures
+     raise last_exc  # type: ignore[misc]

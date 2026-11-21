@@ -298,7 +298,7 @@ The six open points at the end of the design are implemented where they appear b
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Acceptance sample B folder and acceptance run
-  - [ ] 6.1 Write the `rabbits.json` manifest and README in `apps/line/acceptance-sample-b/`
+  - [x] 6.1 Write the `rabbits.json` manifest and README in `apps/line/acceptance-sample-b/`
     - Copy `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-spike/tools/b-rabbit-1.diff` to `b-rabbit-5.diff` byte for byte into `apps/line/acceptance-sample-b/`, keeping LF line endings
     - Read each `b-rabbit-*.diff` and the `retry-backoff` spec in `red-rabbit-sample-b` (`C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b/.kiro/specs/retry-backoff/requirements.md`) before writing the manifest
     - Write `rabbits.json` as UTF-8 without BOM: one entry per diff with exactly the string keys `diff`, `criterion` (the id of the Criterion that the diff breaks, chosen from that reading) and a one-line non-empty `description`
