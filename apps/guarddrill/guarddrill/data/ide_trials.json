@@ -1,0 +1,9 @@
+{
+  "trials": [
+    {"exit_code": 0, "ide_result": "not recorded"},
+    {"exit_code": 1, "ide_result": "not recorded"},
+    {"exit_code": 2, "ide_result": "not recorded"},
+    {"exit_code": 3, "ide_result": "not recorded"},
+    {"exit_code": 127, "ide_result": "not recorded"}
+  ]
+}

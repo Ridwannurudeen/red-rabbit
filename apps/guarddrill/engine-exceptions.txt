@@ -1,0 +1,3 @@
+skeleton/redrabbit/gateapi.py
+skeleton/redrabbit/hookreplay.py
+skeleton/redrabbit/githookgate.py

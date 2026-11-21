@@ -34,4 +34,14 @@ Drill outputs (the Guard_Record, the Guard_Map, guard paths and shim paths) may 
 
 The suite starts no `kiro-cli` process.
 
+## Engine changes
+
+Guard Drill makes one additive change to the Engine: an optional launcher prefix, so hook and git hook processes start inside an isolation backend. With an empty prefix (the default) both gates run the commands they ran before. `engine-exceptions.txt` lists the three files.
+
+| File | Lines (after change) | Reason |
+|---|---|---|
+| `skeleton/redrabbit/gateapi.py` | 42 | New field `launcher_prefix: tuple[str, ...] = ()` on `GateContext`. |
+| `skeleton/redrabbit/hookreplay.py` | 724 to 731 (the `session.run` call and its `except`) | With a prefix, start `[*launcher_prefix, *split_command(command)]` as an argument list with `command_string=False`. `SplitError` is also caught. |
+| `skeleton/redrabbit/githookgate.py` | 385 to 388 (the `session.run` call) | With a prefix, start `[*launcher_prefix, *cmd]`. |
+
 ## Status: under construction
