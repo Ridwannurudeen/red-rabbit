@@ -1166,6 +1166,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856555
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291032885
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291146375
       }
     ],
     "6.2 Add the hole-fix runbook (Driver runs this, Kiro writes the fixed hook)": [
@@ -1173,6 +1183,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856561
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151533
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291416444
       }
     ],
     "6.3 Write the compare unit tests and the before/after integration test": [
@@ -1180,6 +1200,26 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856565
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151619
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291426339
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291430573
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291617277
       }
     ],
     "6.4 Write property test: the comparison classifies pairs and decides the exit code": [
@@ -1187,6 +1227,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856569
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291151892
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291618137
       }
     ],
     "6.5 Final checkpoint - Ensure all tests pass": [
@@ -1194,6 +1244,16 @@
         "executionId": "bf7bc2c5-8459-40cf-995f-ccd9a348eeb7",
         "chatSessionId": "sess_3cf90e76-7ca5-4113-b1c2-36db10e795fd",
         "timestamp": 1795278856574
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291624135
+      },
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291705604
       }
     ],
     "2. Engine launcher prefix, isolation backend, binding, readings, runner and record codec": [
@@ -1222,6 +1282,13 @@
         "executionId": "cb3d9765-e52f-40fe-8d78-be0e51ac19d7",
         "chatSessionId": "sess_d3c7c003-1db3-4d48-9bd1-032f3083fe53",
         "timestamp": 1795290005847
+      }
+    ],
+    "6. Hole fix: compare command and before/after evidence (last group)": [
+      {
+        "executionId": "e4ab5156-a8b1-4874-a222-d0bd68eeaf6a",
+        "chatSessionId": "sess_3aa80563-e777-4b5e-9820-db82f0bcf3ff",
+        "timestamp": 1795291705608
       }
     ]
   }

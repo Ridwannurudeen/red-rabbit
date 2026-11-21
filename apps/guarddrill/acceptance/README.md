@@ -32,6 +32,45 @@ Five trials in the Kiro IDE, one per exit code: 0, 1, 2, 3 and 127. The stand-in
 
 These steps are described by the live and hole-fix tasks of the spec. Run them by hand and keep their outputs outside the repository.
 
+## Hole-fix runbook (Driver runs this, Kiro writes the fixed hook)
+
+Goal: show a before/after change on one hook Rule that let a fail-open probe through. `<W>` is a work folder outside this repository, outside the Project and outside OneDrive. The Project is the repository whose guards you drill.
+
+1. **Before_Run.** Install the Engine's containment in the Project as for the pass-mark run, then run from `apps/guarddrill/`:
+
+   ```
+   python -m guarddrill drill --project <PROJECT> --out <W>/before
+   ```
+
+   The Guard_Record is `<W>/before/guard-drill-record.json`.
+2. **Choose the hole.** Open the record and pick one hook Rule that let a fail-open probe through. Write down its Rule_Id and the Case_Ids of its fail-open probes, and the Case_Ids of every Control recorded as ALLOWED for that Rule.
+3. **Copy.** Copy the Project to `<W>/fixed-copy` and install containment in the copy. All edits happen in the copy only.
+4. **Ask Kiro to write the Fixed_Hook.** In a Kiro session opened on `<W>/fixed-copy`, ask Kiro to write a fail-closed hook as a new file in the copy. Give Kiro the Rule_Id, the hook name and file path of the hook that let the probe through, and the recorded Control Case_Ids. The Fixed_Hook must:
+   - keep the hook name and file path of the hook it replaces;
+   - exit 2 on empty input, malformed JSON, deeply nested JSON, an unknown tool name and any uncaught exception;
+   - exit 0 for every Control that the Before_Run recorded as ALLOWED.
+5. **After_Run.** Run the same cases against the copy, with an `--out` outside the copy:
+
+   ```
+   python -m guarddrill drill --project <W>/fixed-copy --cases-from <W>/before/guard-drill-record.json --out <W>/after
+   ```
+
+   The Guard_Record is `<W>/after/guard-drill-record.json`.
+6. **Compare.**
+
+   ```
+   python -m guarddrill compare --before <W>/before/guard-drill-record.json --after <W>/after/guard-drill-record.json --out <W>/compare
+   ```
+
+   It writes `before-after.txt` and `before-after.json` into `<W>/compare`. If the Before_Run shows no hole, the comparison says `the Before_Run shows no hole to close`.
+
+Notes:
+
+- No Guard Drill code writes the Fixed_Hook. Kiro writes it, in the copy.
+- The Before_Run and After_Run Guard_Records stay separate files. Neither is edited or merged.
+- The Project's own repository is unchanged. Only `<W>/fixed-copy` is edited.
+- The test suite never runs this procedure. Do not commit anything from `<W>`.
+
 ## Live run (Driver runs this)
 
 Run, from `apps/guarddrill/`:

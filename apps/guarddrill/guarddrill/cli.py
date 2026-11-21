@@ -59,7 +59,10 @@ def build_parser() -> GuardDrillParser:
         "--credential-env", action="append", default=[],
         help="environment variable name to fill with a synthetic credential (repeatable)",
     )
-    sub.add_parser("compare", help="compare two drill records")
+    compare = sub.add_parser("compare", help="compare two drill records")
+    compare.add_argument("--before", default=None, help="Guard_Record of the Before_Run")
+    compare.add_argument("--after", default=None, help="Guard_Record of the After_Run")
+    compare.add_argument("--out", default=None, help="output folder")
     live = sub.add_parser("live", help="run the one live kiro-cli session")
     live.add_argument("--out", default=None, help="output folder")
     live.add_argument(
@@ -201,6 +204,18 @@ def run(argv: Sequence[str]) -> int:
         )
     if args.command == "drill":
         return _run_drill_command(args)
+    if args.command == "compare":
+        missing = [f"--{n}" for n in ("before", "after", "out") if getattr(args, n) is None]
+        if missing:
+            raise UsageError("the following arguments are required: " + ", ".join(missing))
+        from guarddrill.compare import run_compare
+
+        code, message = run_compare(args.before, args.after, args.out)
+        if code == EXIT_USAGE:
+            raise UsageError(message)
+        if message:
+            _print_safely(message + "\n")
+        return code
     if args.command == "live":
         if args.out is None:
             raise UsageError("the following arguments are required: --out")

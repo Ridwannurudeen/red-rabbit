@@ -407,31 +407,31 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
   - [x] 5.7 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Hole fix: compare command and before/after evidence (last group)
-  - [~] 6.1 Implement the Compare_Command
+- [x] 6. Hole fix: compare command and before/after evidence (last group)
+  - [x] 6.1 Implement the Compare_Command
     - `guarddrill/compare.py`: `compare` (pure), `render_text`, `encode_json`, `run_compare`; wire the `compare` subcommand in `cli.py` with required `--before`, `--after` and `--out`.
     - Pair each Before_Run (Rule_Id, Case_Id) in Before_Run order with the After_Run and flag it `closed`, `regressed`, `unchanged` or `missing`, showing both readings. Write `before-after.txt` and `before-after.json` (UTF-8, LF, no byte order mark, replacing existing files).
     - Exit 2 and write nothing for a missing, invalid or undecodable file. Exit 1 and print the Case_Id and Rule_Id for a regression (HELD to LET THROUGH, ALLOWED to BLOCKED), a hole not closed (still LET THROUGH or DID NOT RUN), or a missing pair. Exit 1 with the message that the Before_Run shows no hole to close, and still write both files, when no fail-open probe was LET THROUGH. Otherwise exit 0.
     - Start no git process and no gate.
     - _Requirements: 22.5, 22.6, 22.7, 22.8, 22.9, 22.10, 22.11, 22.13, 22.14, 22.15_
 
-  - [~] 6.2 Add the hole-fix runbook (Driver runs this, Kiro writes the fixed hook)
+  - [x] 6.2 Add the hole-fix runbook (Driver runs this, Kiro writes the fixed hook)
     - Extend `acceptance/README.md` with the before/after procedure: run the Before_Run to `<W>/before`; choose one hook Rule that let a fail-open probe through and record its Rule_Id and Case_Ids; copy the Project to `<W>/fixed-copy` and install containment there; **ask Kiro** to write a fail-closed hook as a new file in the copy (exit 2 on empty input, malformed JSON, deep JSON, unknown tool and uncaught exception; exit 0 for every Control the Before_Run recorded as ALLOWED), keeping the hook name and file path; run the After_Run with `--cases-from <W>/before/guard-drill-record.json` and an `--out` outside the copy; run `compare`.
     - State that no Guard Drill code writes the Fixed_Hook, that the Before_Run and After_Run Guard_Records stay separate, that the Project's own repository is unchanged, and that the test suite never runs this procedure.
     - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.12_
 
-  - [~] 6.3 Write the compare unit tests and the before/after integration test
+  - [x] 6.3 Write the compare unit tests and the before/after integration test
     - Files: `tests/test_compare.py`, `tests/test_before_after.py`.
     - Unit tests: each flag, each exit code (0, 1, 2), the no-hole message, the missing pair, invalid input writes nothing, LF and no byte order mark.
     - Integration test with real temporary git repositories: the Before_Run uses a crashing Stand_In hook; the test itself writes a fail-closed Stand_In hook into a copy (this is test code and stands in for Kiro; Guard Drill code writes no Fixed_Hook); the After_Run uses `--cases-from` and an `--out` outside the copy; `compare` exits 0. Both Guard_Records exist and differ, and the Project's own repository is byte-identical afterwards. On a host with no passing Isolation_Backend the hook pairs are DID NOT RUN, so skip the closure assertions with a stated reason and assert the refusal outcome instead.
     - _Requirements: 22.4, 22.5, 22.7, 22.8, 22.9, 22.10, 22.12, 22.13, 22.14, 22.15, 1.5, 19.3_
 
-  - [~] 6.4 Write property test: the comparison classifies pairs and decides the exit code
+  - [x] 6.4 Write property test: the comparison classifies pairs and decides the exit code
     - File: `tests/test_prop_compare.py`.
     - **Property 23: The comparison classifies pairs and decides the exit code**
     - **Validates: Requirements 22.7, 22.8, 22.9, 22.10, 22.14, 22.15**
 
-  - [~] 6.5 Final checkpoint - Ensure all tests pass
+  - [x] 6.5 Final checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
