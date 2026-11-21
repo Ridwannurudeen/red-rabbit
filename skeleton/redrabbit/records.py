@@ -9,6 +9,9 @@ from typing import Any, Literal
 _HEX_RE = re.compile(r"[0-9a-f]+\Z")
 _SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 _RABBIT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+RABBIT_ID_RE = _RABBIT_ID_RE
+_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+_REVIEWER_KINDS = ("built-in", "user")
 
 RabbitStatus = Literal["planted", "witnessed", "failed"]
 Verdict = Literal["CAUGHT", "ESCAPED", "DID_NOT_RUN"]
@@ -176,6 +179,9 @@ class ReviewerSettings:
     launch_args: list[str]
     timeout_seconds: float
     model: str | None = None
+    kind: str = "built-in"
+    config_path: str | None = None
+    config_sha256: str | None = None
 
 
 @dataclass
@@ -208,6 +214,8 @@ class DrillRecord:
     # ``repo_files_excluded`` (the drill's own output). Empty: none was taken.
     repo_files_sha256: str = ""
     repo_files_excluded: list[str] = field(default_factory=list)
+    # The spec's acceptance criteria, in spec order. Old records load with none.
+    criteria: list[Promise] = field(default_factory=list)
 
 # ---------------------------------------------------------------------------
 # Validation helpers
@@ -516,6 +524,9 @@ def _reviewer_settings_to_dict(s: ReviewerSettings | None) -> dict | None:
         "launch_args": list(s.launch_args),
         "timeout_seconds": s.timeout_seconds,
         "model": s.model,
+        "kind": s.kind,
+        "config_path": s.config_path,
+        "config_sha256": s.config_sha256,
     }
 
 
@@ -523,10 +534,30 @@ def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
     if d is None:
         return None
     what = "reviewer settings"
+    if not isinstance(d, dict):
+        raise ValueError(f"{what}: expected an object, got {type(d).__name__}")
     model = _require(d, "model", what)
     if model is not None and not isinstance(model, str):
         raise ValueError(f"{what}: key 'model' must be a string or null")
+    # Legacy settings lack all three identity keys: they are the built-in reviewer.
+    kind = d.get("kind", "built-in")
+    config_path = d.get("config_path")
+    config_sha256 = d.get("config_sha256")
+    if not isinstance(kind, str) or kind not in _REVIEWER_KINDS:
+        raise ValueError(f"{what}: invalid kind {kind!r}")
+    if kind == "user":
+        if not isinstance(config_path, str) or config_path == "":
+            raise ValueError(f"{what}: kind 'user' needs a string 'config_path'")
+        if not isinstance(config_sha256, str) or _SHA256_RE.match(config_sha256) is None:
+            raise ValueError(
+                f"{what}: kind 'user' needs 'config_sha256' of 64 lowercase hex characters"
+            )
+    elif config_path is not None or config_sha256 is not None:
+        raise ValueError(f"{what}: kind 'built-in' needs null 'config_path' and 'config_sha256'")
     return ReviewerSettings(
+        kind=kind,
+        config_path=config_path,
+        config_sha256=config_sha256,
         agent_name=_typed(d, "agent_name", what, str),
         agent_config=dict(_typed(d, "agent_config", what, dict)),
         trust_tools=_str_list(d, "trust_tools", what),
@@ -566,6 +597,9 @@ def drill_record_to_dict(dr: DrillRecord) -> dict:
         "reviewer_settings": _reviewer_settings_to_dict(dr.reviewer_settings),
         "repo_files_sha256": dr.repo_files_sha256,
         "repo_files_excluded": list(dr.repo_files_excluded),
+        "criteria": [
+            {"id": c.id, "text": c.text, "source_line": c.source_line} for c in dr.criteria
+        ],
     }
 
 
@@ -603,6 +637,24 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         isinstance(x, str) for x in repo_files_excluded
     ):
         raise ValueError(f"{what}: key 'repo_files_excluded' must be a list of strings")
+
+    criteria_raw = d.get("criteria", [])
+    if not isinstance(criteria_raw, list):
+        raise ValueError(f"{what}: key 'criteria' must be a list")
+    criteria: list[Promise] = []
+    seen_ids: set[str] = set()
+    for c in criteria_raw:
+        cid = _typed(c, "id", "criterion", str)
+        if cid in seen_ids:
+            raise ValueError(f"criterion: repeated id {cid!r}")
+        seen_ids.add(cid)
+        criteria.append(
+            Promise(
+                id=cid,
+                text=_typed(c, "text", "criterion", str),
+                source_line=_typed(c, "source_line", "criterion", int),
+            )
+        )
 
     rabbit_ids = {r.rabbit_id for r in rabbits}
     answers: dict[tuple[str, str, int], GateAnswer] = {}
@@ -656,4 +708,5 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         reviewer_settings=_reviewer_settings_from_dict(d.get("reviewer_settings")),
         repo_files_sha256=repo_files_sha256,
         repo_files_excluded=repo_files_excluded,
+        criteria=criteria,
     )

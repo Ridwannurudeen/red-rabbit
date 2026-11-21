@@ -19,8 +19,8 @@ The six open points at the end of the design are implemented where they appear b
 
 ## Tasks
 
-- [ ] 1. Shared foundations: records, agents, permission rules, output files, inputs
-  - [ ] 1.1 Extend `skeleton/redrabbit/records.py`
+- [x] 1. Shared foundations: records, agents, permission rules, output files, inputs
+  - [x] 1.1 Extend `skeleton/redrabbit/records.py`
     - Add `DrillRecord.criteria: list[Promise]` with a default empty list
     - Add `kind`, `config_path` and `config_sha256` to `ReviewerSettings` with defaults `"built-in"`, `None`, `None`
     - Make `RABBIT_ID_RE` a public alias of `_RABBIT_ID_RE`
@@ -30,20 +30,20 @@ The six open points at the end of the design are implemented where they appear b
     - Legacy migration keeps three cases apart: a `reviewer_settings` object that lacks `kind`, `config_path` and `config_sha256` loads as the built-in identity; a missing `reviewer_settings` key loads as `None`; `reviewer_settings: null` loads as `None`; `None` serialises as `null` and reloads as `None`, so a drill without the `reviewer` gate never gains an identity by a round trip
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.8, 6.9, 9.1, 9.2, 9.3, 9.4, 9.5_
 
-  - [ ] 1.2 Extend `skeleton/redrabbit/permissionrule.py` and `skeleton/redrabbit/agents.py`
+  - [x] 1.2 Extend `skeleton/redrabbit/permissionrule.py` and `skeleton/redrabbit/agents.py`
     - Rename `_validate_rules` to `validate_rules` in `permissionrule.py` and keep `_validate_rules` as an alias
     - In `agents.py` add `ExistingConfig(relpath, sha256)` and `user_spec(name)` returning an `AgentSpec` with `tools=("read",)`, `trusted=("read_file",)`, `write_root=None`
     - Add `existing_config=None` to `guarded_run`: when given, skip `write_config`, hash the config file in the worktree right before launch, and return `DID_NOT_RUN` with a reason naming both hashes when it differs
     - Leave every existing call of `guarded_run` and the Built_In_Reviewer behaviour unchanged
     - _Requirements: 7.6, 7.7, 7.8, 7.11_
 
-  - [ ] 1.3 Create `skeleton/redrabbit/outfiles.py`
+  - [x] 1.3 Create `skeleton/redrabbit/outfiles.py`
     - `write_text_file(path, text)`: reject text that contains `\r` with `ValueError`, write UTF-8 without BOM and with LF to a temporary file in the same folder, then `os.replace` it over the target
     - `write_record(path, record)`: write `json.dumps(drill_record_to_dict(record), indent=2)` plus a final LF through `write_text_file`
     - No temporary file may remain in the folder
     - _Requirements: 6.6, 6.7, 12.8, 13.11_
 
-  - [ ] 1.4 Create `skeleton/redrabbit/inputs.py`
+  - [x] 1.4 Create `skeleton/redrabbit/inputs.py`
     - Define `InputError(ValueError)` (exit code 2) and the frozen dataclass `SpecInfo(spec_rel, sha256, criteria)`
     - `resolve_repo(repo)`: `git rev-parse --show-toplevel` and `replay._resolve_commit(repo, "HEAD")`; the error names the Repo
     - `read_requirements(repo, base_commit, spec)`: resolve a relative `--spec` against the Repo, reject a real path that leaves the Repo, read `requirements.md` with `git show <sha>:<path>` as bytes, decode UTF-8, call `parse_requirements`, reject no criteria and repeated ids (the message includes parser warnings)
@@ -51,7 +51,7 @@ The six open points at the end of the design are implemented where they appear b
     - Create no worktree and write no file
     - _Requirements: 1.7, 1.8, 2.1, 2.2, 2.3, 2.4, 2.8, 6.2_
 
-  - [ ] 1.5 Write property test for the drill record round trip
+  - [x] 1.5 Write property test for the drill record round trip
     - Create `skeleton/tests/_slice_strategies.py` with `st_drill_record()` (unique criterion ids, rabbits some of which name no criterion, answers for any subset of rabbits per gate and seed, hostile strings, optional built-in or user reviewer settings, model or `None`)
     - Create `skeleton/tests/test_slice_records.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 9: The drill record round-trips**
@@ -59,7 +59,7 @@ The six open points at the end of the design are implemented where they appear b
     - Legacy and null cases (round-trip and legacy tests): a `reviewer_settings` object with only `kind`, `config_path` and `config_sha256` removed loads as the built-in identity; a record with `reviewer_settings = None` serialises to `"reviewer_settings": null`, and that dictionary, and the same dictionary with the key removed, both load as `reviewer_settings is None` (never a built-in identity); a `user` identity is unchanged by a round trip
     - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 6.8, 6.9, 9.1, 9.2, 9.3, 9.4, 9.5**
 
-  - [ ] 1.6 Write unit tests for the agents and permission rule changes
+  - [x] 1.6 Write unit tests for the agents and permission rule changes
     - Create `skeleton/tests/test_slice_agents.py`
     - `guarded_run` with `existing_config` writes no config file, leaves the file bytes unchanged and answers `DID_NOT_RUN` naming both hashes when the file differs
     - `user_spec` gives the trust flags `("read_file",)`; `validate_rules` and the `_validate_rules` alias behave the same

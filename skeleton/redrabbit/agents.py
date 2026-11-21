@@ -9,6 +9,7 @@ agent; nothing else launches ``kiro-cli``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -109,6 +110,25 @@ def HARDENER(tests_path: str) -> AgentSpec:  # noqa: N802
             f"You add or strengthen tests. Edit files under {root}/ only. "
             "You have no shell. " + _closing(name)
         ),
+    )
+
+
+@dataclass(frozen=True)
+class ExistingConfig:
+    """A tracked agent config already in the worktree: its relative path and sha256."""
+
+    relpath: str
+    sha256: str
+
+
+def user_spec(name: str) -> AgentSpec:
+    """The spec for a user's own read-only reviewer agent (its config is not written)."""
+    return AgentSpec(
+        name=name,
+        tools=("read",),
+        trusted=TRUSTED_TOOLS,
+        write_root=None,
+        prompt="",
     )
 
 
@@ -291,6 +311,7 @@ def guarded_run(
     kiro_cli: str | Sequence[str] = "kiro-cli",
     hook_python: Path | str = sys.executable,
     base_commit: str = "HEAD",
+    existing_config: ExistingConfig | None = None,
 ) -> AgentRun:
     """Run one agent inside the containment context (AC-42).
 
@@ -312,7 +333,8 @@ def guarded_run(
     heartbeat = scratch / "heartbeat"
     live.register(repo, entry, worktree)
     try:
-        write_config(worktree, spec)
+        if existing_config is None:
+            write_config(worktree, spec)
         write_root = worktree / spec.write_root if spec.write_root is not None else None
         hook_file = kirohook.write(
             worktree, hook_python, GUARD_PATH, live.live_dir(repo), heartbeat, write_root
@@ -326,6 +348,22 @@ def guarded_run(
             os.unlink(heartbeat)
         except FileNotFoundError:
             pass
+        if existing_config is not None:
+            try:
+                actual = hashlib.sha256(
+                    (worktree / existing_config.relpath).read_bytes()
+                ).hexdigest()
+            except OSError as exc:
+                actual = f"unreadable ({exc.__class__.__name__})"
+            if actual != existing_config.sha256:
+                return AgentRun(
+                    DID_NOT_RUN,
+                    entry,
+                    reason=(
+                        f"agent config {existing_config.relpath} changed: expected sha256 "
+                        f"{existing_config.sha256}, found {actual}"
+                    ),
+                )
         args = launch_args(spec, task_prompt, kiro_cli)
         try:
             proc = _run_agent(args, worktree, timeout)

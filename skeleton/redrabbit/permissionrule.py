@@ -46,7 +46,7 @@ class Decision:
     error: str | None = None
 
 
-def _validate_rules(path: Path, config: dict) -> None:
+def validate_rules(path: Path, config: dict) -> None:
     permissions = config.get("permissions")
     rules = permissions.get("rules") if isinstance(permissions, dict) else None
     if not isinstance(rules, list):
@@ -63,6 +63,9 @@ def _validate_rules(path: Path, config: dict) -> None:
                 f"{path.name}: permissions.rules[{i}] needs a string capability, "
                 "a list of strings match and an effect of allow or deny"
             )
+
+
+_validate_rules = validate_rules
 
 
 def find_agent_config(root: Path, target_id: str) -> AgentConfigRef:
@@ -96,7 +99,7 @@ def find_agent_config(root: Path, target_id: str) -> AgentConfigRef:
     config = parsed[selected]
     if not isinstance(config, dict):
         raise ConfigLookupError(f"{selected.name} is not a JSON object")
-    _validate_rules(selected, config)
+    validate_rules(selected, config)
     name = config.get("name")
     return AgentConfigRef(selected, name if isinstance(name, str) else None, config)
 
