@@ -33,6 +33,13 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   is not written to the ledger of :func:`take_escapes`, because the process may belong
   to the user. An ordinary new process whose parent is not one of those launchers is
   ignored completely.
+* Windows, task host housekeeping: Windows starts ``taskhostw.exe`` and
+  ``backgroundTaskHost.exe`` from the Task Scheduler service on its own. Such a process is
+  not counted as launcher-started when its image path (``QueryFullProcessImageNameW``,
+  compared case-insensitively) is in ``%SystemRoot%\\System32`` and its parent is the
+  service host that runs the Schedule service or a launcher. Anything it starts is judged
+  as usual, and every other unattributed launcher child still fails the run. The
+  before-and-after file check still covers what such a process could write.
 * Linux: a poll thread walks ``/proc`` while the command runs and records the identity
   (pid plus start time from ``/proc/<pid>/stat``) of every descendant of the command. After
   the group kill, every recorded descendant that is still alive with the same start time
@@ -748,6 +755,8 @@ if sys.platform == "win32":
     # task host. The service host that runs the Schedule service is matched by pid
     # (see _schedule_service_pid), so other service hosts do not count.
     _LAUNCHER_PARENTS = frozenset({"wmiprvse.exe", "taskhostw.exe", "taskeng.exe"})
+    # Windows starts these from the Task Scheduler service on its own (housekeeping).
+    _HOUSEKEEPING_IMAGES = frozenset({"taskhostw.exe", "backgroundtaskhost.exe"})
 
     class _ServiceStatusProcess(ctypes.Structure):
         _fields_ = [(name, wintypes.DWORD) for name in (
@@ -819,6 +828,37 @@ if sys.platform == "win32":
             handle, ctypes.byref(created), ctypes.byref(exited),
             ctypes.byref(kernel), ctypes.byref(user))
         return int(created.value) if ok else None
+
+    _k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    _k32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+
+    def _image_path(pid: int) -> str | None:
+        """The full image path of a process (``QueryFullProcessImageNameW``), or None."""
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            buf = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(buf))
+            if not _k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return None
+            return buf.value or None
+        finally:
+            _k32.CloseHandle(handle)
+
+    def _is_housekeeping_image(name: str, image_path: str | None, system_root: str | None) -> bool:
+        """True for ``taskhostw.exe`` or ``backgroundTaskHost.exe`` run from %SystemRoot%\\System32.
+
+        The path is the real one from ``QueryFullProcessImageNameW`` and is compared
+        case-insensitively; a path that cannot be read, or the same name in any other
+        folder, is not housekeeping.
+        """
+        if name.lower() not in _HOUSEKEEPING_IMAGES or not image_path or not system_root:
+            return False
+        folder, _, leaf = os.path.normpath(image_path).replace("/", "\\").rpartition("\\")
+        wanted = os.path.normpath(os.path.join(system_root, "System32")).replace("/", "\\")
+        return leaf.lower() == name.lower() and folder.lower() == wanted.lower()
 
     def _snapshot() -> dict[tuple[int, int], tuple[int, str, str | None]]:
         """Map ``(pid, creation time)`` to ``(parent pid, exe name, owner SID)``."""
@@ -1125,8 +1165,17 @@ if sys.platform == "win32":
                 if key not in flagged and chain_attributed(info[0]):
                     flagged[key] = info
             unattributed: dict[tuple[int, int], tuple[int, str, str | None, str]] = {}
+            system_root = os.environ.get("SystemRoot")
             for key, info in new.items():
                 if key in flagged or key[0] in tree or not self._launcher_parent(info[0], live):
+                    continue
+                # Windows task host housekeeping: started directly by the Task Scheduler's
+                # service host or by a launcher, image in System32. Anything it starts
+                # still counts (its parent is then a launcher and it is judged as usual).
+                if (
+                    _is_housekeeping_image(info[1], _image_path(key[0]), system_root)
+                    and self._is_launcher(info[0], live)
+                ):
                     continue
                 unattributed[key] = (*info, self._parent_image(info[0], live))
             return flagged, unattributed

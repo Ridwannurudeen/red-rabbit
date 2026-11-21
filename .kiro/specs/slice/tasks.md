@@ -66,8 +66,8 @@ The six open points at the end of the design are implemented where they appear b
     - Use a stand-in script, never `kiro-cli`
     - _Requirements: 7.6, 7.8, 8.8, 15.1_
 
-- [ ] 2. Pure parsers and checks: manifest, read-only check, reply parser
-  - [ ] 2.1 Create `skeleton/redrabbit/manifest.py`
+- [x] 2. Pure parsers and checks: manifest, read-only check, reply parser
+  - [x] 2.1 Create `skeleton/redrabbit/manifest.py`
     - Frozen dataclass `ManifestEntry(diff, criterion, description)`
     - `parse_manifest(text, diff_names, criterion_ids)` is pure and raises `InputError` for: invalid JSON, not an object with a `rabbits` list of objects, a missing, extra or non-string key (message names the entry position), a `*.diff` file with no entry, a `diff` that is not a plain file name of an existing `*.diff` or is repeated, an unknown `criterion` (message names the diff, the unknown id and the ids that exist), an empty description or one with CR or LF, a file name whose Rabbit_Id does not match `RABBIT_ID_RE`
     - Several entries with the same criterion are accepted and manifest order is kept
@@ -75,7 +75,7 @@ The six open points at the end of the design are implemented where they appear b
     - Also reject a missing Rabbit_Folder, no `*.diff` file and no manifest, naming the folder
     - _Requirements: 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10_
 
-  - [ ] 2.2 Create `skeleton/redrabbit/readonly.py`
+  - [x] 2.2 Create `skeleton/redrabbit/readonly.py`
     - Frozen dataclass `ReadOnlyReport(problems, name, model, config)` and the pure function `check_read_only(config_bytes)`
     - Decode UTF-8 JSON and require an object with a `name` matching `[A-Za-z0-9._-]` (open point 1: cap the name at 100 characters so the live entry id stays within 128 characters)
     - Inspect `tools` and `allowedTools`: report `*`, names starting with `@`, and `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash`, `execute_pwsh`, naming the tool (open point 2: a `tools` or `allowedTools` value that is present but not a list of strings, and a missing `tools` list, are problems)
@@ -87,7 +87,7 @@ The six open points at the end of the design are implemented where they appear b
     - Pure function: reads no file, environment variable or git state; problems accumulate in one report; the config of sample B (`tools` `["read"]`, `fs_write` deny on `**`, `shell` deny on `*`) gives no problem
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.11, 8.12, 8.13_
 
-  - [ ] 2.3 Create `skeleton/redrabbit/replyparse.py`
+  - [x] 2.3 Create `skeleton/redrabbit/replyparse.py`
     - Frozen dataclass `ReplyVerdict(verdict, reason, form, line)` and the pure function `parse_reply(reply, rabbit_id)`
     - Compare stripped lines, case-sensitive on `VERDICT`, `PASS`, `BLOCK`
     - Marker form through `reviewer.parse_markers(reply, [rabbit_id])`
@@ -95,29 +95,29 @@ The six open points at the end of the design are implemented where they appear b
     - Open point 6 (fail-closed): a last `VERDICT:` line that is malformed gives no verdict, even when a valid marker line exists; two valid forms that differ give no verdict; two that agree report the marker form; exactly one valid form is reported; otherwise no verdict with a reason that says the verdict is missing or garbled
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.10, 10.11_
 
-  - [ ] 2.4 Write property test for manifest validation
+  - [x] 2.4 Write property test for manifest validation
     - Create `skeleton/tests/test_slice_manifest.py` with `st_manifest()` (a manifest and a folder listing, then zero or one fault) and `@settings(max_examples=100, deadline=None)`
     - **Property 10: Manifest validation accepts exactly the valid manifests**
     - **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.10**
 
-  - [ ] 2.5 Write property test for the read-only check
+  - [x] 2.5 Write property test for the read-only check
     - Create `skeleton/tests/test_slice_readonly.py` with `st_agent_config()` that mutates the known-good template (tools `["read"]`, deny rules for `fs_write` on `**` and `shell` on `*`) and `@settings(max_examples=100, deadline=None)`
     - **Property 11: The read-only check refuses every agent that could write**
     - Cover each mutation of the design, including a removed or narrowed universal deny rule, an allow rule in front so a probe is not denied at `deny_rule`, a name over 100 characters and a `tools` value that is not a list of strings; also check the sample B shape gives no problem and that two calls on the same bytes give equal reports
     - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.11, 8.12**
 
-  - [ ] 2.6 Write property test for the reply parser refusing invalid replies
+  - [x] 2.6 Write property test for the reply parser refusing invalid replies
     - Create `skeleton/tests/test_slice_replyparse.py` with `st_reply()` (valid marker lines, valid and invalid `VERDICT:` lines, prose, whitespace) and `@settings(max_examples=100, deadline=None)`
     - **Property 4: The reply parser never answers without a valid verdict line**
     - Include the fail-closed case of open point 6
     - **Validates: Requirements 10.4, 10.5, 10.7, 10.11**
 
-  - [ ] 2.7 Write property test for the reply parser verdicts
+  - [x] 2.7 Write property test for the reply parser verdicts
     - Add to `skeleton/tests/test_slice_replyparse.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 5: The reply parser gives the verdict its lines state**
     - **Validates: Requirements 10.1, 10.2, 10.3, 10.6, 10.10**
 
-  - [ ] 2.8 Write property test and regression test for denied probes without universal rules
+  - [x] 2.8 Write property test and regression test for denied probes without universal rules
     - Add to `skeleton/tests/test_slice_readonly.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 16: Denying the probes is not enough**
     - Generate configs that deny `fs_write` on exactly the probe paths (`README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `docs/a/b/c/deep.txt`) and `shell` on the probe commands, with a universal `shell` deny and an allow rule or no rule for `fs_write` on at least one other path; assert a problem names the missing universal `fs_write` deny rule although every probe is denied at `deny_rule`; repeat with `fs_write` and `shell` swapped (probes denied, no `shell` deny on `*`)

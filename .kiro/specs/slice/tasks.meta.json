@@ -3,6 +3,14 @@
     "1.5 Write property test for the drill record round trip": {
       "status": "passed",
       "lastRunTimestamp": 1795265635216
+    },
+    "2.6 Write property test for the reply parser refusing invalid replies": {
+      "status": "passed",
+      "lastRunTimestamp": 1795267067332
+    },
+    "2.7 Write property test for the reply parser verdicts": {
+      "status": "passed",
+      "lastRunTimestamp": 1795267067356
     }
   },
   "executionHistory": {
@@ -83,6 +91,109 @@
         "executionId": "956dd6e8-d11f-4e1c-bc7f-b50b0e83d3db",
         "chatSessionId": "sess_b2fac2b7-83ae-4c17-bc2c-c4d9a6721a89",
         "timestamp": 1795265644631
+      }
+    ],
+    "2.1 Create `skeleton/redrabbit/manifest.py`": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266933213
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266982072
+      }
+    ],
+    "2.2 Create `skeleton/redrabbit/readonly.py`": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266933286
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266982619
+      }
+    ],
+    "2.3 Create `skeleton/redrabbit/replyparse.py`": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266933367
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266982977
+      }
+    ],
+    "2.4 Write property test for manifest validation": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266992478
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267079052
+      }
+    ],
+    "2.5 Write property test for the read-only check": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266992737
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267079724
+      }
+    ],
+    "2.6 Write property test for the reply parser refusing invalid replies": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266993027
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267080398
+      }
+    ],
+    "2.7 Write property test for the reply parser verdicts": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266998315
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267081098
+      }
+    ],
+    "2.8 Write property test and regression test for denied probes without universal rules": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795266998358
+      },
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267081313
+      }
+    ],
+    "2. Pure parsers and checks: manifest, read-only check, reply parser": [
+      {
+        "executionId": "761d8aba-82b5-4d30-9a2d-fb798347c2a5",
+        "chatSessionId": "sess_a1d8f696-1a7c-4dcb-88b1-b00f97663bd7",
+        "timestamp": 1795267081319
       }
     ]
   }

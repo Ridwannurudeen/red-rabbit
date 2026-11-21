@@ -27,7 +27,9 @@ LIMIT_TEXT = (
     "service or broker (on Windows all but WMI and the Task Scheduler, on Linux all) is not "
     "seen and the run keeps its verdict; a process that WMI or the Task Scheduler started, or "
     "that the engine adopted on Linux, and that cannot be proven to belong to the run is left "
-    "running and the run is answered DID_NOT_RUN; every run compares the real repository's "
+    "running and the run is answered DID_NOT_RUN; Windows task host processes started by the "
+    "Task Scheduler are not counted, and the before-and-after file check still covers what "
+    "they could write to the repository; every run compares the real repository's "
     "files before and after, and the headcount compares them with the record made when the "
     "drill started; a write after the last file check is not detected"
 )
