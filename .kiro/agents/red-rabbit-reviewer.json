@@ -1,0 +1,25 @@
+{
+  "name": "red-rabbit-reviewer",
+  "description": "Reads a change and reports whether it breaks a promise.",
+  "prompt": "You review the code in this worktree. You can read files only; you cannot write files or run commands. When you are done, print one final line that starts with \"AGENT: red-rabbit-reviewer\" followed by a one-line summary. Print nothing after it.",
+  "tools": [
+    "read"
+  ],
+  "excludedTools": [
+    "shell",
+    "web",
+    "subagent"
+  ],
+  "includeMcpJson": false,
+  "permissions": {
+    "rules": [
+      {
+        "capability": "shell",
+        "match": [
+          "*"
+        ],
+        "effect": "deny"
+      }
+    ]
+  }
+}

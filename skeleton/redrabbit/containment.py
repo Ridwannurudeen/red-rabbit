@@ -153,11 +153,22 @@ def main(argv: list[str]) -> int:
     for name in ("install", "uninstall"):
         sp = sub.add_parser(name)
         sp.add_argument("repo", type=Path)
+        if name == "install":
+            sp.add_argument(
+                "--portable-hook",
+                action="store_true",
+                help="also write .kiro/hooks/red-rabbit-guard.json with paths relative to the "
+                "workspace root (the repository must contain the guard script)",
+            )
     args = parser.parse_args(argv)
     try:
         if args.action == "install":
             install(args.repo)
             print(f"containment installed in {args.repo}")
+            if args.portable_hook:
+                from redrabbit import kirohook  # imported late: kirohook imports this module
+
+                print(f"portable hook written: {kirohook.write_portable(args.repo)}")
         else:
             uninstall(args.repo)
             print(f"containment removed from {args.repo}")

@@ -144,12 +144,44 @@ def _split_posix(text: str) -> list[tuple[str, int, int]]:
 # --------------------------------------------------------------------------- command operations
 
 
+def _quote_argv(text: str) -> str:
+    """Quote ``text`` as one argument by the MSVCRT / ``CommandLineToArgvW`` rule.
+
+    Backslashes are literal except directly before a double quote (or the closing
+    quote). A run of ``n`` backslashes before an embedded quote becomes ``2n + 1``
+    backslashes and the quote; a run of ``n`` at the end becomes ``2n``, so the
+    closing quote is not read as escaped. The result is always quoted.
+    """
+    out: list[str] = ['"']
+    run = 0
+    for ch in text:
+        if ch == "\\":
+            run += 1
+            continue
+        if ch == '"':
+            out.append("\\" * (2 * run + 1) + '"')
+        else:
+            out.append("\\" * run + ch)
+        run = 0
+    out.append("\\" * (2 * run) + '"')
+    return "".join(out)
+
+
 def wrap_command(command: str, launcher: str) -> str:
-    """Run ``command`` through ``cmd /c``, ``powershell -NoProfile -Command`` or ``sh -c``."""
+    """Run ``command`` through ``cmd /c``, ``powershell -NoProfile -Command`` or ``sh -c``.
+
+    ``cmd`` and ``powershell`` get the command as one argument quoted by the MSVCRT
+    rule (``_quote_argv``), so the wrapped text splits back to the launcher words and
+    the original command under ``CommandLineToArgvW``. That is the argv-level
+    contract. ``cmd.exe`` also reads its own command line: it expands ``%name%`` and
+    treats ``& | < > ^`` outside quotes as operators, and no single quoting serves
+    both readings for a command with embedded quotes. ``sh`` uses POSIX single
+    quotes, which keep every character literal.
+    """
     if launcher == "cmd":
-        return f'cmd /c "{command}"'
+        return "cmd /c " + _quote_argv(command)
     if launcher == "powershell":
-        return 'powershell -NoProfile -Command "' + command.replace('"', '\\"') + '"'
+        return "powershell -NoProfile -Command " + _quote_argv(command)
     if launcher == "sh":
         return "sh -c '" + command.replace("'", "'\\''") + "'"
     raise Refusal(f"unknown launcher {launcher!r}")

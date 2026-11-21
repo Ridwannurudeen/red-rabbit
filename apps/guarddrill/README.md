@@ -44,4 +44,6 @@ Guard Drill makes one additive change to the Engine: an optional launcher prefix
 | `skeleton/redrabbit/hookreplay.py` | 724 to 731 (the `session.run` call and its `except`) | With a prefix, start `[*launcher_prefix, *split_command(command)]` as an argument list with `command_string=False`. `SplitError` is also caught. |
 | `skeleton/redrabbit/githookgate.py` | 385 to 388 (the `session.run` call) | With a prefix, start `[*launcher_prefix, *cmd]`. |
 
-## Status: under construction
+## Status
+
+Guard Drill runs from source and its offline suite passes. The five IDE exit-code trials are not recorded yet, so the map labels the IDE reading `per documentation, not confirmed`. The `live` subcommand is optional, starts the real `kiro-cli` and costs credits.

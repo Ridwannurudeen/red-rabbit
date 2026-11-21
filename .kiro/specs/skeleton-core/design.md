@@ -355,4 +355,4 @@ The following are explicitly out of scope and belong to later specs:
 - The hardener (verifying that mutations survive the clean suite).
 - The Kiro reviewer gate (headless agent invocation).
 - The HTML or Markdown report renderer.
-- Any application-level orchestration in `apps/line/` or `apps/inspector/`.
+- Any application-level orchestration in `apps/line/` or `apps/guarddrill/`.

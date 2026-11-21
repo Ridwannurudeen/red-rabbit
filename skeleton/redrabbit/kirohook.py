@@ -15,11 +15,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from redrabbit import containment
+from redrabbit import containment, live
 from redrabbit.githooks import GUARD_PATH, sh_quote
 
 HOOK_FILE = ".kiro/hooks/red-rabbit-guard.json"
 PROBE_TOOL = "red_rabbit_preflight_probe"
+PORTABLE_HEARTBEAT = "heartbeat"
+PORTABLE_GUARD = "skeleton/redrabbit/_guard.py"
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -126,6 +128,10 @@ def write(
     if not _is_agent_worktree(worktree):
         raise ValueError(f"not an agent worktree: {worktree}")
     command = build_command(python, guard, live_dir, heartbeat, write_root)
+    return _write_doc(worktree, command)
+
+
+def _write_doc(root: Path, command: str) -> Path:
     doc = {
         "version": "v1",
         "hooks": [
@@ -137,12 +143,90 @@ def write(
             }
         ],
     }
-    path = worktree / HOOK_FILE
+    path = root / HOOK_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(doc, fh, indent=2)
         fh.write("\n")
     return path
+
+
+def _repo_relative(path: Path | str, repo: Path, what: str) -> str:
+    """``path`` as a ``/`` path relative to ``repo``; ``ValueError`` when it is outside."""
+    try:
+        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(repo))
+    except ValueError as exc:  # another drive
+        raise ValueError(f"{what} is not inside the repository: {path}") from exc
+    rel = rel.replace("\\", "/")
+    if rel == ".." or rel.startswith("../") or os.path.isabs(rel):
+        raise ValueError(f"{what} is not inside the repository: {path}")
+    return rel
+
+
+def build_portable_command(
+    python: str,
+    guard: str,
+    live_dir: str,
+    heartbeat: str,
+    windows: bool | None = None,
+) -> str:
+    """The fail-closed wrapper with every path relative to the workspace root.
+
+    Kiro runs a workspace hook with the workspace root as the working directory, so
+    ``guard``, ``live_dir`` and ``heartbeat`` are ``/`` paths relative to it.
+    ``python`` is a bare program name (found on ``PATH``) or a relative path. Any
+    absolute path, drive letter, ``..`` step or shell character raises ``ValueError``.
+    A missing interpreter or script still ends in exit 2.
+    """
+    if windows is None:
+        windows = sys.platform == "win32"
+    for what, value in (("python", python), ("guard", guard), ("live dir", live_dir), ("heartbeat", heartbeat)):
+        text = str(value)
+        if (
+            not text
+            or os.path.isabs(text)
+            or text.startswith(("/", "\\")) or ":" in text
+            or ".." in text.replace("\\", "/").split("/")
+            or any(c in _CMD_UNSAFE for c in text)
+        ):
+            raise ValueError(f"portable hook: {what} must be a plain relative path, got {text!r}")
+    if windows:
+        program = python.replace("/", "\\")
+        words = [program, "-I", guard, "kiro", "--live-dir", live_dir, "--heartbeat", heartbeat]
+        return 'cmd /d /c "' + " ".join(words) + ' && exit /b 0 || exit /b 2"'
+    words = [python, "-I", guard, "kiro", "--live-dir", live_dir, "--heartbeat", heartbeat]
+    return "sh -c " + sh_quote(" ".join(words) + " && exit 0; exit 2")
+
+
+def write_portable(
+    repo: Path,
+    python: Path | str | None = None,
+    guard: Path | str | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """Write ``.kiro/hooks/red-rabbit-guard.json`` into ``repo`` with relative paths only.
+
+    The live folder and the heartbeat sit in ``<git dir>/red-rabbit/``, which is per
+    clone and never committed. The guard must be a file inside ``repo``; the default
+    is ``skeleton/redrabbit/_guard.py``, which this repository tracks. ``python`` is ``python``
+    (``python3`` off Windows) unless a path inside ``repo`` is given. The main
+    checkout is required: in a linked worktree the git dir is outside the folder.
+    """
+    repo = Path(repo)
+    if windows is None:
+        windows = sys.platform == "win32"
+    live_rel = _repo_relative(live.live_dir(repo), repo, "the live folder")
+    heartbeat_rel = f"{live_rel.rsplit('/', 1)[0]}/{PORTABLE_HEARTBEAT}"
+    guard_rel = _repo_relative(
+        repo / PORTABLE_GUARD if guard is None else guard, repo, "the guard script")
+    if not (repo / guard_rel).is_file():
+        raise ValueError(f"the guard script does not exist in the repository: {guard_rel}")
+    if python is None:
+        python_rel = "python" if windows else "python3"
+    else:
+        python_rel = _repo_relative(python, repo, "the interpreter")
+    command = build_portable_command(python_rel, guard_rel, live_rel, heartbeat_rel, windows)
+    return _write_doc(repo, command)
 
 
 def exclude(worktree: Path, paths: list[str] | tuple[str, ...] = containment.EXCLUDE_PATTERNS) -> None:
