@@ -60,7 +60,13 @@ def build_parser() -> GuardDrillParser:
         help="environment variable name to fill with a synthetic credential (repeatable)",
     )
     sub.add_parser("compare", help="compare two drill records")
-    sub.add_parser("live", help="run the one live kiro-cli session")
+    live = sub.add_parser("live", help="run the one live kiro-cli session")
+    live.add_argument("--out", default=None, help="output folder")
+    live.add_argument(
+        "--confirm-credits", action="store_true",
+        help="confirm that this command starts kiro-cli and costs credits",
+    )
+    live.add_argument("--kiro-cli", default="kiro-cli", help="kiro-cli command prefix (one string)")
     return parser
 
 
@@ -195,6 +201,12 @@ def run(argv: Sequence[str]) -> int:
         )
     if args.command == "drill":
         return _run_drill_command(args)
+    if args.command == "live":
+        if args.out is None:
+            raise UsageError("the following arguments are required: --out")
+        from guarddrill.live import run_live  # imported late: only `live` may start kiro-cli
+
+        return run_live(Path(args.out), bool(args.confirm_credits), args.kiro_cli)
     # The other subcommand bodies arrive with later tasks.
     print(f"error: subcommand {args.command!r} is not implemented yet", file=sys.stderr)
     return EXIT_FAILURE

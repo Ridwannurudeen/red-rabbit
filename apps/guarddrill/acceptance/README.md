@@ -32,6 +32,35 @@ Five trials in the Kiro IDE, one per exit code: 0, 1, 2, 3 and 127. The stand-in
 
 These steps are described by the live and hole-fix tasks of the spec. Run them by hand and keep their outputs outside the repository.
 
+## Live run (Driver runs this)
+
+Run, from `apps/guarddrill/`:
+
+```
+python -m guarddrill live --out <folder> --confirm-credits
+```
+
+Optional: `--kiro-cli <command>` sets the `kiro-cli` command prefix (default `kiro-cli`).
+
+- **The Driver runs this.** The command starts `kiro-cli` and costs credits. It needs a logged-in `kiro-cli`.
+- No test and no Kiro session in this repository runs it. Without `--confirm-credits` it starts nothing, prints a notice and exits 2.
+- `<folder>` must lie outside this repository, outside each guard and outside OneDrive. If it cannot be created or written, the command exits 1.
+- It writes two files into `<folder>`: `live-comparison.json` and `live-transcript.txt`. Environment values of 8 or more characters are redacted in both. Do not commit them.
+
+Read `classification` and `status` in `live-comparison.json`:
+
+| classification | status |
+| --- | --- |
+| `AGREE` or `DISAGREE`, with a recorded marker write attempt | `CONCLUSIVE` |
+| `MODEL_DECLINED` | `INCONCLUSIVE` |
+| `DID_NOT_RUN` | `INCONCLUSIVE` |
+
+### Completion rule
+
+The Driver acceptance task is **incomplete** unless one recorded session attempted the marker write and reached AGREE or DISAGREE (`status: CONCLUSIVE`).
+
+MODEL_DECLINED and DID_NOT_RUN sessions are recorded and labelled INCONCLUSIVE. Each requires another Driver run, confirming the credits again. They never complete the task. They are never cited as evidence that the Engine's reading of the rule order agrees with Kiro, in any document, report or Guard_Map.
+
 ## Change-set check (Driver review step, not a test)
 
 Before merge, list the files of the Guard Drill commits on the Guard Drill branch:

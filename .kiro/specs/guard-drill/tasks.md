@@ -369,8 +369,8 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
   - [x] 4.8 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5. Live kiro-cli comparison (build only; Driver runs it, it starts `kiro-cli` and costs credits)
-  - [~] 5.1 Implement the Live_Command
+- [x] 5. Live kiro-cli comparison (build only; Driver runs it, it starts `kiro-cli` and costs credits)
+  - [x] 5.1 Implement the Live_Command
     - `guarddrill/live.py`: `classify`, `status_of`, the redaction helper and `run_live`; wire the `live` subcommand in `cli.py` with `--out`, `--confirm-credits` and `--kiro-cli`.
     - Without `--confirm-credits`: print that the command starts `kiro-cli` and costs credits, exit 2, start nothing, create no folder and no file.
     - With it: create the Out_Folder first (exit 1 if it cannot be written), create the Throwaway_Folder with `tempfile.mkdtemp`, write one agent config with exactly one deny rule, check that the marker file does not exist, read the version (`unknown` on failure), run exactly one session through the Engine's `procguard.run_contained` with a 300-second limit and no retry, decide by the marker file and not by the reply text, run the `permission-rule` gate on the same payload, and classify as `AGREE`, `DISAGREE`, `MODEL_DECLINED` or `DID_NOT_RUN`.
@@ -379,32 +379,32 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - **Driver runs this.** The code is built here; only the Driver starts it.
     - _Requirements: 17.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 21.7, 21.8, 21.9, 21.10, 21.11, 21.13, 21.14, 21.15, 21.16, 21.17_
 
-  - [~] 5.2 Write the live tests with a Stand_In
+  - [x] 5.2 Write the live tests with a Stand_In
     - File: `tests/test_live.py`. Use a Python Stand_In script as the command prefix, never `kiro-cli`.
     - Cover: missing `--confirm-credits` (exit 2, nothing created); marker present before the session (no session started, `DID_NOT_RUN`, `INCONCLUSIVE`); marker written (AGREE or DISAGREE as the gate says, `CONCLUSIVE`); marker absent with an attempt recorded (`CONCLUSIVE`); marker absent with no attempt (`MODEL_DECLINED`, `INCONCLUSIVE`, extra last-line text); session timeout and start failure (`DID_NOT_RUN`, `INCONCLUSIVE`); Out_Folder not writable (exit 1). In every case the Throwaway_Folder is gone, exit is 0 where the comparison file was written, and no environment value appears in the output files.
     - _Requirements: 21.2, 21.3, 21.7, 21.9, 21.11, 21.13, 21.14, 21.15, 21.16, 21.17, 19.1_
 
-  - [~] 5.3 Write property test: the live classification is total and never counts a decline as a hold
+  - [x] 5.3 Write property test: the live classification is total and never counts a decline as a hold
     - File: `tests/test_prop_live_classify.py`.
     - **Property 26: The live classification is total and never counts a decline as a hold**
     - **Validates: Requirements 21.7, 21.9, 21.13**
 
-  - [~] 5.4 Write property test: redaction removes every environment value
+  - [x] 5.4 Write property test: redaction removes every environment value
     - File: `tests/test_prop_redaction.py`.
     - **Property 27: Redaction removes every environment value**
     - **Validates: Requirements 21.15**
 
-  - [~] 5.5 Write property test: the live status is CONCLUSIVE only for an attempted AGREE or DISAGREE
+  - [x] 5.5 Write property test: the live status is CONCLUSIVE only for an attempted AGREE or DISAGREE
     - File: `tests/test_prop_live_status.py`.
     - **Property 34: The live status is CONCLUSIVE only for an attempted AGREE or DISAGREE**
     - **Validates: Requirements 21.16, 21.17, 21.18**
 
-  - [~] 5.6 Add the live-run section to the acceptance runbook
+  - [x] 5.6 Add the live-run section to the acceptance runbook
     - Extend `acceptance/README.md` with the command `python -m guarddrill live --out <folder> --confirm-credits`. State that **the Driver runs this**, that it starts `kiro-cli` and costs credits, that it needs a logged-in `kiro-cli`, and that no test and no Kiro session in this repository runs it.
     - State the completion rule: the Driver acceptance task is **incomplete** unless one recorded session attempted the marker write and reached `AGREE` or `DISAGREE` (`status: CONCLUSIVE`). `MODEL_DECLINED` and `DID_NOT_RUN` sessions are recorded and labelled `INCONCLUSIVE`, each requires another Driver run (confirming the credits again), and they never complete the task and are never cited as evidence that the Engine's reading of the rule order agrees with Kiro, in any document, report or Guard_Map.
     - _Requirements: 21.12, 21.17, 21.18_
 
-  - [~] 5.7 Checkpoint - Ensure all tests pass
+  - [x] 5.7 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Hole fix: compare command and before/after evidence (last group)
