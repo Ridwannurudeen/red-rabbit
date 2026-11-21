@@ -6,7 +6,7 @@ This plan adds `python -m redrabbit drill` and `python -m redrabbit render` to t
 
 All code is Python 3.12 with the standard library, `pytest` and `hypothesis==6.150.0`. Every `open()` and every file write passes `encoding="utf-8"`. Subprocesses use argument lists with `encoding="utf-8", errors="replace"`. Tests that call git use real temporary repositories in the system temp directory. No test starts `kiro-cli`. The `skeleton/` package never imports from `apps/`.
 
-Hypothesis settings follow the design: Properties 12 and 13 call git and the stand-in process, so they use `@settings(max_examples=10, deadline=None)`. All other property tests are pure or touch only a temporary folder and use `@settings(max_examples=100, deadline=None)`. Any other Hypothesis test that calls git or pytest also uses `max_examples=10, deadline=None`. Each property test carries the comment `# Feature: slice, Property <n>: <title>`.
+Hypothesis settings follow the design: Properties 12 and 13 call git and the stand-in process, so they use `@settings(max_examples=10, deadline=None)`. All other property tests (including Property 16) are pure or touch only a temporary folder and use `@settings(max_examples=100, deadline=None)`. Any other Hypothesis test that calls git or pytest also uses `max_examples=10, deadline=None`. Each property test carries the comment `# Feature: slice, Property <n>: <title>`.
 
 The six open points at the end of the design are implemented where they appear below:
 
@@ -26,15 +26,16 @@ The six open points at the end of the design are implemented where they appear b
     - Make `RABBIT_ID_RE` a public alias of `_RABBIT_ID_RE`
     - Extend `drill_record_to_dict` and `drill_record_from_dict`: `criteria` optional on load, each entry needs string `id`, string `text` and integer `source_line`, a repeated id raises `ValueError`
     - `kind="user"` needs a string `config_path` and a 64-character lower-case hex `config_sha256`; `kind="built-in"` needs both `null`; any other `kind` raises `ValueError`
-    - An old record without `criteria` or `kind` loads with `criteria == []` and the built-in identity; `trust_tools` stays `["read_file"]`
-    - _Requirements: 6.1, 6.2, 6.3, 6.4, 9.1, 9.2, 9.3, 9.4, 9.5_
+    - An old record without `criteria` loads with `criteria == []`; `trust_tools` stays `["read_file"]`
+    - Legacy migration keeps three cases apart: a `reviewer_settings` object that lacks `kind`, `config_path` and `config_sha256` loads as the built-in identity; a missing `reviewer_settings` key loads as `None`; `reviewer_settings: null` loads as `None`; `None` serialises as `null` and reloads as `None`, so a drill without the `reviewer` gate never gains an identity by a round trip
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.8, 6.9, 9.1, 9.2, 9.3, 9.4, 9.5_
 
   - [ ] 1.2 Extend `skeleton/redrabbit/permissionrule.py` and `skeleton/redrabbit/agents.py`
     - Rename `_validate_rules` to `validate_rules` in `permissionrule.py` and keep `_validate_rules` as an alias
     - In `agents.py` add `ExistingConfig(relpath, sha256)` and `user_spec(name)` returning an `AgentSpec` with `tools=("read",)`, `trusted=("read_file",)`, `write_root=None`
     - Add `existing_config=None` to `guarded_run`: when given, skip `write_config`, hash the config file in the worktree right before launch, and return `DID_NOT_RUN` with a reason naming both hashes when it differs
     - Leave every existing call of `guarded_run` and the Built_In_Reviewer behaviour unchanged
-    - _Requirements: 7.6, 7.7, 7.8, 7.11, 8.5_
+    - _Requirements: 7.6, 7.7, 7.8, 7.11_
 
   - [ ] 1.3 Create `skeleton/redrabbit/outfiles.py`
     - `write_text_file(path, text)`: reject text that contains `\r` with `ValueError`, write UTF-8 without BOM and with LF to a temporary file in the same folder, then `os.replace` it over the target
@@ -54,8 +55,9 @@ The six open points at the end of the design are implemented where they appear b
     - Create `skeleton/tests/_slice_strategies.py` with `st_drill_record()` (unique criterion ids, rabbits some of which name no criterion, answers for any subset of rabbits per gate and seed, hostile strings, optional built-in or user reviewer settings, model or `None`)
     - Create `skeleton/tests/test_slice_records.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 9: The drill record round-trips**
-    - Also check that removing `criteria`, `kind`, `config_path` and `config_sha256` loads as `criteria == []` and the built-in identity, that a repeated criterion id raises `ValueError`, and that `kind="user"` without a path and a 64-character hash raises `ValueError`
-    - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 9.1, 9.2, 9.3, 9.4**
+    - Also check that removing `criteria` loads as `criteria == []`, that a repeated criterion id raises `ValueError`, and that `kind="user"` without a path and a 64-character hash raises `ValueError`
+    - Legacy and null cases (round-trip and legacy tests): a `reviewer_settings` object with only `kind`, `config_path` and `config_sha256` removed loads as the built-in identity; a record with `reviewer_settings = None` serialises to `"reviewer_settings": null`, and that dictionary, and the same dictionary with the key removed, both load as `reviewer_settings is None` (never a built-in identity); a `user` identity is unchanged by a round trip
+    - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 6.8, 6.9, 9.1, 9.2, 9.3, 9.4, 9.5**
 
   - [ ] 1.6 Write unit tests for the agents and permission rule changes
     - Create `skeleton/tests/test_slice_agents.py`
@@ -78,10 +80,12 @@ The six open points at the end of the design are implemented where they appear b
     - Decode UTF-8 JSON and require an object with a `name` matching `[A-Za-z0-9._-]` (open point 1: cap the name at 100 characters so the live entry id stays within 128 characters)
     - Inspect `tools` and `allowedTools`: report `*`, names starting with `@`, and `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash`, `execute_pwsh`, naming the tool (open point 2: a `tools` or `allowedTools` value that is present but not a list of strings, and a missing `tools` list, are problems)
     - Report a non-empty `mcpServers` object and `includeMcpJson: true`
-    - Call `permissionrule.validate_rules`; when the earlier steps leave the rules malformed, skip the probes
-    - Run `evaluate_rules(config, tool, tool_input, ("read_file",), "", "")` for `fs_write` on `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json` and `shell` on `git status`, `rm -rf /`, and report each result that is not `denied` at `deny_rule`, naming the capability and the subject
-    - Problems accumulate in one report; the function never touches a file
-    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.9_
+    - Call `permissionrule.validate_rules`; when the earlier steps leave the rules malformed, skip the universal-rule step and the probes
+    - Require the two explicit universal deny rules: a rule with capability `fs_write`, effect `deny` and a `match` list that contains `**`, and a rule with capability `shell`, effect `deny` and a `match` list that contains `*`; report each missing rule by name ("missing universal fs_write deny rule", "missing universal shell deny rule")
+    - Run the probes as a consistency check on top of the universal rules, with real captured payloads through `permissionrule.evaluate_rules(config, tool, tool_input, ("read_file",), "", "")`: `fs_write` and `str_replace` (field `path`) on `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json` and `docs/a/b/c/deep.txt`; `execute_pwsh` (field `command`, capability `shell`) on `git status` and `rm -rf /`; use no made-up `shell` tool name
+    - Report each probe whose result is not `decision == "denied"` at `deciding_step == "deny_rule"`, naming the tool, the capability and the subject; passing the probes never makes a config acceptable without the two universal rules
+    - Pure function: reads no file, environment variable or git state; problems accumulate in one report; the config of sample B (`tools` `["read"]`, `fs_write` deny on `**`, `shell` deny on `*`) gives no problem
+    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.11, 8.12, 8.13_
 
   - [ ] 2.3 Create `skeleton/redrabbit/replyparse.py`
     - Frozen dataclass `ReplyVerdict(verdict, reason, form, line)` and the pure function `parse_reply(reply, rabbit_id)`
@@ -99,8 +103,8 @@ The six open points at the end of the design are implemented where they appear b
   - [ ] 2.5 Write property test for the read-only check
     - Create `skeleton/tests/test_slice_readonly.py` with `st_agent_config()` that mutates the known-good template (tools `["read"]`, deny rules for `fs_write` on `**` and `shell` on `*`) and `@settings(max_examples=100, deadline=None)`
     - **Property 11: The read-only check refuses every agent that could write**
-    - Cover each mutation of the design, including a name over 100 characters and a `tools` value that is not a list of strings
-    - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.9**
+    - Cover each mutation of the design, including a removed or narrowed universal deny rule, an allow rule in front so a probe is not denied at `deny_rule`, a name over 100 characters and a `tools` value that is not a list of strings; also check the sample B shape gives no problem and that two calls on the same bytes give equal reports
+    - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.11, 8.12**
 
   - [ ] 2.6 Write property test for the reply parser refusing invalid replies
     - Create `skeleton/tests/test_slice_replyparse.py` with `st_reply()` (valid marker lines, valid and invalid `VERDICT:` lines, prose, whitespace) and `@settings(max_examples=100, deadline=None)`
@@ -112,6 +116,13 @@ The six open points at the end of the design are implemented where they appear b
     - Add to `skeleton/tests/test_slice_replyparse.py` with `@settings(max_examples=100, deadline=None)`
     - **Property 5: The reply parser gives the verdict its lines state**
     - **Validates: Requirements 10.1, 10.2, 10.3, 10.6, 10.10**
+
+  - [ ] 2.8 Write property test and regression test for denied probes without universal rules
+    - Add to `skeleton/tests/test_slice_readonly.py` with `@settings(max_examples=100, deadline=None)`
+    - **Property 16: Denying the probes is not enough**
+    - Generate configs that deny `fs_write` on exactly the probe paths (`README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `docs/a/b/c/deep.txt`) and `shell` on the probe commands, with a universal `shell` deny and an allow rule or no rule for `fs_write` on at least one other path; assert a problem names the missing universal `fs_write` deny rule although every probe is denied at `deny_rule`; repeat with `fs_write` and `shell` swapped (probes denied, no `shell` deny on `*`)
+    - Regression example test: a config that denies the five current probes (`fs_write` on `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `shell` on `git status` and `rm -rf /`) but allows writing another path (for example `fs_write` on `notes/other.txt`) must fail the check
+    - **Validates: Requirements 8.5, 8.6, 8.13**
 
 - [ ] 3. Map view, text map and HTML map
   - [ ] 3.1 Create `skeleton/redrabbit/mapview.py`
@@ -207,7 +218,7 @@ The six open points at the end of the design are implemented where they appear b
     - `run_group` hashes the worktree config first (mismatch gives `DID_NOT_RUN` for every rabbit naming both hashes), then runs one agent per rabbit through `agents.guarded_run(..., existing_config=ExistingConfig(relpath, sha256))` with arguments `chat --no-interactive --agent <name> --trust-tools=read_file <prompt>`
     - Open point 5: a reply without an `AGENT:` line is `DID_NOT_RUN` through `guarded_run`, even with a valid `VERDICT:` line
     - A run that did not run, or a reply with no verdict, gives `DID_NOT_RUN` with the reason (the latter "reviewer verdict missing or garbled"); a verdict answer records `detail["reply_form"]` and `detail["reply_line"]`
-    - _Requirements: 7.2, 7.3, 7.4, 7.6, 7.7, 7.8, 7.9, 7.10, 8.7, 8.8, 9.2, 9.3, 9.4, 10.8, 10.9_
+    - _Requirements: 7.2, 7.3, 7.4, 7.6, 7.7, 7.8, 7.9, 7.10, 8.9, 8.10, 9.2, 9.3, 9.4, 10.8, 10.9_
 
   - [ ] 4.3 Write property test for the user reviewer gate
     - Create `skeleton/tests/test_slice_userreviewer.py` with `@settings(max_examples=10, deadline=None)` because it calls git and starts the stand-in
@@ -221,15 +232,17 @@ The six open points at the end of the design are implemented where they appear b
 
 - [ ] 5. The drill and render commands
   - [ ] 5.1 Create `skeleton/redrabbit/drillcmd.py`
-    - Frozen dataclass `DrillPlan`; `add_subparsers(sub)` registers `drill` (required `--repo`, `--spec`, `--rabbits`, `--out`; optional `--gates` default `examples full reviewer`, `--seeds` default `0`, `--reviewer-agent`, `--kiro-cli` default `kiro-cli`) and `render` (`--record`, `--out`)
-    - `prepare(args)` runs the checks in order: gate names and seeds, `resolve_repo`, `read_requirements`, `load_rabbits`, the check that `--reviewer-agent` needs the `reviewer` gate (message names both options), `load_user_reviewer`; it creates no worktree, starts no gate and writes no file
+    - Frozen dataclass `DrillPlan` (includes `kiro_cli: tuple[str, ...]`); `add_subparsers(sub)` registers `drill` (required `--repo`, `--spec`, `--rabbits`, `--out`; optional `--gates` default `examples full reviewer`, `--seeds` default `0`, `--reviewer-agent`) and `render` (`--record`, `--out`)
+    - `--kiro-cli` is a non-empty argument-list option: `nargs="+"` and `default=["kiro-cli"]`, it takes every following argument up to the next option, so `--kiro-cli <python-executable> <script-path>` gives the two-element prefix; `check_kiro_cli(argv)` is pure and raises `InputError` naming `--kiro-cli` for an empty list or any element that is the empty string (exit 2; argparse already exits 2 for the option with no argument); the tuple is stored in `DrillPlan.kiro_cli` and passed unchanged, argument for argument, to `GateContext.kiro_cli`, never joined into a string or run through a shell
+    - `prepare(args)` runs the checks in order: gate names and seeds, `check_kiro_cli`, `resolve_repo`, `read_requirements`, `load_rabbits`, the check that `--reviewer-agent` needs the `reviewer` gate (message names both options), `load_user_reviewer`; it creates no worktree, starts no gate and writes no file
     - `select_gates` maps `examples` and `full` to `gate.PYTEST_GATES[name]` and `reviewer` to `ReviewerGate()` or `UserReviewerGate(cfg)`
     - `skipped_ids(rabbit_ids, ledger, gate_names)` is pure: every rabbit id when neither `examples` nor `full` is selected, else the ids in `ledger.skipped_ids` that are in neither `planted_ids` nor `plant_errors`, in rabbit order
     - `assemble_record` fills `base_commit`, `spec_file`, `spec_hash`, `criteria`, `reviewer_settings` (only when `reviewer` was selected), `reviewer_answers_present` and the other fields the way `replay.replay` does
-    - `execute`: `containment.verify` (exit 1 naming the install command), `snapshot_remotes`, `run_all_gates` with a `GateContext` (`promise_texts`, `kiro_cli`, `reviewer_model`) inside `try/finally` calling `replay._cleanup`, create the Out_Folder, write `drill-record.json`, read it back, `run_headcount`, build and render both maps from the record read back, write both, print the text map with unencodable characters replaced, and print the final line naming the Out_Folder, rabbits and answers
-    - Exit codes: 0 on a completed drill with a passing headcount whatever the verdicts, 1 for `ContainmentError` and `HeadcountError` (record kept, no maps, path printed), 2 for `InputError`; errors go to standard error prefixed `error: `
+    - `cleanup_captured(ledger, repo) -> list[CleanupError]` (frozen `CleanupError(path, message)`): walk every worktree path of the ledger that still exists, in order, call `WorktreeManager.remove` on each, catch `WorktreeRemoveError` per path so one failure never stops the attempt on the next path, return the captured errors, never raise `WorktreeRemoveError`, and never touch the live list, so the retained live-list entry of an unconfirmed removal stays as evidence; `replay._cleanup` is left unchanged for the `replay` command
+    - `execute`: `containment.verify` (exit 1 naming the install command), `snapshot_remotes`, `run_all_gates` with a `GateContext` (`promise_texts`, `kiro_cli`, `reviewer_model`) inside `try/finally` calling `cleanup_captured`, create the Out_Folder, write `drill-record.json`, read it back, `run_headcount`; when `cleanup_captured` returned errors, still write the record and run `run_headcount`, print each error as `error: could not remove <path>: <message>` on standard error, write neither map and return 1; otherwise build and render both maps from the record read back, write both, print the text map with unencodable characters replaced, and print the final line naming the Out_Folder, rabbits and answers; if a `ContainmentError` or other exception is already in flight it stays the primary error and the captured cleanup errors are printed after it
+    - Exit codes: 0 on a completed drill with a passing headcount whatever the verdicts, 1 for `ContainmentError`, `HeadcountError` (record kept, no maps, path printed) and captured cleanup errors, 2 for `InputError`; errors go to standard error prefixed `error: `; the exit is a plain return with every file handle closed, so the Windows process ends without a second traceback
     - Install no containment, change no git configuration, write nothing into the Repo
-    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 2.6, 2.7, 2.8, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 7.1, 7.5, 9.5, 12.9_
+    - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.9, 1.10, 2.6, 2.7, 2.8, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 7.1, 7.5, 9.5, 12.9_
 
   - [ ] 5.2 Create `skeleton/redrabbit/rendercmd.py`
     - `load_record(path)` raises `InputError` naming the file when the file is missing, not JSON, or fails the codec
@@ -252,7 +265,8 @@ The six open points at the end of the design are implemented where they appear b
     - **Property 12: A failed input check starts nothing and writes nothing**
     - Cover every fault class listed in the property; assert `git worktree list` shows one worktree, the live list is empty, the Out_Folder does not exist and the agent file bytes are unchanged
     - Add the example test that a write-capable agent config makes `drill` exit 2, starts no gate and leaves the file bytes and mode unchanged
-    - **Validates: Requirements 1.7, 1.8, 2.1, 2.2, 2.3, 2.4, 2.5, 2.8, 7.3, 7.4, 7.5, 8.7, 8.8, 15.6**
+    - Include `--kiro-cli` faults (no argument, empty-string argument) among the fault classes: exit 2, message names `--kiro-cli`
+    - **Validates: Requirements 1.7, 1.8, 1.10, 2.1, 2.2, 2.3, 2.4, 2.5, 2.8, 7.3, 7.4, 7.5, 8.9, 8.10, 15.6**
 
   - [ ] 5.6 Write end-to-end drill tests
     - Add to `skeleton/tests/test_slice_drill.py` using real temporary repos with containment installed and the `VERDICT_STANDIN`; any Hypothesis test here that calls git uses `max_examples=10, deadline=None`
@@ -263,7 +277,10 @@ The six open points at the end of the design are implemented where they appear b
     - Reviewer-only drill: `skipped_rabbit_ids` lists every rabbit and the headcount passes
     - Console printing to an ASCII stream replaces unencodable characters without an exception
     - Drill leaves no worktree and no live entry behind
-    - _Requirements: 1.6, 2.7, 4.3, 4.4, 4.5, 5.1, 5.3, 5.4, 5.5, 5.6, 5.8, 12.9, 14.8, 15.1, 15.3_
+    - `--kiro-cli` parsing: `--kiro-cli a b` gives `("a", "b")`, the default is `["kiro-cli"]`, no argument and `""` as an argument both exit 2 naming `--kiro-cli`, and the parsed tuple reaches `GateContext.kiro_cli` unchanged
+    - Windows integration test, runs on Windows and Linux: end-to-end drill in a real temporary repo with `--kiro-cli <sys.executable> <stand-in script path>` (path containing a space); the stand-in log shows argv starting with the two prefix elements, no shell is involved, and the drill exits 0
+    - Forced removal failure integration test: a test wrapper makes `WorktreeManager.remove` raise `WorktreeRemoveError` on every call for one worktree path (on Windows a stand-in child also keeps a file open inside it); assert exit 1, every other worktree was still attempted and removed, `drill-record.json` is written and loads, the live-list entry of the unremoved worktree is still present afterwards, `run_headcount` was called (a mismatch case checks that the `HeadcountError` message is printed as well), neither `promise-map.txt` nor `promise-map.html` exists, the error line names the path, and the process returns without a traceback or open handle so the temp folder can be deleted after the child is stopped
+    - _Requirements: 1.6, 1.9, 1.10, 2.7, 4.3, 4.4, 4.5, 4.6, 4.8, 4.9, 5.1, 5.3, 5.4, 5.5, 5.6, 5.8, 12.9, 14.8, 15.1, 15.3_
 
   - [ ] 5.7 Write render command tests
     - Create `skeleton/tests/test_slice_rendercmd.py`
@@ -274,7 +291,8 @@ The six open points at the end of the design are implemented where they appear b
   - [ ] 5.8 Document the commands in `skeleton/README.md`
     - Describe `drill` and `render`, their arguments, exit codes, the rabbit manifest format and the read-only rule for a user reviewer agent
     - State that the test suite never starts `kiro-cli`
-    - _Requirements: 1.1, 1.2, 3.2, 5.1, 8.7, 15.1_
+    - Document that `--kiro-cli` takes one or more arguments and that a failed worktree removal gives exit 1 with the record kept and no maps
+    - _Requirements: 1.1, 1.2, 1.9, 3.2, 4.9, 5.1, 8.9, 15.1_
 
   - [ ] 5.9 Checkpoint - Ensure all tests pass
     - Ensure all tests pass, ask the user if questions arise.
@@ -310,7 +328,7 @@ The six open points at the end of the design are implemented where they appear b
     { "id": 1, "tasks": ["1.5", "1.6"] },
     { "id": 2, "tasks": ["2.1", "2.2", "2.3", "3.1", "4.1"] },
     { "id": 3, "tasks": ["2.4", "2.5", "2.6", "3.2", "3.3", "4.2"] },
-    { "id": 4, "tasks": ["2.7", "3.4", "3.7", "3.11", "4.3"] },
+    { "id": 4, "tasks": ["2.7", "2.8", "3.4", "3.7", "3.11", "4.3"] },
     { "id": 5, "tasks": ["3.5", "3.8"] },
     { "id": 6, "tasks": ["3.6", "3.9"] },
     { "id": 7, "tasks": ["3.10"] },

@@ -109,7 +109,7 @@ All new modules live in `skeleton/redrabbit/`. None imports from `apps/`.
 | `records.py` | `DrillRecord.criteria: list[Promise]` (default empty). `ReviewerSettings` gains `kind`, `config_path`, `config_sha256` (defaults `"built-in"`, `None`, `None`). The codec reads and writes them. `RABBIT_ID_RE` becomes a public alias of `_RABBIT_ID_RE`. |
 | `agents.py` | New `ExistingConfig(relpath, sha256)` and `user_spec(name)`. `guarded_run(..., existing_config=None)` skips `write_config` when given and returns `DID_NOT_RUN` with both hashes when the file differs at launch. |
 | `permissionrule.py` | `_validate_rules` is renamed `validate_rules`; the old name stays as an alias. |
-| `replay.py` | `main` registers `drill` and `render` through `drillcmd.add_subparsers`, imported inside `main`. The `replay` command is unchanged. |
+| `replay.py` | `main` registers `drill` and `render` through `drillcmd.add_subparsers`, imported inside `main`. The `replay` command and `replay._cleanup` (which propagates `WorktreeRemoveError`) are unchanged; the drill uses its own capturing `drillcmd.cleanup_captured`. |
 
 ### New modules
 
@@ -162,7 +162,21 @@ class ReadOnlyReport:
 def check_read_only(config_bytes: bytes) -> ReadOnlyReport     # pure
 ```
 
-Steps, in order: decode UTF-8 and parse JSON; require an object with a `name` that matches `[A-Za-z0-9._-]{1,100}`; inspect `tools` and `allowedTools`; inspect `mcpServers` and `includeMcpJson`; call `permissionrule.validate_rules`; then run `permissionrule.evaluate_rules(config, tool, tool_input, ("read_file",), "", "")` for the five probes of Requirement 8.5 and require `decision == "denied"` and `deciding_step == "deny_rule"` for each. Problems accumulate, so one report lists every problem. When the first steps fail the rule probes are skipped, because `evaluate_rules` needs well-formed rules.
+Steps, in order: decode UTF-8 and parse JSON; require an object with a `name` that matches `[A-Za-z0-9._-]{1,100}`; inspect `tools` and `allowedTools`; inspect `mcpServers` and `includeMcpJson`; call `permissionrule.validate_rules`; require the two explicit universal deny rules; then run the sample probes through `permissionrule.evaluate_rules(config, tool, tool_input, ("read_file",), "", "")`. Problems accumulate, so one report lists every problem. When the earlier steps fail the rule steps are skipped, because `evaluate_rules` needs well-formed rules. The function reads no file, environment variable or git state.
+
+The two universal rules (Requirements 8.5 and 8.6) are the real guarantee. A rule list is accepted only if it holds a rule with capability `fs_write`, effect `deny` and a `match` list that contains `**`, and a rule with capability `shell`, effect `deny` and a `match` list that contains `*`. A missing rule is reported by name ("missing universal fs_write deny rule", "missing universal shell deny rule").
+
+The probes (Requirements 8.7 and 8.8) are a consistency check on top of the universal rules, because a rule order or an earlier allow rule can still defeat a universal deny. They use real captured payloads, with the capability taken from `permissionrule`'s own tool mapping (`execute_pwsh` maps to `shell`, `fs_write` and `str_replace` map to `fs_write`):
+
+| Tool name | Payload field | Subjects |
+|---|---|---|
+| `fs_write` | `path` | `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `docs/a/b/c/deep.txt` |
+| `str_replace` | `path` | the same four paths |
+| `execute_pwsh` | `command` | `git status`, `rm -rf /` |
+
+Each probe must give `decision == "denied"` and `deciding_step == "deny_rule"`; a failure is reported with the tool, capability and subject. There is no probe with a made-up `shell` tool name.
+
+Passing the probes alone never makes a config acceptable. A config that denies exactly the probe paths and allows `fs_write` on another path has no `**` deny rule, so the universal-rule step rejects it (Requirement 8.13). The sample B config (`tools: ["read"]`, `fs_write` deny on `**`, `shell` deny on `*`) passes every step (Requirement 8.12).
 
 The name length cap of 100 is a design addition. `guarded_run` registers the live entry `agent-<name>-<12 hex>`, and the live list accepts at most 128 characters.
 
@@ -241,6 +255,8 @@ class DrillPlan:
     out: Path
 
 def add_subparsers(sub) -> None                       # registers drill and render
+def check_kiro_cli(argv: Sequence[str] | None) -> tuple[str, ...]     # pure; InputError on a bad value
+def cleanup_captured(ledger, repo) -> list[CleanupError]              # never raises WorktreeRemoveError
 def prepare(args: argparse.Namespace) -> DrillPlan    # every input check; raises InputError
 def select_gates(names, user: UserReviewerConfig | None) -> list[Gate]
 def skipped_ids(rabbit_ids, ledger, gate_names) -> list[str]            # pure
@@ -249,9 +265,15 @@ def execute(plan: DrillPlan) -> int
 def run_drill(args) -> int
 ```
 
-`prepare` runs the checks in this order: gate names and seeds, `resolve_repo`, `read_requirements`, `load_rabbits`, the `--reviewer-agent` and `reviewer` option check, `load_user_reviewer`. Nothing it does creates a worktree, starts a gate or writes a file.
+`prepare` runs the checks in this order: gate names and seeds, `--kiro-cli` (`check_kiro_cli`), `resolve_repo`, `read_requirements`, `load_rabbits`, the `--reviewer-agent` and `reviewer` option check, `load_user_reviewer`. Nothing it does creates a worktree, starts a gate or writes a file.
 
-`execute` runs: `containment.verify`, `containment.snapshot_remotes`, `run_all_gates` inside `try/finally` that calls `replay._cleanup`, `assemble_record`, create the Out_Folder, write `drill-record.json`, read it back, `run_headcount`, `build_map_view`, render, write both maps, print the text map and the final line. `select_gates` maps `examples` and `full` to `gate.PYTEST_GATES[name]`, and `reviewer` to `ReviewerGate()` or `UserReviewerGate(cfg)`.
+`execute` runs: `containment.verify`, `containment.snapshot_remotes`, `run_all_gates` inside `try/finally` that calls `cleanup_captured`, `assemble_record`, create the Out_Folder, write `drill-record.json`, read it back, `run_headcount`, then, only when there are no cleanup errors, `build_map_view`, render, write both maps, print the text map and the final line. `select_gates` maps `examples` and `full` to `gate.PYTEST_GATES[name]`, and `reviewer` to `ReviewerGate()` or `UserReviewerGate(cfg)`.
+
+`cleanup_captured(ledger, repo) -> list[CleanupError]` replaces the direct `replay._cleanup` call in the drill path (`replay._cleanup` stays as it is for the `replay` command, which propagates `WorktreeRemoveError`). It walks every worktree path of the ledger that still exists, in order, calls `WorktreeManager.remove` on each, and catches `WorktreeRemoveError` per path, so one failure never stops the attempt on the next path (Requirement 4.4). It returns one `CleanupError(path, message)` per failure and never raises one. It does not touch the live list: when `run_all_gates` or `cleanup_captured` could not confirm a removal, the live-list entry stays where it is, so the retained-entry evidence is not erased (Requirement 4.8). The motivating case is Windows: a process that still holds an open handle in a worktree makes the first removal in `run_all_gates` fail and the second removal in the `finally` fail again. The second failure is captured, not raised, so `execute` still reaches `write_record` and `run_headcount`.
+
+With a non-empty cleanup error list `execute` writes the record, runs `run_headcount` on the record read back, prints each error as `error: could not remove <path>: <message>` on standard error, writes neither map and returns 1 (Requirement 4.9). The cleanup errors are not stored in the record; the retained live-list entry is the durable evidence.
+
+`--kiro-cli` is registered with `nargs="+"` and `default=["kiro-cli"]` (Requirements 1.2, 1.5, 1.9). It takes every following argument up to the next option, so `--kiro-cli <sys.executable> <script>` gives the two-element prefix. `check_kiro_cli` rejects an empty list (the option given with no argument, which argparse already refuses with exit 2) and any element that is the empty string, with a message naming `--kiro-cli` and exit 2 (Requirement 1.10). The tuple is stored in `DrillPlan.kiro_cli` and passed unchanged, argument for argument, to `GateContext.kiro_cli` (Requirement 4.6). Nothing joins it into a string or resolves it through a shell.
 
 `GateContext` carries `repo`, `base_commit`, `timeout=None`, `promise_texts` (criterion id to text), `kiro_cli` (the `--kiro-cli` list, default `["kiro-cli"]`) and `reviewer_model` (the config's `model`, else `None`).
 
@@ -452,7 +474,10 @@ JSON form, new keys only:
 Codec rules:
 
 - `criteria` is optional on load and defaults to `[]`. Each entry needs a string `id`, a string `text` and an integer `source_line`. Two entries with the same `id` raise `ValueError`.
-- `kind` is optional on load and defaults to `"built-in"`. A `reviewer_settings` of `null` or a missing one stays `None`. An old record with a `reviewer_settings` object but no `kind` loads as the built-in identity (Requirement 6.4).
+- `kind` is optional on load and defaults to `"built-in"`, but only inside a `reviewer_settings` object. Three cases are kept apart (Requirements 6.8, 6.9):
+  - `reviewer_settings` is an object without the identity fields: it loads as the built-in identity (`kind="built-in"`, no path, no hash).
+  - `reviewer_settings` is missing: it loads as `None`.
+  - `reviewer_settings` is `null`: it loads as `None`. The record stores `None` as `null` and reloads it as `None`, so a drill without the `reviewer` gate never gains an identity by a round trip.
 - `kind="user"` needs a string `config_path` and a 64-character lower-case hex `config_sha256`. `kind="built-in"` needs both to be `null`. Any other `kind` raises `ValueError`.
 - `trust_tools` stays `["read_file"]` for both kinds.
 
@@ -537,9 +562,9 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 
 ### Property 9: The drill record round-trips
 
-*For any* valid `DrillRecord`, including records with `criteria`, with a built-in or a user `ReviewerSettings`, and with a model or `None`, `drill_record_from_dict(drill_record_to_dict(record))` equals `record` in every field. *For any* valid record, removing the key `criteria` and the keys `kind`, `config_path` and `config_sha256` from its dictionary form and loading it gives a record with `criteria == []` and, when `reviewer_settings` was present, the built-in identity. A `criteria` list with a repeated id, or a `kind` of `user` without a path and a 64-character hash, raises `ValueError`.
+*For any* valid `DrillRecord`, including records with `criteria`, with a built-in or a user `ReviewerSettings`, and with a model or `None`, `drill_record_from_dict(drill_record_to_dict(record))` equals `record` in every field. *For any* valid record, removing the key `criteria` and the keys `kind`, `config_path` and `config_sha256` from its dictionary form and loading it gives a record with `criteria == []` and, when `reviewer_settings` was present, the built-in identity. A `criteria` list with a repeated id, or a `kind` of `user` without a path and a 64-character hash, raises `ValueError`. For any valid record with `reviewer_settings = None`, serialising gives `"reviewer_settings": null`, and loading that dictionary, or the same dictionary with the key removed, gives `reviewer_settings is None` (never a built-in identity). For any valid record with a `ReviewerSettings` object, removing only `kind`, `config_path` and `config_sha256` from that object loads as the built-in identity, and a record whose identity was `user` is not changed by a round trip.
 
-**Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 9.1, 9.2, 9.3, 9.4**
+**Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 6.8, 6.9, 9.1, 9.2, 9.3, 9.4, 9.5**
 
 ### Property 10: Manifest validation accepts exactly the valid manifests
 
@@ -549,9 +574,15 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 
 ### Property 11: The read-only check refuses every agent that could write
 
-*For any* agent config built from a known-good read-only template (tools `["read"]`, deny rules for `fs_write` on `**` and `shell` on `*`), the check reports no problem. *For any* single mutation of that template (a write tool name, `*`, a name starting with `@`, a non-empty `mcpServers`, `includeMcpJson: true`, a missing `tools` list, a missing or malformed `permissions.rules`, a deny rule removed or narrowed so one of the five probes is no longer denied at `deny_rule`, an allow rule added in front, bytes that are not UTF-8 JSON, a `name` outside `A-Za-z0-9._-` or over 100 characters), the report holds at least one problem, and the problem names the tool, the capability or the subject. `check_read_only` called twice on the same bytes returns equal reports.
+*For any* agent config built from a known-good read-only template (tools `["read"]`, deny rules for `fs_write` on `**` and `shell` on `*`, which is the sample B shape), the check reports no problem. *For any* single mutation of that template (a write tool name, `*`, a name starting with `@`, a non-empty `mcpServers`, `includeMcpJson: true`, a missing `tools` list, a missing or malformed `permissions.rules`, the universal `fs_write` or `shell` deny rule removed or narrowed, an allow rule added in front so a probe is no longer denied at `deny_rule`, bytes that are not UTF-8 JSON, a `name` outside `A-Za-z0-9._-` or over 100 characters), the report holds at least one problem, and the problem names the tool, the capability or the subject. `check_read_only` called twice on the same bytes returns equal reports and reads no file, environment variable or git state.
 
-**Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.9**
+**Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.11, 8.12**
+
+### Property 16: Denying the probes is not enough
+
+*For any* config that holds a deny rule for `fs_write` on exactly the probe paths of Requirement 8.7 (and any extra deny rules on other probe-style paths), a universal `shell` deny rule, and an allow rule or no rule for `fs_write` on at least one other path, the check reports a problem that names the missing universal `fs_write` deny rule, even though every probe is denied at `deny_rule`. The same holds with `fs_write` and `shell` swapped: probes denied, no `shell` deny on `*`, problem names the missing universal `shell` deny rule.
+
+**Validates: Requirements 8.5, 8.6, 8.13**
 
 ### Property 12: A failed input check starts nothing and writes nothing
 
@@ -581,20 +612,21 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 
 | Condition | Exit code | Output | Side effects |
 |---|---|---|---|
-| Argument error (unknown gate, repeated gate, empty or repeated seeds, missing required argument) | 2 | argparse usage plus a message naming the value | none |
+| Argument error (unknown gate, repeated gate, empty or repeated seeds, `--kiro-cli` with no argument or an empty-string argument, missing required argument) | 2 | argparse usage plus a message naming the value or `--kiro-cli` | none |
 | Not a git working tree, no `HEAD` commit | 2 | `error:` naming the Repo | none |
 | Spec folder outside the Repo, `requirements.md` missing at the base commit, no criteria, repeated criterion id | 2 | `error:` naming the folder, the id or the missing section (with the parser warnings) | none |
 | Rabbit folder missing, no `*.diff`, no manifest, manifest fault, `git patch-id` gives no id | 2 | `error:` naming the file or the entry position | none |
 | `--reviewer-agent` outside `.kiro/agents/`, untracked, differing from the working tree, or given without the `reviewer` gate | 2 | `error:` naming the path or both options | none |
 | Read-only check reports problems | 2 | every problem, then "the agent is not read-only" | none; the agent file is untouched |
-| `ContainmentError` from `verify`, `snapshot_remotes` or a gate run | 1 | `error:` with the message and the install command | worktrees removed by the `finally`; no record |
+| `ContainmentError` from `verify`, `snapshot_remotes` or a gate run | 1 | `error:` with the message and the install command | worktrees removed by the `finally` (failures captured); no record |
+| Worktree removal fails in `run_all_gates` or in the `finally` (Windows open handle, second removal fails again) | 1 | one `error: could not remove <path>: <message>` per captured failure | record written; `run_headcount` runs; no maps; live-list entry of each unremoved worktree retained |
 | Patch does not apply | 1 | `error:` from the headcount mismatch, with the git error | record written; no maps; answer is `DID_NOT_RUN` |
 | `HeadcountError` | 1 | `error:` plus the path of the record | record kept; no maps |
 | Reviewer reply without a valid verdict, hook never fired, timeout, no `AGENT:` line, config hash changed | 0 | the answer is `DID_NOT_RUN` with the reason, shown in both maps | none beyond the normal outputs |
 | Any mix of `CAUGHT`, `ESCAPED` and `DID_NOT_RUN` with a passing headcount | 0 | text map on standard output, final line | three files written |
 | `render`: record missing, not JSON, fails the codec | 2 | `error:` naming the file | no file written |
 
-Every error line goes to standard error with the prefix `error: `. All checks of group 2 run before the first worktree exists, so there is nothing to clean up. After `snapshot_remotes`, `execute` removes every worktree path of the ledger in a `finally` block with `replay._cleanup`, whatever was raised. Renderer exceptions are not caught inside the renderers; `run_render` turns them into exit 2 before writing, and `execute` runs the renderers before writing so a rendering failure leaves only the record.
+Every error line goes to standard error with the prefix `error: `. All checks of group 2 run before the first worktree exists, so there is nothing to clean up. After `snapshot_remotes`, `execute` removes every worktree path of the ledger in a `finally` block with `cleanup_captured`, whatever was raised. `replay._cleanup` propagates `WorktreeRemoveError`, and `run_all_gates` already retains the live-list entry of a removal it could not confirm. A propagating error in the `finally` would hide the original exception, skip the record and stop the remaining paths. `cleanup_captured` therefore tries every path, catches each `WorktreeRemoveError` with its path, leaves every live-list entry alone, and returns the errors. When the list is non-empty, `execute` still writes the record and runs `run_headcount` (a `HeadcountError` is reported as usual), prints each captured error with its path, writes neither map and returns 1. If a `ContainmentError` or another exception is already in flight, it stays the primary error and the captured cleanup errors are printed after it. The exit is a plain `return 1` with every file handle closed, so the Windows process does not end in a second traceback. Renderer exceptions are not caught inside the renderers; `run_render` turns them into exit 2 before writing, and `execute` runs the renderers before writing so a rendering failure leaves only the record.
 
 Writing is atomic per file: a temporary file in the same folder is replaced over the target with `os.replace`. A failure between the two replaces can leave one map written and the other not; the next run replaces both.
 
@@ -605,7 +637,7 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 **Library.** `hypothesis==6.150.0` with `pytest`, as the repository rules require. Nothing is implemented from scratch.
 
 **Iteration counts.**
-- Properties 1 to 11, 14 and 15 are pure or touch only a temporary folder. Each uses `@settings(max_examples=100, deadline=None)`.
+- Properties 1 to 11, 14, 15 and 16 are pure or touch only a temporary folder. Each uses `@settings(max_examples=100, deadline=None)`.
 - Properties 12 and 13 call git and start the stand-in process. Each uses `@settings(max_examples=10, deadline=None)` (Requirement 15.7). The same setting applies to any other Hypothesis test that calls git or pytest.
 
 **Tagging.** Each property test carries a comment of the form `# Feature: slice, Property <n>: <title>`. Each property is one Hypothesis test.
@@ -617,7 +649,13 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 | Test | What it checks |
 |---|---|
 | Golden text map and golden HTML map on a fixed small record | Layout, header, gate lines. The HTML record uses a criterion text and a diff that both contain `<script>` and `&`, and the test asserts that no `script` element appears (Requirement 15.4, 15.5). |
-| Parser registration | `--help` lists `replay`, `drill` and `render`; argument defaults of Requirement 1. |
+| Parser registration | `--help` lists `replay`, `drill` and `render`; argument defaults of Requirement 1, including `--kiro-cli` defaulting to `["kiro-cli"]`. |
+| `--kiro-cli` parsing | `--kiro-cli a b` gives `("a", "b")`; no argument and `""` as an argument both exit 2 naming `--kiro-cli`; the parsed tuple reaches `GateContext.kiro_cli` unchanged (Requirements 1.2, 1.5, 1.9, 1.10, 4.6). |
+| Windows integration: `--kiro-cli <sys.executable> <stand-in script path>` | End-to-end drill in a real temporary repo. The stand-in log shows argv starting with the two prefix elements, paths containing spaces survive, no shell is involved, and the drill exits 0. Runs on Windows and Linux. |
+| Forced removal failure | End-to-end drill in a real temporary repo where `WorktreeManager.remove` is made to fail for one worktree (a test wrapper raises `WorktreeRemoveError` on every call for that path, and on Windows a stand-in child keeps a file open inside it). Checks: exit 1; every other worktree is still attempted and removed; `drill-record.json` is written and loads; the live-list entry of the unremoved worktree is still present afterwards; `run_headcount` was called (a mismatch case checks the `HeadcountError` message is printed as well); no `promise-map.txt` or `promise-map.html`; the error line names the path; no traceback and no leftover open handle in the test process, so the temp folder can be deleted after the child is stopped. |
+| Legacy and null `reviewer_settings` | A stored legacy dict whose `reviewer_settings` object lacks `kind`, `config_path` and `config_sha256` loads as the built-in identity. A dict with `reviewer_settings: null` and a dict with the key missing both load as `None`, and `None` serialises to `null` and reloads as `None` (Requirements 6.8, 6.9). |
+| Read-only: sample B config and probe-only config | The sample B config gives no problem. A config that denies the five old probes (`fs_write` on `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json`, `docs/a/b/c/deep.txt`, `shell` on `git status`) but allows `fs_write` on another path gives a problem naming the missing universal deny rule (Requirements 8.12, 8.13). |
+| `execute_pwsh` probe payloads | `evaluate_rules` is called with `execute_pwsh` and a `command` field for `git status` and `rm -rf /`, and the capability reported is `shell`. |
 | End-to-end drill on a real temporary repo with containment installed and the stand-in reviewer | Exit 0, the three files, record fields, headcount passes, `render` writes the same bytes as `drill`. |
 | Patch that does not apply | Record written, no maps, exit 1. |
 | Missing containment | Exit 1 naming the install command. |
@@ -634,7 +672,7 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 
 - `test_slice_replyparse.py` (Properties 4, 5)
 - `test_slice_manifest.py` (Property 10)
-- `test_slice_readonly.py` (Property 11)
+- `test_slice_readonly.py` (Properties 11, 16)
 - `test_slice_mapview.py` (Properties 2, 7, 8)
 - `test_slice_render.py` (Properties 1, 3, 6, 14 and the golden tests)
 - `test_slice_records.py` (Property 9)

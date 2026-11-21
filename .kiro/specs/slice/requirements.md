@@ -64,13 +64,15 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 #### Acceptance Criteria
 
 1. THE Drill_Command SHALL accept `--repo`, `--spec`, `--rabbits` and `--out` as required arguments.
-2. THE Drill_Command SHALL accept `--gates` as an optional list of Gate_Names, `--seeds` as an optional list of integers, `--reviewer-agent` as an optional path and `--kiro-cli` as an optional command prefix.
+2. THE Drill_Command SHALL accept `--gates` as an optional list of Gate_Names, `--seeds` as an optional list of integers, `--reviewer-agent` as an optional path and `--kiro-cli` as an optional command prefix that holds one or more arguments.
 3. WHERE `--gates` is not given, THE Drill_Command SHALL run the gates `examples`, `full` and `reviewer`.
 4. WHERE `--seeds` is not given, THE Drill_Command SHALL use the single seed `0`.
-5. WHERE `--kiro-cli` is not given, THE Drill_Command SHALL launch the reviewer through the command `kiro-cli`.
+5. WHERE `--kiro-cli` is not given, THE Drill_Command SHALL use the command prefix `["kiro-cli"]`.
 6. THE Drill_Command SHALL be registered in the argument parser of `redrabbit.replay.main`, next to `replay`, so that `python -m redrabbit --help` lists `replay`, `drill` and `render`.
 7. IF `--gates` names a Gate_Name outside `examples`, `full` and `reviewer`, or names a Gate_Name twice, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the offending value.
 8. IF `--seeds` is empty or names an integer twice, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the offending value.
+9. THE Drill_Command SHALL read `--kiro-cli` as an argument-list option that takes every following argument up to the next option, so that `--kiro-cli <python-executable> <script-path>` gives the two-element prefix `[<python-executable>, <script-path>]`.
+10. IF `--kiro-cli` is given with no argument, or with an argument that is the empty string, THEN THE Drill_Command SHALL exit with code 2 and print a message that names `--kiro-cli`.
 
 ### Requirement 2: Input validation before any gate runs
 
@@ -113,10 +115,12 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 1. WHEN the inputs are valid, THE Drill_Command SHALL record the remote snapshot with `containment.snapshot_remotes` before the first worktree is created.
 2. THE Drill_Command SHALL run the selected gates through `run_all_gates`, with the Base_Commit, the CodeRabbits of Requirement 3, the selected seeds, a `DrillLedger`, and a `GateContext` whose `promise_texts` map each Criterion id to the Criterion text.
 3. THE Drill_Command SHALL create every worktree through `run_all_gates` and `run_gate_with_baseline`, so that each worktree is on the live list before the patch is applied and until the removal is confirmed.
-4. WHEN `run_all_gates` returns, THE Drill_Command SHALL remove every worktree path of the ledger that still exists.
+4. WHEN `run_all_gates` returns or raises, THE Drill_Command SHALL attempt to remove every worktree path of the ledger that still exists, attempting each path even when the removal of an earlier path failed, and SHALL capture each `WorktreeRemoveError` with its path instead of letting the error propagate.
 5. WHEN the gates are done, THE Drill_Command SHALL write the Drill_Record into the Out_Folder and then run `run_headcount` on the record read back from disk.
-6. WHERE `--kiro-cli` names a command prefix, THE Drill_Command SHALL pass that prefix to the reviewer as `GateContext.kiro_cli`.
+6. THE Drill_Command SHALL pass the command prefix of Requirement 1 unchanged, argument for argument, to the reviewer as `GateContext.kiro_cli`.
 7. THE Drill_Command SHALL install no containment, change no git configuration and write no file into the Repo.
+8. WHEN a removal of Requirement 4.4 fails, THE Drill_Command SHALL keep the live-list entry of that worktree, so that the retained-entry evidence that `run_all_gates` leaves for a failed removal stays on the live list.
+9. WHEN a removal of Requirement 4.4 fails, THE Drill_Command SHALL still write the Drill_Record and run `run_headcount`, SHALL print each captured error with its worktree path, SHALL write neither map and SHALL exit with code 1.
 
 ### Requirement 5: Exit codes and the honest record
 
@@ -142,10 +146,12 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 1. THE Drill_Record SHALL carry `criteria`, the list of every Criterion of the Requirements_File in spec order, each with its id, text and source line.
 2. THE Drill_Record SHALL carry in `spec_file` the Spec_Folder path relative to the Repo with `/` separators, and in `spec_hash` the SHA-256 of the Requirements_File bytes.
 3. THE Drill_Record SHALL carry in `reviewer_settings` the Reviewer_Identity (Requirement 9).
-4. WHEN a Drill_Record file written before this spec is loaded, THE drill record codec SHALL load the record with an empty `criteria` list and the Built_In_Reviewer identity.
+4. WHEN a Drill_Record file written before this spec is loaded, THE drill record codec SHALL load the record with an empty `criteria` list.
 5. FOR ALL valid Drill_Records, serialising with `drill_record_to_dict` then loading with `drill_record_from_dict` SHALL give a record equal to the original in every field (round-trip property).
 6. THE Drill_Command SHALL write `drill-record.json` as UTF-8 without a byte order mark, with LF line endings.
 7. THE Drill_Command SHALL write each file of the Out_Folder, including files that already exist there, by replacing the whole file.
+8. WHEN a loaded Drill_Record holds a `reviewer_settings` object that lacks the Reviewer_Identity fields of this spec, THE drill record codec SHALL load that object as the Built_In_Reviewer identity.
+9. WHEN a loaded Drill_Record holds no `reviewer_settings` key or holds `reviewer_settings` with the value `null`, THE drill record codec SHALL load `reviewer_settings` as `None`, so that the record carries no Reviewer_Identity.
 
 ### Requirement 7: The reviewer gate uses the user's own agent
 
@@ -175,11 +181,15 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 2. IF the config has no `tools` list of strings, or the `tools` list or the `allowedTools` list names `*`, a name that starts with `@`, or any of `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash` or `execute_pwsh`, THEN THE Read_Only_Check SHALL report a problem that names the tool.
 3. IF the config has a non-empty `mcpServers` object, or has `includeMcpJson` set to `true`, THEN THE Read_Only_Check SHALL report a problem.
 4. IF the config has no `permissions.rules` list of well-formed rules, THEN THE Read_Only_Check SHALL report a problem.
-5. THE Read_Only_Check SHALL evaluate the permission rules with `permissionrule.evaluate_rules` for an `fs_write` payload on each of the paths `README.md`, `src/pkg/mod.py` and `.kiro/agents/x.json`, and for a `shell` payload on each of the commands `git status` and `rm -rf /`.
-6. IF an evaluation does not end in the decision `denied` at the step `deny_rule`, THEN THE Read_Only_Check SHALL report a problem that names the capability and the subject.
-7. WHEN the Read_Only_Check reports one or more problems, THE Drill_Command SHALL exit with code 2, print every problem, state that the agent is not read-only, and start no gate.
-8. THE Drill_Command SHALL never write, rewrite, delete or change the permissions of the User_Reviewer file, whether the check passes or fails.
-9. THE Read_Only_Check SHALL be a pure function of Agent_Config_Bytes.
+5. IF the `permissions.rules` list holds no rule with the capability `fs_write`, the effect `deny` and a `match` list that contains `**`, THEN THE Read_Only_Check SHALL report a problem that names the missing universal `fs_write` deny rule.
+6. IF the `permissions.rules` list holds no rule with the capability `shell`, the effect `deny` and a `match` list that contains `*`, THEN THE Read_Only_Check SHALL report a problem that names the missing universal `shell` deny rule.
+7. THE Read_Only_Check SHALL evaluate the permission rules with `permissionrule.evaluate_rules`, using the captured tool names that `permissionrule` maps to capabilities: for an `fs_write` payload and for a `str_replace` payload on each of the paths `README.md`, `src/pkg/mod.py`, `.kiro/agents/x.json` and `docs/a/b/c/deep.txt`, and for an `execute_pwsh` payload (the captured shell tool, which maps to the capability `shell`) on each of the commands `git status` and `rm -rf /`.
+8. IF an evaluation does not end in the decision `denied` at the step `deny_rule`, THEN THE Read_Only_Check SHALL report a problem that names the tool, the capability and the subject.
+9. WHEN the Read_Only_Check reports one or more problems, THE Drill_Command SHALL exit with code 2, print every problem, state that the agent is not read-only, and start no gate.
+10. THE Drill_Command SHALL never write, rewrite, delete or change the permissions of the User_Reviewer file, whether the check passes or fails.
+11. THE Read_Only_Check SHALL be a pure function of Agent_Config_Bytes that reads no file, no environment variable and no git state.
+12. THE Read_Only_Check SHALL report no problem for the config of sample B (`red-rabbit-sample-b/.kiro/agents/rr-reviewer.json`: `tools` of `["read"]`, an `fs_write` deny rule on `**` and a `shell` deny rule on `*`).
+13. IF a config holds deny rules for the paths of Requirement 8.7 only and allows `fs_write` on any other path, THEN THE Read_Only_Check SHALL report a problem.
 
 ### Requirement 9: The reviewer identity in the record
 
