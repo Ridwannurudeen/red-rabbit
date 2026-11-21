@@ -570,6 +570,7 @@ if sys.platform == "win32":
     _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
     _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS = 1
     _CREATE_SUSPENDED = 0x00000004
+    _CREATE_NO_WINDOW = 0x08000000
 
     class _BasicLimit(ctypes.Structure):
         _fields_ = [
@@ -671,7 +672,7 @@ if sys.platform == "win32":
                 raise ContainError(f"SetInformationJobObject failed: {ctypes.get_last_error()}")
             proc = subprocess.Popen(
                 cmd, cwd=cwd, env=env, shell=False, stdin=stdin,
-                stdout=out, stderr=err, creationflags=_CREATE_SUSPENDED,
+                stdout=out, stderr=err, creationflags=_CREATE_SUSPENDED | _CREATE_NO_WINDOW,
             )
         except BaseException:
             _k32.CloseHandle(job)

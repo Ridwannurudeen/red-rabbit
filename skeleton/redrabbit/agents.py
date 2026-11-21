@@ -222,6 +222,9 @@ def _check_clean_tree(worktree: Path, base_commit: str) -> None:
         )
 
 
+_CREATE_NO_WINDOW = 0x08000000  # Windows only; read on win32 code paths only
+
+
 def _kill_tree(proc: subprocess.Popen) -> None:
     """Kill the agent and every process it started, then wait for the agent."""
     if sys.platform == "win32":
@@ -232,6 +235,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             capture_output=True,
             encoding="utf-8",
             errors="replace",
+            creationflags=_CREATE_NO_WINDOW,
         )
     else:
         import signal
@@ -251,6 +255,8 @@ def _run_agent(args: list[str], cwd: Path, timeout: float) -> subprocess.Complet
     extra: dict = {}
     if sys.platform != "win32":
         extra["start_new_session"] = True  # own process group, so killpg reaches children
+    else:
+        extra["creationflags"] = _CREATE_NO_WINDOW  # stdio is piped, so no console is needed
     with subprocess.Popen(
         args,
         cwd=str(cwd),

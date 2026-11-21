@@ -288,10 +288,24 @@ def _kill_tree(pid: int) -> None:
             pass
 
 
+# WMI shows a console window for the process it creates unless it is given a
+# Win32_ProcessStartup with ShowWindow = 0 (SW_HIDE). The startup object changes neither the
+# command line nor the creating provider host, so attribution is unaffected.
+_WMI_HIDDEN_STARTUP = (
+    "$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly "
+    "-Property @{ShowWindow = [uint16]0}; "
+)
+_WMI_CREATE = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+# The powershell.exe that runs a WMI script starts hidden and never prompts.
+_PS_HIDDEN = ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden"]
+
+
 def _wmi_script(command_line: str) -> str:
     return (
-        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
-        "-Arguments @{CommandLine='" + command_line.replace("'", "''") + "'}; "
+        _WMI_HIDDEN_STARTUP
+        + "$r = " + _WMI_CREATE
+        + "-Arguments @{CommandLine='" + command_line.replace("'", "''") + "'; "
+        "ProcessStartupInformation = $si}; "
         "[Console]::Out.Write($r.ProcessId)"
     )
 
@@ -308,7 +322,7 @@ def test_wmi_created_process_is_found_killed_and_recorded(tmp_path, escapes):
     command_line = f"\"{sys.executable}\" \"{child}\" \"{started}\" \"{marker}\" 120"
     with pytest.raises(ContainError, match="outside the job") as raised:
         run_contained(
-            ["powershell", "-NoProfile", "-Command", _wmi_script(command_line)],
+            ["powershell", *_PS_HIDDEN, "-Command", _wmi_script(command_line)],
             scratch, _env(), 90,
         )
     recorded = escapes()
@@ -336,7 +350,7 @@ def test_wmi_process_that_does_not_name_the_run_survives_and_the_answer_is_did_n
 
     def through_wmi(cmd, cwd, env, timeout=None, *args, **kwargs):
         # The gate's command is replaced by one that starts the child through WMI.
-        return real_run([powershell, "-NoProfile", "-Command", _wmi_script(command_line)],
+        return real_run([powershell, *_PS_HIDDEN, "-Command", _wmi_script(command_line)],
                         cwd, _env(), timeout)
 
     monkeypatch.setattr(gate_module, "run_contained", through_wmi)
@@ -553,15 +567,16 @@ def test_worker_started_by_a_short_lived_wmi_process_is_left_running_and_the_run
     powershell = shutil.which("powershell")
     assert powershell, "powershell is not on PATH"
     script = (
-        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
-        "-Arguments @{CommandLine='" + WMI_MIDDLE.format(python=sys.executable).replace("'", "''")
-        + "'}; $mid = [int]$r.ProcessId; "
+        _WMI_HIDDEN_STARTUP
+        + "$r = " + _WMI_CREATE
+        + "-Arguments @{CommandLine='" + WMI_MIDDLE.format(python=sys.executable).replace("'", "''")
+        + "'; ProcessStartupInformation = $si}; $mid = [int]$r.ProcessId; "
         "while (Get-Process -Id $mid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 100 }"
     )
     pids: list[int] = []
     try:
         with pytest.raises(ContainError) as raised:
-            run_contained([powershell, "-NoProfile", "-Command", script], scratch, _env(), 90)
+            run_contained([powershell, *_PS_HIDDEN, "-Command", script], scratch, _env(), 90)
         text = str(raised.value)
         found = re.findall(r"process (\d+) \(([^,]+),", text)
         pids = [int(n) for n, _ in found]
