@@ -1,0 +1,372 @@
+# Requirements Document
+
+## Introduction
+
+This spec lets Red Rabbit make its own rabbits. Today `python -m redrabbit drill` runs diffs that a person wrote. The new command, `python -m redrabbit plant`, reads a Kiro spec and treats each acceptance criterion as a promise. For each promise it has a Kiro agent write a held-out witness test, has a second Kiro agent breed small bugs that each break exactly one promise, proves every bug, and writes a Rabbit_Folder that `python -m redrabbit drill --rabbits` consumes with no change.
+
+The point of the feature is the per-promise evidence. Every rabbit that reaches `rabbits.json` has broken its own promise's witness, has left every other promise's witness green, and carries a quote of the criterion clause that it breaks. A promise for which no such rabbit exists is reported as NOT TESTED with the reason, never as covered.
+
+The spec builds on `skeleton-core` (parser, records, worktree manager, seeded pytest gates, headcount), `containment` (live list, hardened gate environment, `procguard`, `guarded_run`, the machine-wide turn), `gates` (the Gate protocol, the reviewer gate) and `slice` (the rabbit manifest, the drill command, the promise map). The engine pieces already exist. This spec adds the orchestration, three checks (the test-path rule, the source rule, the proof) and two files (`planter-record.json`, the `witnesses/` folder).
+
+### Background
+
+- The slice manifest loader (`manifest.parse_manifest`) accepts exactly three string keys per entry: `diff`, `criterion` and `description`. It rejects any extra key and any `*.diff` file that has no entry. Everything else that the planter knows about a rabbit therefore goes into `planter-record.json`.
+- `manifest.load_rabbits` globs `*.diff` in the top level of the Rabbit_Folder only. A subfolder of the Rabbit_Folder is never read as a rabbit.
+- `outfiles.write_text_file` refuses text that holds a carriage return. A diff of a file with CRLF line endings holds carriage returns, so the planter needs a byte-exact writer for diffs.
+- `agents.launch_args` already puts `--v3` right after `chat`, because the V2 engine of kiro-cli 3.5 cannot load project agents headless. `agents.guarded_run` is the only code that starts an agent. It answers DID_NOT_RUN when the preflight probe fails, when the Kiro hook never fires, and when no `AGENT:` line appears.
+- `procguard.run_contained` holds the machine-wide run lock on Windows. `agents.guarded_run` does not take that lock today.
+- `headcount.run_headcount` takes a `DrillRecord`. It checks leftover worktrees, refs that reach a rabbit patch, the live list, containment, remotes, the repository files and the planted count against the rabbit count.
+- The sample B repository (`red-rabbit-sample-b`) tracks hand-written witnesses in `.kiro/red-rabbit/witnesses/` and `.kiro/red-rabbit/v2/`, next to its tests in `tests/`. A witness writer that runs in an unstripped checkout of that repository would see them.
+- A previous drill of sample B showed that the example tests and the property tests each let rabbits through. The planter exists to find such holes with rabbits that no person chose.
+
+### Scope
+
+In scope: the `plant` subcommand; the witness writer; the planter agent; the test-path rule and the source rule; the diff check; the four proofs; the Rabbit_Folder output; `planter-record.json`; controls; the cost record; the NOT TESTED cell state in the promise map; offline tests with stand-in executables; the driver's acceptance run on sample B and the separate person sign-off.
+
+Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rabbit" mode, any change to the promise parser or to the pytest gates, installing containment, any Kiro login handling, and any verification that a bug shape label is correct.
+
+## Glossary
+
+- **Engine**: the `redrabbit` package in `skeleton/`.
+- **Planter**: the Engine code that this spec adds. It runs the witness stage, the breeding stage and the proof stage.
+- **Plant_Command**: the `plant` subcommand of `python -m redrabbit`.
+- **Repo**: the git repository named by `--repo`.
+- **Base_Commit**: the 40-character SHA that `HEAD` of the Repo names when the Plant_Command starts.
+- **Spec_Folder**: the folder named by `--spec`, a path inside the Repo that holds a Kiro spec.
+- **Requirements_File**: the file `requirements.md` of the Spec_Folder, read from the Base_Commit with `git show`.
+- **Promise**: one acceptance criterion of the Requirements_File as `parser.parse_requirements` returns it: an id, the verbatim text and the source line.
+- **Promise_Id**: the id of a Promise. **Promise_Position**: the 1-based position of a Promise in the Requirements_File.
+- **Selected_Promise**: a Promise that the run covers: every Promise, or the Promises named by `--promise`.
+- **Out_Folder**: the folder named by `--out`. It is the Rabbit_Folder of the slice and holds `rabbits.json`, `*.diff`, `planter-record.json`, `witnesses/`, `rejected/` and `controls/`.
+- **Rabbit_Manifest**: `rabbits.json` in the Out_Folder, in exactly the slice format: an object with the key `rabbits` and a list of objects with the three string keys `diff`, `criterion` and `description`.
+- **Planter_Record**: the file `planter-record.json` in the Out_Folder.
+- **Witness_Folder**: the folder `witnesses/` in the Out_Folder. **Rejected_Folder**: the folder `rejected/` in the Out_Folder. **Controls_Folder**: the folder `controls/` in the Out_Folder, a second Rabbit_Folder.
+- **Witness**: a pytest file that tests one Promise and no other. **Witness_File**: the file as a Witness_Agent wrote it.
+- **Valid_Witness**: a Witness that passes the checks of Requirement 7.
+- **Witness_Agent**: the Kiro agent that writes a Witness. **Planter_Agent**: the Kiro agent that breeds candidates.
+- **Kiro_Session**: one launch of `kiro-cli` through `agents.guarded_run`.
+- **Test_Path_Rule**: the pure function from a repository-relative path to true or false that says whether the path is a test path (Requirement 5).
+- **Source_Rule**: the pure function from a repository-relative path to true or false that says whether a rabbit may change the path (Requirement 8).
+- **Stripped_Worktree**: a throwaway worktree of the Base_Commit from which every path that the Test_Path_Rule calls a test has been deleted from the disk before a Kiro_Session starts.
+- **Scratch_Folder**: the one folder inside a Stripped_Worktree that an agent may write to. It is the only write root in the agent config.
+- **Scratch_Store**: a folder under the system temporary directory, with a random name, in which the Planter keeps Witness_Files while the run lasts.
+- **Candidate**: one diff that a Planter_Agent proposes, with its claim fields.
+- **Claim**: the fields that a Planter_Agent gives with a Candidate: the Bug_Shape, the shape reason (for `other`), the situation (one line) and the Clause_Quote.
+- **Bug_Shape**: one of the 15 names of the ManySStuBs4J taxonomy (Karampatsis and Allamanis, MSR 2020) as used for Python in PySStuBs, or `other`: `change_identifier_used`, `change_numeric_literal`, `change_boolean_literal`, `wrong_function_name`, `same_function_more_args`, `same_function_less_args`, `same_function_change_caller`, `same_function_swap_args`, `change_binary_operator`, `change_unary_operator`, `change_operand`, `more_specific_if`, `less_specific_if`, `missing_raise`, `delete_raise`, `other`.
+- **Clause_Quote**: a single-line text that the Planter_Agent gives as the words of the Promise text that the Candidate breaks.
+- **Diff_Check**: the pure check that parses a Candidate diff and accepts or refuses it (Requirement 8).
+- **Proof**: the four checks of Requirement 10: the patch applies, the own Witness fails, every other Valid_Witness passes (isolation), and the Base_Commit passes every Valid_Witness.
+- **Rabbit**: a Candidate that passed the Diff_Check, the Clause_Quote check and the Proof. Only a Rabbit goes into the Rabbit_Manifest.
+- **Collateral**: a Candidate that passed the Diff_Check and whose own Witness fails, but that also makes the Witness of another Promise fail.
+- **Rabbit_Id**: `p<Promise_Position>-<sanitized Promise_Id>-r<k>`, where the sanitized id is the Promise_Id with each character outside `A-Za-z0-9._-` replaced by `-`, cut to 80 characters, and `k` is the 1-based position of the Candidate in the reply of its Planter_Agent. A Rabbit_Id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`.
+- **Promise_State**: `valid rabbits` or `NOT TESTED`. A NOT TESTED state carries one reason code from: `not selected`, `no witness`, `witness invalid`, `no rabbit bred`, `all rabbits collateral`, `did not run`.
+- **Control**: a loud control or a clean control (Requirement 13). A loud control is a diff that breaks its Promise in an obvious way. A clean control is a behaviour-preserving rewrite.
+- **Credit_Reading**: the text that the `/usage` command of `kiro-cli` shows, with the credit figure parsed from it when one can be parsed.
+- **Turn**: the machine-wide run lock that `procguard.run_contained` holds while a contained command runs.
+- **Headcount_Record**: the `DrillRecord` that the Planter builds in memory to feed `run_headcount`.
+- **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
+- **Drill_Command**: the `drill` subcommand of `python -m redrabbit`.
+- **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off each escape (Requirement 17).
+- **Acceptance_Run**: the run on sample B described in Requirement 17.
+
+## Requirements
+
+### Requirement 1: The plant subcommand
+
+**User Story:** As a developer, I want one command that makes the rabbits for my spec, so that I do not write bugs by hand.
+
+#### Acceptance Criteria
+
+1. THE Plant_Command SHALL accept `--repo`, `--spec` and `--out` as required arguments.
+2. THE Plant_Command SHALL accept `--confirm-credits` as a flag, `--per-promise` as an optional integer, `--promise` as an optional repeatable Promise_Id, `--controls` as a flag and `--kiro-cli` as an optional command prefix of one or more arguments.
+3. WHERE `--per-promise` is not given, THE Plant_Command SHALL use the value 3.
+4. WHERE `--kiro-cli` is not given, THE Plant_Command SHALL use the command prefix `["kiro-cli"]`, and WHERE it is given, THE Plant_Command SHALL read it as the Drill_Command reads it (an argument-list option that takes every following argument up to the next option).
+5. THE Plant_Command SHALL be registered in the argument parser of `python -m redrabbit`, so that `python -m redrabbit --help` lists `plant` next to `replay`, `drill` and `render`.
+6. IF `--per-promise` is not an integer from 1 to 10, THEN THE Plant_Command SHALL exit with code 2 and print a message that names the value.
+7. IF `--promise` names a Promise_Id that the Requirements_File does not hold, or names the same Promise_Id twice, THEN THE Plant_Command SHALL exit with code 2 and print a message that names the value and the Promise_Ids that exist.
+8. IF `--kiro-cli` is given with no argument or with an empty argument, THEN THE Plant_Command SHALL exit with code 2 and print a message that names `--kiro-cli`.
+9. THE Plant_Command SHALL resolve the Repo and the Base_Commit, and SHALL read and parse the Requirements_File, with the same Engine functions and the same exit code 2 messages as the Drill_Command (a Repo that is not a git working tree, a missing Requirements_File, no Promise, a repeated Promise_Id, a Spec_Folder outside the Repo).
+10. WHERE `--promise` is not given, THE Plant_Command SHALL select every Promise, and WHERE it is given, THE Plant_Command SHALL select only the named Promises.
+
+### Requirement 2: The credits gate and the plan
+
+**User Story:** As a team lead, I want the command to refuse to spend credits until I confirm, so that a mistyped command costs nothing.
+
+#### Acceptance Criteria
+
+1. IF every input check of Requirement 1 has passed and `--confirm-credits` is absent, THEN THE Plant_Command SHALL print the plan, print the line `plant starts kiro-cli and costs credits. Nothing was started. Run it again with --confirm-credits to confirm.`, and exit with code 2.
+2. THE plan SHALL name the Repo, the first 12 characters of the Base_Commit, the Spec_Folder, the Selected_Promise ids, the value of `--per-promise`, whether `--controls` is set, the command prefix of `--kiro-cli`, and the estimate `at most <S> Kiro sessions`.
+3. THE estimate S SHALL be 2 times the number of Selected_Promises (one Witness_Agent session and one Planter_Agent session per Selected_Promise), plus 2 WHERE `--controls` is set, and the plan SHALL also name 2 Credit_Readings as separate from the sessions.
+4. IF `--confirm-credits` is absent, THEN THE Plant_Command SHALL start no `kiro-cli` and no pytest, create no worktree, register no live entry, and create nothing in or under the Out_Folder.
+5. IF the Out_Folder exists and holds any entry, or exists and is not a folder, THEN THE Plant_Command SHALL exit with code 2 and print a message that names the Out_Folder and asks for a new or empty folder.
+6. IF the Out_Folder, after resolving relative segments and symbolic links, is the Repo or lies inside the Repo, THEN THE Plant_Command SHALL exit with code 2 and print a message that names both paths.
+7. THE Plant_Command SHALL run its checks in the order: Requirement 1, the Out_Folder checks of criteria 5 and 6, the credits gate of criterion 1, then the containment check of Requirement 3.
+8. WHEN the run completes, THE Plant_Command SHALL print the promise table (one line per Promise with its Promise_State, its reason code and the number of Rabbits) and a final line that names the Out_Folder, the number of Rabbits written and the number of Kiro sessions started.
+
+### Requirement 3: Containment, the turn and the headcount
+
+**User Story:** As a judge, I want the planter to run inside the existing containment, so that no rabbit can reach a real branch while the planter breeds them.
+
+#### Acceptance Criteria
+
+1. WHEN the credits gate has passed, THE Planter SHALL call `containment.verify` for the Repo before the first worktree is created, and IF it raises a `ContainmentError`, THEN THE Plant_Command SHALL exit with code 1, print the message of the error, and start no Kiro_Session and no pytest.
+2. THE Planter SHALL record the remote snapshot with `containment.snapshot_remotes` and the repository file snapshot with `guardscratch.snapshot_sha256` before the first worktree is created.
+3. THE Planter SHALL create every worktree (Stripped_Worktrees, witness validation worktrees, the base-commit check worktree, proof worktrees and control worktrees) through the live-listed worktree mechanism of `drill.py`, so that each worktree is on the live list before any patch is applied and until its removal is confirmed.
+4. THE Planter SHALL start every Kiro_Session through `agents.guarded_run`, with the Kiro hook installed in the session worktree.
+5. WHILE a Kiro_Session runs, THE Planter SHALL hold the Turn, and THE Planter SHALL release the Turn before the next pytest run or Kiro_Session starts.
+6. THE Planter SHALL run every pytest run through `procguard.run_contained` with the environment of `gateenv.build_gate_env`.
+7. WHEN the run ends or raises, THE Planter SHALL attempt to remove every worktree that it created and that still exists, attempting each path even when an earlier removal failed, and SHALL capture each `WorktreeRemoveError` with its path.
+8. WHEN every worktree is removed or its removal has failed, THE Planter SHALL build the Headcount_Record, with one `CodeRabbit` for every Candidate diff that was applied in a worktree, `planted_count` equal to the number of those Candidates, every Candidate whose patch did not apply listed in `skipped_rabbit_ids`, and every worktree path, and SHALL run `run_headcount` on it.
+9. THE Planter SHALL store the figures of the headcount (planted count, counted-back count, result and message) in the Planter_Record.
+10. IF a removal failed, or `run_headcount` raises a `HeadcountError`, THEN THE Plant_Command SHALL write the Planter_Record, SHALL write no `rabbits.json`, no `*.diff`, no Witness_Folder and no Controls_Folder, SHALL print each error and the path of the Planter_Record, and SHALL exit with code 1.
+11. THE Planter SHALL write no file into the Repo, change no git configuration and install no containment.
+12. WHEN the run completed and the headcount passed, THE Plant_Command SHALL exit with code 0, whatever mix of Promise_States the run holds.
+
+### Requirement 4: Kiro launches
+
+**User Story:** As a developer, I want every Kiro launch to be the same safe, headless launch, so that a failed launch is never mistaken for a model's decision.
+
+#### Acceptance Criteria
+
+1. THE Planter SHALL build the arguments of every Kiro_Session with `agents.launch_args`, so that the argument list is the `--kiro-cli` prefix, then `chat`, then `--v3` immediately after `chat`, then `--no-interactive`, `--agent <name>`, `--trust-tools=read_file` and the prompt.
+2. THE Planter SHALL pass `--trust-tools=read_file` only, SHALL never pass `--trust-all-tools` or `-a`, and SHALL start every process with an argument list and no shell.
+3. IF a Kiro_Session fails to launch (a non-zero exit code with no model output, an agent-not-found error, a login error, an unknown option, a failed preflight probe, or a Kiro hook that never fired), THEN THE Planter SHALL answer DID_NOT_RUN for that stage of that Promise with a reason that quotes the error line (cut at 300 characters) and the exit code.
+4. IF a Kiro_Session answers DID_NOT_RUN, THEN THE Planter SHALL use none of its output, SHALL never count it as a model decision (no witness written, no rabbit bred), and SHALL show the Promise as NOT TESTED with the reason code `no witness` (Witness_Agent) or `did not run` (Planter_Agent).
+5. IF a Kiro_Session runs longer than 600 seconds, THEN THE Planter SHALL stop its process tree and answer DID_NOT_RUN with the reason `timed out after 600s`.
+6. THE Planter SHALL build the Witness_Agent and the Planter_Agent as `agents.AgentSpec` values, with the tools `read` and `write`, the trusted tool `read_file`, exactly one `fs_write` rule with the effect `allow` on the Scratch_Folder, the rule `{capability: shell, match: ["*"], effect: deny}`, and `shell`, `web` and `subagent` in `excludedTools`.
+7. THE Planter SHALL write each agent config with `agents.write_config` into the Stripped_Worktree of the session, so that the agent can write only inside its Scratch_Folder and can read the rest of the worktree.
+8. THE Planter SHALL record the output of `git status --porcelain` of the Stripped_Worktree immediately before each Kiro_Session and again immediately after it, and IF the two outputs differ in any entry outside the Scratch_Folder, THEN THE Planter SHALL answer DID_NOT_RUN for that session with a reason that names the changed path and SHALL use none of its output.
+9. THE prompt of each agent SHALL end with the instruction to print the closing line `AGENT: <agent name> <one-line summary>` last.
+10. THE Planter SHALL count a Kiro_Session as started when `agents.guarded_run` launched the agent process, including a session that then timed out or answered DID_NOT_RUN, and SHALL not count a session that was refused before the launch.
+
+### Requirement 5: The test-path rule and the stripped worktree
+
+**User Story:** As a judge, I want the witness writer to be unable to see the project's tests, so that a witness is written from the spec and the source alone and stays held out.
+
+#### Acceptance Criteria
+
+1. THE Test_Path_Rule SHALL be a pure function of one repository-relative path, with `\` read as `/` and letter case ignored, that reads no file, no environment variable and no git state.
+2. THE Test_Path_Rule SHALL call a path a test path WHEN any directory component of the path is `tests`, `test`, `testing`, `__tests__`, `.hypothesis` or `.pytest_cache`.
+3. THE Test_Path_Rule SHALL call a path a test path WHEN the file stem starts with `test_` or `test-`, ends with `_test` or `-test`, or equals `test`, `tests` or `conftest`, whatever the extension.
+4. THE Test_Path_Rule SHALL call a path a test path WHEN the path lies under `.kiro/red-rabbit/`, so that witnesses and cards of an earlier drill are never visible to a Witness_Agent or a Planter_Agent.
+5. THE design MAY add test path patterns to the Test_Path_Rule and SHALL NOT remove any pattern of criteria 2 to 4.
+6. WHEN the Planter prepares a Kiro_Session of a Witness_Agent or a Planter_Agent, THE Planter SHALL create a fresh Stripped_Worktree of the Base_Commit, SHALL delete from the disk every file and every folder, tracked or untracked, that the Test_Path_Rule calls a test path (a folder with its whole content), and SHALL create the Scratch_Folder after the deletion.
+7. WHEN the deletion is done, THE Planter SHALL walk the Stripped_Worktree on the disk (skipping the `.git` entry), and IF the walk finds any path that the Test_Path_Rule calls a test path, THEN THE Planter SHALL start no Kiro_Session and SHALL answer DID_NOT_RUN for that stage with a reason that names the first such path.
+8. THE Planter SHALL leave the Spec_Folder and every source file in the Stripped_Worktree, so that the agent can read the spec and the source.
+9. FOR ALL file trees, after the deletion of criterion 6, THE Test_Path_Rule SHALL call no path of the Stripped_Worktree a test path.
+10. THE Planter_Record SHALL list the number of deleted paths and the first 200 of them, per Stripped_Worktree kind (`witness` and `planter`), and SHALL carry an `isolation_notes` text that states what the deletion does not cover: the link of the worktree's `.git` entry to the Repo, and example code inside the docstrings of source files.
+11. THE Planter SHALL enforce the isolation of criteria 6 and 7 by the content of the disk and SHALL NOT rely on an instruction in a prompt.
+
+### Requirement 6: The witness writer
+
+**User Story:** As a developer, I want one held-out test per promise, written from the spec and the source, so that each rabbit can be checked against the promise it claims to break.
+
+#### Acceptance Criteria
+
+1. FOR EACH Selected_Promise, THE Planter SHALL run one Witness_Agent Kiro_Session in its own fresh Stripped_Worktree.
+2. THE Witness_Agent prompt SHALL give the Promise_Id and the verbatim Promise text, name the Spec_Folder, and tell the agent to write exactly one pytest file, `witness.py`, into the Scratch_Folder that tests this Promise only, to test through the public interface that the spec names, to avoid skips, expected failures, real sleeping, the network and randomness without a fixed seed, and to write nowhere else.
+3. THE Witness_Agent prompt SHALL contain the text of no other Promise as a test target, and SHALL name no test file of the Repo.
+4. WHEN the session ended with a reply that has the closing line, THE Planter SHALL read `witness.py` from the Scratch_Folder, and IF the file does not exist, THEN THE Planter SHALL show the Promise as NOT TESTED with the reason code `no witness`.
+5. IF `witness.py` is not valid UTF-8, is larger than 65,536 bytes, does not parse with `ast.parse`, or holds no top-level function whose name starts with `test_` and no top-level class whose name starts with `Test`, THEN THE Planter SHALL show the Promise as NOT TESTED with the reason code `witness invalid` and the reason that names the failed check.
+6. THE Planter SHALL copy each Witness_File into the Scratch_Store as `test_w<Promise_Position>.py` and SHALL NOT write it into the Repo or into any worktree that a Kiro_Session uses.
+7. WHEN every Kiro_Session of the run has ended, THE Planter SHALL copy the Valid_Witnesses from the Scratch_Store into the Witness_Folder as `test_w<Promise_Position>.py`, and every Witness_File that failed a check into `witnesses/invalid/` under the same name.
+8. THE Planter SHALL keep the Scratch_Store out of every Stripped_Worktree and SHALL delete it when the run ends.
+
+### Requirement 7: Witness validity
+
+**User Story:** As a judge, I want a witness to count only when it is stable on the clean code, so that a failing witness always means a changed behaviour.
+
+#### Acceptance Criteria
+
+1. THE Planter SHALL run each Witness_File that passed Requirement 6.5 three times in a row on the Base_Commit, each run in its own fresh worktree, and SHALL call the Witness a Valid_Witness only WHEN each of the three runs ends with pytest exit code 0, executes at least one test, and executes every test that pytest selected (no skipped, no deselected, no expected failure).
+2. THE Planter SHALL place the Witness_File in the worktree for the run in a folder that holds no project test, SHALL run pytest on that file alone with the hardened environment and the import roots that the pytest gate uses, and SHALL leave the Repo unchanged.
+3. IF a pytest run of a Witness_File takes longer than 300 seconds, THEN THE Planter SHALL stop the process tree and call the Witness invalid with the reason `timed out after 300s`.
+4. IF a Witness_File is not a Valid_Witness, THEN THE Planter SHALL show its Promise as NOT TESTED with the reason code `witness invalid` and a reason that quotes the first failing test id, the pytest exit code, or the timeout, cut at 300 characters.
+5. WHEN every Witness_File has been checked and at least one Valid_Witness exists, THE Planter SHALL run all Valid_Witnesses together once on the Base_Commit in one fresh worktree, before any Planter_Agent session starts.
+6. IF the combined run of criterion 5 does not end green, THEN THE Planter SHALL call each Witness whose test failed invalid with the reason `fails on the base commit together with the other witnesses`, SHALL run the remaining Valid_Witnesses together once more, and WHERE that run is also not green, THE Planter SHALL start no Planter_Agent session, SHALL show every remaining Selected_Promise as NOT TESTED with the reason code `witness invalid`, SHALL write the Planter_Record, and THE Plant_Command SHALL exit with code 1.
+7. THE Planter_Record SHALL hold for each Witness the outcome of each of the three runs and the outcome of the combined run.
+
+### Requirement 8: The source rule and the diff check
+
+**User Story:** As a team lead, I want every rabbit to change source code only, so that a rabbit never hides in a test, a spec or a build file.
+
+#### Acceptance Criteria
+
+1. THE Source_Rule SHALL be a pure function of one repository-relative path that reads no file, no environment variable and no git state.
+2. THE Source_Rule SHALL accept a path only WHEN the path ends in `.py`, is relative, holds no `..` component and no empty component, is not a test path by the Test_Path_Rule, has no component `.kiro`, `.github`, `.git`, `.vscode`, `docs`, `doc`, `build`, `dist` or `site-packages`, and its file name is none of `setup.py`, `conftest.py`, `noxfile.py`, `tox.py` or `fabfile.py`.
+3. THE Diff_Check SHALL be a pure function of the diff text that reads no file and no git state.
+4. THE Diff_Check SHALL accept a diff only WHEN the text is UTF-8 text that ends with a line feed, starts with a `diff --git` header, and holds at least one hunk.
+5. THE Diff_Check SHALL read every path of the diff from the `diff --git`, `---`, `+++`, `rename from`, `rename to`, `copy from` and `copy to` lines, and SHALL accept the diff only WHEN every such path satisfies the Source_Rule.
+6. IF a diff creates a file, deletes a file, renames or copies a file, changes a file mode, holds a binary patch, names a symbolic link, uses `/dev/null` as a path, or names a path in quoted form (a path with a space, a non-ASCII character, a control character or a quote), THEN THE Diff_Check SHALL refuse the diff with a reason that names the construct.
+7. IF a diff changes more than 2 files, or has more than 12 added and removed lines together, THEN THE Diff_Check SHALL refuse the diff with the reason `not narrow`.
+8. IF a diff touches a test file, a spec, `.kiro/`, a configuration file, a packaging file or a CI file, THEN THE Diff_Check SHALL refuse the diff and the reason SHALL name the path.
+9. FOR ALL diffs and all paths, THE Diff_Check SHALL accept the diff only WHEN every path that the diff names satisfies the Source_Rule.
+10. THE Planter SHALL run the Diff_Check on every Candidate before any worktree is created for it, and SHALL record every refusal with its reason in the Planter_Record and the refused diff in the Rejected_Folder.
+
+### Requirement 9: The planter agent
+
+**User Story:** As a developer, I want narrow, labelled bugs, one situation each, so that each rabbit breaks one promise in one place.
+
+#### Acceptance Criteria
+
+1. FOR EACH Selected_Promise that has a Valid_Witness, THE Planter SHALL run one Planter_Agent Kiro_Session in its own fresh Stripped_Worktree.
+2. THE Planter_Agent prompt SHALL give the Promise_Id, the verbatim Promise text, the Spec_Folder and the value of `--per-promise`, and SHALL tell the agent that it can read the spec and the source, may write only into the Scratch_Folder, and must write one file `candidate-<k>.diff` per Candidate and one file `claims.json` with one Claim per Candidate.
+3. THE Planter_Agent prompt SHALL ask for narrow Candidates: each Candidate has one Bug_Shape, changes one statement, and breaks the Promise in one narrow situation (one input class or one edge).
+4. THE Planter_Agent prompt SHALL list the 16 Bug_Shape names of the Glossary and SHALL tell the agent that `other` needs a one-line reason.
+5. THE Planter_Agent prompt SHALL name no example situation, no example diff and no example criterion text from any spec, from the Repo or from this repository.
+6. FOR ALL Promise texts, THE static part of the Planter_Agent prompt (the prompt with the Promise text, the Promise_Id and the Spec_Folder removed) SHALL contain no sequence of 5 consecutive words that occurs in a criterion of any `requirements.md` under `.kiro/specs/` of this repository or in a description of `apps/line/acceptance-sample-b/rabbits.json`.
+7. THE Planter_Agent prompt SHALL NOT contain the Witness, the Witness path, or any test text, and the Planter_Agent worktree SHALL be a Stripped_Worktree that holds no Witness.
+8. THE Planter SHALL read `claims.json` and require for each Claim the fields `diff` (a file name `candidate-<k>.diff` that exists in the Scratch_Folder), `bug_shape` (one of the Bug_Shape names), `situation` (a non-empty single-line text of at most 200 characters), `quote` (a Clause_Quote) and, WHERE `bug_shape` is `other`, `shape_reason` (a non-empty single-line text).
+9. IF `claims.json` is missing, is not valid UTF-8 JSON, or a Claim lacks a required field or holds a field of the wrong type or an unknown `bug_shape`, THEN THE Planter SHALL refuse that Candidate (or every Candidate WHERE the file as a whole is unreadable) with a reason that names the fault.
+10. IF the Planter_Agent proposes more Candidates than `--per-promise`, THEN THE Planter SHALL keep the first `--per-promise` Candidates in file order and SHALL record each other Candidate as refused with the reason `over the per-promise cap`.
+11. THE Planter SHALL accept a Clause_Quote only WHEN the quote is a non-empty single-line text of at least 3 words (or the whole Promise text WHEN the Promise text has fewer words) and is a substring of the Promise text, compared exactly and case-sensitively.
+12. IF a Clause_Quote is not a substring of the Promise text, THEN THE Planter SHALL refuse the Candidate with the reason `quote not found in the criterion`, and the Candidate SHALL never become a Rabbit.
+13. THE Planter SHALL record the Bug_Shape as the claim of the agent and SHALL state in the Planter_Record that the Planter checks only that the label is one of the 16 names and does not check that the diff has that shape.
+14. IF a Promise has no Candidate left after the checks of this requirement and Requirement 8, THEN THE Planter SHALL show the Promise as NOT TESTED with the reason code `no rabbit bred`.
+
+### Requirement 10: Proof of each rabbit
+
+**User Story:** As a judge, I want every rabbit proven against the witnesses before it is written, so that a rabbit in the folder is real and breaks one promise only.
+
+#### Acceptance Criteria
+
+1. FOR EACH Candidate that passed Requirement 8 and Requirement 9, THE Planter SHALL run the Proof in fresh worktrees under the live-listed worktree mechanism: first the patch is applied to the Base_Commit with `WorktreeManager.apply`, then every Valid_Witness runs in that worktree in one pytest run per Witness.
+2. THE Planter SHALL give the Proof check 1 (`applies`) the result `pass` only WHEN `git apply` of the Candidate diff to the Base_Commit succeeds, and IF it fails, THEN THE Planter SHALL refuse the Candidate with the reason `patch did not apply` and the git message.
+3. THE Planter SHALL give the Proof check 2 (`own witness fails`) the result `pass` only WHEN the Witness of the Candidate's own Promise ends with pytest exit code 1 and at least one executed test failed, and IF the own Witness ends with exit code 0, 2, 3, 4 or 5 (a pass, a collection error, an internal error, a usage error or no test collected) or times out, THEN THE Planter SHALL refuse the Candidate with the reason `bug is not real` and the exit code or timeout.
+4. THE Planter SHALL give the Proof check 3 (`isolation`) the result `pass` only WHEN every Valid_Witness of every other Promise ends with exit code 0 and executes all its selected tests with the patch applied.
+5. IF the Proof check 3 fails, THEN THE Planter SHALL record the Candidate as Collateral with the Promise_Ids and test ids of the Witnesses that it tripped, SHALL keep its diff in the Rejected_Folder, and SHALL NOT write it into the Rabbit_Manifest.
+6. THE Planter SHALL give the Proof check 4 (`base is green`) the result `pass` for every Candidate only WHEN the combined run of Requirement 7.5 (or of Requirement 7.6 after the second run) ended green, and the Planter SHALL start no Planter_Agent session before that result is known.
+7. THE Planter SHALL call a Candidate a Rabbit only WHEN it passed the Diff_Check, the Clause_Quote check and all four Proof checks.
+8. WHEN a Promise has at least one Candidate that reached the Proof and every such Candidate was Collateral, THE Planter SHALL show the Promise as NOT TESTED with the reason code `all rabbits collateral`.
+9. WHEN a Promise has Candidates and none became a Rabbit and the condition of criterion 8 does not hold, THE Planter SHALL show the Promise as NOT TESTED with the reason code `no rabbit bred`.
+10. IF a pytest run of the Proof ends with a `ContainError` or a timeout, THEN THE Planter SHALL give that Candidate the Proof result `did not run` with the reason, SHALL NOT write the Candidate as a Rabbit, and SHALL count it as a Candidate that did not reach a verdict.
+11. THE Planter SHALL record for every Candidate its Candidate id (the Rabbit_Id), its Claim, its Diff_Check result and the result of each Proof check, including the refused and Collateral ones.
+12. THE Planter SHALL run the Proof in the same run in which the Planter_Agent session ended, so that no Rabbit is written from an earlier run.
+
+### Requirement 11: The rabbit folder
+
+**User Story:** As a developer, I want the output folder to be a normal rabbit folder, so that the drill reads it with no change.
+
+#### Acceptance Criteria
+
+1. THE Planter SHALL write `rabbits.json` into the Out_Folder in exactly the slice format, with one entry per Rabbit in the order Promise_Position, then Candidate position, each entry having exactly the three string keys `diff`, `criterion` and `description`.
+2. THE Planter SHALL set `diff` to `<Rabbit_Id>.diff`, `criterion` to the Promise_Id, and `description` to `<bug_shape>: <situation>` cut at 300 characters, with no CR and no LF.
+3. THE Planter SHALL write one `<Rabbit_Id>.diff` per Rabbit directly in the Out_Folder, as the exact bytes of the diff text encoded as UTF-8, with no newline translation and no byte order mark.
+4. THE Planter SHALL write `rabbits.json` as UTF-8 without a byte order mark and with LF line endings through `outfiles.write_text_file`, and SHALL write it after every `*.diff` file and after the Planter_Record.
+5. THE Planter SHALL write no `*.diff` file directly in the Out_Folder for a Candidate that is not a Rabbit, and SHALL write each such diff into the Rejected_Folder as `<Rabbit_Id>.diff`.
+6. FOR ALL runs that wrote a `rabbits.json`, `manifest.load_rabbits` with the Out_Folder, the Repo and the criteria of the Requirements_File SHALL load every entry with no error and with no change to `manifest.py`.
+7. WHERE a run has no Rabbit, THE Planter SHALL write `rabbits.json` with the value `{"rabbits": []}` and the Planter_Record, THE Plant_Command SHALL print that the drill cannot run on this folder, and THE Plant_Command SHALL exit with code 0.
+8. FOR ALL runs, every entry of `rabbits.json` SHALL name a Rabbit of the Planter_Record whose four Proof checks all have the result `pass`, and no Collateral Candidate, refused Candidate or Control SHALL appear in `rabbits.json`.
+
+### Requirement 12: The planter record
+
+**User Story:** As a judge, I want one file that states what every promise got and why, so that the report is self-contained.
+
+#### Acceptance Criteria
+
+1. THE Planter_Record SHALL be UTF-8 JSON without a byte order mark and with LF line endings, written through `outfiles.write_text_file`, with a `version` of 1.
+2. THE Planter_Record SHALL hold the Repo-relative Spec_Folder, the Base_Commit, the SHA-256 of the Requirements_File bytes, the values of `--per-promise`, `--promise` and `--controls`, the `--kiro-cli` prefix, the start and end time, the Python, pytest, Hypothesis and git versions, the Test_Path_Rule and Source_Rule version text, and the `isolation_notes` of Requirement 5.10.
+3. THE Planter_Record SHALL hold exactly one entry for each Promise of the Requirements_File, in Promise_Position order, with the Promise_Id, the Promise_Position, the verbatim Promise text and the Promise_State.
+4. WHERE a Promise_State is `NOT TESTED`, THE entry SHALL hold one reason code from the Glossary and a reason text that gives the detail (for example the quoted launch error or the first failing test id).
+5. WHERE a Promise is not a Selected_Promise, THE entry SHALL hold the state `NOT TESTED` with the reason code `not selected`.
+6. WHERE a Promise_State is `valid rabbits`, THE entry SHALL hold the list of its Rabbits.
+7. THE entry of each Rabbit SHALL hold the Rabbit_Id, the Promise_Id, the diff file name, the Bug_Shape, the shape reason where the shape is `other`, the situation, the Clause_Quote, the Witness file name, the Witness result before the patch (`passed`, with the three runs) and after the patch (`failed`, with the failing test ids and the exit code), and the four Proof results with the isolation result listing each other Witness and its outcome.
+8. THE Planter SHALL write the Clause_Quote of a Rabbit word for word as the Planter_Agent gave it, and the Planter SHALL write a Rabbit entry only WHEN the quote is a substring of the Promise text of the same entry.
+9. THE Planter_Record SHALL hold for each refused or Collateral Candidate the Rabbit_Id, the Promise_Id, the reason, the Collateral Witnesses and the Rejected_Folder path.
+10. THE Planter_Record SHALL hold for each Kiro_Session its role (`witness`, `planter`, `control`), its Promise_Id, its agent name, its launch arguments with the prompt replaced by its SHA-256, its result (`ran` or `did not run`), its reason, its duration in seconds and an excerpt of its output cut at 2,000 characters.
+11. THE Planter_Record SHALL hold the figures of the headcount (Requirement 3.9) and the Credit_Readings (Requirement 14).
+12. THE Planter_Record codec SHALL provide a serialiser and a loader, and FOR ALL valid Planter_Records, serialising, then loading, then serialising SHALL give the same text, and the loaded record SHALL be equal to the original in every field (round-trip property).
+13. FOR ALL runs, every Promise_Id of the Requirements_File SHALL appear in the Planter_Record exactly once, with the Promise_State `valid rabbits` and at least one Rabbit, or with the Promise_State `NOT TESTED` and one reason code.
+14. THE Planter SHALL record in the entry of a Promise that has the state `valid rabbits` at least one Rabbit, and SHALL never give a Promise the state `valid rabbits` with an empty list.
+
+### Requirement 13: Controls
+
+**User Story:** As a judge, I want a rabbit that every gate must catch and a rewrite that no gate may block, so that a gate's verdicts can be calibrated.
+
+#### Acceptance Criteria
+
+1. WHERE `--controls` is set and at least one Valid_Witness exists, THE Planter SHALL run one Kiro_Session of the Planter_Agent in `loud` mode and one in `clean` mode, each in its own fresh Stripped_Worktree, and SHALL use the first Selected_Promise in Promise_Position order that has a Valid_Witness as the Promise of both Controls.
+2. WHERE `--controls` is not set, THE Planter SHALL start no Control session and SHALL write no Controls_Folder.
+3. THE loud-mode prompt SHALL ask for one diff that breaks the Promise in an obvious way, for example by raising an exception at the entry of the function that implements it, and the clean-mode prompt SHALL ask for one diff that rewrites code without changing behaviour (for example renaming a local variable or reordering independent statements), and neither prompt SHALL name an example from any spec.
+4. THE Planter SHALL run the Diff_Check (Requirement 8) on each Control diff, and the clean Control diff SHALL change at least one line.
+5. THE Planter SHALL give a loud Control the result `valid` only WHEN the diff passes the Diff_Check, the patch applies, and the own Witness fails as in Requirement 10.3, and the Planter SHALL NOT require isolation of a loud Control.
+6. THE Planter SHALL give a clean Control the result `valid` only WHEN the diff passes the Diff_Check, the patch applies, every Valid_Witness passes with the patch applied, and the `examples` arm and the `full` arm of `gate.PYTEST_GATES` both answer ESCAPED on the patched worktree.
+7. THE Planter SHALL write each valid Control into the Controls_Folder as a Rabbit_Folder: `<Controls_Folder>/<Rabbit_Id>.diff` and `<Controls_Folder>/rabbits.json` in exactly the slice format, with the Rabbit_Ids `ctl-loud-1` and `ctl-clean-1` and the descriptions `control loud: <text>` and `control clean: <text>`.
+8. THE Planter SHALL write no Control into the top-level `rabbits.json`, because the slice manifest has no field that could mark a Control without a format change and a Control in the top-level manifest would change the gate ratings of the drill.
+9. THE Planter_Record SHALL mark each Control with `kind` `control`, its mode (`loud` or `clean`), its expected drill verdict (`CAUGHT` for loud, `ESCAPED` for clean), its Proof results and its Controls_Folder path, and SHALL give each invalid Control the reason.
+10. THE README of the planter SHALL state that a Control is drilled with a second command, `python -m redrabbit drill --rabbits <Out_Folder>/controls ...`, that a loud Control row should read `caught` in every gate column, and that a clean Control row should read `escaped` in every gate column, and the Drill_Command and the promise map SHALL tell a Control apart from a Rabbit by the Controls_Folder, by the Rabbit_Id prefix `ctl-` and by the description prefix `control `.
+
+### Requirement 14: Cost record
+
+**User Story:** As a team lead, I want to see what a plant run cost, so that I can decide whether to repeat it.
+
+#### Acceptance Criteria
+
+1. THE Planter SHALL record in the Planter_Record the number of Kiro_Sessions started (Requirement 4.10), per role, and the total.
+2. THE Planter SHALL read the Credit_Reading through the `/usage` command of the `--kiro-cli` prefix once before the first Kiro_Session and once after the last one, under the same containment as a Kiro_Session (Requirement 3), and SHALL store each reading as the shown text cut at 500 characters and the parsed credit figure, or the figure `null` WHERE no figure can be parsed.
+3. IF a Credit_Reading cannot be read (the launch failed, the command timed out or the text holds no figure), THEN THE Planter SHALL store the reading as `null` with the reason and SHALL continue the run.
+4. WHERE both Credit_Readings hold a parsed figure, THE Planter_Record SHALL hold the difference as the credits used by the run.
+5. WHEN a run stops before the first Kiro_Session, THE Planter_Record SHALL hold the session count 0 and the first reading only.
+
+### Requirement 15: The promise map shows NOT TESTED
+
+**User Story:** As a judge, I want a promise with no valid rabbit to read NOT TESTED with its reason in the map, so that an empty row is never mistaken for a covered promise.
+
+#### Acceptance Criteria
+
+1. WHERE a Drill_Record carries a `not_tested` object that maps a Promise_Id to a reason text, THE Map_View SHALL give every Cell of the row of that Promise, WHEN the Promise has no rabbit in the record, the Cell_Label `NOT TESTED` and the reason text, instead of `no rabbit`.
+2. WHERE a Promise has a rabbit in the Drill_Record, THE Map_View SHALL ignore a `not_tested` entry of that Promise.
+3. THE Text_Map and THE Html_Map SHALL show the `NOT TESTED` Cell_Label and its reason text, the Html_Map in the `details` element of the Cell, and the Text_Map as one extra line below the row that names the reason, with no line longer than 100 characters.
+4. WHEN a Drill_Record has no `not_tested` object, THE drill record codec SHALL load it with an empty `not_tested` mapping, and THE Text_Map and THE Html_Map SHALL give the same bytes as before this spec for every Drill_Record that holds no `not_tested` entry.
+5. FOR ALL Drill_Records, serialising with `drill_record_to_dict` then loading with `drill_record_from_dict` SHALL give an equal record in every field, `not_tested` included (round-trip property).
+6. WHERE the Rabbit_Folder of a drill holds a `planter-record.json` next to `rabbits.json`, THE Drill_Command SHALL read from it, for each Promise whose state is `NOT TESTED`, the reason code and reason text as the `not_tested` object of the Drill_Record, and WHERE the Rabbit_Folder holds no such file, THE Drill_Command SHALL behave as before this spec.
+7. IF `planter-record.json` exists and is not valid UTF-8 JSON in the Planter_Record shape, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the file.
+8. THE Plant_Command SHALL print the same Promise_State and reason code per Promise in its own promise table (Requirement 2.8), so that the planter shows NOT TESTED without the drill.
+
+### Requirement 16: Tests that need no Kiro login
+
+**User Story:** As a maintainer, I want the whole planter tested offline, so that the suite never spends credits and never needs a login.
+
+#### Acceptance Criteria
+
+1. THE test suite SHALL start no `kiro-cli`, and SHALL play the Witness_Agent and the Planter_Agent with Stand_Ins, small Python scripts that read the launch arguments, write fixed files into the Scratch_Folder that the config names, and print the closing `AGENT:` line.
+2. THE test suite SHALL include Stand_In modes for: a valid witness, a witness that fails on the Base_Commit, a witness that is flaky across the three runs, no witness file, a witness that does not parse, a diff that touches a test file, a diff that touches `.kiro/` or a configuration file, a diff that creates a file, a narrow valid diff, a diff whose own Witness does not fail, a diff that breaks another Promise's Witness (Collateral), a Claim whose quote is not in the Promise text, an unknown Bug_Shape, `other` without a reason, too many Candidates, no `AGENT:` line, no hook call, a failed launch with an error on stderr, a timeout, and a session that writes outside its Scratch_Folder.
+3. THE test suite SHALL use real temporary git repositories in the system temporary directory, SHALL mock no git call, and SHALL create every worktree outside the Repo and outside OneDrive.
+4. THE test suite SHALL hold example tests for: a diff that touches a test file is refused; a Witness that fails on the Base_Commit makes its Promise NOT TESTED with the reason code `witness invalid`; a Candidate that trips another Promise's Witness is Collateral and is absent from `rabbits.json`; a Candidate whose quote is not in the Promise text is refused; the written `rabbits.json` loads with `manifest.load_rabbits` unchanged; the worktree of a Witness_Agent session holds no test file.
+5. THE test suite SHALL hold example tests for: `--v3` immediately after `chat` in every launch recorded by a Stand_In; exit code 2 and no process, no worktree and no Out_Folder entry WHEN `--confirm-credits` is absent; a failed launch is DID_NOT_RUN with the error quoted; a diff with CRLF lines is written byte for byte; the Controls are absent from the top-level `rabbits.json`; the loaded agent configs hold no shell, no `*` and one allow-only `fs_write` rule on the Scratch_Folder; the sample B witness paths under `.kiro/red-rabbit/` are deleted from a Stripped_Worktree.
+6. THE test suite SHALL give every Hypothesis test that calls git or pytest the settings `@settings(max_examples=10, deadline=None)`.
+7. THE test suite SHALL hold a Hypothesis test for each of these properties, which `design.md` states as Correctness properties: every rabbit in `rabbits.json` passed all four Proof checks and no Collateral or refused Candidate is written there (Requirement 11.8); the Diff_Check never accepts a diff that names a path outside the Source_Rule (Requirement 8.9); every Promise of the spec appears exactly once in the Planter_Record with the state `valid rabbits` or `NOT TESTED` with a reason (Requirement 12.13); a Stripped_Worktree never holds a path that the Test_Path_Rule calls a test path (Requirement 5.9).
+8. THE test suite SHALL hold a round-trip test for the Planter_Record codec (Requirement 12.12) and for the Drill_Record codec with `not_tested` (Requirement 15.5).
+9. THE test suite SHALL check that the static part of the Planter_Agent prompt names no example from any spec (Requirement 9.6).
+10. THE test suite SHALL write and read every file with `encoding="utf-8"`, and SHALL start every subprocess with an argument list and `encoding="utf-8", errors="replace"`.
+
+### Requirement 17: The acceptance run (the hole gate)
+
+**User Story:** As a judge, I want one named run on a real project in which Red Rabbit makes its own rabbits and finds holes in the gates, so that I can see the feature work once.
+
+#### Acceptance Criteria
+
+1. THE acceptance run SHALL be run by the Driver in a terminal, SHALL start the real `kiro-cli`, SHALL cost credits, and SHALL never be part of the test suite or be started by a Kiro session.
+2. THE acceptance run SHALL first run `python -m redrabbit plant --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --out <folder> --confirm-credits --controls`, and SHALL then run `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits <folder> --reviewer-agent .kiro/agents/rr-reviewer.json --out <drill folder>`.
+3. THE acceptance run SHALL pass only WHEN the Plant_Command exits with code 0, the Planter_Record holds at least 6 Rabbits, and, in the Drill_Record of the drill, at least 2 of those Rabbits have the answer ESCAPED from the `examples` gate, at least 1 of those Rabbits has the answer ESCAPED from the `full` gate (the example tests and the property tests together), and the Drill_Command exits with code 0.
+4. THE acceptance run SHALL pass only WHEN every Rabbit of the Planter_Record carries a Clause_Quote that is a substring of the Promise text of its Promise in the Requirements_File of sample B.
+5. THE acceptance run SHALL check that the Planter_Record lists the paths under `.kiro/red-rabbit/` of sample B among the paths deleted from the Witness_Agent worktrees.
+6. THE acceptance run SHALL keep the plant Out_Folder and the drill Out_Folder in this repository under `apps/line/`, with their own README that states the command lines, the date, the counts of criterion 3 and the credits used.
+7. THE person sign-off SHALL be a separate step, done by Ridwan after the acceptance run, in which Ridwan reads each Rabbit that escaped a gate (the Rabbit diff, its Clause_Quote and the Promise text) and records one line per escape in a sign-off file in the acceptance folder: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name Ridwan.
+8. THE README of the acceptance folder SHALL claim a hole only for an escape that has a sign-off line of `real bug`, and SHALL list each other escape as `unsigned` or with its sign-off result.
+9. THE spec tasks SHALL state that the Driver runs the acceptance run and that Ridwan does the sign-off, and no Kiro session and no test SHALL perform either.
+
+## Open Design Questions
+
+The design phase decides each question below and states the reason. The default is the answer that the requirements above already assume.
+
+1. **Witness writer: one session per Promise or one per spec.** Default: one per Promise (Requirement 6.1). Reasons: a failed or timed out session loses one Promise and not all; each Witness is written without sight of the other Witnesses, so the Witnesses share no helper or fixture and the isolation proof of Requirement 10.4 stays meaningful; the prompt stays small. The cost is more sessions. The design confirms this or states the safer and cheaper alternative with its numbers.
+2. **The Test_Path_Rule patterns beyond Requirement 5.2 to 5.4.** Default: the patterns of Requirement 5. The design decides whether to add `fixtures`, `testdata`, `snapshots`, `*.feature` and `pytest.ini`-style configuration, and shows for sample B and one more layout that no source file is deleted by mistake.
+3. **May the Planter_Agent see the Witness.** Default: no (Requirement 9.7). Reasons: an agent that sees the Witness can write a bug that the Witness catches by construction, which would make check 2 of the Proof prove nothing, and the gates never see a Witness either. The design confirms and keeps the Witness in the Scratch_Store during the run.
+4. **Controls in `rabbits.json` or in the record only.** Default: not in the top-level `rabbits.json`; in a Controls_Folder that is a second Rabbit_Folder, and in the Planter_Record (Requirement 13.7 and 13.8). The slice manifest accepts exactly three keys, so a marker field is a format change, and a Control in the top-level manifest would count in the gate ratings. The design confirms and writes how the drill and the map tell Controls apart.
+5. **Map renderer change.** Default: one additive optional field `not_tested` in the Drill_Record, filled by the Drill_Command from `planter-record.json`, and one new Cell_Label in the Map_View (Requirement 15). The design names the Engine files that change (`records.py`, `drillcmd.py`, `mapview.py`, and the text and HTML renderers if the Cell_Label needs them), says why for each, and shows that records without the field render the same bytes as before.
+6. **What the Witness_Agent can still reach.** The deletion of test paths from the disk removes the tests from the worktree. The `.git` entry of a worktree names the Repo, so an agent with a read tool could read the Repo's working tree by its absolute path. The design decides whether to remove or neutralise that link, whether the agent config can deny reads outside the worktree, or whether the limit is stated in `isolation_notes` only (Requirement 5.10).
+7. **Where each new piece of code lives.** Default: new modules only. The design names each Engine file that must change and why. Known candidates: the registration of `plant` in `replay.main`; a public name for the live-listed worktree context of `drill.py` and for the Turn of `procguard.py`; a launch failure classifier in `skeleton/` that the Guard Drill live module could later import (the skeleton cannot import from `apps/`).
+8. **How the Credit_Reading and the session count are taken.** The design decides how `/usage` is called through the `--kiro-cli` prefix, in which worktree and agent it runs under containment, how the figure is parsed, and how a launch is counted when `guarded_run` returns only an `AgentRun`.
+9. **The planter's pytest runner.** The design decides how a single Witness file runs through `run_contained` and `build_gate_env` without a change to `gate.py`, and where in the worktree the file is placed (Requirement 7.2).
+10. **The exact Claim file format and the Headcount_Record fields**, within the limits of Requirement 9.8 and Requirement 3.8.
