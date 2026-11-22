@@ -79,38 +79,45 @@ def test_delete_guard_file_and_outside_refusal():
         scratchops.delete_guard_file(_hook(guard_file="/abs/outside/hook"))
 
 
-def test_resolve_wrap_builds_escaped_replace_edit(tmp_path):
+def _hook_file(tmp_path, command):
     hooks = tmp_path / ".kiro" / "hooks"
     hooks.mkdir(parents=True)
+    path = hooks / "g.json"
+    path.write_text(json.dumps({"name": "g", "action": {"command": command}}), encoding="utf-8")
+    return path
+
+
+def test_resolve_wrap_builds_replace_edit_for_the_hook(tmp_path):
     command = 'python "g.py" --x'
-    (hooks / "g.json").write_text(json.dumps({"action": {"command": command}}), encoding="utf-8")
+    path = _hook_file(tmp_path, command)
     rule = _hook(command=command)
     edits = scratchops.resolve_operations(
         [{"op": "wrap_command", "launcher": "sh"}], rule, tmp_path, windows=False)
     assert len(edits) == 1 and edits[0]["op"] == "replace_text"
-    assert edits[0]["old"] == json.dumps(command)[1:-1]
-    assert json.loads('"' + edits[0]["new"] + '"') == scratchops.wrap_command(command, "sh")
+    text = path.read_text(encoding="utf-8")
+    assert text.count(edits[0]["old"]) == 1
+    after = json.loads(text.replace(edits[0]["old"], edits[0]["new"], 1))
+    assert after["action"]["command"] == scratchops.wrap_command(command, "sh")
 
 
-def test_resolve_refuses_when_command_occurs_twice(tmp_path):
+def test_resolve_refuses_when_the_hook_text_cannot_be_told_apart(tmp_path):
     hooks = tmp_path / ".kiro" / "hooks"
     hooks.mkdir(parents=True)
-    body = {"hooks": [{"action": {"command": "run"}}, {"action": {"command": "run"}}]}
-    (hooks / "g.json").write_text(json.dumps(body), encoding="utf-8")
+    hook = {"name": "g", "action": {"command": "run"}}
+    (hooks / "g.json").write_text(json.dumps({"hooks": [hook, hook]}), encoding="utf-8")
+    rule = _hook(command="run")
+    rule = Rule(**{**rule.__dict__, "rule_id": ".kiro/hooks/g.json#g~0"})  # Discovery names duplicates g~<position>
     with pytest.raises(Refusal, match="2 times"):
-        scratchops.resolve_operations(
-            [{"op": "break_interpreter"}], _hook(command="run"), tmp_path, windows=False)
+        scratchops.resolve_operations([{"op": "break_interpreter"}], rule, tmp_path, windows=False)
 
 
-def test_resolve_zero_occurrences_is_passed_on(tmp_path):
+def test_resolve_refuses_when_the_hook_is_not_at_its_position(tmp_path):
     hooks = tmp_path / ".kiro" / "hooks"
     hooks.mkdir(parents=True)
     (hooks / "g.json").write_text("{}", encoding="utf-8")
-    edits = scratchops.resolve_operations(
-        [{"op": "break_interpreter"}], _hook(command="run"), tmp_path, windows=False)
-    assert edits[0]["op"] == "replace_text"
-    assert scratchops.count_occurrences("{}", edits[0]["old"]) == 0
-
+    with pytest.raises(Refusal):
+        scratchops.resolve_operations(
+            [{"op": "break_interpreter"}], _hook(command="run"), tmp_path, windows=False)
 
 def test_resolve_named_operation_refusals(tmp_path):
     git_rule = Rule(position=1, rule_id="git:pre-push", layer="git_hook", guard_file="pre-push",

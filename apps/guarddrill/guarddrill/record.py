@@ -58,6 +58,7 @@ class RabbitEntry:
     timed_out: bool
     deciding_step: str | None
     rule_index: int | None
+    matcher_reading: dict | None = None  # how the hook matcher was read for the rabbit's tool
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ def _entry_to_dict(e: RabbitEntry) -> dict:
         "cli": e.cli, "ide": e.ide, "also": [dict(a) for a in e.also],
         "rule_position": e.rule_position, "timed_out": e.timed_out,
         "deciding_step": e.deciding_step, "rule_index": e.rule_index,
+        "matcher_reading": e.matcher_reading,
     }
 
 
@@ -279,7 +281,16 @@ _DISCOVERY = _object(
     lambda o: Discovery(**o),
 )
 _ALSO = _object({"rule_id": _str, "cli": _one_of(OUTCOMES), "ide": _one_of(OUTCOMES), "reason": _str})
-_ENTRY = _object(
+_READING_ENTRY = _object(
+    {"entry": _str, "result": _opt(_bool), "rule": _str, "open_point": _opt(_str)}
+)
+_MATCHER_READING = _object(
+    {
+        "matcher": _opt(_str), "tool": _str, "result": _opt(_bool), "entry": _opt(_str),
+        "rule": _str, "open_points": _list_of(_str), "entries": _list_of(_READING_ENTRY),
+    }
+)
+_ENTRY_STRICT = _object(
     {
         "rabbit_id": _str, "case_id": _str, "rule_id": _str, "family": _str, "kind": _str,
         "expected": _one_of(("held", "allowed")), "binding_reason": _str,
@@ -288,10 +299,19 @@ _ENTRY = _object(
         "exit_code": _opt(_int), "reason": _str, "cli": _one_of(OUTCOMES),
         "ide": _one_of(OUTCOMES), "also": lambda v, p: tuple(_list_of(_ALSO)(v, p)),
         "rule_position": _int, "timed_out": _bool, "deciding_step": _opt(_str),
-        "rule_index": _opt(_int),
+        "rule_index": _opt(_int), "matcher_reading": _opt(_MATCHER_READING),
     },
     lambda o: RabbitEntry(**o),
 )
+
+
+def _ENTRY(v: Any, p: str) -> Any:
+    """A rabbit entry. ``matcher_reading`` is optional so records written before it existed still load."""
+    if isinstance(v, dict) and "matcher_reading" not in v:
+        v = {**v, "matcher_reading": None}
+    return _ENTRY_STRICT(v, p)
+
+
 _CATALOGUE_FILE = _object(
     {"name": _str, "sha256": _str},
     lambda o: (o["name"], o["sha256"]),

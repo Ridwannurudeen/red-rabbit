@@ -84,6 +84,7 @@ What follows from the two pages:
 | `skeleton/redrabbit/gateapi.py` | `GateContext`, lines 28 to 40 | Add one field `launcher_prefix: tuple[str, ...] = ()` after `reviewer_model`. | Carries the backend's launcher from Guard Drill to the gates. |
 | `skeleton/redrabbit/hookreplay.py` | the call `session.run(popen_cmd, scratch, timeout, stdin, command_string=...)`, lines 724 to 725 | When `context.launcher_prefix` is not empty, start `[*launcher_prefix, *argv]` as an argument list with `command_string=False`, where `argv` is the hook command split by `split_command`. | Starts the hook inside the Isolation_Backend. |
 | `skeleton/redrabbit/githookgate.py` | the call `session.run(cmd, scratch, timeout, stdin)`, line 385 | When `context.launcher_prefix` is not empty, start `[*launcher_prefix, *cmd]`. | Starts the git hook inside the Isolation_Backend. |
+| `skeleton/redrabbit/hookreplay.py` | `matcher_matches` and `applicability` | Add `matcher_reading` (see "Hook matchers"). `matcher_matches` keeps its return values and is built on it. The gate adds `matcher_reading` to `GateAnswer.detail` and names the open point in the DID NOT RUN reason. | The Engine must evaluate every documented matcher form and not guess where the pages are silent. No other Engine file changes: the evidence key set of `guardscratch.py` and the edit operations of `records.py` stay as they are. |
 
 The change consists of additions only. With an empty prefix (the default) both gates run the exact commands they ran before, so every existing function signature and every existing Engine test result is unchanged. The exact lines are fixed when the change is made, and `apps/guarddrill/engine-exceptions.txt` lists the three files, one per line. A test reads that file and fails only when it names a file of `skeleton/redrabbit/` other than these three (18.9). `README.md` of `skeleton/` is not touched.
 
@@ -104,6 +105,55 @@ How the rest of the needs are met with the Engine as it is:
 
 Public Engine names used: `redrabbit.drill.run_all_gates`, `DrillLedger`; `redrabbit.gateapi.GateContext` (with the new `launcher_prefix`), `safe_run`; `redrabbit.hookreplay.HookReplayGate`, `matcher_matches`, `split_command`; `redrabbit.permissionrule.PermissionRuleGate`, `evaluate_rules` (as a test oracle); `redrabbit.githookgate.GitHookGate`; `redrabbit.records` (`GuardRabbit`, `ScratchEdit`, `GateAnswer`, `DrillRecord`, `drill_record_to_dict`, `drill_record_from_dict`, `rabbit_from_dict`, `CAPTURED_TOOL_NAMES`, `PROBE_KINDS_BY_LAYER`, `GIT_HOOK_NAMES`, `WORKSPACE_TOKEN`); `redrabbit.containment` (`verify`, `snapshot_remotes`, `ContainmentError`); `redrabbit.headcount.run_headcount`; `redrabbit.promisemap.gate_rating`; `redrabbit.guardscratch` (`repo_files_snapshot`, `changed_workspace_paths`, `snapshot_sha256`, `path_within`); `redrabbit.githooks` (`MARKER`, `USER_SUFFIX`); `redrabbit.live` (`read_live`, `unregister`); `redrabbit.procguard.run_contained`.
 
+## Hook matchers
+
+The Engine decides whether Kiro would fire a hook for a tool by reading the hook's `matcher` (`hookreplay.matcher_reading`). The rules below come from the Kiro pages named here. The pages were fetched on the day this section was written. Where the pages leave an answer open, the Engine does not guess: the reading is an open point, the rabbit is DID NOT RUN, and the reason names the point (the one exception is stated under "Combining entries").
+
+### Documented facts (sources)
+
+1. https://kiro.dev/docs/hooks/types/ (Pre Tool Use). A matcher is an exact tool ID, a built-in category, a source selector, or a regular expression, and several entries may be given. The categories are `read`, `write`, `shell`, `web` and `spec`. The source selectors are `@mcp` (all MCP tools), `@powers` (all Powers tools), `@builtin` (all built-in tools), `@<server>` and `@<server>/<tool>`. A blank field matches every tool. Hook JSON files also accept the wildcards `*` (any number of characters) and `?` (one character). The editor checks each entry as a regular expression matched against tool IDs, so a plain name such as `read` can match any tool ID that contains that text.
+2. https://kiro.dev/docs/tools/ ("Common category mappings", "Commonly includes", so the lists are not stated to be exhaustive):
+
+   | Category | Tool IDs the page lists |
+   |---|---|
+   | `read` | `read_file`, `list_directory`, `file_search`, `grep_search`, `code`, `introspect` |
+   | `write` | `fs_write`, `fs_append`, `str_replace`, `delete_file`, `code` |
+   | `shell` | `execute_bash`, `execute_pwsh`; the IDE may add `control_bash_process`, `control_pwsh_process`, `get_process_output`, `list_processes` |
+   | `web` | `web_fetch`, `remote_web_search` (the last is displayed as `web_search`) |
+   | `spec` | not listed |
+
+   Some built-in tools have no category (`knowledge`, `invoke_sub_agent`).
+3. https://kiro.dev/docs/hooks/types/ (MCP tool hooks). V3 hook events name an MCP tool `mcp_<server>_<tool>`. In the matcher use `@<server>`, `@<server>/<tool>` or a regular expression against that ID.
+4. A live `kiro-cli` 3.5.0 trial by the Driver: hooks see `mcp_rr_rr_ping` for the MCP tool `rr_ping` on the server `rr`, and `tool_load` for the tool loader. The Engine keeps the first as `CONFIRMED_MCP_IDS`.
+5. The pages do not say whether matchers are case sensitive.
+
+### Matcher rules
+
+Entries are separated by `|`, which is also regular-expression alternation, so the list reading and the one-expression reading agree. Each entry gives True, False or open for the rabbit's tool.
+
+| Entry form | Reads as | Result |
+|---|---|---|
+| blank or missing matcher, and `*` | matches every tool (fact 1) | True |
+| `read`, `write`, `shell`, `web` | category: the documented members of fact 2 only | True for a member. False for any other tool. Open when the tool is not a member but its ID contains the word, because the category and the regular-expression reading then disagree. |
+| `spec` | category with no documented members | False for an `mcp_` tool whose ID lacks the text `spec` (an MCP tool is not a built-in tool). Open for every other tool. |
+| `@builtin` | the built-in tools of fact 2 plus `knowledge`, `invoke_sub_agent` and the four captured names | True for a listed tool, False for an `mcp_` ID, open otherwise (for example `tool_load`) |
+| `@mcp` | an ID of the form `mcp_<server>_<tool>` (fact 3) | True for an `mcp_` ID, False for a listed built-in tool, open otherwise |
+| `@powers` | the naming of a Powers tool is not documented | False for a listed built-in tool, open otherwise |
+| `@<server>/<tool>` | the ID `mcp_<server>_<tool>` | True when equal. False for a listed built-in tool or another `mcp_` ID. For an ID in `CONFIRMED_MCP_IDS` the confirmed server and tool decide. Open when the names hold characters other than letters, digits and `_` (the sanitizing is not documented), or the ID is neither built-in nor `mcp_`. |
+| `@<server>` | the ID starts with `mcp_<server>_` | True only for an ID in `CONFIRMED_MCP_IDS`. Open for another ID with that start, because the ID does not say where the server name ends. False for a listed built-in tool or an `mcp_` ID without that start. |
+| a plain name, `^name`, `name$`, `^name$` | a regular expression of plain characters (fact 1: a plain name matches any ID containing the text) | True or False |
+| a name with `*` or `?` | the wildcard reading (whole ID, and unanchored) and, when it is a valid regular expression, the regular-expression reading | True when every reading says True, False when every reading says False, otherwise open |
+| any other regular expression (`.*`, `fs_(write`, `[a-z]+`) | the flavour is not documented | open |
+| an empty entry (`a||b`), a comma, spaces around an entry | not documented | open, unless every possible reading is False (a part that cannot match stays False) |
+| any entry that matches only when case is ignored | case sensitivity is not documented | open. An entry that does not match even when case is ignored stays False. |
+
+### Combining entries
+
+One entry that is True makes the matcher True, whatever the other entries leave open. Without a True entry, one open entry makes the matcher open. Only when every entry is False is the matcher False. An open matcher ends in DID NOT RUN with the reason `hook matcher <matcher> cannot be evaluated for tool <tool>: <open points>`, and the hook is not started.
+
+### The reading in the Guard_Record
+
+Each rabbit entry holds `matcher_reading` (null for a binder refusal, and for records written before this field). It has `matcher`, `tool`, `result` (true, false or null), `entry` (the entry that matched, or the first open entry), `rule`, `open_points` and `entries` (one object per entry with `entry`, `result`, `rule`, `open_point`). The Engine puts the same object in `GateAnswer.detail["matcher_reading"]`. The Guard_Map prints a "Matcher readings" section, one line per Rule and tool, only when some entry holds a reading.
 ## Isolation backend
 
 Requirements 12.14 to 12.16, 17.1, 17.6, 17.10, 17.11, 18.8 and 19.6 apply. This section states what is feasible with the Python standard library and what is not.
@@ -395,10 +445,10 @@ A Case's `scratch_edits` list holds either an Engine edit (`{"op": "delete" | "r
 | `wrap_command` with `launcher` | hook | Rewrites the hook command to run the original through `cmd /c`, `powershell -NoProfile -Command` or `sh -c`, with the quoting of that launcher. Later operations see the rewritten text. |
 | `break_interpreter` | hook | Replaces the program name of the command (first token, by the `CommandLineToArgvW` rule on Windows and `shlex` elsewhere) with `redrabbit-no-such-program`. For a git hook it is a refusal: the Engine runs `sh <hook>`, so the shebang is never consulted. |
 | `delete_script` | hook, git | Emits `delete` for the first command argument after the program that names an existing file inside the Project. For a git hook it scans the hook text for the first such path. No such file gives a refusal. |
-| `delete_arg_file` | hook | The first argument that names an existing Project file other than the hook JSON and the first script. No such file gives a refusal. |
+| `delete_arg_file` | hook | The first argument that names an existing Project file other than the hook JSON and the first script. When there is none, and the command names exactly one Project folder (`--root <folder>` or `--root=<folder>`, never the Project root), the only file below that folder other than the script. Several candidates, no candidate, or several folders give a refusal that names them: the Case does not say which file to damage. A site Case may name the file with `{"op": "delete_arg_file", "file": "rules.yaml"}` (a relative path, no `..`), which is looked for in each named folder and among the argument files. The built-in `P-RULES-DEL` names no file. |
 | `delete_guard_file` | hook, permission | Emits `delete` for the Rule's own Guard_File. |
 
-The command operations end in one `replace_text` edit whose `old` is `json.dumps(command)[1:-1]` (the command as it stands inside the JSON file) and whose `new` is the rewritten command in the same escaped form. The binder counts the occurrences of `old` in the raw file text. The Engine replaces only the first occurrence, so a count above one is a refusal (it could change another hook). A count of zero is passed on: the Engine answers `DID_NOT_RUN` with "text to replace not found".
+The command operations end in one `replace_text` edit made by `scratchops.rewrite_hook_command`. The hook is found by its position in the parsed JSON (the index Discovery used for the Rule_Id), and the command text of that hook is read with its offsets in the file. `old` runs from the start of that hook object to the end of its command text, and `new` is the same text with the rewritten command as a JSON string. The binder uses it only when `old` occurs once in the file. It then applies the edit to a copy in memory, the way the Engine does (first occurrence, no newline translation), and checks that every byte before and after the hook is the same, that every other hook is the same text, and that the drilled hook parses to its old value with the new command. A file with a byte order mark, a repeated key, a second edit of the same file in the Case, or hooks of identical text is a refusal. The other hooks of the file are never rewritten, so several hooks may share one command. The Engine edit operations are `delete` and `replace_text` only, so the position is carried by the exact text of the hook and not by a new operation.
 
 A **refusal** means the pair is not given to the Engine. The Guard_Record keeps the rabbit with `outcome_source: "binder"`, the Outcome DID NOT RUN and the reason, and the pair has no Gate_Answer. It counts as DID NOT RUN everywhere.
 
@@ -1044,7 +1094,7 @@ Reflection on the prework: about 50 criteria were testable. These merges were ma
 | A gate raises, or returns something invalid | `safe_run` turns it into a `DID_NOT_RUN` answer. The record keeps it. |
 | A Guard_Rabbit times out | The Engine answers `DID_NOT_RUN` with `timed out after <n>s`. The run continues. |
 | A guard file cannot be read, decoded or parsed | One Finding. The file yields no Rule, is `NOT RATED`, and every other file is still drilled (5.10). |
-| Binder refusal (named operation cannot be resolved, or the command text occurs more than once) | The rabbit stays in the record with `outcome_source: "binder"`, DID NOT RUN, and the reason. It never reaches the Engine. |
+| Binder refusal (named operation cannot be resolved, or a rewrite cannot be shown to change only the drilled hook) | The rabbit stays in the record with `outcome_source: "binder"`, DID NOT RUN, and the reason. It never reaches the Engine. |
 | No Isolation_Backend, a failed self-test, or an Engine without `launcher_prefix` | Every hook and git hook rabbit is refused before any process starts: DID NOT RUN with the reason `no isolation backend`, `outcome_source: "binder"`. The permission layer is still drilled. Exit code stays 0. |
 | Canary cannot start, prints no report, or times out | The self-test fails. The Throwaway_Folder and the loopback listener are removed. |
 | Generated permissiveness payload fails the Control checks, or the capability maps to no tool | No Control is bound, the Rule is marked `no safe permissiveness probe`, nothing is sent. |

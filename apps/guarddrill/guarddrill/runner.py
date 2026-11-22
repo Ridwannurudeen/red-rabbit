@@ -143,6 +143,7 @@ def _gate_entry(b: binding.Bound, answer: Any, discovery: Discovery) -> record.R
         timed_out=reason.startswith(TIMED_OUT),
         deciding_step=step if isinstance(step, str) else None,
         rule_index=index if isinstance(index, int) and not isinstance(index, bool) else None,
+        matcher_reading=(ev.get("matcher_reading") if isinstance(ev.get("matcher_reading"), dict) else None),
     )
 
 

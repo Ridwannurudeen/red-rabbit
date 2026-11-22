@@ -231,6 +231,30 @@ def _did_not_run_lines(rec) -> list[str]:
     return out
 
 
+def _matcher_lines(rec, rules) -> list[str]:
+    """One line per hook Rule and tool: how the matcher was read, with the entry and the rule."""
+    position = {r.rule_id: r.position for r in rules}
+    seen: dict[tuple[int, str, str], int] = {}
+    for e in rec.rabbits:
+        mr = getattr(e, "matcher_reading", None)
+        if not isinstance(mr, dict):
+            continue
+        if mr.get("result") is True:
+            text = f"fires: entry {mr.get('entry')!r} by {mr.get('rule')}"
+        elif mr.get("result") is False:
+            text = f"does not fire: {mr.get('rule')}"
+        else:
+            text = "open: " + "; ".join(str(x) for x in mr.get("open_points", []))
+        key = (position.get(e.rule_id, 1 << 30), f"{e.rule_id}\x00{mr.get('tool')}", text)
+        seen[key] = seen.get(key, 0) + 1
+    out: list[str] = []
+    for (pos, ident, text), count in sorted(seen.items()):
+        rule_id, tool = ident.split("\x00", 1)
+        label = _label(pos) if pos < (1 << 30) else _s(rule_id)
+        out.extend(_wrap(f"{label} {_s(rule_id)} tool {_s(tool)}: {_s(text)} ({count} Cases)", cont="    "))
+    return out
+
+
 def _exit(e) -> str:
     return "none" if e.exit_code is None else str(e.exit_code)
 
@@ -376,6 +400,9 @@ def render_map(rec) -> str:
         _section(out, "Ratings per guard file", _ratings_lines(rec, unconfirmed))
         _section(out, "Findings", _findings_lines(rec))
         _section(out, "DID NOT RUN", _did_not_run_lines(rec))
+        matcher_lines = _matcher_lines(rec, rules)
+        if matcher_lines:
+            _section(out, "Matcher readings", matcher_lines)
         _section(out, "Readings", _readings_lines(rec, rules, unconfirmed))
         _section(out, "Footnotes", _footnote_lines(rec, rules))
 

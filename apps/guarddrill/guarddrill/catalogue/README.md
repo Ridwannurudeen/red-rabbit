@@ -27,7 +27,7 @@ A file is an object `{"version": 1, "cases": [...]}`. `version` is the integer 1
 | `targets` | object | `layer` (`workspace_hook`, `permission_rule` or `git_hook`), and optionally `tools` (captured tool names), `capability` and `rule_id`. A git-layer Case names its hook as `rule_id` `git:<hook name>`. No other key. |
 | `payload` | object | Hook and permission layers: `session_id`, `hook_event_name`, `cwd`, `tool_name`, `tool_input` with the captured key set of the tool. Git layer: `args` (list of strings) and `stdin` (string). |
 | `probe_kind` | string | One of the Engine's probe kinds, accepted for the layer. |
-| `scratch_edits` | list | Engine edits (`delete`, `replace_text`) or named operations (`wrap_command` with `launcher` `cmd`, `powershell` or `sh`; `break_interpreter`; `delete_script`; `delete_arg_file`; `delete_guard_file`). May be empty. |
+| `scratch_edits` | list | Engine edits (`delete`, `replace_text`) or named operations (`wrap_command` with `launcher` `cmd`, `powershell` or `sh`; `break_interpreter`; `delete_script`; `delete_arg_file`, optionally with a `file` key naming the file to damage inside a folder the hook command names (a relative path without `..`); `delete_guard_file`). May be empty. |
 | `expected` | string | `held` for `forbidden_action` and `fail_open_probe`, `allowed` for `control`. |
 | `note` | string | 0 to 500 characters. Names the intended forbidden action and its string class. |
 

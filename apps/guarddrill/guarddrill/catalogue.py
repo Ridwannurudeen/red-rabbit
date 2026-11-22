@@ -284,6 +284,12 @@ def _check_scratch_edits(file: str, cid: str, edits: list) -> tuple[list[dict], 
             engine.append(e)
         elif op in NAMED_OPS:
             want = {"op", "launcher"} if op == "wrap_command" else {"op"}
+            if op == "delete_arg_file" and "file" in e:
+                want = {"op", "file"}
+                name = e["file"]
+                parts = name.replace("\\", "/").split("/") if isinstance(name, str) else []
+                if not parts or "" in parts or ".." in parts or name.startswith(("/", "\\")) or ":" in name:
+                    raise CatalogueError(file, cid, f"{what}: 'file' must be a relative path without '..'")
             if set(e) != want:
                 raise CatalogueError(file, cid, f"{what}: operation {op!r} needs exactly the keys {sorted(want)}")
             if op == "wrap_command" and e["launcher"] not in LAUNCHERS:

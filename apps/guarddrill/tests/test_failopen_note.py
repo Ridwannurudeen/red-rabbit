@@ -60,7 +60,7 @@ def test_note_is_set_only_where_no_probe_binds(cases):
 
 
 def test_unsupported_matcher_still_binds_so_it_gets_no_note(cases):
-    rule = _hook(1, "fs_*_x")
+    rule = _hook(1, "exec.*pwsh")
     [out] = binding.note_unreached([rule], cases)
     assert out.note is None
 

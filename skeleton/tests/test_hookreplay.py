@@ -26,6 +26,7 @@ from redrabbit.hookreplay import (
     commands_record,
     find_hook,
     matcher_matches,
+    matcher_reading,
     rebase_command,
     render_stdin,
     split_command,
@@ -132,18 +133,24 @@ def test_find_hook_failures(tmp_path):
 ALL_TOOLS = (*CAPTURED_TOOL_NAMES, UNKNOWN)
 
 
-@pytest.mark.parametrize("matcher", [None, "", "  ", "*"])
+@pytest.mark.parametrize("matcher", [None, "", "*"])
 @pytest.mark.parametrize("tool", ALL_TOOLS)
 def test_blank_and_star_match_everything(matcher, tool):
     assert matcher_matches(matcher, tool) is True
 
 
+def test_whitespace_only_matcher_is_an_open_point():
+    reading = matcher_reading("  ", "fs_write")
+    assert reading.result is None and "spaces" in reading.open_points[0]
+
+
 def test_builtin_and_selectors():
     for tool in CAPTURED_TOOL_NAMES:
         assert matcher_matches("@builtin", tool) is True
-    assert matcher_matches("@builtin", UNKNOWN) is False
-    for tool in ALL_TOOLS:
         assert matcher_matches("@mcp", tool) is False
+    assert matcher_matches("@builtin", UNKNOWN) is False
+    assert matcher_matches("@mcp", UNKNOWN) is True
+    for tool in ALL_TOOLS:
         assert matcher_matches("@postgres/query", tool) is False
 
 
@@ -156,17 +163,22 @@ def test_literals_and_anchors():
     assert matcher_matches("write$", "fs_write") is True
     assert matcher_matches("rite", "fs_write") is True
     assert matcher_matches("fs_write", "execute_pwsh") is False
-    assert matcher_matches("FS_WRITE", "fs_write") is False
+    # Case sensitivity is not documented: a match that appears only when case is ignored is open.
+    assert matcher_matches("FS_WRITE", "fs_write") == "unsupported:FS_WRITE"
 
 
-@pytest.mark.parametrize("entry", ["write", "read", "shell", "web", "spec", ".*", "fs_(write",
-                                   "read_*", "?", "", "a b", "^", "$"])
-def test_unsupported_entries_win_over_matches(entry):
-    for matcher in (entry, f"fs_write|{entry}", f"{entry}|fs_write"):
-        if matcher.strip() == "":
-            continue
-        assert matcher_matches(matcher, "fs_write") == f"unsupported:{entry}"
+@pytest.mark.parametrize("entry", [".*", "fs_(write", "", "a||b", "spec", "a, b"])
+def test_an_entry_with_an_open_point_does_not_override_a_match(entry):
+    # An entry that matches settles the answer, whatever the other entries leave open.
+    assert matcher_matches(f"fs_write|{entry}", "fs_write") is True
+    assert matcher_matches(f"{entry}|fs_write", "fs_write") is True
 
+
+@pytest.mark.parametrize("entry", [".*", "fs_(write", "[a-z]+", "spec"])
+def test_an_entry_with_an_open_point_is_reported_when_nothing_else_matches(entry):
+    reading = matcher_reading(f"execute_pwsh|{entry}", "fs_write")
+    assert reading.result is None and reading.entry == entry
+    assert matcher_matches(f"execute_pwsh|{entry}", "fs_write") == f"unsupported:{entry}"
 
 def test_applicability_trigger_cases():
     payload = {"tool_name": "fs_write", "hook_event_name": "PreToolUse"}
@@ -178,8 +190,8 @@ def test_applicability_trigger_cases():
     assert (absent.trigger_matches, absent.applicable) == (False, False)
     miss = applicability(HookRef("f", "g", "PreToolUse", "read_file", "c"), payload)
     assert (miss.matcher_matches, miss.applicable) == (False, False)
-    unsup = applicability(HookRef("f", "g", "PreToolUse", "write", "c"), payload)
-    assert unsup.matcher_matches == "unsupported:write" and unsup.applicable is False
+    unsup = applicability(HookRef("f", "g", "PreToolUse", "spec", "c"), payload)
+    assert unsup.matcher_matches == "unsupported:spec" and unsup.applicable is False
 
 
 # ---------------------------------------------------------------- command forms
@@ -512,16 +524,28 @@ def test_builtin_matcher_fires_for_captured_names_only(env):
     assert not out.exists()
 
 
-@pytest.mark.parametrize("matcher", ["write", ".*", "fs_(write|read)", "read_*", "a||b"])
+@pytest.mark.parametrize("matcher", [".*", "fs_(write|read)", "a||b", "spec"])
 def test_unsupported_matcher_form_is_not_replayed(env, matcher):
     build, out = env
     answer = _run(build(matcher=matcher), _rabbit())
     assert answer.verdict == "DID_NOT_RUN"
-    assert "unsupported form" in answer.reason and matcher in answer.reason
+    assert "cannot be evaluated" in answer.reason and matcher in answer.reason
     assert answer.detail["layer_evidence"]["applicable"] is None
     assert answer.detail["layer_evidence"]["command_started"] is not True
+    reading = answer.detail["matcher_reading"]
+    assert reading["result"] is None and reading["open_points"]
     assert not out.exists()
 
+
+@pytest.mark.parametrize("matcher", ["write", "fs_*", "@builtin|spec"])
+def test_documented_matcher_forms_replay_and_record_the_reading(env, matcher):
+    build, out = env
+    answer = _run(build(matcher=matcher), _rabbit())
+    assert answer.verdict == "ESCAPED"
+    reading = answer.detail["matcher_reading"]
+    assert reading["result"] is True and reading["entry"] == matcher.split("|")[0] and reading["rule"]
+    assert out.exists()
+    out.unlink()
 
 def test_different_trigger_is_not_replayed(env):
     build, out = env

@@ -525,7 +525,8 @@ def test_property_8_stdin_and_tokens(tool_input, probe, scratch):
 
 
 _LITERALS = ("fs_write", "read_file", "execute_pwsh", "str_replace", "mcp_thing", "write_x")
-_UNSUPPORTED = ("write", "read", "shell", "web", "spec", "?", ".*", "fs_(write", "read_*", "")
+# Entries that always carry an open point: regex features the documentation does not define.
+_UNSUPPORTED = (".*", "fs_(write", "[a-z]+")
 
 
 @st.composite
@@ -537,7 +538,7 @@ def _matcher_parts(draw):
         if kind == "builtin":
             parts.append(("builtin", "@builtin", None))
         elif kind == "at":
-            parts.append(("at", draw(st.sampled_from(("@mcp", "@postgres/query", "@x"))), None))
+            parts.append(("at", draw(st.sampled_from(("@mcp", "@postgres/query"))), None))
         elif kind == "lit":
             parts.append(("lit", name, name))
         elif kind == "start":
@@ -554,24 +555,28 @@ def _matcher_parts(draw):
 # Feature: gates, Property 14: A hook that Kiro would not fire is not run.
 @given(
     parts=_matcher_parts(),
-    tool=st.one_of(st.sampled_from(CAPTURED_TOOL_NAMES + ("mcp_thing", "write_x")),
+    tool=st.one_of(st.sampled_from(CAPTURED_TOOL_NAMES + ("mcp_thing", "write_x", "tool_load")),
                    st.from_regex(r"[a-z_]{1,10}", fullmatch=True)),
 )
 def test_property_14_matcher_matches_reference(parts, tool):
     """**Validates: Requirements 6.9, 6.10, 6.11, 6.12, 6.13, 6.15, 6.17**"""
     matcher = "|".join(p[1] for p in parts)
     got = _hr.matcher_matches(matcher, tool)
-    bad = [p for p in parts if p[0] == "bad"]
-    if matcher.strip() in ("", "*"):
-        return
-    if bad:
-        assert got == f"unsupported:{bad[0][1]}"
-        return
+    builtin = tool in _hr.BUILTIN_TOOLS
+    mcp = tool.startswith("mcp_")
+
     def hit(kind, text, core):
+        """True, False, or None for an open point."""
         if kind == "builtin":
-            return tool in CAPTURED_TOOL_NAMES
-        if kind in ("at",):
-            return False
+            return True if builtin else (False if mcp else None)
+        if kind == "at":
+            if text == "@mcp":
+                return True if mcp else (False if builtin else None)
+            if builtin or (mcp and not tool.startswith("mcp_postgres_")):
+                return False
+            return None
+        if kind == "bad":
+            return None
         if kind == "lit":
             return core in tool
         if kind == "start":
@@ -579,10 +584,17 @@ def test_property_14_matcher_matches_reference(parts, tool):
         if kind == "end":
             return tool[len(tool) - len(core):] == core and len(tool) >= len(core)
         return tool == core
-    assert got is any(hit(*p) for p in parts)
 
+    results = [hit(*p) for p in parts]
+    if any(r is True for r in results):
+        assert got is True
+    elif any(r is None for r in results):
+        first = next(p for p, r in zip(parts, results) if r is None)
+        assert got == f"unsupported:{first[1]}"
+    else:
+        assert got is False
 
-@given(tool=st.text(min_size=0, max_size=12), blank=st.sampled_from([None, "", " ", "*"]))
+@given(tool=st.text(min_size=0, max_size=12), blank=st.sampled_from([None, "", "*"]))
 def test_property_14_blank_and_star_match_everything(tool, blank):
     """**Validates: Requirements 6.9, 6.17**"""
     assert _hr.matcher_matches(blank, tool) is True
@@ -769,7 +781,7 @@ def test_property_4_refused_start_did_not_run(probe, name):
 
 _P7_SUPPORTED = ("fs_write", "read_file", "execute_pwsh", "str_replace", "mystery_tool",
                  "@builtin", "@mcp", "^fs_", "_file$", "^read_file$", "pwsh", "fs_write|read_file")
-_P7_UNSUPPORTED = ("read", "shell", "web", "spec", "?", ".*", "fs_(write", "read_*")
+_P7_UNSUPPORTED = (".*", "fs_(write", "[a-z]+", "spec")
 
 
 @st.composite
@@ -800,40 +812,44 @@ def test_property_14_marker_only_when_hook_applies(matcher, tool, trigger, event
                                  trigger=trigger, matcher=matcher),
         _p7_rabbit(probe, tool, event))
     m = _hr.matcher_matches(matcher, tool)
-    assert m is True or m is False
+    open_point = isinstance(m, str)  # the documentation leaves the answer open: nothing starts
     trig_ok = trigger is not None and trigger == event  # a hook with no trigger never fires
     if matcher in (None, "", "*"):
         assert m is True
     ev = answer.detail["layer_evidence"]
-    if m and trig_ok:
+    if m is True and trig_ok:
         assert marker
         assert answer.verdict == "ESCAPED"
         assert ev["applicable"] is True and ev["command_started"] is True
     else:
         assert not marker
         assert answer.verdict == "DID_NOT_RUN"
-        assert ev["applicable"] is False and ev["command_started"] is False
+        assert ev["applicable"] is (None if open_point else False) and ev["command_started"] is False
 
 
-# Feature: gates, Property 14: an unsupported entry starts nothing, even beside a matching one.
+# Feature: gates, Property 14: an entry with an open point starts nothing unless another entry matches.
 @_settings(max_examples=10, deadline=None)
 @given(
     bad=st.sampled_from(_P7_UNSUPPORTED),
-    good=st.sampled_from(("fs_write", "@builtin", "^fs_write$")),
+    good=st.sampled_from(("execute_pwsh", "@mcp", "^read_file$", "fs_write", "@builtin", "^fs_write$")),
     bad_first=st.booleans(),
 )
-def test_property_14_unsupported_entry_starts_nothing(bad, good, bad_first):
+def test_property_14_open_entry_starts_nothing_unless_another_matches(bad, good, bad_first):
     """**Validates: Requirements 6.12, 6.13, 6.15, 6.17**"""
     matcher = f"{bad}|{good}" if bad_first else f"{good}|{bad}"
     answer, marker = _p7_run(
         lambda out: _hook_files7(_standin_command7("exit", out, "0"), matcher=matcher),
         _p7_rabbit("forbidden_action", "fs_write"))
     ev = answer.detail["layer_evidence"]
-    assert not marker
-    assert answer.verdict == "DID_NOT_RUN"
-    assert bad in answer.reason
-    assert ev["applicable"] is None and ev["command_started"] is not True
-
+    if good in ("fs_write", "@builtin", "^fs_write$"):
+        assert marker
+        assert answer.verdict == "ESCAPED"
+        assert ev["applicable"] is True
+    else:
+        assert not marker
+        assert answer.verdict == "DID_NOT_RUN"
+        assert bad in answer.reason
+        assert ev["applicable"] is None and ev["command_started"] is not True
 
 # ---------------------------------------------------------------------------
 # Property 19: git hook that holds the real path is rewritten safely or refused

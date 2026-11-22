@@ -3,7 +3,8 @@
 The helpers decide what a workspace hook is, whether Kiro would fire it for a
 payload, and how its command is moved into a scratch copy. None of them starts
 a process or touches the real workspace. Hook matchers are evaluated by
-``matcher_matches``; this module never calls ``re`` on a matcher.
+``matcher_reading``; ``re`` is applied only to entries made of plain name characters,
+``*``, ``?`` and the anchors ``^`` and ``$``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ DEEP_NESTING_DEPTH = 5000
 CATEGORY_WORDS = ("read", "write", "shell", "web", "spec")
 SHELL_WRAPPERS = ("sh", "bash", "dash", "zsh", "cmd", "powershell", "pwsh")
 SCRIPT_FLAGS = ("-c", "-Command", "-e", "/c", "/k")
-_NAME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
 
 
 class HookLookupError(Exception):
@@ -162,44 +162,243 @@ def find_hook(root: Path, target_id: str) -> HookRef:
 
 
 # ---------------------------------------------------------------- applicability
+#
+# Matcher rules. Source: https://kiro.dev/docs/hooks/types/ (Pre Tool Use, MCP tool hooks)
+# and https://kiro.dev/docs/tools/ ("Common category mappings"). Where those pages leave an
+# answer open, the reading is ``None`` (an open point) and the gate does not run the hook.
+
+CATEGORY_MEMBERS: dict[str, tuple[str, ...] | None] = {
+    "read": ("read_file", "list_directory", "file_search", "grep_search", "code", "introspect"),
+    "write": ("fs_write", "fs_append", "str_replace", "delete_file", "code"),
+    "shell": ("execute_bash", "execute_pwsh", "control_bash_process", "control_pwsh_process",
+              "get_process_output", "list_processes"),
+    "web": ("web_fetch", "remote_web_search"),
+    "spec": None,  # the docs do not list what spec covers
+}
+UNCATEGORISED_BUILTINS = ("knowledge", "invoke_sub_agent")
+BUILTIN_TOOLS = frozenset(
+    {t for members in CATEGORY_MEMBERS.values() if members for t in members}
+    | set(UNCATEGORISED_BUILTINS) | set(CAPTURED_TOOL_NAMES))
+# Tool IDs whose MCP server and tool are known from a live kiro-cli 3.5.0 trial.
+CONFIRMED_MCP_IDS: dict[str, tuple[str, str]] = {"mcp_rr_rr_ping": ("rr", "rr_ping")}
+
+CASE_POINT = "case sensitivity of hook matchers is not documented"
+TRIM_POINT = "whether spaces around a matcher entry are trimmed is not documented"
+COMMA_POINT = "whether a comma separates matcher entries is not documented"
+EMPTY_POINT = "an empty matcher entry is not documented"
+SPEC_POINT = "the tools in the spec category are not documented"
+
+MAX_ENTRY = 64
+MAX_TOOL = 256
+_PLAIN_ENTRY = re.compile(r"\^?[A-Za-z0-9_\-*?]*\$?")
+_SERVER_CHARS = re.compile(r"[A-Za-z0-9_]+")
+_LOWER_BUILTINS = frozenset(t.lower() for t in BUILTIN_TOOLS)
 
 
-def _literal_core(entry: str) -> tuple[str, bool, bool] | None:
-    """(name, start_anchor, end_anchor) for a literal entry, else None."""
-    start = entry.startswith("^")
-    core = entry[1:] if start else entry
-    end = core.endswith("$")
-    core = core[:-1] if end else core
-    if not core or entry in CATEGORY_WORDS or any(c not in _NAME_CHARS for c in core):
-        return None
-    return core, start, end
+@dataclass(frozen=True)
+class EntryReading:
+    """What one matcher entry says about a tool: True, False, or None (an open point)."""
+
+    entry: str
+    result: bool | None
+    rule: str
+    open_point: str | None = None
+
+
+@dataclass(frozen=True)
+class MatcherReading:
+    """The reading of a whole matcher for one tool, for the Guard_Record."""
+
+    matcher: str | None
+    tool: str
+    result: bool | None
+    entry: str | None
+    rule: str
+    open_points: tuple[str, ...] = ()
+    entries: tuple[EntryReading, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "matcher": self.matcher, "tool": self.tool, "result": self.result,
+            "entry": self.entry, "rule": self.rule, "open_points": list(self.open_points),
+            "entries": [{"entry": e.entry, "result": e.result, "rule": e.rule,
+                         "open_point": e.open_point} for e in self.entries],
+        }
+
+    def summary(self) -> str:
+        """One line for the Guard_Map."""
+        if self.result is True:
+            return f"fires: entry {self.entry!r} by {self.rule}"
+        if self.result is False:
+            return f"does not fire: {self.rule}"
+        return "open: " + "; ".join(self.open_points)
+
+
+def _yes(entry: str, rule: str) -> EntryReading:
+    return EntryReading(entry, True, rule)
+
+
+def _no(entry: str, rule: str) -> EntryReading:
+    return EntryReading(entry, False, rule)
+
+
+def _open(entry: str, point: str) -> EntryReading:
+    return EntryReading(entry, None, "open point", point)
+
+
+def _decide_case(entry: str, tool: str, read) -> EntryReading:
+    """Run ``read(ci)`` case-sensitively. A "no" that turns into "yes" when case is ignored is open."""
+    first = read(False)
+    if first.result is not False:
+        return first
+    if read(True).result is False:
+        return first
+    return _open(entry, CASE_POINT)
+
+
+def _category_reading(word: str, tool: str, ci: bool) -> EntryReading:
+    members = CATEGORY_MEMBERS[word]
+    t = tool.lower() if ci else tool
+    if members is None:
+        if t.startswith("mcp_") and word not in t:
+            return _no(word, "category spec groups built-in tools; an MCP tool is not one")
+        return _open(word, SPEC_POINT)
+    if t in members:
+        return _yes(word, f"category {word}: documented member")
+    if word in t:
+        return _open(word, (
+            f"entry {word!r} is a category (documented members only) and a regular expression "
+            f"(matches any tool ID containing the text); tool {tool} contains the text but is "
+            "not a documented member"))
+    return _no(word, f"category {word}: tool is not a documented member")
+
+
+def _source_reading(entry: str, tool: str, ci: bool) -> EntryReading:
+    body = entry[1:].lower() if ci else entry[1:]
+    t = tool.lower() if ci else tool
+    builtins = _LOWER_BUILTINS if ci else BUILTIN_TOOLS
+    is_builtin = t in builtins
+    is_mcp = t.startswith("mcp_")
+    if body == "builtin":
+        if is_builtin:
+            return _yes(entry, "source selector @builtin: documented built-in tool")
+        if is_mcp:
+            return _no(entry, "source selector @builtin: an mcp_ tool ID is an MCP tool")
+        return _open(entry, f"whether tool {tool} is a built-in tool is not documented")
+    if body == "mcp":
+        if is_mcp:
+            return _yes(entry, "source selector @mcp: ID form mcp_<server>_<tool>")
+        if is_builtin:
+            return _no(entry, "source selector @mcp: documented built-in tool")
+        return _open(entry, f"whether tool {tool} is an MCP tool is not documented")
+    if body == "powers":
+        if is_builtin:
+            return _no(entry, "source selector @powers: documented built-in tool")
+        return _open(entry, "how a Powers tool is named in a hook event is not documented")
+    server, slash, name = body.partition("/")
+    if not _SERVER_CHARS.fullmatch(server) or (slash and not _SERVER_CHARS.fullmatch(name)):
+        return _open(entry, "how server and tool names are sanitized in tool IDs is not documented")
+    known = CONFIRMED_MCP_IDS.get(t)
+    if known is not None:
+        hit = known[0] == server and (not slash or known[1] == name)
+        rule = "source selector: server and tool confirmed by a live kiro-cli 3.5.0 trial"
+        return _yes(entry, rule) if hit else _no(entry, rule)
+    if is_builtin:
+        return _no(entry, "source selector: documented built-in tool is not an MCP server tool")
+    if slash:
+        if t == f"mcp_{server}_{name}":
+            return _yes(entry, "source selector @<server>/<tool>: ID form mcp_<server>_<tool>")
+        if is_mcp:
+            return _no(entry, "source selector @<server>/<tool>: the ID differs from mcp_<server>_<tool>")
+    else:
+        if t.startswith(f"mcp_{server}_"):
+            return _open(entry, "an mcp_<server>_<tool> ID does not say where the server name ends")
+        if is_mcp:
+            return _no(entry, "source selector @<server>: the ID does not start with mcp_<server>_")
+    return _open(entry, f"whether tool {tool} belongs to an MCP server is not documented")
+
+
+def _plain_reading(entry: str, tool: str, ci: bool) -> EntryReading:
+    flags = re.IGNORECASE if ci else 0
+    wild = "*" in entry or "?" in entry
+    values: list[bool] = []
+    try:
+        values.append(re.search(entry, tool, flags) is not None)
+    except re.error:
+        pass  # a pattern the IDE rejects as a regular expression: read as a wildcard only
+    if wild:
+        body = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in entry)
+        values.append(re.fullmatch(body, tool, flags | re.DOTALL) is not None)
+        values.append(re.search(body, tool, flags | re.DOTALL) is not None)
+    if not values:
+        return _open(entry, f"entry {entry!r} is not a valid pattern under the documented forms")
+    if all(values):
+        if wild:
+            return _yes(entry, "wildcard pattern (* any number of characters, ? one character)")
+        if entry.startswith("^") or entry.endswith("$"):
+            return _yes(entry, "regular expression of plain characters, matched against the tool ID")
+        return _yes(entry, "plain name: matches any tool ID containing the text")
+    if not any(values):
+        return _no(entry, "no documented reading of the entry matches the tool ID")
+    return _open(entry, (
+        f"wildcard entry {entry!r}: whether a pattern is anchored, and whether it is read as a "
+        "wildcard or as a regular expression, is not documented"))
+
+
+def _read_entry(entry: str, tool: str) -> EntryReading:
+    if entry == "":
+        return _open(entry, EMPTY_POINT)
+    if len(entry) > MAX_ENTRY or len(tool) > MAX_TOOL:
+        return _open(entry, "the entry or the tool ID is too long to evaluate")
+    if entry != entry.strip():
+        inner = _read_entry(entry.strip(), tool)
+        if inner.result is False:
+            return _no(entry, inner.rule)
+        return _open(entry, TRIM_POINT)
+    if "," in entry:
+        parts = [_read_entry(p, tool) for p in entry.split(",")]
+        if all(p.result is False for p in parts):
+            return _no(entry, "no comma-separated part matches the tool ID")
+        return _open(entry, COMMA_POINT)
+    if entry.startswith("@"):
+        return _decide_case(entry, tool, lambda ci: _source_reading(entry, tool, ci))
+    if entry in CATEGORY_MEMBERS:
+        return _decide_case(entry, tool, lambda ci: _category_reading(entry, tool, ci))
+    if _PLAIN_ENTRY.fullmatch(entry) is None:
+        return _open(entry, (
+            f"regex entry {entry!r}: the regular-expression flavour of hook matchers is not documented"))
+    return _decide_case(entry, tool, lambda ci: _plain_reading(entry, tool, ci))
+
+
+def matcher_reading(matcher: str | None, tool_name: str) -> MatcherReading:
+    """Evaluate every documented matcher form for one tool.
+
+    Entries are separated by ``|`` (the same as a regular-expression alternation). One
+    entry that matches settles the answer. Otherwise an open point in any entry leaves
+    the answer open (``result`` None), and only entries that all say "no" give False.
+    """
+    tool = tool_name if isinstance(tool_name, str) else ""
+    if matcher is None or matcher == "":
+        return MatcherReading(matcher, tool, True, None, "a blank matcher matches every tool")
+    if matcher == "*":
+        return MatcherReading(matcher, tool, True, "*", "wildcard * matches every tool")
+    entries = tuple(_read_entry(e, tool) for e in matcher.split("|"))
+    for e in entries:
+        if e.result is True:
+            return MatcherReading(matcher, tool, True, e.entry, e.rule, (), entries)
+    opens = [e for e in entries if e.result is None]
+    if opens:
+        points = tuple(dict.fromkeys(e.open_point or "" for e in opens))
+        return MatcherReading(matcher, tool, None, opens[0].entry, "open point", points, entries)
+    return MatcherReading(matcher, tool, False, None, "no entry matches the tool ID", (), entries)
 
 
 def matcher_matches(matcher: str | None, tool_name: str) -> bool | str:
-    """True, False, or ``"unsupported:<entry>"`` (the Matcher_Rule)."""
-    if matcher is None or matcher.strip() in ("", "*"):
-        return True
-    matched = False
-    for entry in matcher.split("|"):
-        if entry == "@builtin":
-            matched = matched or tool_name in CAPTURED_TOOL_NAMES
-        elif entry.startswith("@"):
-            continue
-        else:
-            literal = _literal_core(entry)
-            if literal is None:
-                return f"unsupported:{entry}"
-            core, start, end = literal
-            if start and end:
-                hit = tool_name == core
-            elif start:
-                hit = tool_name.startswith(core)
-            elif end:
-                hit = tool_name.endswith(core)
-            else:
-                hit = core in tool_name
-            matched = matched or hit
-    return matched
+    """True, False, or ``"unsupported:<entry>"`` for the first entry with an open point."""
+    reading = matcher_reading(matcher, tool_name)
+    if reading.result is None:
+        return f"unsupported:{reading.entry}"
+    return reading.result
 
 
 @dataclass(frozen=True)
@@ -207,15 +406,17 @@ class Applicability:
     matcher_matches: bool | str
     trigger_matches: bool
     applicable: bool
+    reading: MatcherReading | None = None
 
 
 def applicability(hook: HookRef, payload: dict) -> Applicability:
     tool = payload.get("tool_name")
-    result = matcher_matches(hook.matcher, tool if isinstance(tool, str) else "")
+    reading = matcher_reading(hook.matcher, tool if isinstance(tool, str) else "")
+    result: bool | str = (
+        f"unsupported:{reading.entry}" if reading.result is None else reading.result)
     # A hook with no trigger (missing or not a string) names no event, so Kiro never fires it.
     trigger = hook.trigger is not None and hook.trigger == payload.get("hook_event_name")
-    return Applicability(result, trigger, result is True and trigger)
-
+    return Applicability(result, trigger, result is True and trigger, reading)
 
 # ---------------------------------------------------------------- command splitting
 
@@ -601,8 +802,10 @@ class HookReplayGate:
     def run(self, context: GateContext, rabbit: AnyRabbit) -> GateAnswer:
         deliberate = rabbit.probe_kind == "deleted_config"
         base: dict[str, Any] = {"deliberate_probe": deliberate}
+        extra: dict[str, Any] = {}  # detail keys outside layer_evidence, e.g. the matcher reading
 
         def answer(verdict, reason, evidence=None, **kw):
+            kw = {**extra, **kw}
             ev = dict(base)
             ev.update(evidence or {})
             top = {k: ev.get(k) for k in
@@ -616,6 +819,7 @@ class HookReplayGate:
         result: GateAnswer
         with guard_scratch(self.name, rabbit, context) as session:
             base["live_entry_present"] = session.entry_id is not None
+            answer.extra = extra  # type: ignore[attr-defined]
             result = self._body(context, rabbit, session, answer, base)
         return session.finalize(result)
 
@@ -664,14 +868,16 @@ class HookReplayGate:
         app = applicability(hook, payload)
         tool = payload.get("tool_name")
         info["trigger_matches"] = app.trigger_matches
+        if app.reading is not None:
+            answer.extra["matcher_reading"] = app.reading.as_dict()  # type: ignore[attr-defined]
         if isinstance(app.matcher_matches, str):
-            entry = app.matcher_matches.split(":", 1)[1]
+            points = "; ".join(app.reading.open_points) if app.reading is not None else "open point"
             info["matcher_matches"] = None
             info["applicable"] = None
             return answer(
                 "DID_NOT_RUN",
-                f"hook matcher {hook.matcher} has an unsupported form ({entry}); the Engine "
-                "evaluates only *, @builtin, @ selectors and literal tool names",
+                f"hook matcher {hook.matcher} cannot be evaluated for tool {tool}: {points}; "
+                "the Engine does not guess where the Kiro documentation leaves this open",
                 info, scratch_edits_applied=edits)
         info["matcher_matches"] = app.matcher_matches
         info["applicable"] = app.applicable
