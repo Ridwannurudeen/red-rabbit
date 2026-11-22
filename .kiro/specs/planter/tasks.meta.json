@@ -1,5 +1,18 @@
 {
-  "pbtResults": {},
+  "pbtResults": {
+    "2.1 Strip test paths and repository hooks from a worktree": {
+      "status": "passed",
+      "lastRunTimestamp": 1795357020136
+    },
+    "2.3 Add the Kiro session runner and the stand-ins": {
+      "status": "passed",
+      "lastRunTimestamp": 1795357705314
+    },
+    "2.4 Add the witness runner, the validity judge and the pruner": {
+      "status": "passed",
+      "lastRunTimestamp": 1795358015988
+    }
+  },
   "executionHistory": {
     "1.1 Add the Test_Path_Rule and the Source_Rule": [
       {
@@ -107,6 +120,78 @@
         "executionId": "08c69f22-dc1e-4ab4-a675-94e7e6cdad14",
         "chatSessionId": "sess_68979be6-c31f-498a-9a2e-674a0da56a16",
         "timestamp": 1795346682119
+      }
+    ],
+    "2.1 Strip test paths and repository hooks from a worktree": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795356870986
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357031906
+      }
+    ],
+    "2.2 Add the agent specs and the prompts": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357031917
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357170357
+      }
+    ],
+    "2.3 Add the Kiro session runner and the stand-ins": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357170394
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357719999
+      }
+    ],
+    "2.4 Add the witness runner, the validity judge and the pruner": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795357720011
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795358029080
+      }
+    ],
+    "2.5 Add the witness stage and the combined check to the pipeline": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795358036074
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795360397132
+      }
+    ],
+    "2.6 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795360403637
+      },
+      {
+        "executionId": "5e13aea7-edf3-4123-b81f-dbe2f6e45bf3",
+        "chatSessionId": "sess_635c4ce7-38c8-4cb8-bc25-30bade8715f7",
+        "timestamp": 1795361084043
       }
     ]
   }
