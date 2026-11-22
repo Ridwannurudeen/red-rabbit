@@ -67,13 +67,17 @@ def revoke_grants(paths: list[str], sid_string: str, budget: float | None = None
     return problems
 
 
-def build_bwrap_command(cwd: str, command: list[str], tmpdir: str | None = None,
+def build_bwrap_command(cwd: str, command: list[str],
                         prefixes: tuple[str, ...] | None = None,
                         exists=os.path.exists, islink=os.path.islink,
                         readlink=os.readlink) -> list[str]:
-    """Build the bwrap argument list (pure apart from the injected path probes)."""
+    """Build the bwrap argument list (pure apart from the injected path probes).
+
+    The host TMPDIR is never bound. The sandbox gets a private tmpfs on /tmp and TMPDIR=/tmp.
+    """
     argv = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all",
-            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--setenv", "TMPDIR", "/tmp"]
     for path in READ_ONLY_SYSTEM:
         if islink(path):
             argv += ["--symlink", readlink(path), path]
@@ -92,8 +96,6 @@ def build_bwrap_command(cwd: str, command: list[str], tmpdir: str | None = None,
         if exists(real):
             argv += ["--ro-bind", real, real]
     argv += ["--bind", cwd, cwd]
-    if tmpdir and os.path.realpath(tmpdir) != os.path.realpath(cwd) and exists(tmpdir):
-        argv += ["--bind", tmpdir, tmpdir]
     argv += ["--chdir", cwd, "--", *command]
     return argv
 
@@ -101,7 +103,7 @@ def build_bwrap_command(cwd: str, command: list[str], tmpdir: str | None = None,
 def run_bwrap(command: list[str]) -> int:
     if shutil.which("bwrap") is None:
         return _fail("bwrap not found")
-    argv = build_bwrap_command(os.getcwd(), command, os.environ.get("TMPDIR"))
+    argv = build_bwrap_command(os.getcwd(), command)
     try:
         os.execvp("bwrap", argv)
     except OSError as error:

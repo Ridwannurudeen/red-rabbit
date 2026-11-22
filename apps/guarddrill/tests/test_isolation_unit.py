@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+import pytest
 
 from guarddrill import isolate, isolation
 from guarddrill.isolation import (IsolationState, evaluate_report, refuse_unisolated,
@@ -90,13 +95,56 @@ def test_launcher_prefix_shape():
 
 def test_bwrap_command_shape():
     argv = isolate.build_bwrap_command(
-        "/scratch", ["python", "hook.py"], "/tmp/x", prefixes=("/opt/py",),
+        "/scratch", ["python", "hook.py"], prefixes=("/opt/py",),
         exists=lambda p: True, islink=lambda p: p == "/bin", readlink=lambda p: "usr/bin")
     assert argv[:4] == ["bwrap", "--die-with-parent", "--new-session", "--unshare-all"]
     assert ["--symlink", "usr/bin", "/bin"] == argv[argv.index("--symlink"):argv.index("--symlink") + 3]
     assert ["--bind", "/scratch", "/scratch"] == argv[argv.index("--bind"):argv.index("--bind") + 3]
     assert argv[-3:] == ["--", "python", "hook.py"]
     assert "/home" not in " ".join(argv)
+
+def _shape(cwd="/scratch"):
+    return isolate.build_bwrap_command(
+        cwd, ["python", "hook.py"], prefixes=("/opt/py",),
+        exists=lambda p: True, islink=lambda p: False, readlink=lambda p: "")
+
+
+def test_bwrap_command_has_private_tmp_and_tmpdir_env(monkeypatch):
+    for value in (None, "", "/tmp", "/tmp/x", "/home/u/tmp", "/scratch"):
+        if value is None:
+            monkeypatch.delenv("TMPDIR", raising=False)
+        else:
+            monkeypatch.setenv("TMPDIR", value)
+        argv = _shape()
+        binds = [argv[i + 1] for i, a in enumerate(argv) if a == "--bind"]
+        assert binds == ["/scratch"]
+        assert value not in binds or value == "/scratch"
+        i = argv.index("--setenv")
+        assert argv[i:i + 3] == ["--setenv", "TMPDIR", "/tmp"]
+        assert argv.count("--setenv") == 1
+        tmpfs = argv.index("--tmpfs")
+        assert argv[tmpfs:tmpfs + 2] == ["--tmpfs", "/tmp"]
+        assert all(tmpfs < k for k, a in enumerate(argv) if a in ("--bind", "--ro-bind"))
+
+
+def test_build_bwrap_command_takes_no_tmpdir_parameter():
+    import inspect
+    assert "tmpdir" not in inspect.signature(isolate.build_bwrap_command).parameters
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="needs Linux with bwrap")
+def test_self_test_passes_with_host_tmpdir_set_outside_cwd(tmp_path, monkeypatch):
+    host_tmp = tmp_path / "host-tmp"
+    host_tmp.mkdir()
+    sentinel = host_tmp / "other-drill"
+    sentinel.mkdir()
+    monkeypatch.setenv("TMPDIR", str(host_tmp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    state = run_self_test("bwrap", "linux")
+    assert (state.self_test, state.self_test_reason) == ("passed", "")
+    assert list(sentinel.iterdir()) == []
+    assert not list(host_tmp.rglob("marker*"))
 
 
 def test_parse_args():
