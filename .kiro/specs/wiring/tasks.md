@@ -124,18 +124,18 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 2. Line tools, checkbox allowance, Job and shutdown tests
 
-- [ ] 2.1 Implement the summary, criteria filter and task-promises modules
+- [x] 2.1 Implement the summary, criteria filter and task-promises modules
   - Create `summary.py` (`drill_summary` built from `mapview.build_map_view`, `guard_summary` copying the record's own verdicts and layers, no verdict and no layer of its own).
   - Create `critfilter.py` (`filter_rabbits`: keep matching entries of `rabbits.json` with their keys unchanged, copy `*.diff` byte for byte into `<system temp>/red-rabbit-mcp-<32 hex>/rabbits`, copy `planter-record.json` unchanged when present, return the matched ids, and have the caller remove the folder at Job end in a `finally`).
   - Create `taskpromises.py` (`find_task` returning a `TaskBlock` with `line_index`, checkbox state and the `_Requirements:` line, `split_requirements`, `TaskPromises`): the checkbox id is the first token after the checkbox, the `_Requirements:` line is split on commas, `matched` equals criterion ids in order, `unmatched` holds the rest, and `requirements_source` is `working tree`.
   - _Requirements: 3.10, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.6, 6.9_
 
-- [ ] 2.2 Implement the Metadata_Only_Allowance
+- [x] 2.2 Implement the Metadata_Only_Allowance
   - Create `allowance.py` as design D10 states: `checkbox_transition_only(head: bytes, work: bytes, task_id)` (decode as UTF-8, split on `"\n"` only so a line ending change is a differing line, same number of lines, exactly one differing line, that line is the checkbox line of the task found by `taskpromises.find_task` on the `HEAD` text, it was `[ ]` or `[-]` and is now `[x]` with every other byte equal) and `metadata_allowance(repo, spec_folder, task_id)` (read-only `git status --porcelain=v1 -z --untracked-files=all` and `git show HEAD:<path>`; exactly one entry, status ` M`, path `<spec folder>/tasks.md`; staged, renamed, deleted, untracked and merge states give no allowance). Returns `Allowance(path, task)` or `None`.
   - Document in `skeleton/redrabbit/mcpserver/README.md` the two safe refusals: a `tasks.md` that git converts between LF and CRLF, and a staged checkbox change.
   - _Requirements: 4.10, 4.12, 4.13, 4.14, 4.15_
 
-- [ ] 2.3 Implement the Line tools and the Line_Server
+- [x] 2.3 Implement the Line tools and the Line_Server
   - Create `linetools.py` with `drill`, `drill_status`, `task_promises`, `map` and `build_line_server(jobs=None, find_planter=...)`, and wire `__main__.py` to it. Register `plant` only through a registry line guarded by `importlib.util.find_spec("redrabbit.planter")` (the tool itself is task 5.6). The Line_Server lists no Guard tool.
   - `drill`: the fixed check order of design (the `task` property is declared), the credits rule (`NOT STARTED:` unless `confirm_credits is True`, default gates include `reviewer`), `criteria` checked against the Requirements_File at `HEAD`, `NOT TESTED:` when no rabbit matches, `repo_head` (12 characters) and `repo_dirty` in every answer, and a Job with a wait of `wait_seconds`. The summary is read from the stored record with `rendercmd.load_record`. Output paths only when the file exists.
   - `require_clean`: HEAD-based. No change passes. When `task` is given, `allowance.metadata_allowance` decides: an allowed transition lets the call proceed and every answer that holds a `job_id` carries `metadata_only_allowance` `{"path", "task"}` (and `null` in every other case, including `require_clean` false). Every other dirty path, every other change in `tasks.md`, a wrong task, an untracked or deleted file, or a missing `task` gives `NOT STARTED:` with up to 20 changed paths.
@@ -144,85 +144,85 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Add the Line tool list and the install notes to `skeleton/redrabbit/mcpserver/README.md`.
   - _Requirements: 3.5, 3.6, 3.7, 3.9, 3.10, 4.1, 4.2, 4.3, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.11, 8.4_
 
-- [ ] 2.4 Write property test for child commands being argument lists
+- [x] 2.4 Write property test for child commands being argument lists
   - File: `skeleton/tests/test_mcp_properties.py`.
   - **Property 11: Child commands are argument lists with no override**
   - **Validates: Requirements 3.13, 4.6**
 
-- [ ] 2.5 Write property test for the Job table rules
+- [x] 2.5 Write property test for the Job table rules
   - File: `skeleton/tests/test_mcp_properties.py`. Use `hypothesis.stateful` with a fake child: register and launch, finish with an exit code, status with wait 0, status with an unknown id, start again; invariants at every step (one running at most, a finished Job answers the same text however many Jobs finished after it with no eviction, no partial result, every answer with a `job_id` holds `out`, `record`, `record_written` and `metadata_only_allowance`, `record_written` false while the file does not exist, a Job ended by `stop_all` is `failed` with reason `interrupted`).
   - **Property 12: Job table rules**
   - **Validates: Requirements 4.14, 7.2, 7.3, 7.4, 7.5, 7.6, 7.8, 7.11, 7.14**
 
-- [ ] 2.6 Write property test for concurrent starts and shutdown
+- [x] 2.6 Write property test for concurrent starts and shutdown
   - File: `skeleton/tests/test_mcp_properties.py`. Generated worker counts (1 to 8) and shutdown points (queued, validating, between registration and launch, launching, running) over a Job table with a fake child that blocks on events. Assert exactly one registers and launches, the others get the running-Job Tool_Error, no launch follows the Shutdown_State, a worker that had not launched answers `NOT STARTED: server stopping`, a registered Job with no child is `failed` with reason `interrupted`, and `stop_all` returns only when no registered fake child is live.
   - **Property 16: Concurrent starts register one Job, and shutdown leaves no child**
   - **Validates: Requirements 1.12, 7.5, 7.7, 7.13, 7.15, 7.16**
 
-- [ ] 2.7 Write property test for the criteria filter
+- [x] 2.7 Write property test for the criteria filter
   - File: `skeleton/tests/test_mcp_properties.py`.
   - **Property 9: The criteria filter keeps exactly the matching rabbits**
   - **Validates: Requirements 3.10, 5.3, 5.4**
 
-- [ ] 2.8 Write property test for task-promises splitting
+- [x] 2.8 Write property test for task-promises splitting
   - File: `skeleton/tests/test_mcp_properties.py`.
   - **Property 13: `task_promises` splits requirement tokens exactly**
   - **Validates: Requirements 5.8, 5.9**
 
-- [ ] 2.9 Write property test for the summary coming from the stored record
+- [x] 2.9 Write property test for the summary coming from the stored record
   - File: `skeleton/tests/test_mcp_properties.py`. Reuse the existing Drill_Record strategies; the `map` tool part runs in process.
   - **Property 10: The summary comes from the stored record**
   - **Validates: Requirements 5.5, 5.6, 5.10, 6.6, 6.7, 6.9**
 
-- [ ] 2.10 Write property test for a failed argument check being a Tool_Error
+- [x] 2.10 Write property test for a failed argument check being a Tool_Error
   - File: `skeleton/tests/test_mcp_properties.py`. The check phase runs in process with a recording runner (100 examples); one session test, after the handshake, reads standard output bytes through a Server process (`@settings(max_examples=10, deadline=None)`).
   - **Property 1: A failed argument check is a Tool_Error and nothing else**
   - **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 14.13**
 
-- [ ] 2.11 Write property test for `kiro-cli` never starting without `confirm_credits`
+- [x] 2.11 Write property test for `kiro-cli` never starting without `confirm_credits`
   - File: `skeleton/tests/test_mcp_properties.py`. Uses the Stand_In on a temporary `PATH`, so use `@settings(max_examples=10, deadline=None)`. Cover `plant` only when the tool is registered.
   - **Property 2: `kiro-cli` is never started without `confirm_credits` true**
   - **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 5.12, 6.2, 14.14**
 
-- [ ] 2.12 Write property test for `out` inside the Repo
+- [x] 2.12 Write property test for `out` inside the Repo
   - File: `skeleton/tests/test_mcp_properties.py`. Uses real temporary git repositories, so use `@settings(max_examples=10, deadline=None)`. Use symbolic links only where the host allows them.
   - **Property 8: `out` inside the Repo is always refused**
   - **Validates: Requirements 3.5, 6.5**
 
-- [ ] 2.13 Write property test for the checkbox allowance
+- [x] 2.13 Write property test for the checkbox allowance
   - File: `skeleton/tests/test_mcp_properties.py`. Pure function `checkbox_transition_only` over generated `tasks.md` text, a target task and a mutation (the allowed flip, or one of the refused edits: another task's checkbox, a changed text line, an added or removed line, a changed line ending, `x` to space, space to `-`, `-` to space, two changed lines, an unknown task id).
   - **Property 17: The Metadata_Only_Allowance is exactly one checkbox transition**
   - **Validates: Requirements 4.10, 4.12, 4.13, 4.14**
 
-- [ ] 2.14 Write the Job table example tests
+- [x] 2.14 Write the Job table example tests
   - File: `skeleton/tests/test_mcp_jobs.py`.
   - A second start while a Job runs is refused and names the running Job_Id; `wait_seconds` 0 returns `running` at once with `out`, `record`, `record_written` false and `metadata_only_allowance`; an unknown `job_id` is a Tool_Error that says this process never started it and differs from a known finished Job; the Server answers `ping` while a Job runs.
   - Four workers racing on one table (a barrier releases them together) register exactly one Job and launch exactly one child, and the other three get the running-Job Tool_Error. A status reader polling `snapshot` in a tight loop while the watcher publishes sees only `running` with no result or the complete result. Twenty-one finished Jobs (a fake child that ends at once) each still return their stored text unchanged, the first included, and a repeated status call returns equal text. A launch failure (a runner that raises `OSError`) moves the registered Job to `failed` and answers a Tool_Error.
   - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.9, 7.11, 7.12, 7.13, 7.14, 14.10, 14.24_
 
-- [ ] 2.15 Write the shutdown tests
+- [x] 2.15 Write the shutdown tests
   - File: `skeleton/tests/test_mcp_shutdown.py`, using `_mcp_standin_server.py`.
   - End of file on standard input ends the child and its grandchild (the heartbeat file stops moving within a bounded time) and the Server exits with 0. End of file while a worker is blocked inside validation starts no child and the late worker answers `NOT STARTED: server stopping`. End of file while a worker is blocked inside launch leaves no orphan, because `stop_all` terminates the child that the worker registers after it releases the lock. A termination signal (SIGTERM on Linux; `CTRL_BREAK_EVENT` to a process started with `CREATE_NEW_PROCESS_GROUP` on Windows) during a running Job ends the Job as `failed` with reason `interrupted` and leaves no child. The order is checked with a fake child whose `wait` records that terminate was called before the watcher join, so a join-before-terminate hang fails by timeout.
   - _Requirements: 1.12, 7.7, 7.8, 7.15, 7.16, 14.10, 14.24_
 
-- [ ] 2.16 Write the allowance example tests
+- [x] 2.16 Write the allowance example tests
   - File: `skeleton/tests/test_mcp_allowance.py`, on a real temporary git repository.
   - The checkbox change from `[ ]` and from `[-]` to `[x]` of the identified task is allowed and shows in `metadata_only_allowance` (path and task) with `repo_dirty` true. Each of these gives `NOT STARTED:` with the paths: an uncommitted implementation change next to the checkbox change, any other changed line of `tasks.md`, a second changed line, another task's checkbox, a wrong `task`, an untracked file, a deleted `tasks.md`, a staged change, and a missing `task`. With `require_clean` false the field is `null`.
   - _Requirements: 4.10, 4.11, 4.12, 4.13, 4.14, 14.25_
 
-- [ ] 2.17 Write the Line tool example tests
+- [x] 2.17 Write the Line tool example tests
   - File: `skeleton/tests/test_mcp_linetools.py`.
   - `map` and `task_promises` with valid arguments; an invalid argument for every Line tool; `require_clean` with a dirty and a clean tree; `repo_head` and `repo_dirty`; a Containment failure of the child is relayed unchanged.
   - A `drill` with `gates` of `examples` and `full` on a real temporary repository with one spec and one rabbit: the Job starts, `drill_status` returns `done`, the summary equals the Drill_Record of `python -m redrabbit drill` for the same inputs, and branches, refs, working tree and tracked-file hash are unchanged afterwards.
   - _Requirements: 4.7, 4.8, 4.9, 4.10, 4.11, 5.5, 5.8, 5.10, 14.4, 14.8_
 
-- [ ] 2.18 Write the credits example tests and extend the envelope tests to the Line_Server
+- [x] 2.18 Write the credits example tests and extend the envelope tests to the Line_Server
   - Files: `skeleton/tests/test_mcp_credits.py` and `skeleton/tests/test_mcp_envelope.py`.
   - Credits: default gates with no flag, `plant` with `false` (when registered), and the flag as the string `"true"` each give `NOT STARTED:`, leave the Stand_In marker absent and create no `out` folder; a `kiro-cli` missing from `PATH` is also a case.
   - Envelope: repeat the `tools/call` notification, bad id and bad `jsonrpc` cases of task 1.13 against the real Line_Server tools `drill` (and `plant` when registered), after a handshake, with the Stand_In marker absent.
   - _Requirements: 1.13, 1.14, 1.19, 4.1, 4.2, 4.3, 14.7, 14.22_
 
-- [ ] 2.19 Checkpoint - Ensure all tests pass
+- [x] 2.19 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 3. Guard Drill server

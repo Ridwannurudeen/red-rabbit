@@ -107,6 +107,8 @@ def _basic_check(spec: ToolSpec, arguments: object) -> dict:
         if schema is None:
             raise ToolFault(f"undeclared argument: {name}")
         kind = schema.get("type")
+        if name == "confirm_credits":
+            continue  # judged by argcheck check 6 (non-boolean = not confirmed)
         if kind in _JSON_TYPES and not _JSON_TYPES[kind](value):
             raise ToolFault(f"argument {name} must be of type {kind}")
     return arguments

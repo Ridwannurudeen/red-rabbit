@@ -6,8 +6,13 @@ import json
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _mcp_client import McpClient, tmp_no_onedrive  # noqa: E402,F401
 
 from redrabbit.mcpserver import childcmd
 from redrabbit.mcpserver.jobs import (
@@ -154,6 +159,138 @@ def test_child_run_captures_both_streams():
     child.join_readers(5)
     assert child.stdout_tail().strip() == "o"
     assert child.stderr_tail().strip() == "e"
+
+
+def test_wait_zero_returns_running_at_once_with_job_fields():
+    table, kids = make()
+    start(table, info("a"))
+    job = table.wait("a" * 32, 0)
+    i, state, result = table.snapshot("a" * 32)
+    assert job.state == "running" and state == "running" and result is None
+    fields = job_fields(i, state)
+    assert fields["state"] == "running"
+    for key in ("out", "record", "record_written", "metadata_only_allowance"):
+        assert key in fields
+    assert fields["record_written"] is False
+    kids[0]._done.set()
+    table.wait("a" * 32, 5)
+
+
+def test_unknown_job_id_differs_from_known_finished_job():
+    table, kids = make()
+    start(table, info("a"))
+    kids[0]._done.set()
+    table.wait("a" * 32, 5)
+    _, state, result = table.snapshot("a" * 32)
+    assert state == "done" and result.is_error is False
+    with pytest.raises(ToolFault) as exc:
+        table.snapshot("e" * 32)
+    assert "never started" in exc.value.message
+    assert exc.value.message != result.text
+
+
+def test_four_racing_workers_register_and_launch_exactly_one():
+    launched: list[FakeChild] = []
+    lock = threading.Lock()
+
+    def runner(argv):
+        kid = FakeChild()
+        with lock:
+            launched.append(kid)
+        return kid
+
+    table = JobTable(runner=runner)
+    barrier = threading.Barrier(4)
+    outcomes: list[object] = []
+
+    def worker(n: int) -> None:
+        ticket = table.issue_ticket()
+        barrier.wait(10)
+        try:
+            job = table.register(info(str(n)))
+        except ToolFault as exc:
+            ticket.release()
+            outcomes.append(exc.message)
+            return
+        table.launch(job, ["x"], finish, ticket)
+        outcomes.append(job)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(15)
+    assert len(outcomes) == 4
+    refused = [o for o in outcomes if isinstance(o, str)]
+    assert len(refused) == 3 and len(launched) == 1
+    running_id = table.running_job_id()
+    assert running_id is not None
+    assert all(running_id in message for message in refused)
+    launched[0]._done.set()
+    table.wait(running_id, 5)
+
+
+def test_status_reader_sees_running_without_result_or_complete_result():
+    table, kids = make()
+    start(table, info("a"))
+    seen: list[tuple[str, object]] = []
+    stop = threading.Event()
+
+    def reader() -> None:
+        while not stop.is_set():
+            _, state, result = table.snapshot("a" * 32)
+            seen.append((state, result))
+            if state != "running":
+                return
+
+    t = threading.Thread(target=reader)
+    t.start()
+    kids[0]._done.set()
+    t.join(15)
+    stop.set()
+    assert seen
+    for state, result in seen:
+        if state == "running":
+            assert result is None
+        else:
+            assert result is not None and result.state == state
+            assert json.loads(result.text)["state"] == "done"
+
+
+def test_twenty_one_finished_jobs_keep_their_text():
+    table, _ = make()
+    first_ids = []
+    stored = {}
+    for n in range(21):
+        i = JobInfo(f"{n:032x}", "guard_drill", "/out", "/out/record.json")
+        job = start(table, i)
+        kids = job.child
+        kids._done.set()
+        table.wait(i.job_id, 5)
+        first_ids.append(i.job_id)
+        stored[i.job_id] = table.snapshot(i.job_id)[2].text
+    for job_id in first_ids:
+        _, state, result = table.snapshot(job_id)
+        assert state == "done" and result.text == stored[job_id]
+        assert table.snapshot(job_id)[2].text == result.text
+
+
+def test_ping_is_answered_while_a_job_runs(tmp_no_onedrive):
+    standin = Path(__file__).resolve().parent / "_mcp_standin_server.py"
+    client = McpClient([sys.executable, str(standin)])
+    try:
+        client.handshake()
+        rid = client.request(
+            "tools/call",
+            {"name": "slowjob", "arguments": {"heartbeat": str(tmp_no_onedrive / "hb.txt")}},
+        )
+        started = client.read_json()
+        assert started["id"] == rid and "error" not in started
+        ping = client.request("ping")
+        answer = client.read_json()
+        assert answer["id"] == ping and answer["result"] == {}
+    finally:
+        client.close()
 
 
 def test_argv_builders():

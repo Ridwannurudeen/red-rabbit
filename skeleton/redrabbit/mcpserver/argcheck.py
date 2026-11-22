@@ -92,7 +92,10 @@ def check_out(out: Optional[Path], anchor: Path, label: str = "repo") -> Optiona
         return None
     real = Path(os.path.realpath(out))
     if is_inside(real, anchor):
-        raise ToolFault(f"argument out must be outside the {label}: {str(out)!r}")
+        raise ToolFault(
+            f"argument out must be outside the {label}: out is {str(out)!r}, "
+            f"the {label} is {str(anchor)!r}"
+        )
     if real.exists():
         if not real.is_dir():
             raise ToolFault(f"argument out is an existing file: {str(out)!r}")
@@ -152,6 +155,8 @@ def check_shape(ctx: CheckContext) -> None:
         if schema is None:
             raise ToolFault(f"undeclared argument: {name}")
         kind = schema.get("type")
+        if name == "confirm_credits":
+            continue  # type judged by check 6 (a non-boolean is "not confirmed")
         if kind in _JSON_TYPES and not _JSON_TYPES[kind](value):
             raise ToolFault(f"argument {name} must be of type {kind}")
     ctx.values = dict(arguments)
@@ -213,11 +218,14 @@ def check_lists_and_task(ctx: CheckContext) -> None:
 
 def check_credits(ctx: CheckContext) -> None:
     """6. A Credit_Tool_Call needs ``confirm_credits`` true."""
-    if ctx.credit_flag(ctx.values) and ctx.values.get("confirm_credits") is not True:
+    flag = ctx.values.get("confirm_credits")
+    if ctx.credit_flag(ctx.values) and flag is not True:
         raise ToolFault(
             "NOT STARTED: this call can spend Kiro credits. "
             "Set confirm_credits to true to run it."
         )
+    if "confirm_credits" in ctx.values and not isinstance(flag, bool):
+        raise ToolFault("argument confirm_credits must be of type boolean")
 
 
 def check_existence(ctx: CheckContext) -> None:

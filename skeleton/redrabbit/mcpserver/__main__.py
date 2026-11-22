@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from redrabbit.mcpserver.framework import Server
-from redrabbit.mcpserver.jobs import JobTable
 
 SERVER_NAME = "redrabbit"
 USAGE = "usage: redrabbit-mcp (takes no arguments; speaks MCP on standard input and output)"
@@ -36,12 +35,10 @@ def package_version(dist: str = "redrabbit", pyproject: Path | None = None) -> s
 
 
 def build_server() -> Server:
-    """Build the Line_Server. Task 2.3 replaces the empty tool list with the Line tools."""
-    try:
-        from redrabbit.mcpserver.linetools import build_line_server  # type: ignore[import-not-found]
-    except ImportError:
-        return Server(SERVER_NAME, package_version(), [], JobTable())
-    return build_line_server()
+    """Build the Line_Server with the Line tools."""
+    from redrabbit.mcpserver.linetools import build_line_server
+
+    return build_line_server(version=package_version())
 
 
 def main(argv: list[str] | None = None) -> int:

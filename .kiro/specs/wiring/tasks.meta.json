@@ -11,6 +11,22 @@
     "1.11 Write property test for envelope, id and lifecycle faults dispatching nothing": {
       "status": "passed",
       "lastRunTimestamp": 1795353497016
+    },
+    "2.7 Write property test for the criteria filter": {
+      "status": "passed",
+      "lastRunTimestamp": 1795356699889
+    },
+    "2.8 Write property test for task-promises splitting": {
+      "status": "passed",
+      "lastRunTimestamp": 1795356980504
+    },
+    "2.11 Write property test for `kiro-cli` never starting without `confirm_credits`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795357463272
+    },
+    "2.12 Write property test for `out` inside the Repo": {
+      "status": "passed",
+      "lastRunTimestamp": 1795357590084
     }
   },
   "executionHistory": {
@@ -204,6 +220,234 @@
         "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
         "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
         "timestamp": 1795353638608
+      }
+    ],
+    "2.1 Implement the summary, criteria filter and task-promises modules": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795355839370
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795355939532
+      }
+    ],
+    "2.2 Implement the Metadata_Only_Allowance": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795355947642
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356008638
+      }
+    ],
+    "2.3 Implement the Line tools and the Line_Server": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356011354
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356268197
+      }
+    ],
+    "2.4 Write property test for child commands being argument lists": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356277169
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356340096
+      }
+    ],
+    "2.14 Write the Job table example tests": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356277415
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356340310
+      }
+    ],
+    "2.5 Write property test for the Job table rules": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356343309
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356443200
+      }
+    ],
+    "2.15 Write the shutdown tests": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356343570
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356443755
+      }
+    ],
+    "2.6 Write property test for concurrent starts and shutdown": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356447851
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356633937
+      }
+    ],
+    "2.16 Write the allowance example tests": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356447995
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356633175
+      }
+    ],
+    "2.7 Write property test for the criteria filter": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356641130
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356941512
+      }
+    ],
+    "2.17 Write the Line tool example tests": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356641869
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356941330
+      }
+    ],
+    "2.8 Write property test for task-promises splitting": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356944534
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357149972
+      }
+    ],
+    "2.18 Write the credits example tests and extend the envelope tests to the Line_Server": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795356944828
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357149448
+      }
+    ],
+    "2.9 Write property test for the summary coming from the stored record": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357153019
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357221724
+      }
+    ],
+    "2.10 Write property test for a failed argument check being a Tool_Error": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357225283
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357377265
+      }
+    ],
+    "2.11 Write property test for `kiro-cli` never starting without `confirm_credits`": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357380009
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357472676
+      }
+    ],
+    "2.12 Write property test for `out` inside the Repo": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357475435
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357601345
+      }
+    ],
+    "2.13 Write property test for the checkbox allowance": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357604108
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357653098
+      }
+    ],
+    "2.19 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357657233
+      },
+      {
+        "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
+        "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
+        "timestamp": 1795357793246
       }
     ]
   }

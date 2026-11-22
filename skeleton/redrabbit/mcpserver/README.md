@@ -10,6 +10,74 @@ the server loop, the tools and the install probe to this document.
 |---|---|
 | `consts.py` | Protocol versions, wait limits, line and path limits. |
 | `protocol.py` | Line codec: `encode_line`, `decode_line`, `is_request_id`, the bounded `LineReader`, response builders and the error codes. |
+| `allowance.py` | The Metadata_Only_Allowance: `checkbox_transition_only`, `metadata_allowance`. |
+| `linetools.py` | The Line tools and `build_line_server`. |
+| `__main__.py` | Entry point of the Line_Server (`redrabbit-mcp`). Takes no arguments. |
+
+## Line tools
+
+The Line_Server (`redrabbit-mcp`, or `python -m redrabbit.mcpserver`) lists these
+tools and no Guard tool. Every argument is checked in a fixed order before anything
+runs, and a failed check is a Tool_Error that starts no child and writes no file.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `drill` | required `repo`, `spec`, `rabbits`; optional `out`, `gates`, `seeds`, `reviewer_agent`, `criteria`, `require_clean`, `task`, `confirm_credits`, `wait_seconds` | Starts `python -m redrabbit drill` as a Job and waits up to `wait_seconds` (default 20, at most 120). |
+| `drill_status` | required `job_id`; optional `wait_seconds` | Waits for a Job of this process and returns its answer. A finished Job answers the same every time. |
+| `task_promises` | required `repo`, `spec`, `task` | Splits the `_Requirements:` line of one task in the working-tree `tasks.md` into `matched` criterion ids and `unmatched` tokens. |
+| `map` | required `record` | Returns the text Promise_Map of a stored drill record. Writes no file, starts no child. |
+| `plant` | see the planter spec | Listed only when `importlib.util.find_spec("redrabbit.planter")` finds the module and `plantool.py` exists. |
+
+Rules of `drill`:
+
+- The default gates include `reviewer`, which starts `kiro-cli` and costs credits. Such
+  a call needs `confirm_credits` to be the JSON boolean `true`, else the answer is
+  `NOT STARTED:` and nothing is created. Leave `reviewer` out of `gates` to run free.
+- `criteria` keeps only the matching entries of `rabbits.json` in a temporary
+  Rabbit_Folder, removed when the Job ends. Ids are checked against the
+  Requirements_File at `HEAD`. If no rabbit names any of them the answer is
+  `NOT TESTED:` and no child starts.
+- `require_clean` (default false): any change refuses with `NOT STARTED:` and up to 20
+  paths, except the Metadata_Only_Allowance, which needs `task`.
+- Every answer holding a `job_id` carries `out`, `record`, `record_written`,
+  `metadata_only_allowance` and, for `drill`, `repo_head` (12 characters) and
+  `repo_dirty`.
+- The summary of a finished Job is built from `<out>/drill-record.json`, never from the
+  child's text. The code drilled is the code at `HEAD`, so commit the implementation
+  changes of a task before the task is marked complete.
+- There is no `kiro_cli`, `command`, `env` or `shell` argument.
+
+## Install notes
+
+```
+python -m pip install --user <path>\skeleton
+python -m redrabbit.mcpserver.probe redrabbit-mcp
+```
+
+On Windows the user Scripts folder joins the `PATH` that the IDE sees only after a
+restart. Until then, use the absolute path of the console script in the MCP
+configuration and in the probe. On Linux `~/.local/bin` is normally on the `PATH`.
+The server takes no argument: any argument prints one usage line to standard error and
+exits with code 2.
+
+## Metadata_Only_Allowance
+
+`require_clean` refuses any change, except one: the checkbox line of the identified
+task in `<spec folder>/tasks.md` going from `[ ]` or `[-]` to `[x]`, nothing else
+changed. `metadata_allowance` runs only `git status --porcelain=v1 -z
+--untracked-files=all` and `git show HEAD:<path>`. It gives an allowance only for
+exactly one entry, status ` M`, the path `<spec folder>/tasks.md`. Staged, renamed,
+deleted, untracked and merge states give none.
+
+Two refusals are safe by design (the call is refused, never wrongly allowed):
+
+- **Line-ending conversion.** The file is compared byte for byte after splitting on
+  LF only, so a `tasks.md` that git converts between LF and CRLF (for example
+  `core.autocrlf` or `.gitattributes` `eol`) shows every line as changed and gets no
+  allowance.
+- **Staged checkbox change.** A checkbox change already added to the index has status
+  `M ` (or `MM`), not ` M`, so it gets no allowance. Unstage it
+  (`git restore --staged <path>`) and the allowance applies.
 
 ## Wire format
 
