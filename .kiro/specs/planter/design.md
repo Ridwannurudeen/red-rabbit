@@ -2,9 +2,9 @@
 
 ## Overview
 
-The planter adds one subcommand, `python -m redrabbit plant`, that makes the rabbits the drill consumes. For each acceptance criterion of a Kiro spec it runs one Witness_Agent session (a held-out pytest file), checks that the witness is stable on the base commit, runs one Planter_Agent session (a few narrow candidate diffs with claims), and proves every candidate against all witnesses. Only a candidate that passes the diff check, the quote check and four proofs reaches `rabbits.json`. A promise with no such rabbit is written as NOT TESTED with a reason code. The output folder is a normal Rabbit_Folder, so `python -m redrabbit drill --rabbits <out>` reads it with no change to `manifest.py`.
+The planter adds one subcommand, `python -m redrabbit plant`, that makes the rabbits the drill consumes. For each acceptance criterion of a Kiro spec it runs one Witness_Agent session (a held-out pytest file and a promise card), checks that the witness is stable on the base commit and prunes the tests that are not, runs one Planter_Agent session (a few narrow candidates, each an edited copy of source files in its own slot, with claims; git computes the diff, the agent never writes one), and proves every candidate against all witnesses. Only a candidate that passes the slot checks, the diff check, the quote check, the history check and four proofs reaches `rabbits.json`. A promise with no such rabbit is written as NOT TESTED with a reason code. The output folder is a normal Rabbit_Folder, so `python -m redrabbit drill --rabbits <out>` reads it with no change to `manifest.py`.
 
-Almost everything the planter needs exists. The worktree manager, the live list, the hardened gate environment, `run_contained`, `guarded_run`, `run_headcount`, the pytest gates, the manifest loader and the promise map are reused as they are. The planter adds orchestration, five pure checks (test-path rule, source rule, diff check, claim parser, proof judge), one pytest runner for single witness files, two record files and one additive map state.
+Almost everything the planter needs exists. The worktree manager, the live list, the hardened gate environment, `run_contained`, `guarded_run`, `run_headcount`, the pytest gates, the manifest loader and the promise map are reused as they are. The planter adds orchestration, five pure checks (test-path rule, source rule, diff check, claim parser, proof judge) and a pure quote check, one module that seeds candidate slots and computes diffs, one history check that reuses the headcount's own walk, one pytest runner for single witness files, two record files and one additive map state. Every witness run, including the validity, combined, proof and control runs, happens in a stripped worktree.
 
 ### Decisions on the Open Design Questions
 
@@ -12,14 +12,14 @@ Almost everything the planter needs exists. The worktree manager, the live list,
 |---|---|---|---|
 | Q1 | Witness writer: one session per promise or per spec | **One per promise** (Req 6.1 confirmed) | Isolation (proof check 3) means something only if no witness shares a helper, fixture or global with another. A per-spec session writes all witnesses in one context and can share all of them. It also loses every witness when one session fails or times out, and its prompt must show every promise (Req 6.3 forbids that). The per-spec alternative needs `1 + N` sessions instead of `N + N`. For sample B (N = 5) that is 6 against 10 sessions, and 8 against 12 with `--controls`. The extra `N - 1` sessions are the price of independent witnesses. The first acceptance run records the real credits per session in the Planter_Record, so the cost is measured and not guessed. |
 | Q2 | Extra Test_Path_Rule patterns | **Add** the directory names `fixtures`, `testdata`, `test_data`, `snapshots`, `__snapshots__` and the file suffixes `.feature`, `.snap`. **Do not add** `pytest.ini`, `tox.ini`, `.coveragerc` or any packaging file. | The added names hold expected outputs, which are test oracles. Configuration files hold no oracle, and an agent needs `pythonpath` and package hints from them. The rule is versioned (`1`), and the deleted paths are listed in the record, so a false positive is visible. See "The Test_Path_Rule" for the sample B check and a second layout. |
-| Q3 | May the Planter_Agent see the Witness | **No** (Req 9.7 confirmed) | An agent that sees the witness can write a bug the witness catches by construction, so proof check 2 would prove nothing. The witness lives in the Scratch_Store (system temp), never in an agent worktree. The planter's Stripped_Worktree is a different, fresh worktree. The hook's read root (Q6) makes the Scratch_Store unreachable by absolute path. |
+| Q3 | May the Planter_Agent see the Witness | **No** (Req 9.7 confirmed) | An agent that sees the witness can write a bug the witness catches by construction, so proof check 2 would prove nothing. The witness lives in the Scratch_Store (system temp), never in an agent worktree. The planter's Stripped_Worktree is a different, fresh worktree. The hook's read root (Q6) makes the Scratch_Store unreachable by absolute path. The Planter_Agent may see the Promise_Card: it reaches the agent only as `card.json` in the agent's own Scratch_Folder (Req 9.1), and holds the situation list that the Witness_Agent wrote before its witness, never a witness line, a witness path or a test path. |
 | Q4 | Controls in `rabbits.json` or record only | **Neither**: a second Rabbit_Folder `controls/` plus entries in the Planter_Record | The manifest accepts exactly three keys, so no marker can go into the top-level manifest, and a Control there would count in the gate ratings. A separate folder is a valid Rabbit_Folder, so `drill --rabbits <out>/controls` needs no change. The drill tells Controls from Rabbits by the id prefix `ctl-`, and prints one notice line after the map. The description prefix `control ` shows in the HTML detail. No map bytes change. See "Controls". |
 | Q5 | Map renderer change | One additive optional field `not_tested` on `DrillRecord`, one additive `note` on `CellView`, one additive `not_tested` on `RowView`, one new label `NOT TESTED`. The field is omitted from the JSON when empty. | A record with no `not_tested` entry takes the same code path as before and renders the same bytes. See "The NOT TESTED map state". |
-| Q6 | What the Witness_Agent can still reach through the `.git` link | **Keep the link, deny reads outside the worktree.** A new optional `--read-root` check in the Kiro hook guard refuses any `read_file` whose real path is outside the agent worktree. | The link cannot be cut: `guarded_run`, `kirohook.exclude`, the preflight and the status check all need git inside the worktree. Permission rules cannot express "everything outside the worktree" (deny beats allow, and there is no negation), and the effect of an `fs_read` deny on a trusted tool is not captured. The hook already guards writes by real path and already fires for `read_file` (captured fact K2), so the same check on reads is enforceable and testable offline. What stays reachable is listed in `isolation_notes`. |
-| Q7 | Where new code lives | **New package `skeleton/redrabbit/planter/`** and one new top-level module `skeleton/redrabbit/launchfail.py`. Nine Engine files get additive edits (see "Engine edits"). | New modules keep the review surface small. `launchfail.py` is a neutral Engine module so `apps/guarddrill` can import it later (the skeleton cannot import from `apps/`). |
-| Q8 | Credit_Reading and session count | `/usage` is run as `[prefix, "chat", "--no-interactive", "--agent-engine=v2", "/usage"]` through `run_contained` in an empty temp folder, with a live entry and the Turn. The figure is parsed from the `Credits (x of y ...)` line. A launch is counted through a new `AgentRun.launched` flag. | Third-party reports say that on the V3 engine `/usage` is sent to the model as a prompt and costs a turn, and that the V2 engine returns the report with no model turn (see Research summary). `guarded_run` returns no flag that says "the process started", so one additive field is cleaner than matching reason strings. |
-| Q9 | Pytest runner for one witness file | New module `planter/witnessrun.py`. The file sits in `<worktree>/.rr-witness/` next to an empty `pytest.ini`. pytest runs with `-c`, `--rootdir` and `--confcutdir` pinned to that folder. | The project's own `conftest.py`, `pytest.ini` and plugins do not apply to a witness. `gate.py` stays unchanged. The runner reuses `build_gate_env`, `pin_cwd`, `run_contained`, `gate._import_roots` and `SeededPytestGate._read_junit`. |
-| Q10 | Claim file and Headcount_Record | `claims.json` is `{"claims": [ ... ]}`. Candidates are the `candidate-<n>.diff` files, joined to claims by the `diff` field. The Headcount_Record fields are in "Data Models". | A candidate exists even when `claims.json` is unreadable (Req 9.9), so the files, not the claims, define the candidate set and its order. |
+| Q6 | What the Witness_Agent can still reach through the `.git` link | **Keep the link, deny reads outside the worktree.** A new optional `--read-root` check in the Kiro hook guard refuses any `read_file` whose real path is outside the agent worktree. | The link cannot be cut: `guarded_run`, `kirohook.exclude`, the preflight and the status check all need git inside the worktree. Permission rules cannot express "everything outside the worktree" (deny beats allow, and there is no negation), and the effect of an `fs_read` deny on a trusted tool is not captured. The hook already guards writes by real path and already fires for `read_file` (captured fact K2), so the same check on reads is enforceable and testable offline. The read check is stricter than the write check, because the probe of kiro-cli 3.5.0 (22 Nov 2026) showed that a `read_file` of a `~` path outside the worktree succeeded. The hook (`--read-root`) answers exit 2 unless the payload's `path` is a non-empty string with no leading or trailing whitespace, its first component does not start with `~`, it holds no `$` and no `%`, it is joined (when relative) only to an absolute `cwd`, its real path is inside the read root, and it exists (Req 4.12). What stays reachable is listed in `isolation_notes`. |
+| Q7 | Where new code lives | **New package `skeleton/redrabbit/planter/`** and one new top-level module `skeleton/redrabbit/launchfail.py`. Twelve Engine files get additive edits (see "Engine edits"), and a new module `candidates.py` and `history.py` keep the slot and history logic out of the Engine. | New modules keep the review surface small. `launchfail.py` is a neutral Engine module so `apps/guarddrill` can import it later (the skeleton cannot import from `apps/`). |
+| Q8 | Credit_Reading and session count | `/usage` is run as `[prefix, "chat", "--no-interactive", "--trust-workspace", "/usage"]` through `run_contained` in an empty temp folder, with a live entry and the Turn. The reading holds a `figures` mapping of named figures: each `<name>: <used>/<total> credits used` line, plus the `Credits (` line under the name `plan`. The credits used are the sum of the per-name differences. A launch is counted through a new `AgentRun.launched` flag. | The driver scripts already run exactly this command (`kiro-step.sh:11`, `stage2.sh:23`). In the driver's usage files (`p1/usage-before.txt`, `p1/usage-after.txt`) the `plan` line `Credits (32.50 of 50 covered in plan)` stayed the same while `kiroween2026: 0.00/4000 credits used` moved to 0.49, so a parser that reads only the `plan` line would record 0.0 credits for every run. `guarded_run` returns no flag that says "the process started", so one additive field is cleaner than matching reason strings. |
+| Q9 | Pytest runner for one witness file | New module `planter/witnessrun.py`. The worktree is stripped first (Req 5.13). The file then sits in `<worktree>/.rr-witness/` next to a planter-owned `pytest.ini` (`xfail_strict = true` and nothing else) and a planter-owned `conftest.py` (a Hypothesis profile). pytest runs with `-c`, `--rootdir` and `--confcutdir` pinned to that folder. | The project's own `conftest.py`, `pytest.ini` and plugins do not apply to a witness. `gate.py` stays unchanged. The runner reuses `build_gate_env`, `pin_cwd`, `run_contained`, `gate._import_roots` and `SeededPytestGate._read_junit`. |
+| Q10 | Claim file and Headcount_Record | `claims.json` is `{"claims": [ ... ]}`. Candidates are the changed Candidate_Slots `candidate-<k>/` of the Scratch_Folder, joined to claims by the `candidate` field. The planter computes each diff from the slot (Req 9.17). The Headcount_Record fields are in "Data Models". | A candidate exists even when `claims.json` is unreadable (Req 9.9), so the slots, not the claims, define the candidate set, and `k` is its rank. The agent never writes a diff, so a wrong hunk count cannot refuse a bug that is otherwise sound: `worktree.apply` runs plain `git apply` with no `--recount` (`worktree.py:143-158`), and the sample B source holds column-aligned trailing comments (`retry/_core.py:23-34`) that a hand-written context line must match byte for byte. |
 
 ### Research summary
 
@@ -29,17 +29,29 @@ Almost everything the planter needs exists. The worktree manager, the live list,
 | The Guard Drill live command already has a launch-failure classifier and the confirm-credits pattern. It lives in `apps/guarddrill`. | `apps/guarddrill/guarddrill/live.py` | The classifier is copied into `skeleton/redrabbit/launchfail.py` with the same behaviour. `apps/guarddrill` is not edited here (out of scope, its tests pin `live.launch_failure`). A follow-up task turns the Guard Drill function into a re-export. This is the one known duplication. |
 | `_live_worktree` in `drill.py` is the only code that registers a worktree on the live list before the patch and unregisters it after confirmed removal. It is private. | `drill.py` | A public alias `live_worktree` is added. The planter creates no worktree any other way. |
 | `procguard._exclusive_run` holds the machine-wide Turn and is private. On Linux it locks nothing. The Windows mutex is owned by the thread, so a nested contained run in the same thread does not deadlock. | `procguard.py` | A public alias `exclusive_run` is added and exported. |
-| `_guard.kiro_main` checks the real path of `fs_write` and `str_replace` against `--write-root`. It lets `read_file` through to any path. Any tool outside `read_file`, `fs_write` and `str_replace` is refused while an entry is live. | `_guard.py` | An optional `--read-root` check for `read_file` is added. Other read-style tools are already refused. |
+| `_guard.kiro_main` checks the real path of `fs_write` and `str_replace` against `--write-root` (the write-root branch, `_guard.py:280-296`). It lets `read_file` through to any path. While an entry is live, `ALLOWED_TOOLS` and `WRITE_TOOLS` are at `_guard.py:210-211` and any other tool is refused at `_guard.py:277-279` (the `state == "empty"` return 0 is at 275-276). | `_guard.py` | An optional `--read-root` check for `read_file` is added, with the stricter rules of Q6. Other read-style tools are already refused. |
 | `manifest.load_rabbits` globs only the top level for `*.diff`, so `rejected/`, `controls/` and `witnesses/` are never read as rabbits. It raises when the folder has no diff, so `{"rabbits": []}` makes the drill refuse (Req 11.7). | `manifest.py` | Layout is safe. The empty case needs the printed notice only. |
 | `outfiles.write_text_file` refuses a carriage return and encodes text. A diff of a CRLF file holds carriage returns. | `outfiles.py` | An atomic bytes writer is added to `outfiles.py`, and `write_text_file` calls it, so there is one atomic writer. |
 | `EXCLUDE_PATTERNS` hides only `.kiro/agents/red-rabbit-*.json` and `.kiro/hooks/red-rabbit-guard.json` from `git status`. | `containment.py` | The two agents are named `red-rabbit-witness` and `red-rabbit-planter`. `agents.PLANTER(path)` already has the name `red-rabbit-planter` and the allow-only write rule, so the planter reuses it with a replaced prompt. |
-| `run_headcount` expects `planted_count == len(code rabbits) - len(skipped ∩ code rabbits)`. A candidate whose patch did not apply stays in `rabbits`, goes in `plant_errors` and in `skipped_rabbit_ids`. | `headcount.py`, `drill.py` | The Headcount_Record rules in "Data Models" follow this exactly. |
-| Promise ids are the bracket label (`AC-1`) or the number, and the Promise text is verbatim and may span lines. | `parser.py` | A Clause_Quote is a single-line substring of one line of the text. |
-| On kiro-cli V3, `chat --no-interactive /usage` is sent to the model as a prompt and returns prose. With the V2 engine pinned it returns `Credits (x of y covered in plan)`. These are third-party issue reports, not vendor documentation, and they name versions older than 3.5. | [token-monitor issue 1319](https://github.com/Javis603/token-monitor/issues/1319), [issue 640](https://github.com/Javis603/token-monitor/issues/640) | The usage command is one constant in `usage.py`. Any failure to read becomes a `null` reading with a reason (Req 14.3). The Driver checks the command once by hand before the acceptance run. Content was rephrased for compliance with licensing restrictions. |
+| `run_headcount` expects `planted_count == len(code rabbits) - len(skipped ∩ code rabbits)`. A candidate whose patch did not apply stays in `rabbits`, goes in `plant_errors` and in `skipped_rabbit_ids`. The drill does this differently: `drillcmd.skipped_ids` (`drillcmd.py:127-136`) keeps plant errors out of `skipped_rabbit_ids`, so the drill's own headcount fails on them. | `headcount.py`, `drill.py`, `drillcmd.py` | The planter departs from the drill on purpose and follows the headcount's rule. `headcountrec.py` builds `skipped_rabbit_ids` itself and never calls `drillcmd.skipped_ids`. The rules in "Data Models" follow the headcount. |
+| `headcount._leaked_refs` (`headcount.py:246-283`) reverse-checks every CodeRabbit patch against every commit reachable from the start points and every `AUTO_MERGE` tree, and `run_headcount` (`headcount.py:317-347`) raises on any hit, which discards every proven rabbit of the run (Req 3.10). A no-op hunk and an inverted hunk both trip it (reproduced in scratch). | `headcount.py` | A pure refusal of `no change` and `no-op hunk` in the Diff_Check (Req 8.11) and a `history` stage that runs the same walk before any worktree exists (Req 8.12, `planter/history.py`). `headcount.py` is not edited. A test pins `_start_points`, `_tree_points`, `_reachable` and `_matching_rabbits`. |
+| `worktree.apply` runs plain `git apply` with no `--recount` (`worktree.py:143-158`). The sample B source holds column-aligned trailing comments (`retry/_core.py:23-34`) that a hand-written context line must match byte for byte. A computed diff from `git diff --no-index` over base and edited copies gave headers `diff --git a/retry/_core.py b/retry/_core.py`, passed `git apply --check` and got a patch id (checked in scratch). | `worktree.py`, review | The agent edits slot copies and git computes the diff (Req 9.15 to 9.17, `planter/candidates.py`). Hand-written diffs are not asked for. |
+| Promise ids are the bracket label (`AC-1`) or the number (`parser._CRITERION_RE`, `parser.py:11`), and the Promise text is every line of the criterion, verbatim (`parser.py:23` and `:77`). It therefore opens with the list number, the marker and the title (`1. **[AC-1] Success path** —`) and wraps names in backticks. | `parser.py` | A Clause_Quote is checked against the Criterion_Body (the text after the marker, the title and one separator), with backticks and asterisks ignored on both sides, and the stored quote is the exact span of the Promise text (Req 9.11, 9.18). A test pins `parser._CRITERION_RE`. |
+| `gate._import_roots` falls back to the worktree root (`gate.py:64-78`). Sample B tracks `tests/__init__.py`, and its spec names both test modules. `SeededPytestGate._read_junit` (`gate.py:292-310`) drops skipped cases. | `gate.py` | A witness run in an unstripped tree could import the project's tests or helpers and pass on them, which breaks the held-out rule. Every witness run is stripped (Req 5.13, Q9). The runner reads `<skipped>` elements from the junit file itself (Req 7.12). |
+| Kiro_Session probe: `kiro-cli` 3.5.0, 22 Nov 2026, `chat --v3 --no-interactive --agent red-rabbit-witness --trust-tools=read_file`, through `agents.guarded_run` with a second logging hook. Fact (a): the one `fs_write` allow rule on `.red-rabbit-scratch/**` auto-approved the write (`.red-rabbit-scratch/a.txt` was created with only `read_file` trusted). | driver probe | Change nothing in `launch_args`. |
+| Fact (b), same probe: the write tools are exactly `fs_write` (payload keys `path`, `text`) and `str_replace` (keys `path`, `oldStr`, `newStr`, `replace_all`). | driver probe | Change nothing in `ALLOWED_TOOLS` or `WRITE_TOOLS`, and nothing in the stand-in. |
+| Fact (c), same probe: `str_replace` turned `first` into `second` in `a.txt`, so replace edits are approved. | driver probe | Prompts may ask for replace edits. |
+| Fact (d), same probe: the `read_file` payload has a string `path`, plus `offset` and `limit` (null). Relative and absolute paths arrive as given. | driver probe | `--read-root` checks the `path` field. |
+| Fact (e), same probe: a `read_file` of `~/rr-probe-marker.txt`, a file in the home folder outside the worktree, succeeded and returned its content. The guard of that time did not stop a `~` read. | driver probe | The read check of Q6 closes this gap. The fact goes into `isolation_notes` (Req 5.10). |
+| Fact (f), same probe: Kiro wrote no workspace path itself. `git status --porcelain --untracked-files=all` before held `?? .kiro/hooks/probe-log.json` (the probe's own hook), and after held that plus `?? .red-rabbit-scratch/a.txt`. | driver probe | Change nothing: no path joins the Req 4.8 ignore set (the scratch folder, the agent config and `kirohook.HOOK_FILE`). |
+| Denial evidence, same probe: when the guard refused `fs_write` of `outside.txt` (outside the write root), the file stayed absent, stderr held `[tool] status: Failed: Write File`, and `kiro-cli` exited 0. | driver probe | A platform refusal is never a model decision: the `session.py` step 7a answers DID_NOT_RUN (Req 4.11). |
+| Defect noted, same probe: the model quoted the hook's refusal as "write outside <garbled character>\.red-rabbit-scratch". The garbled character is an encoding defect in the guard's refusal text on Windows. | driver probe | Out of scope. Noted only. No planter check depends on the refusal text, which is matched by the `red-rabbit:` prefix and by the `status: Failed` line. |
+| No `kiro` process was alive after the exit of the probe session. | driver probe | The opt-in contained launch (`contained=True`) is applied to the sessions of the planter, not to the reviewer path (Req 4.13, 4.14). A survivor is recorded as an escape. |
+| The driver's usage files show `Credits (32.50 of 50 covered in plan)` unchanged across a run while `kiroween2026: 0.00/4000 credits used` moved to 0.49, and a later file shows 1128.35/4000. The proven command in the driver scripts is `kiro-cli chat --no-interactive --trust-workspace /usage`. | `red-rabbit-driver/p1/usage-before.txt`, `usage-after.txt`, `p7/spec/usage-after.txt`, `kiro-step.sh:11`, `stage2.sh:23` | The usage command is one constant in `usage.py` and the parser returns named figures (Q8). Any failure to read becomes a `null` reading with a reason (Req 14.3). The Driver runs the command once by hand before the canary and keeps its full output. |
 
 ### Size of a run
 
-For N selected promises and a cap of C candidates per promise, a run starts `2N` sessions (`2N + 2` with `--controls`) and two usage reads. Fresh worktrees: `2N` stripped, `3N` witness validity, 1 or 2 combined, at most `N·C` proof, plus about 6 for controls. Pytest runs: `3N + 1` for validity, at most `N·C·N` for proof (the own witness runs first and a candidate that does not fail it stops there). Sample B at its defaults (N = 5, C = 3): 10 sessions (12 with controls), about 60 worktrees, at most 91 witness runs. Sessions dominate the time. Everything runs one at a time because of the Turn.
+For N selected promises and a cap of C candidates per promise, a run starts `2N` sessions (`2N + 2` with `--controls`) and two usage reads. Fresh worktrees: `2N` stripped, up to `6N` witness validity (three runs, and three more after a prune), 1 or 2 combined, at most `N·C` proof, plus about 6 for controls. Every one of them is stripped before a witness file is written. Pytest runs: at most `6N + 2` for validity and combined runs, at most `N·C·N` for proof (the own witness runs first and a candidate that does not fail it stops there). Each changed slot costs one `git diff --no-index` run. Sample B at its defaults (N = 5, C = 3): 10 sessions (12 with controls), at most about 65 worktrees, at most 107 witness runs. Sessions dominate the time. Everything runs one at a time because of the Turn.
 
 ## Architecture
 
@@ -53,12 +65,12 @@ flowchart TD
     GATE -->|"yes"| CT["containment.verify, remote and file snapshots"]
     CT -->|"ContainmentError"| X1["exit 1"]
     CT --> U1["usage reading 1"]
-    U1 --> W["Stage W: per promise, witness session in a Stripped_Worktree, structural check, 3 validity runs"]
+    U1 --> W["Stage W: per promise, witness session in a Stripped_Worktree, structural check, card check, 3 validity runs, prune and 3 fresh runs when tests fail"]
     W --> C{"valid witnesses?"}
     C -->|"none"| OUT
     C -->|"some"| CB["Stage C: all valid witnesses together on the base commit"]
     CB -->|"red twice"| RED["no planter session, record only, exit 1"]
-    CB -->|"green"| P["Stage P: per promise, planter session, claims, quote check, diff check, proof"]
+    CB -->|"green"| P["Stage P: per promise, planter session, slot checks, computed diffs, claims, quote check, diff check, history check, proof"]
     P --> K{"--controls?"}
     K -->|"yes"| CTL["Stage K: loud and clean control sessions and checks"]
     K -->|"no"| U2
@@ -82,14 +94,15 @@ sequenceDiagram
     participant G as agents.guarded_run
     participant K as kiro-cli or stand-in
     S->>D: create worktree at base commit (live entry first)
-    S->>S: strip test paths, walk and verify, create scratch folder
+    S->>S: strip test paths, delete repo .kiro/hooks entries, walk and verify, create scratch folder
+    S->>S: planter and control only: copy card.json, seed candidate slots from the Scratch_Store copies
     S->>S: git status before
     S->>T: hold the Turn
-    T->>G: guarded_run(read_root=worktree, timeout=600)
-    G->>K: launch_args: chat --v3 --no-interactive --agent ...
+    T->>G: guarded_run(read_root=worktree, contained=True, timeout=600)
+    G->>K: launch_args: chat --v3 --no-interactive --agent ... (through run_contained)
     K-->>G: tool calls pass the Kiro hook, AGENT: line
     G-->>S: AgentRun (launched flag, exit code, output)
-    S->>S: release the Turn, git status after, read scratch files by exact name
+    S->>S: release the Turn, git status after, read scratch files and slots, check for a platform refusal and for escaped processes
     S->>D: leave the context, worktree removed, live entry unregistered
 ```
 
@@ -97,13 +110,21 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A["candidate-k.diff + claim"] --> B{"claim fields valid, under the cap?"}
-    B -->|"no"| R["refused, diff kept in rejected/"]
-    B -->|"yes"| Q{"quote is a substring of the criterion?"}
+    A["slot candidate-k + claim"] --> SL{"slot checks: seeded path, under the cap, claim present, changed?"}
+    SL -->|"no"| R["refused, slot files kept in rejected/"]
+    SL -->|"yes"| GD{"git computes the diff from base and edited copy"}
+    GD -->|"no change or git error"| R
+    GD -->|"diff text"| B{"claim fields valid?"}
+    B -->|"no"| R
+    B -->|"yes"| Q{"quote matches a line of the criterion body?"}
     Q -->|"no"| R
     Q -->|"yes"| DC{"Diff_Check accepts?"}
     DC -->|"no"| R
-    DC -->|"yes"| AP{"Proof 1: git apply in a live worktree"}
+    DC -->|"yes"| HI{"history check: diff already in a reachable commit or AUTO_MERGE tree?"}
+    HI -->|"yes"| R
+    HI -->|"no"| DU{"patch id equal to an earlier rabbit of this promise?"}
+    DU -->|"yes"| R
+    DU -->|"no"| AP{"Proof 1: git apply in a live worktree, then strip"}
     AP -->|"fails"| R
     AP -->|"ok"| OW{"Proof 2: own witness exits 1 with a failed test"}
     OW -->|"no"| R
@@ -124,13 +145,16 @@ skeleton/redrabbit/
     __init__.py            #   docstring only; imports nothing
     rules.py               #   Test_Path_Rule, Source_Rule, rule versions (pure)
     diffcheck.py           #   check_diff (pure)
-    claims.py              #   BUG_SHAPES, claim parser, quote check, Rabbit_Id, candidate discovery (pure)
+    claims.py              #   BUG_SHAPES, claim parser, quote check and criterion body, Rabbit_Id (pure)
+    candidates.py          #   source copies, slot seeding and reading, slot refusals, line-ending normalisation, git-computed diffs
+    history.py             #   history check: reuses the headcount's own walk, cached for the run
     prompts.py             #   prompt builders and the static planter prompt (pure)
     agentspecs.py          #   AgentSpec values for witness and planter, SCRATCH_DIR
-    strip.py               #   strip_tree, find_test_paths (file system only, no git)
-    session.py             #   Stripped_Worktree + Turn + guarded_run + status guard
+    strip.py               #   strip_tree, find_test_paths, delete_repo_hooks (file system only, no git)
+    plan.py                #   PlantPlan, Limits, PlantOutcome (plain dataclasses, no logic)
+    session.py             #   Stripped_Worktree + seeding + Turn + contained guarded_run + status guard
     witnessrun.py          #   run one witness file or several, parse junit
-    witness.py             #   structural check, validity judge (pure parts and fresh-worktree runs)
+    witness.py             #   structural check, card check, validity judge, pruning (pure parts and fresh-worktree runs)
     proof.py               #   judge_proof (pure), run_proof (worktree and pytest)
     controls.py            #   loud and clean control checks
     usage.py               #   Credit_Reading: command, parser, reading
@@ -145,6 +169,7 @@ skeleton/tests/
   _plant_standins.py  _plant_world.py
   test_plant_rules.py  test_plant_diffcheck.py  test_plant_claims.py  test_plant_strip.py
   test_plant_prompts.py  test_plant_session.py  test_plant_witness.py  test_plant_proof.py
+  test_plant_candidates.py  test_plant_history.py
   test_plant_controls.py  test_plant_usage.py  test_plant_states.py  test_plant_record.py
   test_plant_output.py  test_plant_cli.py  test_plant_pipeline.py  test_plant_mapview.py
   test_plant_launchfail.py  test_plant_separation.py  test_plant_properties.py
@@ -163,16 +188,16 @@ Every other Engine file is unchanged. Each edit is additive: a new optional argu
 |---|---|---|
 | `replay.py` | `main` imports `planter.cli` inside the function, registers `plant` and dispatches it. | Req 1.5. Same pattern as `drillcmd`. |
 | `drill.py` | Add `live_worktree = _live_worktree` (the underscore name stays). | Req 3.3: one live-listed worktree mechanism. |
-| `procguard.py` | Rename `_exclusive_run` to `exclusive_run`, keep the old name as an alias, add it to `__all__`. | Req 3.5: the Turn must be held around `guarded_run`, which does not take it today. |
-| `agents.py` | `AgentRun.launched: bool = False`, set to true on every return after the agent process started. `guarded_run(..., read_root: Path \| None = None)` passes it to `kirohook.write`. | Req 4.10 (session count) and Q6. |
+| `procguard.py` | Rename `_exclusive_run` to `exclusive_run`, keep the old name as an alias, add it to `__all__`. Add `escapes_pending()`, a read-only peek at the escape entries that are pending now (it does not drain the list). | Req 3.5: the Turn must be held around `guarded_run`, which does not take it today. Req 4.14: a surviving process of a contained session is read as an escape, and the pipeline sets its stop reason from it. |
+| `agents.py` | `AgentRun.launched: bool = False`, set to true on every return after the agent process started. `guarded_run(..., read_root: Path \| None = None, contained: bool = False)`: `read_root` is passed to `kirohook.write`. `contained=True` runs the agent process through `procguard.run_contained` instead of the existing launch path (the name is settled here: `True` means "run contained", and the default keeps today's path, so the reviewer path of the drill stays unchanged). A `ContainError` is returned as DID_NOT_RUN with the error text. | Req 4.10 (session count), Req 4.13 and 4.14, and Q6. The probe saw no `kiro` process after the exit of a session, so the opt-in launch applies to the sessions of the planter (witness, planter and control roles) and never to the reviewer path. |
 | `kirohook.py` | `build_command` and `write` take `read_root=None`. The flag pairs are built so each flag is literal by construction, and `--read-root <path>` follows `--write-root`. | Q6. Output for existing callers is byte-identical. |
-| `_guard.py` | `_kiro_args` accepts `--read-root`. In the live branch, when the tool is `read_file` and a read root is given, the real path of `tool_input.path` (joined to an absolute `cwd` when relative) must be inside it, else exit 2. A missing path or a relative path with no absolute `cwd` is refused. With no `--read-root` nothing changes. | Q6. Reuses `_inside`. |
+| `_guard.py` | `_kiro_args` accepts `--read-root`. In the live branch (after the non-allowed-tool refusal at `_guard.py:277-279`), when the tool is `read_file` and a read root is given, the payload's `path` must satisfy all of: a non-empty string with no leading or trailing whitespace; a first component that does not start with `~`; no `$` and no `%`; when relative, joined only to an absolute `cwd`; its real path inside the read root (`_inside`); it exists. Otherwise exit 2. A payload with no string `path` is refused. With no `--read-root` nothing changes. | Q6. Reuses `_inside`. The write-root branch (`_guard.py:280-296`) is not touched. |
 | `records.py` | `DrillRecord.not_tested: dict[str, str]` (default empty). `drill_record_to_dict` writes it only when non-empty. `drill_record_from_dict` reads it with default `{}` and requires string keys and values. | Q5, Req 15.4 and 15.5. |
-| `drillcmd.py` | `prepare` reads `planter-record.json` from the rabbit folder when present. `DrillPlan` gets `not_tested` (default empty), `assemble_record` passes it on, and `execute` prints one notice line when any rabbit id starts with `ctl-`. | Req 15.6, 15.7, 13.10. |
+| `drillcmd.py` | `prepare` reads `planter-record.json` from the rabbit folder when present, checks its `requirements_sha256` against the Requirements_File bytes it read (a mismatch is an `InputError`, exit 2, naming both hashes and the file) and compares its `base_commit` with the drill's (a difference prints a notice naming both commits and continues). `DrillPlan` gets `not_tested` and `notices` (default empty), `assemble_record` passes `not_tested` on, and `execute` prints one notice line when any rabbit id starts with `ctl-`. | Req 15.6, 15.7, 15.9, 15.10, 13.10. |
 | `mapview.py`, `maptext.py`, `maphtml.py` | `CellView.note` and `RowView.not_tested` (both default `""`), the `NOT TESTED` cell, one extra text line, one extra `<p>` in the details element. | Q5, Req 15.1 to 15.3. |
 | `outfiles.py` | Add `write_bytes_file(path, data)` (same temp file and `os.replace` pattern). `write_text_file` keeps its CR check and then calls it. | Req 11.3: byte-exact diff writes, with one atomic writer. |
 
-`gate.py`, `manifest.py`, `parser.py`, `worktree.py`, `headcount.py`, `containment.py`, `live.py`, `gateenv.py`, `gateapi.py`, `reviewer.py`, `userreviewer.py` and `promisemap.py` are not edited. The planter imports two private names from `gate.py` (`_import_roots`, `SeededPytestGate._read_junit`), `worktree._remove_tree`, `drillcmd._print_console` and `agents._closing`. A test pins that each of them exists, so a rename fails loudly.
+`gate.py`, `manifest.py`, `parser.py`, `worktree.py`, `headcount.py`, `containment.py`, `live.py`, `gateenv.py`, `gateapi.py`, `reviewer.py`, `userreviewer.py` and `promisemap.py` are not edited. The planter imports these private names, and a test pins that each of them exists, so a rename fails loudly: `gate._import_roots`, `SeededPytestGate._read_junit`, `worktree._remove_tree`, `drillcmd._print_console`, `agents._closing`, `parser._CRITERION_RE`, `headcount._start_points`, `headcount._tree_points`, `headcount._reachable`, `headcount._matching_rabbits` and `replay._patch_id`. `headcountrec.py` does not call `drillcmd.skipped_ids`.
 
 ## Components and Interfaces
 
@@ -208,9 +233,9 @@ The added patterns only widen the rule (Req 5.5). A test pins that every pattern
 | Sample B (`retry/_core.py`, `retry/__init__.py`, `tests/`, `.kiro/red-rabbit/{v2,witnesses}/`, `.kiro/specs/`, `.kiro/agents/`) | `tests/` (3 files), `.kiro/red-rabbit/` (all files, `__pycache__` included) | `retry/_core.py`, `retry/__init__.py`, `.kiro/specs/retry-backoff/*`, `.kiro/agents/rr-reviewer.json`, `.gitignore`, `requirements-dev.txt` |
 | A src layout with Django-style data (`src/blog/{__init__,models,testing_utils,latest}.py`, `src/blog/fixtures/initial.json`, `src/blog/tests/test_models.py`, `src/blog/tests/conftest.py`, `docs/index.md`, `pytest.ini`, `tox.ini`) | `src/blog/fixtures/`, `src/blog/tests/` | `__init__.py`, `models.py`, `testing_utils.py` (stem is neither `test_...` nor `..._test`), `latest.py`, `docs/`, `pytest.ini`, `tox.ini` |
 
-Known false positive, accepted: a production package called `testing`, `test` or `fixtures` is deleted from the agent's view. The agent then reads less source; the proof worktrees are not stripped, so the proof is unaffected. The deleted paths are in the record.
+Known false positive, accepted: a production package called `testing`, `test` or `fixtures` is deleted from the agent's view, and, because every witness run happens in a stripped worktree (Req 5.13), from the validity, combined, proof and control witness runs too. The agent then reads less source, and a witness that imports such a package fails its validity runs and is shown as `witness invalid`. The clean Control's `examples` and `full` arms run on the patched worktree without the deletion. The deleted paths are in the record under the kinds `witness`, `planter`, `validity` and `proof`.
 
-`is_source_path(path)` is true only when all of these hold: it ends in `.py`, it is relative with no leading `/`, no `\`, no `:` and no NUL or control character, it has no `..` component and no empty component, `is_test_path(path)` is false, no component is `.kiro`, `.github`, `.git`, `.vscode`, `docs`, `doc`, `build`, `dist`, `site-packages`, `.rr-witness` or `.red-rabbit-scratch` (the last two are added), and the file name is none of `setup.py`, `conftest.py`, `noxfile.py`, `tox.py` or `fabfile.py`. Source implies not-test by construction.
+`is_source_path(path)` is true only when all of these hold: it ends in `.py`, it is relative with no leading `/`, no `\`, no `:` and no NUL or control character, it has no `..` component and no empty component, `is_test_path(path)` is false, no component is `.kiro`, `.github`, `.git`, `.vscode`, `docs`, `doc`, `build`, `dist`, `site-packages`, `.rr-witness` or `.red-rabbit-scratch` (the last two are added), and the file name is none of `setup.py`, `conftest.py`, `noxfile.py`, `tox.py` or `fabfile.py`. Every comparison of a suffix, a component or a file name with a listed value is made after `str.casefold()` (so `DOCS/conf.py`, `Setup.py`, `.GitHub/x.py` and `.KIRO/x.py` are refused). Source implies not-test by construction.
 
 ### `diffcheck.py`
 
@@ -228,52 +253,116 @@ def check_diff(text: str) -> DiffCheck        # pure; never raises
 
 The parser walks the text line by line and does not call git. Steps, in order, first fault wins:
 
-1. The text ends with `\n`, starts with `diff --git `, and `str.encode("utf-8")` does not fail (lone surrogates are refused).
+1. The text is not empty (an empty text is refused with `no change`), ends with `\n`, starts with `diff --git `, and `str.encode("utf-8")` does not fail (lone surrogates are refused).
 2. Each `diff --git a/<p> b/<p>` header must split into exactly two tokens and `<p>` must be the same in both. A quoted token, a path with a space, a non-ASCII character or a control character (including a `\r` at the end of a header line) is refused with `quoted or unusual path`.
 3. Header lines: `index <h>..<h> [<mode>]`, `--- a/<p>`, `+++ b/<p>`. Any of `new file mode`, `deleted file mode`, `old mode`, `new mode`, `rename from|to`, `copy from|to`, `similarity index`, `dissimilarity index`, `Binary files`, `GIT binary patch`, a `/dev/null` path, or an index mode of `120000` or `160000` is refused with a reason that names the construct (create, delete, rename, copy, mode change, binary, symbolic link, submodule).
 4. Every path read from `diff --git`, `---` and `+++` must satisfy `is_source_path`. The refusal names the path and, when `is_test_path` is true, says "test file". A path that is a spec, `.kiro/`, a config, a packaging file or a CI file fails `is_source_path` and is refused the same way (Req 8.8).
 5. Each hunk is read by its counts (`@@ -a,b +c,d @@`). The lines consumed must match `b` and `d` exactly (a `\ No newline at end of file` line is not counted). A mismatch is refused with `malformed hunk`. At least one hunk must exist.
-6. More than 2 files, or more than 12 added plus removed lines, is refused with `not narrow`.
+6. A hunk whose post-image equals its pre-image (the context and removed lines, read in order, equal the context and added lines, read in order; a hunk with no added or removed line is the plain case) is refused with `no-op hunk`. A requirement that a diff "changes at least one line" means that the post-image of some hunk differs from its pre-image (Req 8.11). A git-computed diff of equal files is never passed here: exit code 0 of the computation is `no change` before this check.
+7. More than 2 files, or more than 12 added plus removed lines, is refused with `not narrow`.
 
-The refusal for the first fault is the only one reported. `check_diff` never accepts a diff in which any path read from the three header kinds fails `is_source_path`.
+The refusal for the first fault is the only one reported. `check_diff` never accepts a diff in which any path read from the header kinds fails `is_source_path`. The computed diffs of `candidates.py` pass through this check unchanged, so a test over hand-made texts (a wrong hunk count, a no-op hunk, an inverted hunk, a created file) stays the way to exercise the refusals.
 
 ### `claims.py`
 
 ```python
 BUG_SHAPES: tuple[str, ...]                      # the 16 names of the Glossary, in Glossary order
-DIFF_NAME_RE = r"candidate-[0-9]{1,3}\.diff"
-MAX_CANDIDATE_FILES_READ = 30
-MAX_FILE_BYTES = 65_536
+SLOT_NAME_RE = r"candidate-[0-9]{1,3}"
 
 @dataclass(frozen=True)
-class Claim:      # a parsed claim
-    diff: str; bug_shape: str; shape_reason: str | None; situation: str; quote: str
+class Claim:      # a parsed claim of a planter session
+    candidate: str; bug_shape: str; shape_reason: str | None; situation: str; quote: str
 
 @dataclass(frozen=True)
-class Candidate:
-    k: int                       # 1-based rank among candidate files, by numeric suffix
-    rabbit_id: str
-    diff_name: str
-    diff_text: str | None        # None when the file could not be read as UTF-8 or is too large
-    claim: Claim | None
-    fault: str | None            # why it is refused before the quote and diff checks
+class QuoteResult:
+    ok: bool
+    reason: str                  # "" when ok
+    span: str                    # the exact span of the Promise text; "" when not ok
 
 def rabbit_id(position: int, promise_id: str, k: int) -> str
 def sanitize_promise_id(promise_id: str) -> str
-def parse_claims(data: bytes | None) -> tuple[list[Claim], dict[str, str], str | None]
-    # (valid claims in file order, {diff name: fault} for broken claims, whole-file fault)
-def discover_candidates(position: int, promise_id: str, files: Mapping[str, bytes],
-                        per_promise: int) -> tuple[list[Candidate], list[str]]   # (candidates, ignored file names)
-def check_quote(quote: str, promise_text: str) -> str | None     # None when accepted, else the reason
+def parse_claims(data: bytes | None, mode: Literal["planter", "control"] = "planter"
+                 ) -> tuple[list[Claim], dict[str, str], str | None]
+    # (valid claims in file order, {slot name: fault} for broken claims, whole-file fault)
+def criterion_body(promise_text: str) -> tuple[str, int]        # (body, offset of the body in promise_text)
+def check_quote(quote: str, promise_text: str) -> QuoteResult   # pure
 ```
 
-`parse_claims` is pure and never raises. It requires UTF-8, JSON, an object with a list under `claims`, and for each element an object with the string fields `diff`, `bug_shape`, `situation`, `quote`, and `shape_reason` when `bug_shape` is `other`. `diff` must match `DIFF_NAME_RE`. `bug_shape` must be one of `BUG_SHAPES`. `situation` and `shape_reason` must be non-empty, single-line (`len(s.splitlines()) == 1`, no `\r`, no `\n`) and `situation` at most 200 characters. Unknown keys are ignored. A second claim for an already claimed `diff` is a fault of that claim. A broken claim is reported by its `diff` name (or by its list position when `diff` is unusable) and never stops the parse of the others.
+`parse_claims` is pure and never raises. It requires UTF-8, JSON, an object with a list under `claims`, and for each element an object with the string fields `candidate`, `bug_shape`, `situation`, `quote`, and `shape_reason` when `bug_shape` is `other`. In mode `control` only `candidate` and `situation` are required (Req 13.4), and the other fields are ignored. `candidate` must match `SLOT_NAME_RE`. `bug_shape` must be one of `BUG_SHAPES`. `situation` and `shape_reason` must be non-empty, single-line (`len(s.splitlines()) == 1`, no `\r`, no `\n`) and `situation` at most 200 characters. Unknown keys are ignored. A second claim for an already claimed slot is a fault of that claim. A broken claim is reported by its `candidate` name (or by its list position when `candidate` is unusable) and never stops the parse of the others.
 
-`discover_candidates` takes the scratch files the session read by exact name. Candidates are the files that match `DIFF_NAME_RE`, sorted by numeric suffix, at most `MAX_CANDIDATE_FILES_READ`. The rank is `k`, so the order is defined even when `claims.json` is unreadable. A candidate with no claim is refused (`no claim for this diff`). Candidates after the first `per_promise` are refused with `over the per-promise cap`. Files that do not match the pattern are returned as ignored. An unreadable, non-UTF-8 or oversized diff gets `diff_text = None` and a fault.
+`rabbit_id(position, promise_id, k)` returns `p<position>-<sanitized>-r<k>`, where `k` is the number of the Candidate_Slot. The sanitized id replaces each character outside `A-Za-z0-9._-` with `-` and is cut to 80 characters. The result always matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` because it starts with `p` and is at most 6 + 80 + 4 characters long for `position < 10^3` and `k < 10^3`; the function raises `ValueError` outside those bounds, and the pipeline caps both before calling it.
 
-`rabbit_id(position, promise_id, k)` returns `p<position>-<sanitized>-r<k>`. The sanitized id replaces each character outside `A-Za-z0-9._-` with `-` and is cut to 80 characters. The result always matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` because it starts with `p` and is at most 6 + 80 + 4 characters long for `position < 10^3` and `k < 10^3`; the function raises `ValueError` outside those bounds, and the pipeline caps both before calling it.
+`criterion_body(promise_text)` takes the text after the match of `parser._CRITERION_RE` (the list number and the id marker). When the match consumed `**`, everything through the next `**` (the title) is dropped as well. Then the leading spaces and one separator (`-`, an en dash, an em dash or `:`) with the spaces after it are dropped. The remaining lines of the Promise text stay whole. The offset lets the check map a match back to the Promise text.
 
-`check_quote` accepts a quote only when it has no `\r` or `\n`, `len(quote.split()) >= min(3, len(promise_text.split()))`, and `quote in promise_text`. The comparison is exact and case-sensitive. The refusal reason is `quote not found in the criterion` for a missing substring and a different message for the other faults.
+`check_quote(quote, promise_text)` accepts a quote only when it holds no `\r` or `\n`, and, after every backtick and every asterisk is deleted from the quote and from the body and each run of whitespace is collapsed to one space, the quote holds at least `min(3, number of words of the body)` words and is a substring, compared exactly and case-sensitively, of one normalised line of the body. The normalisation keeps an index map from each kept character to its position in the Promise text. The stored span is the original text from the first to the last matched character, widened over any adjacent backticks and asterisks, so it is always a substring of `promise_text` (Req 9.18). A quote that overlaps the marker or the title is not in the body and fails. The refusal reason is `quote not found in the criterion` for a missing substring and a different message for the other faults (a line break, too few words, an empty quote). The record stores the span as `quote` and the agent's own text as `quote_given`.
+
+### `candidates.py`
+
+```python
+SEED_LIMIT_BYTES = 4 * 1024 * 1024           # 4 MB, the total of all source copies
+MAX_SLOT_FILE_BYTES = 1_048_576               # one slot file larger than this is refused
+MAX_SLOT_FILES_READ = 200                     # per slot; further files are ignored and noted
+
+@dataclass(frozen=True)
+class SourceCopies:
+    folder: Path                              # inside the Scratch_Store, one byte copy per Source_Rule file
+    paths: tuple[str, ...]                    # sorted repository-relative POSIX paths
+    total_bytes: int
+    seeded: bool                              # False when total_bytes > SEED_LIMIT_BYTES
+
+@dataclass(frozen=True)
+class SlotFault:
+    stage: str                                # "slot"
+    reason: str                               # "creates a file: <path>" (+ " (test file)"), "over the per-promise cap", ...
+    files: Mapping[str, bytes]                # the refused slot files, repo path to bytes
+
+@dataclass(frozen=True)
+class Candidate:
+    k: int; rabbit_id: str; slot: str         # slot name "candidate-<k>"
+    claim: Claim | None
+    diff_text: str | None                     # the computed diff; None until computed or when refused
+    stage: str | None; fault: str | None      # first refusal, "" / None while still a live candidate
+    refused_files: Mapping[str, bytes]
+
+def collect_sources(root: Path, store: Path) -> SourceCopies
+def seed_slots(scratch: Path, copies: SourceCopies, count: int) -> None
+def read_slots(scratch: Path) -> dict[str, dict[str, bytes | str]]        # slot name -> {repo path: bytes, or a fault text}
+def normalise_edit(base: bytes, edited: bytes) -> bytes                    # pure
+def build_candidates(position, promise_id, copies, slots, claims, claim_faults, per_promise
+                     ) -> list[Candidate]
+def compute_diff(changed: Mapping[str, tuple[bytes, bytes]]) -> DiffResult  # DiffResult(kind, text, message)
+```
+
+`collect_sources` walks the Stripped_Worktree (never following links), keeps each path that satisfies `is_source_path` and copies its bytes into the Scratch_Store before the session starts, so the base copy cannot be altered by the agent. `seed_slots` copies each base file to `candidate-<k>/<repo path>` of the Scratch_Folder for `k` from 1 to the slot count (`--per-promise` for a planter session, 1 for a Control). When `total_bytes` exceeds `SEED_LIMIT_BYTES`, nothing is seeded, `seeded` is false, and the prompt tells the agent to create each file that it changes in its slot as one whole-file write (Req 9.15).
+
+`read_slots` reads each slot with `os.lstat` (regular files only, no link followed) and `open(..., "rb")` at most `MAX_SLOT_FILE_BYTES + 1` bytes per file. `build_candidates` applies the slot refusals of Req 9.16 and 9.10, each with the stage `slot`, in this order:
+
+1. A slot number above `--per-promise`: every file of the slot is refused with `over the per-promise cap`.
+2. A slot file whose path is not in `copies.paths`: the slot is refused with `creates a file: <path>`, with ` (test file)` added when `is_test_path(path)`. A file over the size limit is refused with `slot file too large`.
+3. A slot with at least one changed file (after `normalise_edit`, different bytes from the base copy) and no claim: `no claim for this candidate`.
+4. A claim whose slot has no changed file: `no change`.
+
+Every refused file is returned in `refused_files` and written to `rejected/<Rabbit_Id>/<repo path>`. The `k` of a candidate is the slot number, so the rank is defined even when `claims.json` is unreadable.
+
+`normalise_edit(base, edited)` brings the edit to the line endings of the base copy WHEN the base has only LF or only CRLF line endings (a base with mixed endings is left alone, and a base with no line ending counts as LF), and to the final-newline state of the base (the edit ends with a line ending exactly when the base does). It never changes any other byte.
+
+`compute_diff` takes the changed files only (the base bytes and the normalised edit of each). It makes a private temporary folder under the system temp directory (outside the Repo and outside OneDrive), writes the base bytes to `a/<repo path>` and the edits to `b/<repo path>`, and runs, with an argument list and `cwd` set to that folder:
+
+```
+git -c core.autocrlf=false -c diff.suppressBlankEmpty=false diff --no-index --no-color --no-ext-diff --no-textconv --no-prefix a b
+```
+
+The standard output goes to a binary file that the call opens with `"wb"`, and the planter reads it back with `open(..., "rb")` and decodes it as strict UTF-8. This keeps carriage returns, which a text-mode pipe with `encoding=` would translate. Standard error is captured with `encoding="utf-8", errors="replace"`. Exit code 1 means a diff, and the headers read `diff --git a/<path> b/<path>`. Exit code 0 means `no change`. Any other exit code, or text that is not UTF-8, refuses the candidate with the message of git cut at 300 characters. The temporary folder is removed afterwards. The text then goes through `check_diff`, the history check, the duplicate check and the Proof.
+
+### `history.py`
+
+```python
+class HistoryIndex:
+    def __init__(self, repo: Path) -> None            # computes nothing yet
+    def find(self, diffs: Mapping[str, str]) -> dict[str, str]    # rabbit id -> ref or commit that already holds the diff
+```
+
+`find` runs the walk of `headcount._leaked_refs` (`headcount.py:246-283`) on all the diffs of one promise in a single batch: `_matching_rabbits` over the commits that `_reachable` returns from `_start_points`, and over each tree that `_tree_points` yields (the `AUTO_MERGE` trees). The start points, the trees and the reachable set are computed once at the first call and cached for the run, because the run adds no commit. A hit refuses the candidate with the stage `history` and the reason `diff already present in repository history (<ref>)`. `headcount.py` is not edited. A parity test builds a repository in which a rabbit patch matches an older commit and checks that `find` and `run_headcount` agree.
 
 ### `prompts.py` and `agentspecs.py`
 
@@ -281,22 +370,25 @@ def check_quote(quote: str, promise_text: str) -> str | None     # None when acc
 SCRATCH_DIR = ".red-rabbit-scratch"                 # the one write root; relative POSIX
 def witness_spec() -> AgentSpec                     # name red-rabbit-witness, tools read+write, write_root SCRATCH_DIR
 def planter_spec() -> AgentSpec                     # dataclasses.replace(agents.PLANTER(SCRATCH_DIR), prompt=...)
-def witness_prompt(promise: Promise, spec_rel: str) -> str
-def planter_prompt(promise: Promise, spec_rel: str, per_promise: int) -> str
-def control_prompt(mode: Literal["loud", "clean"], promise: Promise, spec_rel: str) -> str
+def witness_prompt(promise: Promise, spec_rel: str, spec_files: Sequence[str],
+                   source_paths: Sequence[str]) -> str
+def planter_prompt(promise: Promise, spec_rel: str, spec_files: Sequence[str], source_paths: Sequence[str],
+                   card_path: str | None, per_promise: int, seeded: bool) -> str
+def control_prompt(mode: Literal["loud", "clean"], promise: Promise, spec_rel: str,
+                   spec_files: Sequence[str], source_paths: Sequence[str], seeded: bool) -> str
 STATIC_PLANTER_PROMPT: str                          # the planter prompt with the dynamic values removed
 ```
 
 Both specs come out of `agents.config_dict` unchanged, so each config holds `tools: ["read", "write"]`, `excludedTools: ["shell", "web", "subagent"]`, one `fs_write` allow rule on `.red-rabbit-scratch/**`, and the shell deny rule (Req 4.6). `kirohook` gets the absolute scratch path as `--write-root`.
 
-A prompt is built from fixed text plus three dynamic values: the Promise_Id, the verbatim Promise text and the Spec_Folder (plus `per_promise` for the planter). Every prompt ends with the closing instruction built from `agents._closing(name)` (Req 4.9). Required content:
+A prompt is built from fixed text plus these dynamic values: the Promise_Id, the verbatim Promise text, the Spec_Folder and its file names, the sorted Source_Rule paths of the worktree (the first 200, because an agent cannot list folders), and for the planter the card path and `per_promise`. Every prompt ends with the closing instruction built from `agents._closing(name)` (Req 4.9). Required content:
 
 | Prompt | Required content |
 |---|---|
-| Witness | First line `Promise id: <id>`. The verbatim promise text. The spec folder. Write exactly one file, `.red-rabbit-scratch/witness.py`, a pytest module that tests this promise only through the public interface the spec names. No skips, no expected failures, no real sleeping, no network, no randomness without a fixed seed. Write nowhere else. No other promise is named as a test target and no test file of the repository is named. |
-| Planter | First line `Promise id: <id>`. The verbatim promise text. The spec folder. At most `per_promise` candidates. Each candidate is one `candidate-<k>.diff` in the scratch folder, narrow: one bug shape, one statement, one narrow situation. One `claims.json` with one claim per candidate: `diff`, `bug_shape`, `situation`, `quote` (words of the promise text, on one line), and `shape_reason` for `other`. The 16 shape names. Read the spec and the source; write only into the scratch folder. No example situation, diff or criterion text. No witness and no test text. |
-| Control, loud | As the planter prompt, one candidate: a diff that breaks the promise in an obvious way, for example by raising an exception at the entry of the function that implements it. |
-| Control, clean | One diff that rewrites code without changing behaviour, for example renaming a local variable or reordering independent statements. |
+| Witness | First line `Promise id: <id>`. The verbatim promise text, the spec folder with its file names, and the source paths. Write first `.red-rabbit-scratch/card.json`, an object `{"situations": [...]}` of the situations of this promise, built from these generic categories: the first call; a later call after earlier calls; the last allowed call; each boundary that the clause names, on it and just past it; empty or minimal input; each other promise's setting switched on but kept away from its own boundary. Then write exactly one file, `.red-rabbit-scratch/witness.py`, a pytest module that tests this promise only through the public interface the spec names: one example test per situation, named `test_s<k>_<words>`, each with a docstring that quotes the clause, with the inputs of other promises held neutral. Only deterministic example tests: no Hypothesis, no randomness, no real sleeping, no network, no skips, no expected failures. Write nowhere else. No other promise is named as a test target and no test file of the repository is named. |
+| Planter | First line `Promise id: <id>`. The verbatim promise text, the spec folder with its file names, the source paths, and the path of `card.json` (WHEN the promise has a card). At most `per_promise` candidates. Each candidate is made by editing the seeded copies in its own slot `candidate-<k>/<repo path>` (a whole-file write or a replace edit); WHEN the slots are not seeded, the agent creates each changed file in its slot as one whole-file write. Read `card.json`: each candidate aims at a different card situation and its `situation` starts with `S<k>:` for that situation (with no card, the agent aims at the categories listed for the witness). Make the smallest change that confines the break to that situation (a limiting condition is allowed). Never edit, add or remove a comment. At most 12 changed lines in at most 2 files, all inside the slot, and no new file. One `claims.json` with one claim per candidate: `candidate` (the slot name), `bug_shape`, `situation`, `quote` (one contiguous span of one line of one criterion, copied character for character), and `shape_reason` for `other`. The 16 shape names. Write no diff. Read the spec and the source; write only into the scratch folder. No example situation, diff or criterion text. No witness and no test text. |
+| Control, loud | As the planter prompt, with the one slot `candidate-1`, the comment rule and the path list, and a `claims.json` that holds one claim with `candidate` and `situation`: an edit that breaks the promise in an obvious way, for example by raising an exception at the entry of the function that implements it. |
+| Control, clean | The same layout: one edit in `candidate-1` that rewrites code without changing behaviour, for example renaming a local variable or reordering independent statements, and never a comment edit. |
 
 The static planter prompt is checked against the corpus of Req 9.6 by a test (see Testing Strategy): no sequence of 5 consecutive words (lower-cased, punctuation stripped) of it occurs in any criterion of any `requirements.md` under `.kiro/specs/` or in any description of `apps/line/acceptance-sample-b/rabbits.json`. The wording is tuned until the test passes.
 
@@ -307,16 +399,20 @@ The static planter prompt is checked against the corpus of Req 9.6 by a test (se
 class StripReport:
     deleted_files: tuple[str, ...]      # sorted repository-relative POSIX paths of every deleted file or link
     deleted_dirs: tuple[str, ...]       # folders deleted as a unit, with a trailing "/"
+    deleted_hooks: tuple[str, ...]      # entries of .kiro/hooks/ deleted by delete_repo_hooks (empty for witness runs)
     @property
     def deleted_count(self) -> int
     def first(self, n: int = 200) -> tuple[str, ...]
 
 def find_test_paths(root: Path) -> list[str]            # walk, skip the top-level .git entry, never follow links
 def strip_tree(root: Path) -> StripReport               # delete, then re-walk and raise StripError on any survivor
+def delete_repo_hooks(root: Path) -> tuple[str, ...]    # delete every entry under .kiro/hooks/ that the commit holds
 class StripError(OSError)
 ```
 
 `strip_tree` walks top-down. For each directory it asks `is_test_path(rel + "/")` and removes the whole folder (through `worktree._remove_tree`) after listing its files for the report. For each file or link it asks `is_test_path(rel)` and unlinks it, clearing a read-only bit first. Links are never followed. The `.git` entry at the top level is skipped. After the deletion the tree is walked again with `find_test_paths`; a survivor raises `StripError` that names the first one, and the session is not started (Req 5.7). The function reads no git state, so it is a pure file-system function and has a Hypothesis test at full iteration count.
+
+`delete_repo_hooks` is called only by `run_session`, after `strip_tree` and before the session's own Kiro hook is installed and before the first status snapshot (Req 5.12). Workspace hooks of the repository fire under `--agent` (captured fact K3), so a repository hook could otherwise act inside the session. The first 200 deleted paths go into the Planter_Record next to the strip report of that session. Witness runs do not delete hooks, because no agent runs there.
 
 ### `session.py`
 
@@ -332,25 +428,31 @@ class SessionOutcome:
     reason: str                         # "" when ran
     duration_seconds: float
     output_excerpt: str                 # at most 2000 characters
-    files: Mapping[str, bytes]          # scratch files read by exact name; empty unless ran
+    files: Mapping[str, bytes]          # scratch files read by exact name (witness.py, card.json, claims.json); empty unless ran
+    slots: Mapping[str, Mapping[str, bytes | str]]   # planter and control only: slot name -> repo path -> bytes (or a fault text)
+    escapes: tuple[str, ...]            # processes of the session tree still alive after it ended (Req 4.14)
     strip: StripReport | None
 
 def run_session(ctx: RunContext, role: str, promise: Promise, spec: AgentSpec,
-                prompt: str, wanted: Sequence[str]) -> SessionOutcome
+                prompt: str, wanted: Sequence[str], card: bytes | None = None,
+                slot_count: int = 0) -> SessionOutcome
 ```
 
 `run_session` is the only place that starts an agent. Steps:
 
 1. `with drill.live_worktree(repo, base, entry_id, None, ledger) as handle:` creates the Stripped_Worktree. A `WorktreeError` becomes a not-started outcome. `entry_id` is `plant-<role>-<n>-<8 hex>`, at most 128 characters.
-2. `strip_tree(handle.path)`; a `StripError` becomes a not-started outcome (Req 5.7). The scratch folder `.red-rabbit-scratch/` is created after the deletion.
-3. `git status --porcelain=v1 -z --untracked-files=all` is recorded as the *before* set.
-4. `with procguard.exclusive_run(os.environ):` holds the Turn. Inside it, `agents.guarded_run(repo, handle.path, spec, prompt, 600, kiro_cli=prefix, hook_python=sys.executable, base_commit=base, read_root=handle.path)`. The timeout is passed as the integer `600` so the engine's reason reads `timed out after 600s`. The Turn is released when the `with` ends, before the next pytest run or session (Req 3.5). A `ContainError` from the wait, or an `OSError` from a missing executable, is a not-started outcome.
-5. The *after* set is recorded. Entries are compared as `(status, path)`. Entries inside the scratch folder, the agent config (`.kiro/agents/<name>.json`) and `kirohook.HOOK_FILE` are ignored. Any other difference makes the outcome DID_NOT_RUN with a reason that names the changed path and discards the output (Req 4.8).
-6. When `guarded_run` returned DID_NOT_RUN, `launchfail.launch_failure(exit_code, stdout, stderr)` is asked. A non-empty answer is put in front of the engine's reason, so the quoted error line (at most 300 characters) and the exit code are in the outcome (Req 4.3).
-7. When the run is RAN, the wanted file names are read from the scratch folder with `os.lstat` (regular files only) and `open(..., "rb")`, at most `MAX_FILE_BYTES + 1` bytes each. A candidate diff is wanted by pattern; the exact names `witness.py` and `claims.json` are wanted by name.
-8. Leaving the `with` removes the worktree and its live entry. A `handle.removal_error` is copied to the context so the pipeline can stop (see Error Handling).
+2. `strip_tree(handle.path)`; a `StripError` becomes a not-started outcome (Req 5.7). Then `delete_repo_hooks(handle.path)` (Req 5.12). The scratch folder `.red-rabbit-scratch/` is created after the deletion.
+3. For a planter or control session, the base copies of the Source_Rule files are collected into the Scratch_Store (`candidates.collect_sources`), `card` (the pruned card of the promise, when it has one) is copied to `.red-rabbit-scratch/card.json`, and `candidates.seed_slots` seeds `slot_count` slots (Req 9.1, 9.15).
+4. `git status --porcelain=v1 -z --untracked-files=all` is recorded as the *before* set.
+5. `with procguard.exclusive_run(os.environ):` holds the Turn. Inside it, `agents.guarded_run(repo, handle.path, spec, prompt, 600, kiro_cli=prefix, hook_python=sys.executable, base_commit=base, read_root=handle.path, contained=True)`. Every session of the planter (witness, planter and control roles) passes `contained=True`: the agent process runs through `procguard.run_contained`, which re-enters the lock of the same thread without deadlock (Req 4.13). The reviewer path of the drill never passes it. The timeout is passed as the integer `600` so the engine's reason reads `timed out after 600s`. The Turn is released when the `with` ends, before the next pytest run or session (Req 3.5). A `ContainError` from the wait is DID_NOT_RUN with the error quoted (Req 4.14), and an `OSError` from a missing executable is a not-started outcome.
+6. The *after* set is recorded. Entries are compared as `(status, path)`. Entries inside the scratch folder, the agent config (`.kiro/agents/<name>.json`) and `kirohook.HOOK_FILE` are ignored. The probe of kiro-cli 3.5.0 showed that Kiro wrote no workspace path of its own, so nothing else joins the ignore set. Any other difference makes the outcome DID_NOT_RUN with a reason that names the changed path and discards the output (Req 4.8).
+7. When `guarded_run` returned DID_NOT_RUN, `launchfail.launch_failure(exit_code, stdout, stderr)` is asked. A non-empty answer is put in front of the engine's reason, so the quoted error line (at most 300 characters) and the exit code are in the outcome (Req 4.3).
+8. When the run is RAN, the wanted file names are read from the scratch folder with `os.lstat` (regular files only) and `open(..., "rb")`, at most `MAX_FILE_BYTES + 1` bytes each. The exact names `witness.py`, `card.json` and `claims.json` are wanted by name, and the slots are read with `candidates.read_slots`.
+9. A platform refusal is not a model decision (Req 4.11). The outcome is DID_NOT_RUN, with the matching output line cut at 300 characters as the reason and none of the output used, when all three hold: the session ran, a file that its prompt asked for is missing (`witness.py` for the witness role, `claims.json` or every slot unchanged for the planter and control roles), and the output holds a line that starts with `red-rabbit:` (a guard refusal), a denial line that the probe recorded, or a write-tool line with `status: Failed` (probe: `[tool] status: Failed: Write File`, with `kiro-cli` exiting 0). The promise then reads `no witness` (witness role) or `did not run` (planter role). The match is made on the prefix and the status text, never on the rest of the refusal text (the probe saw a garbled character in that text on Windows).
+10. After the run, `procguard.escapes_pending()` is read. Any entry that the session added is stored in `escapes` and in the Planter_Record, and the pipeline sets its stop reason from it, so no further session starts (Req 4.14).
+11. Leaving the `with` removes the worktree and its live entry. A `handle.removal_error` is copied to the context so the pipeline can stop (see Error Handling).
 
-`launched` is `AgentRun.launched`. A session refused before the launch (a `WorktreeError`, `StripError`, a failed preflight, a hash mismatch, a `ContainError`) is not counted. A launched session that timed out or answered DID_NOT_RUN is counted.
+`launched` is `AgentRun.launched`. A session refused before the launch (a `WorktreeError`, `StripError`, a failed preflight, a hash mismatch, a `ContainError` before the launch) is not counted. A launched session that timed out or answered DID_NOT_RUN is counted.
 
 ### `witnessrun.py` and `witness.py`
 
@@ -371,25 +473,34 @@ def run_witnesses_together(worktree: Path, files: Mapping[str, str], timeout: fl
     # one pytest run on all files; failing ids carry the module name test_w<pos>
 ```
 
-The folder `<worktree>/.rr-witness/` holds the witness files and an empty `pytest.ini`. One pytest run is:
+The worktree is stripped before anything is written (Req 5.13), and in a proof worktree after the patch is applied, because `test_w<n>.py` and `conftest.py` are themselves test paths. The folder `<worktree>/.rr-witness/` then holds the witness files, a planter-owned `pytest.ini` that holds `xfail_strict = true` and nothing else (Req 7.12), and a planter-owned `conftest.py` that registers and loads a Hypothesis profile with `deadline=None`, `database=None` and the `too_slow` health check suppressed (guarded by an import check, so a missing Hypothesis is not an error). One pytest run is:
 
 ```
 [sys.executable, -m, pytest, -c, .rr-witness/pytest.ini, --rootdir, .rr-witness, --confcutdir, .rr-witness,
  -p, no:cacheprovider, -q, -rfEsxX, --hypothesis-seed=0, --junitxml=<temp>/w.xml, .rr-witness/<file>]
 ```
 
-The environment is `build_gate_env(os.environ, scratch)` with `pin_cwd(env, worktree)`, `PYTHONPATH` set to `gate._import_roots(worktree.resolve())` joined with `os.pathsep`, `PYTHONHASHSEED=0` and `PYTHONDONTWRITEBYTECODE=1`. The cwd is the worktree, so a witness that opens a source-relative file behaves as the gate's tests do. The call is `run_contained(cmd, worktree, env, timeout)`; `None` means a timeout and a `ContainError` propagates to the caller. The result is read from the junit file with `SeededPytestGate._read_junit`; `skipped` counts `<skipped>` elements (an expected failure is reported as skipped by pytest), and `deselected` is read from the summary line of the output. `selected = executed + skipped + deselected`.
+The environment is `build_gate_env(os.environ, scratch)` with `pin_cwd(env, worktree)`, `PYTHONPATH` set to `gate._import_roots(worktree.resolve())` joined with `os.pathsep`, `PYTHONHASHSEED=0` and `PYTHONDONTWRITEBYTECODE=1`. The cwd is the worktree, so a witness that opens a source-relative file behaves as the gate's tests do. Because the tree is stripped, a witness that imports a test module or helper of the project fails at import and is invalid. The call is `run_contained(cmd, worktree, env, timeout)`; `None` means a timeout and a `ContainError` propagates to the caller. The runner reads the junit file itself: `SeededPytestGate._read_junit` (`gate.py:292-310`) drops skipped cases, so `skipped` counts the `<skipped>` elements directly (an expected failure is reported as skipped by pytest, and an unexpected pass is a failure under `xfail_strict`), the failing ids and `executed` come from the other elements, and `deselected` is read from the summary line of the output. `selected = executed + skipped + deselected`.
 
 ```python
 def check_witness_source(data: bytes) -> str | None
     # None when fine; else "not valid UTF-8" | "larger than 65536 bytes" | "does not parse: <msg>" | "no test function or class"
+def check_card(data: bytes | None) -> list[str] | None
+    # the situations when the card is valid (Req 6.9), else None; never an error
 def judge_validity(runs: Sequence[WitnessRun]) -> tuple[bool, str]
     # valid only when there are 3 runs, each exit 0, executed >= 1, skipped == 0, deselected == 0, not timed out
+def prune_eligible(runs: Sequence[WitnessRun]) -> bool
+    # at least one test failed in at least one run, every run exited 0 or 1, no skip, no deselect, no timeout
+def prune_witness(source: str, failing_ids: Sequence[str]) -> PruneResult
+    # (new source, pruned ids, or a fault such as "cannot prune: <id>" or "no test left after pruning")
+def prune_card(card: Sequence[str], pruned_test_names: Sequence[str]) -> list[str]
 def judge_combined(run: WitnessRun, module_of: Mapping[str, str]) -> tuple[bool, tuple[str, ...]]
     # (green, positions of witnesses whose tests failed)
 ```
 
-`check_witness_source` decodes UTF-8, rejects a size above 65,536 bytes, calls `ast.parse`, and requires a top-level function whose name starts with `test_` or a top-level class whose name starts with `Test` (Req 6.5). `judge_validity` and `judge_combined` are pure.
+`check_witness_source` decodes UTF-8, rejects a size above 65,536 bytes, calls `ast.parse`, and requires a top-level function whose name starts with `test_` or a top-level class whose name starts with `Test` (Req 6.5). `check_card` accepts UTF-8 JSON with the key `situations` whose value is a list of 1 to 30 strings, each a single line of at most 200 characters. A missing or invalid card never invalidates the witness, and the planter then gets no card (Req 6.9). `judge_validity`, `prune_eligible`, `prune_witness`, `prune_card` and `judge_combined` are pure.
+
+Pruning (Req 7.8 to 7.11). When `judge_validity` is false on the three runs of the original file and `prune_eligible` is true, `prune_witness` parses the source with `ast`, maps each failing id (`<file>::<function>[<param>]` or `<file>::<Class>::<method>`) to a top-level function or to a method of a top-level `Test` class, and deletes those nodes from the first decorator line through `end_lineno`, keeping every other byte (the source is split on `\n`, `\r\n` and `\r` only, the way the parser counts lines). A parametrized id deletes its whole function, and a class left with no method is deleted too. A failing id that maps to no such node, a run with exit code 2 to 5 (including a collection error), a timeout, or a file with no test left makes the witness invalid (`cannot prune: <id>` or `no test left after pruning`). The pruned file must then give three fresh green runs, each in its own fresh stripped worktree, with at least one test executed. The pruned file is the Valid_Witness. The original goes to `witnesses/original/`, and the record lists each pruned test id with its first failure line. `prune_card` drops the k-th card situation when every test named `test_s<k>_<words>` was pruned, and keeps the whole card when the tests do not follow that naming. After the validity of every witness is known, the combined run of Stage C (Req 7.5, 7.6) runs; the second combined run is skipped when no witness is left, and the state is then treated as not green.
 
 ### `proof.py`
 
@@ -404,14 +515,17 @@ class ProofInputs:
     apply_error: str
     own: WitnessRun | None
     others: tuple[OtherOutcome, ...]
+    covered: tuple[str, ...]             # Promise_Ids of the other promises whose witness ran
+    uncovered: tuple[str, ...]           # Promise_Ids of the other promises with no Valid_Witness
     base_green: bool
-    did_not_run: str                     # "" or the ContainError / timeout reason
+    did_not_run: str                     # "" or the ContainError / StripError reason
 
 @dataclass(frozen=True)
 class ProofVerdict:
     kind: Literal["rabbit", "refused", "collateral", "did_not_run"]
+    stage: str                           # "apply" | "own witness" | "isolation" | "base" | "did not run" | ""
     reason: str
-    checks: dict[str, str]               # applies, own_witness_fails, isolation, base_is_green: pass | fail | not run | did not run
+    checks: dict[str, str]               # applies, own_witness_fails, isolation, base_is_green: pass | partial | fail | not run | did not run
     collateral: tuple[OtherOutcome, ...]
 
 def judge_proof(p: ProofInputs) -> ProofVerdict                 # pure
@@ -422,12 +536,12 @@ def run_proof(ctx, candidate, witnesses) -> ProofVerdict        # worktree + pyt
 
 1. `did_not_run` set: kind `did_not_run`, no check after the failed one is marked `pass`.
 2. `applies` false: `refused`, reason `patch did not apply: <git message>`.
-3. Own witness: pass only when `exit_code == 1`, `executed >= 1` and `failing_test_ids` is non-empty. Otherwise `refused`, reason `bug is not real` plus the exit code or `timeout`.
-4. Isolation: pass only when every other witness has `ok` (exit 0, all selected tests executed). Otherwise `collateral`, listing the tripped witnesses with their test ids.
-5. `base_green` false cannot happen once Stage C passed. The check is kept in the verdict for the record and is `pass` for every candidate that is judged.
-6. Kind `rabbit` only when all four checks are `pass`.
+3. Own witness: pass only when `exit_code == 1`, `executed >= 1` and `failing_test_ids` is non-empty. A timeout of the own witness is `refused` with `own witness timed out`. Any other exit (0, 2, 3, 4, 5) is `refused` with `bug is not real` and the exit code.
+4. Isolation: pass only when every other witness has `ok` (exit 0, all selected tests executed). A timeout of an other witness counts as a failure of that witness. Otherwise `collateral`, listing the tripped witnesses with their test ids. WHEN `uncovered` is not empty and every covered witness is `ok`, the check result is `partial`, which counts as a pass for the decision (the Rabbit is written) and shows in the record that some promises had no witness (Req 10.15).
+5. `base_green` false is refused with the stage `base` (Req 10.14). It cannot happen once Stage C passed, and the check is `pass` for every candidate that is judged.
+6. Kind `rabbit` only when all four checks are `pass` (`partial` for isolation counts as a pass).
 
-`run_proof` opens `drill.live_worktree(repo, base, entry_id, diff_text, ledger)`. A `PatchApplyError` fills `ledger.plant_errors[rabbit_id]` and gives `applies = False`; the candidate is still added to the Headcount_Record because a worktree was created and a patch tried. On success it adds the id to `ledger.planted_ids`, places all valid witnesses in `.rr-witness/`, runs the own witness first, stops when it does not fail, and otherwise runs every other witness (one pytest run each). A `ContainError` or a timeout becomes `did_not_run` (Req 10.10).
+`run_proof` opens `drill.live_worktree(repo, base, entry_id, diff_text, ledger)`. A `PatchApplyError` fills `ledger.plant_errors[rabbit_id]` and gives `applies = False`; the candidate is still added to the Headcount_Record because a worktree was created and a patch tried. On success it adds the id to `ledger.planted_ids`, strips the patched worktree with `strip_tree` (a `StripError` gives `did_not_run`), places all valid witnesses in `.rr-witness/`, runs the own witness first, stops when it does not fail, and otherwise runs every other witness (one pytest run each). A `ContainError` or a `StripError` becomes `did_not_run` (Req 10.10), while a pytest timeout is judged by rule 3 (own witness) or rule 4 (other witness). The run of the proof also records the `covered` and `uncovered` lists. Before a candidate reaches `run_proof`, the pipeline computes `replay._patch_id` of its diff, and a candidate whose patch id equals that of an earlier Rabbit of the same promise is refused with the stage `duplicate`, naming that Rabbit (Req 10.13); the earlier Rabbit is the one proven first, in slot order.
 
 ### `controls.py`
 
@@ -446,26 +560,27 @@ def judge_clean(diff: DiffCheck | None, changed_lines: int, witnesses_green: boo
 def run_controls(ctx, first_valid: Promise, witnesses) -> list[ControlResult]
 ```
 
-The control promise is the first selected promise in position order that has a Valid_Witness. A loud control is valid when the diff passes `check_diff`, the patch applies and the own witness fails as in the proof (no isolation, Req 13.5). A clean control is valid when the diff passes `check_diff`, changes at least one line, every Valid_Witness is green with the patch applied, and both `examples` and `full` answer ESCAPED. The arms are run with `drill.run_gate_with_baseline(repo, base, arm, 0, [(rabbit, diff)], ledger)`, so the baseline, the live worktree, the repository watch and the `planted_ids` bookkeeping are the drill's own. A red baseline gives DID_NOT_RUN and the clean control is invalid with that reason.
+The control promise is the first selected promise in position order that has a Valid_Witness. Each Control session writes one slot `candidate-1` and a `claims.json` with one claim (`candidate`, `situation`); the slot checks, the git-computed diff, the `check_diff` and the history check of Requirements 9.15 to 9.17, 8.11 and 8.12 run on it before any worktree is created. A loud control is valid when the diff passes `check_diff`, the patch applies and the own witness fails as in the proof (no isolation, Req 13.5). A clean control is valid when the diff passes `check_diff`, its post-image differs from its pre-image in some hunk (Req 8.11, 13.4), every Valid_Witness is green with the patch applied, and both `examples` and `full` answer ESCAPED. The arms are run with `drill.run_gate_with_baseline(repo, base, arm, 0, [(rabbit, diff)], ledger)`, so the baseline, the live worktree, the repository watch and the `planted_ids` bookkeeping are the drill's own. A red baseline gives DID_NOT_RUN and the clean control is invalid with that reason.
 
 ### `usage.py`
 
 ```python
-USAGE_ARGS = ("chat", "--no-interactive", "--agent-engine=v2", "/usage")
+USAGE_ARGS = ("chat", "--no-interactive", "--trust-workspace", "/usage")
 USAGE_TIMEOUT = 60
 
 @dataclass(frozen=True)
 class CreditReading:
-    text: str | None          # shown text cut at 500 characters; None when nothing could be read
-    figure: float | None      # credits used so far in the plan period
-    reason: str | None        # why text or figure is missing
+    text: str | None                              # shown text cut at 500 characters; None when nothing could be read
+    figures: Mapping[str, tuple[float, float]]    # name -> (used, total); empty when nothing could be parsed
+    reason: str | None                            # why text or figures are missing
 
-def parse_credits(text: str) -> float | None       # pure; strips ANSI; never raises
+def parse_credits(text: str) -> dict[str, tuple[float, float]]    # pure; strips ANSI; never raises
 def read_usage(ctx) -> CreditReading
-def credits_used(before: CreditReading | None, after: CreditReading | None) -> float | None
+def credits_used(before: CreditReading | None, after: CreditReading | None
+                 ) -> tuple[dict[str, float], float | None]       # (per-name differences, their sum or None)
 ```
 
-`parse_credits` strips ANSI escapes and reads the first `Credits (<used> of <total>` with optional thousands commas. It returns `<used>` or `None`. `read_usage` runs under the same containment as a session: `containment.verify`, a live entry `plant-usage-<hex>` that names an empty temp folder, the Turn (through `run_contained`), the environment of `build_gate_env`, an empty temp folder as the working directory (no project agents, hooks or git), the 60 second timeout, and `launch_failure` on the result. A launch failure, a timeout, a `ContainError` or text without a figure gives a reading with `reason` and, where the text exists, the text. The reading never stops the run. `credits_used` is `after.figure - before.figure` when both exist and the difference is not negative, else `None`.
+`parse_credits` strips ANSI escapes and reads two line shapes, each with optional thousands commas: `<name>: <used>/<total> credits used` gives the figure `<name>`, and a line that starts with `Credits (<used> of <total>` gives the figure `plan`. It returns the empty mapping when neither shape is found. `read_usage` runs under the same containment as a session: `containment.verify`, a live entry `plant-usage-<hex>` that names an empty temp folder, the Turn (through `run_contained`), the environment of `build_gate_env`, an empty temp folder as the working directory (no project agents, hooks or git), the 60 second timeout, and `launch_failure` on the result. A launch failure, a timeout, a `ContainError` or text without a figure gives a reading with `reason` and, where the text exists, the text. The reading never stops the run. `credits_used` returns, for each name that both readings hold, `after - before`, and their sum. The sum is `None` when a name is missing from either reading, when either reading is `None`, or when any difference is negative. The per-name differences are stored next to the sum (Req 14.4). The tests pin the driver's `p1` text: the `plan` figure stays 32.50 while the `kiroween2026` figure moves, so the sum is the 0.49 that moved.
 
 ### `states.py`
 
@@ -477,18 +592,32 @@ class PromiseFacts:
     witness_file_present: bool
     witness_valid: bool
     witness_reason: str
+    validity_did_not_run: str          # "" or the ContainError / StripError reason of a validity or combined run
     planter_session: Literal["not run", "ran", "did not run"]
     planter_reason: str
     rabbits: int
     collateral: int
     other_proofed: int                 # candidates that reached the proof and were not rabbits or collateral
     unjudged: int                      # proofs that did not reach a verdict
-    stopped: str                       # "" or why the run stopped before this promise
+    stopped: str                       # "" or why the run stopped (removal failure, escaped process, crash)
 
 def promise_state(f: PromiseFacts) -> tuple[str, str | None, str]     # (state, reason_code, reason); pure and total
 ```
 
-Precedence: `not selected` → `no witness` (session did not run or no file) → `witness invalid` → `did not run` (planter session did not run, or the run stopped) → `valid rabbits` when `rabbits >= 1` → `all rabbits collateral` when `collateral >= 1` and every candidate that reached the proof was collateral → `no rabbit bred`. The reason text carries the detail (quoted launch error, first failing test id, counts of unjudged candidates).
+Precedence, first match wins:
+
+1. `not selected`
+2. `did not run` (the run stopped)
+3. `did not run` (a `ContainError` or `StripError` in the validity or combined runs)
+4. `no witness` (the session did not run, or no file)
+5. `witness invalid`
+6. `did not run` (the planter session)
+7. `valid rabbits` (when `rabbits >= 1`)
+8. `did not run` (an unjudged candidate)
+9. `all rabbits collateral` (when `collateral >= 1` and every candidate that reached the proof was collateral)
+10. `no rabbit bred`
+
+A double-red base commit is not a stop: Stage C marks each remaining witness invalid with the reason of Req 7.6, so those promises read `witness invalid` by rule 5. The reason text carries the detail (quoted launch error, first failing test id, counts of unjudged candidates).
 
 ### `plantrecord.py`
 
@@ -502,10 +631,11 @@ def record_to_dict(r: PlanterRecord) -> dict
 def record_from_dict(d: object) -> PlanterRecord      # strict, ValueError names the field
 def dumps(r: PlanterRecord) -> str                    # json.dumps(indent=2) + "\n"
 def loads(text: str) -> PlanterRecord
-def load_not_tested(folder: Path, criteria: Sequence[Promise]) -> dict[str, str]
+def load_not_tested(folder: Path, criteria: Sequence[Promise], requirements_sha256: str,
+                    base_commit: str) -> NotTestedLoad     # NotTestedLoad(not_tested: dict[str, str], notices: tuple[str, ...])
 ```
 
-`load_not_tested` returns `{}` when `folder/planter-record.json` does not exist. Otherwise it reads UTF-8, calls `loads`, and returns `{promise_id: "<code>: <reason>"}` for each entry whose state is NOT TESTED and whose id is a criterion of the spec (just `<code>` when the reason is empty). A file that is unreadable, not UTF-8, not JSON or not in the record shape raises `InputError` that names the file; `drillcmd.run_drill` turns that into exit code 2 (Req 15.7). The module imports nothing from the other planter modules, so `drillcmd` can import it.
+`load_not_tested` returns an empty `not_tested` and no notice when `folder/planter-record.json` does not exist. Otherwise it reads UTF-8, calls `loads`, and returns `{promise_id: "<code>: <reason>"}` for each entry whose state is NOT TESTED and whose id is a criterion of the spec (just `<code>` when the reason is empty). A file that is unreadable, not UTF-8, not JSON or not in the record shape raises `InputError` that names the file; `drillcmd.run_drill` turns that into exit code 2 (Req 15.7). A `run.requirements_sha256` that differs from `requirements_sha256` (the hash of the Requirements_File bytes the drill read) also raises `InputError`, naming both hashes and the file (Req 15.9). A `run.base_commit` that differs from `base_commit` adds one notice that names both commits, and the drill continues (Req 15.10). The module imports nothing from the other planter modules, so `drillcmd` can import it.
 
 ### `headcountrec.py`
 
@@ -514,7 +644,7 @@ def build_headcount_record(plan, ledger, candidates, remote_snapshot, repo_files
                            started_at, ended_at) -> DrillRecord
 ```
 
-The arithmetic is spelled out under "Data Models". The result goes through `drill_record_from_dict(drill_record_to_dict(r))` in memory, so the same validation as a stored record applies, before `run_headcount`.
+The arithmetic is spelled out under "Data Models". The module builds the rabbit list, `plant_errors` and `skipped_rabbit_ids` itself from the ledger and the candidates, and never calls `drillcmd.skipped_ids`, which keeps plant errors out of `skipped_rabbit_ids` (see the research summary). The result goes through `drill_record_from_dict(drill_record_to_dict(r))` in memory, so the same validation as a stored record applies, before `run_headcount`.
 
 ### `output.py`
 
@@ -543,11 +673,11 @@ run(plan):
     try:
         containment.verify(repo); remotes = snapshot_remotes(repo); files = snapshot_sha256(repo_files_snapshot(repo))
         ctx.usage_before = read_usage(ctx)
-        for p in selected: stage_witness(ctx, p)             # session, structural check, 3 validity runs
+        for p in selected: stage_witness(ctx, p)             # session, structural check, card check, 3 runs, prune, 3 fresh runs
         if valid witnesses:
             stage_combined(ctx)                              # R7.5, R7.6; may set ctx.stop = "base red"
         if not ctx.stop:
-            for p in selected with a valid witness: stage_planter(ctx, p)   # session, discover, quote, diff check, proof
+            for p in selected with a valid witness: stage_planter(ctx, p)   # session, slots, computed diffs, claims, quote, diff check, history, duplicate, proof
             if plan.controls and valid witnesses: stage_controls(ctx)
         if ctx.sessions_started: ctx.usage_after = read_usage(ctx)
     finally:
@@ -558,7 +688,7 @@ run(plan):
         shutil.rmtree(scratch_store, ignore_errors=True)
 ```
 
-A removal failure sets `ctx.stop` at once, so no further session starts after a worktree stayed behind (credits are not spent on a run that will exit 1). The stages after the stop are marked `did not run`.
+A removal failure or a process that escaped a contained session (`procguard.escapes_pending()` shows a new entry) sets `ctx.stop` at once, so no further session starts after a worktree stayed behind or a process survived (credits are not spent on a run that will exit 1). The stages after the stop are marked `did not run`. The base-red case of Req 7.6 is not a stop in this sense: it ends the planter stage and the promises read `witness invalid`.
 
 ### `cli.py`
 
@@ -593,7 +723,7 @@ The change is read from the record and nothing else, so `render` and `drill` sta
 | File | Change |
 |---|---|
 | `records.py` | `DrillRecord.not_tested: dict[str, str]`, Promise_Id to `"<reason code>: <reason>"`. `drill_record_to_dict` writes the key only when the mapping is non-empty, so a record without a NOT TESTED promise serialises to the same bytes as before. `drill_record_from_dict` reads `d.get("not_tested", {})` and raises `ValueError` unless it is an object of strings. |
-| `drillcmd.py` | `prepare` calls `plantrecord.load_not_tested(args.rabbits, spec.criteria)` after `load_rabbits`. `DrillPlan.not_tested` carries the result and `assemble_record` stores it. A rabbit folder with no `planter-record.json` gives `{}`, so the command behaves as before (Req 15.6). An invalid file is an `InputError`, exit code 2 (Req 15.7). |
+| `drillcmd.py` | `prepare` calls `plantrecord.load_not_tested(args.rabbits, spec.criteria, requirements_sha256, base_commit)` after `load_rabbits`, with the hash of the Requirements_File bytes and the Base_Commit that it has already read. `DrillPlan.not_tested` and `DrillPlan.notices` carry the result, `assemble_record` stores `not_tested`, and `execute` prints each notice. A rabbit folder with no `planter-record.json` gives `{}`, so the command behaves as before (Req 15.6). An invalid file or a `requirements_sha256` mismatch is an `InputError`, exit code 2 (Req 15.7, 15.9), and a different `base_commit` is a notice only (Req 15.10). `drillcmd` still exits 2 on a Rabbit_Folder whose `rabbits.json` has no entry (`manifest.py:111-113`, Req 11.9). |
 | `mapview.py` | In the branch that today builds `CellView("no rabbit", ...)`, a promise that is in `record.not_tested` gets `CellView("NOT TESTED", 0, 0, 0, (), note=<reason>)` in every gate column, and its `RowView.not_tested` is the reason. A promise that has a rabbit takes the old branch, so its entry is ignored (Req 15.2). |
 | `maptext.py` | After the lines of a row whose `RowView.not_tested` is non-empty, one line `not tested: <reason>`, indented under the criterion column, cleaned of control characters and cut with `...` so it is at most 100 characters (both the table and the stacked layout). |
 | `maphtml.py` | A cell with a `note` is rendered as `<td><details><summary>NOT TESTED</summary><p>reason: ...</p></details></td>`, with the reason passed through `esc`. A cell without a `note` renders as before. |
@@ -622,17 +752,21 @@ How a person reads the result is in `planter/README.md` (Req 13.10): `python -m 
   rabbits.json                                                 # slice format, written last
   planter-record.json                                          # version 1
   witnesses/
-    test_w1.py  test_w3.py ...                                 # Valid_Witnesses, named by Promise_Position
+    test_w1.py  test_w3.py ...                                 # Valid_Witnesses (after pruning), named by Promise_Position
+    card_w1.json  card_w3.json ...                             # pruned Promise_Cards of the Valid_Witnesses
+    original/
+      test_w1.py  card_w1.json ...                             # every Witness_File as the agent wrote it, before pruning
     invalid/
-      test_w2.py ...                                           # Witness_Files that failed a check
+      test_w2.py  card_w2.json ...                             # Witness_Files (and cards) that failed a check
   rejected/
     p1-AC-1-r3.diff  p2-AC-2-r1.diff  ctl-clean-1.diff ...     # refused, Collateral and invalid-Control diffs
+    p2-AC-2-r2/retry/_core.py ...                              # slot files of a refused slot: <Rabbit_Id>/<repo path>
   controls/                                                    # only when at least one Control is valid
     ctl-loud-1.diff  ctl-clean-1.diff
     rabbits.json                                               # slice format, controls only
 ```
 
-`manifest.load_rabbits` globs the top level only, so `witnesses/`, `rejected/` and `controls/` are never read as rabbits by a drill of the Out_Folder.
+`manifest.load_rabbits` globs the top level only, so `witnesses/`, `rejected/` and `controls/` are never read as rabbits by a drill of the Out_Folder. A folder that holds no rabbit still loads as an error: a drill on `{"rabbits": []}` exits 2 (`manifest.py:111-113`, Req 11.9).
 
 ### `rabbits.json` (unchanged format)
 
@@ -652,13 +786,13 @@ Exactly the three string keys. `description` is `<bug_shape>: <situation>` cut a
 {
   "claims": [
     {
-      "diff": "candidate-1.diff",
+      "candidate": "candidate-1",
       "bug_shape": "change_numeric_literal",
-      "situation": "one input class or one edge, on one line, at most 200 characters",
-      "quote": "words copied from the criterion text on one line"
+      "situation": "S1: one input class or one edge, on one line, at most 200 characters",
+      "quote": "one contiguous span of one criterion line, copied character for character"
     },
     {
-      "diff": "candidate-2.diff",
+      "candidate": "candidate-2",
       "bug_shape": "other",
       "shape_reason": "why none of the 15 named shapes fits, on one line",
       "situation": "...",
@@ -668,13 +802,15 @@ Exactly the three string keys. `description` is `<bug_shape>: <situation>` cut a
 }
 ```
 
+The agent never writes a diff. A Control session writes the same file with one claim that holds only `candidate` and `situation`.
+
 | Field | Type | Rule |
 |---|---|---|
-| `diff` | string | Matches `candidate-[0-9]{1,3}\.diff`; names a file in the scratch folder; named by one claim only. |
+| `candidate` | string | Matches `candidate-[0-9]{1,3}`; names a Candidate_Slot of the scratch folder; named by one claim only. |
 | `bug_shape` | string | One of the 16 Glossary names. |
 | `shape_reason` | string | Required and non-empty for `other`; ignored for other shapes. |
 | `situation` | string | Non-empty, one line, at most 200 characters. |
-| `quote` | string | Single line, at least 3 words (or the whole text when it has fewer), an exact case-sensitive substring of the Promise text. Checked by `check_quote`, not by the parser. |
+| `quote` | string | Single line, one contiguous span of one line of the Criterion_Body, at least 3 words (or all the words of a shorter body), backticks and asterisks ignored in the comparison. Checked by `check_quote`, not by the parser. |
 
 ### Rabbit_Id
 
@@ -695,17 +831,17 @@ The record is UTF-8 JSON, no BOM, LF, written through `outfiles.write_text_file`
 | `run.rules` | `test_path_rule`, `source_rule`: version text from `rules.rule_text()` |
 | `run.isolation_notes` | The fixed text below |
 | `run.notes` | Fixed list. It states that the bug shape is the agent's claim and that the planter checks only that the label is one of the 16 names. |
-| `strip.witness`, `strip.planter` | `{deleted_count, deleted_first_200, deleted_dirs}` or `null` when no session of that kind started |
+| `strip.witness`, `strip.planter`, `strip.validity`, `strip.proof` | `{deleted_count, deleted_first_200, deleted_dirs, deleted_hooks_first_200}` or `null` when no run of that kind started. `witness` and `planter` are the session worktrees (`deleted_hooks_first_200` holds the repository hook entries removed there), `validity` covers the validity and combined runs, and `proof` covers the Proof and Control runs (Req 5.10, 5.12, 5.13). |
 | `promises[]` | One entry per Promise of the Requirements_File, in position order (below) |
 | `controls` | `null` without `--controls`, else a list of control entries |
-| `sessions[]` | `{role, promise_id, agent, launch_args, result, launched, reason, duration_seconds, output_excerpt}`; `launch_args` has the prompt replaced by `sha256:<hex>`; `result` is `ran` or `did not run`; the excerpt is cut at 2,000 characters |
+| `sessions[]` | `{role, promise_id, agent, launch_args, result, launched, reason, duration_seconds, output_excerpt, escapes}`; `launch_args` has the prompt replaced by `sha256:<hex>`; `result` is `ran` or `did not run`; the excerpt is cut at 2,000 characters; `escapes` lists the processes of the session tree that were still alive after it ended (usually empty) |
 | `cost.sessions_started` | `{witness, planter, control, total}` counted from `launched` |
-| `cost.credit_readings` | `{before, after}`, each `{text, figure, reason}` or `null`. `after` is `null` when no session started. |
-| `cost.credits_used` | `after.figure - before.figure` or `null` |
+| `cost.credit_readings` | `{before, after}`, each `{text, figures: {<name>: {used, total}}, reason}` or `null`. `after` is `null` when no session started. |
+| `cost.credits_by_name`, `cost.credits_used` | The per-name differences (after minus before) and their sum, or `null` for the sum (Req 14.4) |
 | `cost.usage_args` | The arguments used for the reading |
 | `headcount` | `{result: passed or failed or not run, planted_count, counted_back_count, message}` |
 
-`isolation_notes` text: "Test paths (rule version 1) are deleted from the disk of each agent worktree before its session. Not covered: the worktree's .git entry links to the Repo, and reads outside the worktree are refused by the Kiro hook, which Kiro treats as no block if the hook cannot start; example code inside docstrings, comments and non-test documents of the source; what the model learned in training; non-test files that quote tests."
+`isolation_notes` text: "Test paths (rule version 1) are deleted from the disk of each agent worktree before its session, and from every witness run worktree. The repository's own .kiro/hooks entries are deleted from each agent worktree. Not covered: the worktree's .git entry links to the Repo, and reads outside the worktree are refused by the Kiro hook, which Kiro treats as no block if the hook cannot start; example code inside docstrings, comments and non-test documents of the source; what the model learned in training; non-test files that quote tests. On kiro-cli 3.5.0 (22 Nov 2026) a read_file of a ~ path to a file outside the worktree succeeded and returned the file content before the read check existed; the read check now refuses ~, $ and % forms and any path outside the worktree."
 
 `promises[]` entry:
 
@@ -714,11 +850,11 @@ The record is UTF-8 JSON, no BOM, LF, written through `outfiles.write_text_file`
 | `promise_id`, `position`, `text` | As the parser returned them |
 | `state` | `valid rabbits` or `NOT TESTED` |
 | `reason_code`, `reason` | `null` and `""` for `valid rabbits`; a code from `REASON_CODES` and the detail for NOT TESTED |
-| `witness` | `null` or `{file, sha256, valid, invalid_reason, runs: [RunSummary x3], combined: RunSummary or null}` |
+| `witness` | `null` or `{file, original_file, sha256, valid, invalid_reason, runs: [RunSummary x3], pruned: [{test_id, first_failure_line}], pruned_runs: [RunSummary x3] or null, card: {file, situations} or null, combined: RunSummary or null}` |
 | `rabbits[]` | Rabbit entries (below). Never empty when the state is `valid rabbits`. |
-| `rejected[]` | `{rabbit_id, promise_id, stage, reason, collateral: [{promise_id, witness_file, failing_test_ids}], path}`; `stage` is one of `claims`, `cap`, `quote`, `diff check`, `apply`, `own witness`, `isolation`, `did not run`; `path` is `rejected/<id>.diff` or `null` when no diff text exists |
+| `rejected[]` | `{rabbit_id, promise_id, stage, reason, collateral: [{promise_id, witness_file, failing_test_ids}], path}`; `stage` is one of `slot`, `claims`, `quote`, `diff check`, `history`, `duplicate`, `apply`, `own witness`, `isolation`, `base`, `did not run`; `path` is `rejected/<id>.diff`, `rejected/<id>/` (slot files) or `null` when nothing was kept |
 
-Rabbit entry: `{rabbit_id, promise_id, diff, bug_shape, shape_reason, situation, quote, witness_file, witness_before: {result: "passed", runs: [RunSummary x3]}, witness_after: {result: "failed", exit_code, failing_test_ids}, proof: {applies, own_witness_fails, isolation: {result, others: [{promise_id, witness_file, exit_code, outcome}]}, base_is_green}}`. Each proof check result is `pass` for a Rabbit.
+Rabbit entry: `{rabbit_id, promise_id, diff, slot, bug_shape, shape_reason, situation, quote, quote_given, witness_file, witness_before: {result: "passed", runs: [RunSummary x3]}, witness_after: {result: "failed", exit_code, failing_test_ids}, proof: {applies, own_witness_fails, isolation: {result, covered, uncovered, others: [{promise_id, witness_file, exit_code, outcome}]}, base_is_green}}`. Each proof check result is `pass` for a Rabbit, except that `isolation.result` is `partial` when `uncovered` is not empty (a pass with a gap; `partial` counts as a pass for the decision, Req 10.15). `quote` is the exact span of the Promise text of the same entry, widened over adjacent backticks and asterisks, and `quote_given` is the text the agent gave.
 
 `RunSummary`: `{exit_code, tests_selected, tests_executed, failing_test_ids, outcome, duration_seconds}`; `outcome` is `green`, `red`, `timeout` or `did not run`.
 
@@ -729,10 +865,10 @@ Control entry: `{kind: "control", mode, rabbit_id, promise_id, expected_verdict:
 | `DrillRecord` field | Value |
 |---|---|
 | `base_commit`, `spec_file`, `spec_hash` | Base_Commit, Repo-relative Spec_Folder, SHA-256 of the Requirements_File |
-| `rabbits` | One `CodeRabbit` per Candidate or Control for which a worktree was created and a patch tried (applied or not): `rabbit_id`, `promise_id`, `patch` (the exact diff text), `patch_id` (`replay._patch_id`), `claim` = the manifest description, `situation`, `status="planted"`. A Candidate refused before a worktree is created is not listed. |
+| `rabbits` | One `CodeRabbit` per Candidate or Control for which a worktree was created and a patch tried (applied or not): `rabbit_id`, `promise_id`, `patch` (the exact diff text), `patch_id` (`replay._patch_id`), `claim` = the manifest description, `situation`, `status="planted"`. A Candidate refused before a worktree is created (a slot, claim, quote, Diff_Check, `history` or `duplicate` refusal) is not listed. |
 | `planted_count` | `ledger.planted_count`: ids whose patch applied in at least one worktree |
 | `plant_errors` | `ledger.plant_errors` |
-| `skipped_rabbit_ids` | Ids of listed candidates whose patch did not apply anywhere |
+| `skipped_rabbit_ids` | Ids of listed candidates whose patch did not apply anywhere. Built by `headcountrec.py` itself, so these ids are also in `plant_errors` (the drill's `drillcmd.skipped_ids` would keep them out, which is why it is not called). |
 | `worktree_paths` | `ledger.worktree_paths` (every worktree: stripped, validity, combined, proof, control) |
 | `answers`, `baseline_answers` | `{}` and `ledger.baseline_answers` (the two arms of a clean control) |
 | `commands`, `reviewer_answers_present`, `reviewer_settings` | `ledger.commands`, `False`, `None` |
@@ -746,29 +882,29 @@ Then `counted_back = len(rabbit ids) - len(skipped)` and the headcount compares 
 
 *A property is a characteristic or behavior that should hold true across all valid executions of a system-essentially, a formal statement about what the system should do. Properties serve as the bridge between human-readable specifications and machine-verifiable correctness guarantees.*
 
-Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7, 11.8, 12.6, 13.8) are one invariant about what may enter `rabbits.json`, so they form Property 1. The criteria on paths in a diff (8.2, 8.5, 8.8, 8.9) collapse into Property 2, and 8.4 and 8.7 into Property 3. The record rules (10.8, 10.9, 12.3 to 12.5, 12.13, 12.14) are one statement about promise states, Property 4. The deletion criteria (5.6, 5.8, 5.9) are Property 5. Criteria that only fix a text or a field (1.1 to 1.5, 4.1, 4.2, 4.6, 12.1, 12.2) are examples and appear in the Testing Strategy, not here.
+Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7, 11.8, 12.6, 13.8) are one invariant about what may enter `rabbits.json`, so they form Property 1. The criteria on paths in a diff (8.2, 8.5, 8.8, 8.9) collapse into Property 2, and 8.4 and 8.7 into Property 3. The record rules (10.8, 10.9, 12.3 to 12.5, 12.13, 12.14) are one statement about promise states, Property 4. The deletion criteria (5.6, 5.8, 5.9) are Property 5. The computed-diff criterion (9.17) is Property 21. Criteria that only fix a text or a field (1.1 to 1.5, 4.1, 4.2, 4.6, 12.1, 12.2) are examples and appear in the Testing Strategy, not here.
 
 ### Property 1: Every rabbit is fully proven, and nothing else is written as one
 
-*For any* set of candidates with any outcomes (diff check result, quote result, patch result, own-witness result, other-witness results, did-not-run) and any controls, every entry of the written `rabbits.json` names a candidate whose diff check passed, whose quote is a substring of its criterion, whose patch applied, whose own witness exited 1 with a failed test, whose every other witness exited 0 with all selected tests executed, and for which the base commit was green; and no refused candidate, no Collateral candidate, no candidate that did not reach a verdict and no Control appears in `rabbits.json`, in the top level folder, or among its `*.diff` files.
+*For any* set of candidates with any outcomes (slot checks, diff check result, quote result, history result, duplicate result, patch result, own-witness result, other-witness results, did-not-run) and any controls, every entry of the written `rabbits.json` names a candidate whose slot checks and diff check passed, whose quote is a substring of its criterion, whose diff is not in the repository history and not a duplicate, whose patch applied, whose own witness exited 1 with a failed test, whose every other Valid_Witness exited 0 with all selected tests executed, and for which the base commit was green; and no refused candidate, no Collateral candidate, no candidate that did not reach a verdict and no Control appears in `rabbits.json`, in the top level folder, or among its `*.diff` files. At the end-to-end level the diffs written to the folder are re-applied in fresh stripped worktrees and the written `witnesses/` files are run there by the test itself, so the property does not rest on the planter's own verdicts.
 
-**Validates: Requirements 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.10, 11.5, 11.8, 12.6, 13.8**
+**Validates: Requirements 8.12, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.10, 10.13, 10.14, 11.5, 11.8, 12.6, 13.8**
 
 ### Property 2: The diff check never accepts a path outside the source rule
 
-*For any* diff text, `check_diff` accepts it only when every path read from its `diff --git`, `---`, `+++`, `rename from`, `rename to`, `copy from` and `copy to` lines satisfies `is_source_path`. In particular *for any* diff that names a test path, a spec, anything under `.kiro/`, a configuration, packaging or CI file, a file that is not `.py`, or a path with `..`, an empty component, a drive letter, a backslash or an absolute form, `check_diff` refuses it and the reason names the path. Replacing one path of an accepted diff with a path that fails the source rule makes the diff refused.
+*For any* diff text, `check_diff` accepts it only when every path read from its `diff --git`, `---`, `+++`, `rename from`, `rename to`, `copy from` and `copy to` lines satisfies `is_source_path`. In particular *for any* diff that names a test path, a spec, anything under `.kiro/`, a configuration, packaging or CI file, a file that is not `.py`, or a path with `..`, an empty component, a drive letter, a backslash or an absolute form, in any mix of upper and lower case, `check_diff` refuses it and the reason names the path. Replacing one path of an accepted diff with a path that fails the source rule makes the diff refused.
 
 **Validates: Requirements 8.2, 8.5, 8.8, 8.9, 8.10**
 
 ### Property 3: An accepted diff is narrow and plain
 
-*For any* diff text, `check_diff` accepts it only when the text is UTF-8 that ends with a line feed and starts with `diff --git`, it holds at least one hunk whose counts match its lines, it changes at most 2 files and at most 12 added and removed lines together, and it creates, deletes, renames, copies, changes the mode of, or links no file and holds no binary patch and no quoted path. Any diff that breaks one of these is refused with a reason that names the construct or `not narrow`.
+*For any* diff text, `check_diff` accepts it only when the text is UTF-8 that ends with a line feed and starts with `diff --git`, it holds at least one hunk whose counts match its lines, at least one hunk has a post-image that differs from its pre-image and no hunk is a no-op, it changes at most 2 files and at most 12 added and removed lines together, and it creates, deletes, renames, copies, changes the mode of, or links no file and holds no binary patch and no quoted path. Any diff that breaks one of these (the generators include hand-made no-op and inverted texts, an empty text and a wrong hunk count) is refused with a reason that names the construct, `no change`, `no-op hunk` or `not narrow`.
 
-**Validates: Requirements 8.4, 8.6, 8.7**
+**Validates: Requirements 8.4, 8.6, 8.7, 8.11**
 
 ### Property 4: Every promise appears exactly once with a state and a reason
 
-*For any* Requirements_File with any number of promises, any `--promise` selection and any mix of stage outcomes (session did not run, no file, invalid witness, unjudged candidates, all collateral, valid rabbits), the Planter_Record holds exactly one entry for each Promise_Id in Promise_Position order, and the entry's state is `valid rabbits` with a non-empty rabbit list, or `NOT TESTED` with exactly one reason code from the fixed set. A promise that is not selected is `NOT TESTED` with `not selected`. A promise with a rabbit is never NOT TESTED, and a promise whose every judged candidate was Collateral is `all rabbits collateral`.
+*For any* Requirements_File with any number of promises, any `--promise` selection and any mix of stage outcomes (session did not run, no file, invalid witness, unjudged candidates, all collateral, valid rabbits), the Planter_Record holds exactly one entry for each Promise_Id in Promise_Position order, and the entry's state is `valid rabbits` with a non-empty rabbit list, or `NOT TESTED` with exactly one reason code from the fixed set. A promise that is not selected is `NOT TESTED` with `not selected`. A promise with a rabbit is never NOT TESTED, and a promise whose every judged candidate was Collateral is `all rabbits collateral`. The reason code follows the ten-step precedence of `promise_state`, first match wins.
 
 **Validates: Requirements 10.8, 10.9, 12.3, 12.4, 12.5, 12.13, 12.14**
 
@@ -786,13 +922,13 @@ Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7,
 
 ### Property 7: A rabbit's quote is a substring of its criterion
 
-*For any* Promise text and any quote string, `check_quote` accepts the quote only when it is single-line, has at least 3 words (or as many words as the Promise text when that has fewer), and is an exact, case-sensitive substring of the text. *For any* planter run, every rabbit entry of the Planter_Record holds a quote that is a substring of the Promise text of the entry it sits in, word for word as the agent gave it, and a candidate whose quote is not a substring is refused with `quote not found in the criterion`.
+*For any* Promise text and any quote string, `check_quote` accepts the quote only when it is single-line and, with every backtick and asterisk deleted and whitespace collapsed on both sides, it has at least 3 words (or as many words as the Criterion_Body when that has fewer) and is a substring of one line of the Criterion_Body. The generators draw positive quotes with and without backticks, and negative quotes that overlap the marker or the title, hold fewer than 3 words or span two lines. *For any* accepted quote, the span that `check_quote` returns is a substring of the Promise text, and *for any* planter run, every rabbit entry of the Planter_Record holds a `quote` that is a substring of the Promise text of the entry it sits in, and a candidate whose quote is not found is refused with `quote not found in the criterion`.
 
-**Validates: Requirements 9.11, 9.12, 12.8**
+**Validates: Requirements 9.11, 9.12, 9.18, 12.8**
 
 ### Property 8: The written manifest loads with the slice loader unchanged
 
-*For any* set of rabbits (any Promise_Ids of the spec, any `bug_shape`, any single-line situation of up to 200 characters), the folder written by `write_out_folder` loads through `manifest.load_rabbits` with no error and with no change to `manifest.py`. Each loaded rabbit has the Rabbit_Id, the Promise_Id and the diff text of its source, each manifest entry has exactly the keys `diff`, `criterion` and `description`, each description is `<bug_shape>: <situation>` cut at 300 characters with no CR and no LF, and the entries are ordered by Promise_Position then by candidate rank.
+*For any* non-empty set of rabbits (any Promise_Ids of the spec, any `bug_shape`, any single-line situation of up to 200 characters), the folder written by `write_out_folder` loads through `manifest.load_rabbits` with no error and with no change to `manifest.py`. Each loaded rabbit has the Rabbit_Id, the Promise_Id and the diff text of its source, each manifest entry has exactly the keys `diff`, `criterion` and `description`, each description is `<bug_shape>: <situation>` cut at 300 characters with no CR and no LF, and the entries are ordered by Promise_Position then by candidate rank.
 
 **Validates: Requirements 11.1, 11.2, 11.6**
 
@@ -810,15 +946,15 @@ Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7,
 
 ### Property 11: The claim parser is total and fails closed
 
-*For any* byte string, `parse_claims` returns without raising. Every claim it returns has a `diff` that matches `candidate-<n>.diff`, a `bug_shape` that is one of the 16 names, a non-empty single-line `situation` of at most 200 characters, a string `quote`, and, when the shape is `other`, a non-empty single-line `shape_reason`. *For any* input that is not UTF-8, not JSON, not an object with a `claims` list, or whose claim lacks a field or has a field of the wrong type or an unknown shape, that claim (or all of them) is reported as a fault by name and never returned as valid. *For any* number of candidate files above `--per-promise`, exactly the first `--per-promise` by numeric suffix stay candidates and each other is refused with `over the per-promise cap`.
+*For any* byte string, `parse_claims` returns without raising. Every claim it returns has a `candidate` that matches `candidate-<n>`, a `bug_shape` that is one of the 16 names, a non-empty single-line `situation` of at most 200 characters, a string `quote`, and, when the shape is `other`, a non-empty single-line `shape_reason` (in mode `control` only `candidate` and `situation` are required). *For any* input that is not UTF-8, not JSON, not an object with a `claims` list, or whose claim lacks a field or has a field of the wrong type or an unknown shape, that claim (or all of them) is reported as a fault by name and never returned as valid. *For any* generated set of slots (seeded, edited, created, unchanged, over the cap) and claims, `build_candidates` refuses with the stage `slot` exactly a slot above `--per-promise` (`over the per-promise cap`), a slot that holds a file outside the Source_Rule copies (`creates a file: <path>`), a changed slot with no claim and a claim on an unchanged slot, and the first `--per-promise` slots by number are the only ones that stay candidates.
 
-**Validates: Requirements 9.8, 9.9, 9.10**
+**Validates: Requirements 9.8, 9.9, 9.10, 9.16**
 
 ### Property 12: The headcount counts back
 
-*For any* mix of candidates and controls whose patches apply or fail to apply in any number of worktrees, the Headcount_Record satisfies `len(rabbit ids) - len(skipped_rabbit_ids ∩ rabbit ids) == planted_count`, every id in `skipped_rabbit_ids` is also in `plant_errors`, no candidate refused before a worktree was created is listed, and after a run on real temporary repositories `run_headcount` passes, leaves no worktree and leaves the live list empty.
+*For any* mix of candidates and controls whose patches apply or fail to apply in any number of worktrees (the generators include hand-made no-op and inverted diff texts), the Headcount_Record satisfies `len(rabbit ids) - len(skipped_rabbit_ids ∩ rabbit ids) == planted_count`, every id in `skipped_rabbit_ids` is also in `plant_errors` (the record is built without `drillcmd.skipped_ids`, which would leave them out), no candidate refused before a worktree was created (slot, claim, quote, diff check, `history` or `duplicate`) is listed, and after a run on real temporary repositories `run_headcount` passes, leaves no worktree and leaves the live list empty. *For any* diff that `run_headcount` would flag as present in the repository history, `history.find` flags it before any worktree exists.
 
-**Validates: Requirements 3.3, 3.7, 3.8, 3.9**
+**Validates: Requirements 3.3, 3.7, 3.8, 3.9, 8.12**
 
 ### Property 13: The Planter_Record round-trips
 
@@ -840,21 +976,21 @@ Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7,
 
 ### Property 16: A launch failure is never read as a model decision
 
-*For any* exit code, stdout and stderr, `launch_failure` returns without raising. A non-zero exit code with empty stdout always gives a failure that quotes a line of at most 300 characters and the exit code. A zero exit code with non-empty stdout never gives a failure. *For any* session whose launch failed, the planter answers DID_NOT_RUN, uses none of the output, and the promise is NOT TESTED with `no witness` (witness stage) or `did not run` (planter stage), never `witness invalid` and never `no rabbit bred`.
+*For any* exit code, stdout and stderr, `launch_failure` returns without raising. A non-zero exit code with empty stdout always gives a failure that quotes a line of at most 300 characters and the exit code. A zero exit code with non-empty stdout never gives a failure. *For any* session whose launch failed, and *for any* session that ran, lacks a requested file and shows a platform refusal in its output (a `red-rabbit:` line, a recorded denial line or a write-tool line with `status: Failed`, the stand-in mode `write-denied` being one generator branch), the planter answers DID_NOT_RUN, quotes the matching line cut at 300 characters, uses none of the output, and the promise is NOT TESTED with `no witness` (witness stage) or `did not run` (planter stage), never `witness invalid` and never `no rabbit bred`.
 
-**Validates: Requirements 4.3, 4.4**
+**Validates: Requirements 4.3, 4.4, 4.11**
 
 ### Property 17: Credit figures parse, and a reading never stops the run
 
-*For any* used amount and plan total rendered as `Credits (<used> of <total> covered in plan)` with any thousands commas and any ANSI colour around it, `parse_credits` returns the used amount. *For any* text without that shape, including prose, empty text and arbitrary bytes decoded with replacement, it returns `None` and does not raise. *For any* pair of readings, `credits_used` is the difference when both figures exist and the difference is not negative, and `None` otherwise.
+*For any* named credit figures (any names, any used and total amounts with thousands commas, any ANSI colour around them) rendered as `<name>: <used>/<total> credits used` lines and a `Credits (<used> of <total> covered in plan)` line, `parse_credits` returns each figure under its name, and the `Credits (` line under the name `plan`; the driver's text (`Credits (32.50 of 50 covered in plan)` next to `kiroween2026: 0.00/4000 credits used`) is one pinned example. *For any* text without those shapes, including prose, empty text and arbitrary bytes decoded with replacement, it returns the empty mapping and does not raise. *For any* pair of readings, `credits_used` returns, for each name that both hold, `after - before`, and their sum when no name is missing from either reading and no difference is negative, and `None` as the sum otherwise.
 
 **Validates: Requirements 14.2, 14.3, 14.4**
 
 ### Property 18: A witness is valid only when it is stable on the base commit
 
-*For any* sequence of witness runs, `judge_validity` returns valid only when there are exactly three runs and each ends with exit code 0, executes at least one test, executes every selected test, and has no skipped, deselected or expected-failure test and no timeout. *For any* byte string, `check_witness_source` returns no fault only when it is UTF-8, at most 65,536 bytes, parses, and holds a top-level `test_` function or `Test` class.
+*For any* sequence of witness runs, `judge_validity` returns valid only when there are exactly three runs and each ends with exit code 0, executes at least one test, executes every selected test, and has no skipped, deselected or expected-failure test and no timeout. *For any* witness source and any set of failing test ids that name top-level test functions or methods of top-level `Test` classes, `prune_witness` deletes exactly the named nodes (with their decorators, and an emptied class), keeps every other byte of the source, and returns a source that still parses, and *for any* id that names no such node, or when no test is left, it reports a fault. *For any* byte string, `check_witness_source` returns no fault only when it is UTF-8, at most 65,536 bytes, parses, and holds a top-level `test_` function or `Test` class, and `check_card` returns situations only for UTF-8 JSON with 1 to 30 single-line strings of at most 200 characters.
 
-**Validates: Requirements 6.5, 7.1, 7.3, 7.4**
+**Validates: Requirements 6.5, 6.9, 7.1, 7.3, 7.4, 7.8, 7.9, 7.10, 7.11**
 
 ### Property 19: Input checks accept exactly the allowed values
 
@@ -864,9 +1000,15 @@ Reflection on the prework: the criteria that say a rabbit is real (10.3 to 10.7,
 
 ### Property 20: Prompts carry the promise and never the tests
 
-*For any* Promise (any id, any multi-line text) and spec folder, the witness, planter and control prompts contain the Promise_Id, the verbatim text and the spec folder, end with the closing `AGENT:` instruction, and contain no witness text and no path from the Test_Path_Rule. The planter prompt lists all 16 shape names. *For any* two different promises, the witness prompt of the first does not contain the text of the second.
+*For any* Promise (any id, any multi-line text), spec folder, spec file names and source paths, the witness, planter and control prompts contain the Promise_Id, the verbatim text and the spec folder, end with the closing `AGENT:` instruction, and contain no witness text and no path from the Test_Path_Rule. The planter prompt lists all 16 shape names, names the path of the card file when the promise has one, and contains no card text. *For any* two different promises, the witness prompt of the first does not contain the text of the second.
 
-**Validates: Requirements 4.9, 6.2, 6.3, 9.2, 9.4, 9.7**
+**Validates: Requirements 4.9, 6.2, 6.3, 9.2, 9.4, 9.7
+
+### Property 21: A computed diff reproduces the edit
+
+*For any* base file (with LF line endings, with CRLF line endings, or with no final newline) and any edit of it, `compute_diff` of the base bytes and the normalised edit gives a diff that `git apply` accepts on the base and that, applied, gives exactly the normalised edit; and *for any* edit equal to its base after normalisation the result is `no change`.
+
+**Validates: Requirements 9.17**
 
 ## Error Handling
 
