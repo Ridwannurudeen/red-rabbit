@@ -222,6 +222,8 @@ def run_drill(
     except CatalogueError as exc:
         return DrillResult(2, str(exc))
     cases = [c for f in catalogue.files for c in f.cases]
+    marked = tuple(binding.note_unreached(marked, cases))
+    discovery = dataclasses.replace(discovery, rules=marked)
     values = {n: credentials.value_of(n) for n in credentials.NAMES}
     only = set(options.rules) if options.rules else None
     try:
@@ -319,7 +321,8 @@ def run_drill(
         discovery=discovery,
         engine=engine,
         generated_controls=controls,
-        isolation={"backend": state.backend or "none", "self_test": state.self_test, "platform": state.platform},
+        isolation={"backend": state.backend or "none", "self_test": state.self_test, "platform": state.platform,
+                   "self_test_reason": state.self_test_reason},
         git_version=engine.git_version,
         python_version=engine.python_version,
         platform=platform,

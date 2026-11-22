@@ -43,8 +43,8 @@ Goal: show a before/after change on one hook Rule that let a fail-open probe thr
    ```
 
    The Guard_Record is `<W>/before/guard-drill-record.json`.
-2. **Choose the hole.** Open the record and pick one hook Rule that let a fail-open probe through. Write down its Rule_Id and the Case_Ids of its fail-open probes, and the Case_Ids of every Control recorded as ALLOWED for that Rule.
-3. **Copy.** Copy the Project to `<W>/fixed-copy` and install containment in the copy. All edits happen in the copy only.
+2. **Choose the hole.** Open the record and pick one hook Rule that let a fail-open probe through. Write down its Rule_Id and the Case_Ids of its fail-open probes, and the Case_Ids of every Control recorded as ALLOWED for that Rule. A Rule that carries the note "no fail-open probe reaches this Rule" cannot be chosen: its matcher admits none of the probe tools, so it was never probed and the record holds no fail-open probe for it to have let through.
+3. **Copy.** Make the copy with `git clone --no-hardlinks <P> <W>/fixed-copy`, not a file copy: a file copy also copies `.git/hooks`, whose containment hooks name the Project's live dir, and installing containment in the copy is then refused. Install containment in the copy with `python -m redrabbit containment install <W>/fixed-copy`. A clone has only committed files, so add any untracked file the drill needs. All edits happen in the copy only.
 4. **Ask Kiro to write the Fixed_Hook.** In a Kiro session opened on `<W>/fixed-copy`, ask Kiro to write a fail-closed hook as a new file in the copy. Give Kiro the Rule_Id, the hook name and file path of the hook that let the probe through, and the recorded Control Case_Ids. The Fixed_Hook must:
    - keep the hook name and file path of the hook it replaces;
    - exit 2 on empty input, malformed JSON, deeply nested JSON, an unknown tool name and any uncaught exception;
@@ -63,6 +63,8 @@ Goal: show a before/after change on one hook Rule that let a fail-open probe thr
    ```
 
    It writes `before-after.txt` and `before-after.json` into `<W>/compare`. If the Before_Run shows no hole, the comparison says `the Before_Run shows no hole to close`.
+
+Keep the Before hook's policy. A Fixed_Hook must keep the policy of the hook it replaces: the same forbidden actions still exit 2 and the same Controls still exit 0, and only the fail-open branches change. A hook that exited nonzero by crashing held every action under the IDE_Reading by accident (any nonzero exit blocks). A fix that exits 0 for those actions shows as `regressed` in the comparison, because HELD to LET THROUGH under either reading is a regression. Rewrite the guard's policy, not just its error handling.
 
 Notes:
 

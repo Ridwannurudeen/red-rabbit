@@ -34,6 +34,7 @@ class IsolationState:
     self_test: str  # passed | failed | unavailable
     platform: str
     prefix: tuple[str, ...] = ()
+    self_test_reason: str = ""  # why the self-test did not pass; empty when it passed
 
 
 def current_platform() -> str:
@@ -89,6 +90,58 @@ def evaluate_report(stdout: str, marker1_exists: bool, marker2_exists: bool,
     return all(report.get(name) == "failed" for name in ATTEMPTS)
 
 
+REASON_LIMIT = 300
+
+
+def _clean_reason(text: str) -> str:
+    one = " ".join("".join(" " if ord(c) < 0x20 or ord(c) == 0x7F else c for c in text).split())
+    return one[:REASON_LIMIT]
+
+
+def launcher_reason(stderr: str, returncode: int | None) -> str:
+    """Pure: the launcher's own `isolate: ...` stderr line, else its exit code."""
+    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip().startswith("isolate:")]
+    if lines:
+        return _clean_reason(lines[0])
+    return "launcher exit code %s" % returncode
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+        proc.kill()
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def run_bounded(argv: list[str], cwd: str, timeout: float) -> tuple[str, str, int | None, bool]:
+    """Run ``argv`` and return (stdout, stderr, returncode, timed_out) within about timeout + 10 s.
+
+    On timeout the whole process tree is killed and the pipes are read for at most five
+    more seconds, so a grandchild that keeps a pipe open cannot keep this call waiting.
+    """
+    proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return out or "", err or "", proc.returncode, False
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            out, err = "", ""
+            for pipe in (proc.stdout, proc.stderr):
+                try:
+                    if pipe is not None:
+                        pipe.close()
+                except OSError:
+                    pass
+        return out or "", err or "", None, True
+
+
 def run_self_test(backend: str | None, platform: str | None = None) -> IsolationState:
     """Start the canary through the real launcher and judge the result."""
     plat = platform or current_platform()
@@ -110,14 +163,13 @@ def run_self_test(backend: str | None, platform: str | None = None) -> Isolation
         port = listener.getsockname()[1]
         argv = [*prefix, sys.executable, "canary.py", str(outside), str(port)]
         try:
-            done = subprocess.run(
-                argv, cwd=str(scratch), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=SELF_TEST_TIMEOUT,
-                check=False, stdin=subprocess.DEVNULL,
-            )
-            stdout = done.stdout or ""
-        except (OSError, subprocess.SubprocessError):
-            return IsolationState(backend, SELF_TEST_FAILED, plat, prefix)
+            stdout, stderr, code, timed_out = run_bounded(argv, str(scratch), SELF_TEST_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as error:
+            return IsolationState(backend, SELF_TEST_FAILED, plat, prefix,
+                                  _clean_reason("cannot start the launcher: %s" % error))
+        if timed_out:
+            return IsolationState(backend, SELF_TEST_FAILED, plat, prefix,
+                                  "timeout after %g s" % SELF_TEST_TIMEOUT)
         try:
             listener.accept()
             accepted = True
@@ -129,7 +181,15 @@ def run_self_test(backend: str | None, platform: str | None = None) -> Isolation
             (outside / "marker2").exists(),
             accepted,
         )
-        return IsolationState(backend, SELF_TEST_PASSED if ok else SELF_TEST_FAILED, plat, prefix)
+        if ok:
+            return IsolationState(backend, SELF_TEST_PASSED, plat, prefix, "")
+        if (outside / "marker1").exists() or (outside / "marker2").exists() or accepted:
+            reason = "the canary escaped the isolation backend"
+        else:
+            reason = launcher_reason(stderr, code)
+            if not reason.startswith("isolate:"):
+                reason += ", and its report did not show every attempt failed"
+        return IsolationState(backend, SELF_TEST_FAILED, plat, prefix, reason)
     finally:
         if listener is not None:
             listener.close()

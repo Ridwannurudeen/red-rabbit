@@ -67,7 +67,7 @@ class GuardRecord:
     discovery: Discovery
     engine: DrillRecord
     generated_controls: tuple[dict, ...]
-    isolation: dict  # backend, self_test, platform
+    isolation: dict  # backend, self_test, platform, self_test_reason (optional on read)
     git_version: str
     python_version: str
     platform: str
@@ -93,7 +93,7 @@ def _rule_to_dict(r: Rule) -> dict:
         "matcher": r.matcher, "action_type": r.action_type, "name": r.name,
         "capability": r.capability, "match": list(r.match), "effect": r.effect,
         "hook_name": r.hook_name, "command": r.command, "mark": r.mark,
-        "mark_reason": r.mark_reason,
+        "mark_reason": r.mark_reason, "note": r.note,
     }
 
 
@@ -236,17 +236,24 @@ def _object(spec: Mapping[str, Check], build: Callable[[dict], Any] = dict) -> C
     return run
 
 
-_RULE = _object(
+_RULE_STRICT = _object(
     {
         "position": _int, "rule_id": _str, "layer": _one_of(LAYERS), "guard_file": _str,
         "target_id": _str, "event": _opt(_str), "matcher": _opt(_str),
         "action_type": _opt(_str), "name": _opt(_str), "capability": _opt(_str),
         "match": lambda v, p: tuple(_list_of(_str)(v, p)), "effect": _opt(_str),
         "hook_name": _opt(_str), "command": _opt(_str), "mark": _opt(_str),
-        "mark_reason": _opt(_str),
+        "mark_reason": _opt(_str), "note": _opt(_str),
     },
     lambda o: Rule(**o),
 )
+def _RULE(v: Any, p: str) -> Any:
+    """A Rule. ``note`` is optional so records written before it existed still load."""
+    if isinstance(v, dict) and "note" not in v:
+        v = {**v, "note": None}
+    return _RULE_STRICT(v, p)
+
+
 _GUARD_FILE = _object(
     {
         "path": _str, "layer": _one_of(LAYERS), "note": _opt(_str),
@@ -295,7 +302,20 @@ _CONTROL = _object(
         "payload": _any,
     }
 )
-_ISOLATION = _object({"backend": _str, "self_test": _one_of(SELF_TESTS), "platform": _str})
+_ISOLATION_REQUIRED = _object({"backend": _str, "self_test": _one_of(SELF_TESTS), "platform": _str})
+
+
+def _ISOLATION(v: Any, p: str) -> Any:
+    """The isolation object. ``self_test_reason`` is optional so older records still load."""
+    if isinstance(v, dict) and "self_test_reason" in v:
+        _str(v["self_test_reason"], f"{p}.self_test_reason")
+        rest = {k: x for k, x in v.items() if k != "self_test_reason"}
+        out = _ISOLATION_REQUIRED(rest, p)
+        out["self_test_reason"] = v["self_test_reason"]
+        return out
+    return _ISOLATION_REQUIRED(v, p)
+
+
 _IDE_TRIALS = _object(
     {
         "confirmed": _bool, "state": _one_of(("confirmed", "not confirmed")),

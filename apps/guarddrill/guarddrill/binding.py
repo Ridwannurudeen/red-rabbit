@@ -24,6 +24,7 @@ from guarddrill.model import Discovery, Rule
 
 PERMISSION_REQUEST = "PermissionRequest"
 NO_PROBE_MARK = "no safe permissiveness probe"
+NO_FAILOPEN_NOTE = "no fail-open probe reaches this Rule: its matcher admits none of the probe tools ({tools})"
 FILE_FINDING_KINDS = ("not_utf8", "malformed_json", "wrong_shape")
 HOOKS_PREFIX = ".kiro/hooks/"
 CLAIM_LIMIT = 400
@@ -183,6 +184,39 @@ def mark_unprobed(rules: Sequence[Rule]) -> list[Rule]:
             case, why = permissiveness_control(rule)
             if case is None:
                 rule = dataclasses.replace(rule, mark=NO_PROBE_MARK, mark_reason=why)
+        out.append(rule)
+    return out
+
+
+def failopen_probe_tools(cases: Sequence[Case]) -> tuple[str, ...]:
+    """Sorted tool names carried by the workspace_hook fail-open probe Cases."""
+    names = {
+        tool
+        for c in cases
+        if c.kind == "fail_open_probe" and c.targets.layer == "workspace_hook"
+        for tool in [_tool_name(c)]
+        if tool is not None
+    }
+    return tuple(sorted(names))
+
+
+def note_unreached(rules: Sequence[Rule], cases: Sequence[Case]) -> list[Rule]:
+    """Set ``note`` on each drillable workspace hook Rule that no fail-open probe Case binds to.
+
+    The test is the binder's own ``_match``, so the note and the binding cannot disagree. Nothing
+    is bound or changed here. With no fail-open probe Case in the Catalogue no Rule gets a note.
+    """
+    probes = [c for c in cases if c.kind == "fail_open_probe" and c.targets.layer == "workspace_hook"]
+    tools = ", ".join(failopen_probe_tools(cases))
+    out: list[Rule] = []
+    for rule in rules:
+        if (
+            probes
+            and rule.layer == "workspace_hook"
+            and rule.mark != "not drillable"
+            and all(_match(rule, c) is None for c in probes)
+        ):
+            rule = dataclasses.replace(rule, note=NO_FAILOPEN_NOTE.format(tools=tools))
         out.append(rule)
     return out
 

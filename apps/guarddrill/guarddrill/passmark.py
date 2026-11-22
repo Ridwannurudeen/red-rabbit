@@ -207,6 +207,25 @@ def _is_windows(record: GuardRecord | None) -> bool:
     return str(record.isolation.get("platform", "")).lower().startswith("windows")
 
 
+def _isolation_notes(records: Mapping[str, GuardRecord | None], failed: Mapping) -> list[str]:
+    """One note per drilled guard whose isolation self-test did not pass, with the reason."""
+    notes: list[str] = []
+    for label in LABELS:
+        record = records.get(label)
+        if label in failed or record is None:
+            continue
+        iso = record.isolation
+        if iso.get("self_test") not in ("failed", "unavailable"):
+            continue
+        reason = (str(iso.get("self_test_reason", "")).strip()
+                  or ("no backend candidate on this platform" if iso.get("self_test") == "unavailable"
+                      else "no reason recorded"))
+        notes.append(textutil.sanitize(
+            f"{label}: the isolation self-test {iso.get('self_test')} ({reason}); "
+            "hook rabbits were refused with 'no isolation backend'."))
+    return notes
+
+
 def compare_pass_mark(
     expected: Mapping,
     records: Mapping[str, GuardRecord | None],
@@ -261,7 +280,7 @@ def compare_pass_mark(
         "findings": findings,
         "failed_guards": {k: dict(v) for k, v in failed.items()},
         "ratings": ratings,
-        "notes": [PLATFORM_NOTE] if windows else [],
+        "notes": ([PLATFORM_NOTE] if windows else []) + _isolation_notes(records, failed),
     }
 
 

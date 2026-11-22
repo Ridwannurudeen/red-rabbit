@@ -41,6 +41,7 @@ class Rule:
     command: str | None = None  # hook command text (read-only copy)
     mark: str | None = None  # "not drillable" | "allow rule" | "no safe permissiveness probe" | None
     mark_reason: str | None = None
+    note: str | None = None  # per-Rule note shown in the Guard_Map, e.g. binding.NO_FAILOPEN_PREFIX
 
 
 @dataclass(frozen=True)

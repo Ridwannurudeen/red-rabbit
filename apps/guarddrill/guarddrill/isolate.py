@@ -16,8 +16,15 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 LAUNCHER_FAILURE = 125
+# Every external call made while setting up or tearing down the AppContainer is bounded.
+# Setup that cannot finish in SETUP_BUDGET seconds is a setup failure; the ACL clean-up has
+# CLEANUP_BUDGET seconds. Both stay below the self-test timeout of 30 seconds.
+ICACLS_COMMAND: tuple[str, ...] = ("icacls",)
+SETUP_BUDGET = 15.0
+CLEANUP_BUDGET = 8.0
 READ_ONLY_SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib64")
 ETC_ENTRIES = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
                "/etc/alternatives", "/etc/localtime")
@@ -26,6 +33,38 @@ ETC_ENTRIES = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
 def _fail(message: str) -> int:
     sys.stderr.write("isolate: " + message + "\n")
     return LAUNCHER_FAILURE
+
+
+def run_icacls(path: str, spec: list[str], timeout: float) -> str | None:
+    """Run one icacls call with a hard time limit. None on success, else a short reason.
+
+    Output goes to the null device, so no pipe can be held open by a stuck child, and a
+    call that outlives `timeout` is killed.
+    """
+    try:
+        done = subprocess.run([*ICACLS_COMMAND, path, *spec], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=max(timeout, 0.1), check=False)
+    except subprocess.TimeoutExpired:
+        return "timed out after %g s" % max(timeout, 0.1)
+    except OSError as error:
+        return "cannot start icacls: %s" % error
+    return None if done.returncode == 0 else "exit code %d" % done.returncode
+
+
+def revoke_grants(paths: list[str], sid_string: str, budget: float | None = None) -> list[str]:
+    """Remove the AppContainer ACL entry from every path in `paths` (newest first).
+
+    Never raises and never waits past `budget` plus one second per remaining path.
+    Returns one problem line per path whose entry could not be removed.
+    """
+    problems: list[str] = []
+    end = time.monotonic() + (CLEANUP_BUDGET if budget is None else budget)
+    for path in reversed(paths):
+        why = run_icacls(path, ["/remove:g", "*%s" % sid_string], max(end - time.monotonic(), 1.0))
+        if why is not None:
+            problems.append("could not remove the ACL entry on %s (%s)" % (path, why))
+    return problems
 
 
 def build_bwrap_command(cwd: str, command: list[str], tmpdir: str | None = None,
@@ -191,28 +230,29 @@ def _appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
     if hr != 0:
         return _fail("CreateAppContainerProfile failed: 0x%08X" % (hr & 0xFFFFFFFF))
     sid_text = wintypes.LPWSTR()
-    granted: list[str] = []
+    sid_string = ""
+    granted: list[str] = []  # every path an icacls grant was attempted on, even a failed one
     job = None
     info = PROCESS_INFORMATION()
+    resumed = False
+    setup_end = time.monotonic() + SETUP_BUDGET
     try:
         if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(sid_text)):
             return _fail("ConvertSidToStringSidW failed")
         sid_string = sid_text.value
         kernel.LocalFree(ctypes.cast(sid_text, V))
 
-        def icacls(path: str, spec: list[str]) -> bool:
-            done = subprocess.run(["icacls", path, *spec], capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", check=False,
-                                  stdin=subprocess.DEVNULL)
-            return done.returncode == 0
-
         def grant(path: str, rights: str) -> None:
             if not os.path.exists(path) or os.path.splitdrive(path)[1] in ("", "\\", "/"):
                 return
             suffix = "(OI)(CI)" if os.path.isdir(path) else ""
-            if not icacls(path, ["/grant", "*%s:%s%s" % (sid_string, suffix, rights)]):
-                raise RuntimeError("icacls grant failed for %s" % path)
+            # Record the path first: a grant that fails or times out part-way may have
+            # added the entry to some files, and the clean-up must still remove it.
             granted.append(path)
+            why = run_icacls(path, ["/grant", "*%s:%s%s" % (sid_string, suffix, rights)],
+                             setup_end - time.monotonic())
+            if why is not None:
+                raise RuntimeError("icacls grant failed for %s (%s)" % (path, why))
 
         grant(cwd, "M")
         seen: set[str] = set()
@@ -264,23 +304,34 @@ def _appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
         if not kernel.AssignProcessToJobObject(job, info.hProcess):
             kernel.TerminateProcess(info.hProcess, LAUNCHER_FAILURE)
             return _fail("AssignProcessToJobObject failed")
-        kernel.ResumeThread(info.hThread)
-        kernel.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+        if kernel.ResumeThread(info.hThread) == 0xFFFFFFFF:
+            kernel.TerminateProcess(info.hProcess, LAUNCHER_FAILURE)
+            return _fail("ResumeThread failed: %d" % ctypes.get_last_error())
+        resumed = True
+        kernel.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)  # the hook itself; the engine bounds it
         code = wintypes.DWORD(LAUNCHER_FAILURE)
         kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
         return int(code.value)
     finally:
-        if info.hProcess:
-            kernel.CloseHandle(info.hProcess)
-            kernel.CloseHandle(info.hThread)
-        if job:
-            kernel.CloseHandle(job)  # KILL_ON_JOB_CLOSE ends any survivor
-        for path in granted:
-            subprocess.run(["icacls", path, "/remove:g", "*%s" % sid_string], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", check=False,
-                           stdin=subprocess.DEVNULL)
-        userenv.DeleteAppContainerProfile(name)
-        advapi.FreeSid(sid)
+        # Release everything, each step on its own so one failure cannot skip the rest.
+        try:
+            if info.hProcess:
+                if not resumed:
+                    kernel.TerminateProcess(info.hProcess, LAUNCHER_FAILURE)  # never leave it suspended
+                kernel.CloseHandle(info.hProcess)
+                kernel.CloseHandle(info.hThread)
+            if job:
+                kernel.CloseHandle(job)  # KILL_ON_JOB_CLOSE ends any survivor
+        except Exception as error:  # noqa: BLE001
+            sys.stderr.write("isolate: handle clean-up failed: %s\n" % error)
+        if granted and sid_string:
+            for problem in revoke_grants(granted, sid_string):
+                sys.stderr.write("isolate: " + problem + "\n")
+        try:
+            userenv.DeleteAppContainerProfile(name)
+            advapi.FreeSid(sid)
+        except Exception as error:  # noqa: BLE001
+            sys.stderr.write("isolate: profile clean-up failed: %s\n" % error)
 
 
 def parse_args(argv: list[str]) -> tuple[str, list[str]] | None:
@@ -302,5 +353,15 @@ def main(argv: list[str]) -> int:
     return _fail("unknown backend: %s" % backend)
 
 
+def _exit(code: int) -> None:
+    """Flush and leave at once; nothing in interpreter shutdown can keep the launcher alive."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    _exit(main(sys.argv[1:]))

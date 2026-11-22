@@ -179,6 +179,8 @@ def _discovery_lines(rec, rules) -> list[str]:
             if r.mark_reason:
                 note += f" ({_s(r.mark_reason)})"
             text += f" [{note}]"
+        if r.note:
+            text += f" [{_s(r.note)}]"
         out.extend(_wrap(text, cont="    "))
     for g in rec.discovery.guard_files:
         if g.note:
@@ -300,6 +302,11 @@ def _footnote_lines(rec, rules) -> list[str]:
             out.extend(_wrap(f"{_label(r.position)} {_s(r.rule_id)}{reason}", lead="  ", cont="      "))
     else:
         out.append("Rules marked no safe permissiveness probe: none")
+    unreached = [r for r in rules if r.note]
+    if unreached:
+        out.append(f"Rules no fail-open probe reaches: {len(unreached)}")
+        for r in unreached:
+            out.extend(_wrap(f"{_label(r.position)} {_s(r.rule_id)}", lead="  ", cont="      "))
     by_default = sum(1 for e in rec.rabbits if e.deciding_step in _DEFAULT_STEPS)
     out.extend(_wrap(
         "A permission config answers for the whole file: only the Deciding_Entry is credited with HELD "
@@ -315,6 +322,23 @@ def _footnote_lines(rec, rules) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def isolation_summary(isolation: dict) -> str:
+    """One line: the backend, the self-test result and, when it did not pass, the reason."""
+    text = f"Isolation: backend {_s(isolation.get('backend', 'none'))}, self-test {_s(isolation.get('self_test', ''))}"
+    reason = str(isolation.get("self_test_reason", "")).strip()
+    if reason and isolation.get("self_test") in ("failed", "unavailable"):
+        text += f" ({_s(reason)})"
+    return text
+
+
+def _isolation_lines(rec) -> list[str]:
+    """The Isolation line, only when the self-test did not pass (nothing changes otherwise)."""
+    iso = getattr(rec, "isolation", None)
+    if not isinstance(iso, dict) or iso.get("self_test") not in ("failed", "unavailable"):
+        return []
+    return _wrap(isolation_summary(iso), cont="    ")
+
+
 def render_map(rec) -> str:
     """Render the Guard_Map text of a Guard_Record: LF lines, one final LF, no line over 100 characters."""
     out: list[str] = []
@@ -323,7 +347,7 @@ def render_map(rec) -> str:
         f"HEAD: {_s(rec.head_commit)[:12]}",
         f"Started: {_s(rec.started_at)}",
         f"Platform: {_s(rec.platform)}",
-    ])
+    ] + _isolation_lines(rec))
     rules = sorted(rec.discovery.rules, key=lambda r: r.position)
     unconfirmed = not rec.ide_trials.get("confirmed", False)
 
