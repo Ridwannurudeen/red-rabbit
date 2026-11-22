@@ -4,64 +4,94 @@
 
 Implementation language: Python 3.12 (the design uses Python). Standard library, `pytest` and `hypothesis==6.150.0` only. The existing `.venv` is used and nothing is installed.
 
-All new code goes in `skeleton/redrabbit/hardener/`, with tests in `skeleton/tests/` (`test_harden_*.py`, `_harden_*.py`). The only Engine edit is the one row of the design's Engine-file change table: `skeleton/redrabbit/__main__.py`. No task touches an Off_Limits file (the planter and wiring files listed in the design). The acceptance folder `apps/line/acceptance-hardener-sample-b/` and `apps/line/tests/test_check_acceptance_hardener.py` are the hardener's own paths.
+All new code goes in `skeleton/redrabbit/hardener/`, with tests in `skeleton/tests/` (`test_harden_*.py`, `_harden_*.py`). The Engine-file change table of the design has exactly **two rows**: `skeleton/redrabbit/__main__.py` (registers `harden`, task 5.2) and `skeleton/redrabbit/gate.py` (the `isolation` hook of `SeededPytestGate` and the executed test ids in `detail`, task 1.8). `procguard.py` and `gateenv.py` stay unchanged. They get a row only if the AppContainer self-test shows a process escape from the Job Object snapshot (the conditional row of the design). If that happens the design table and `test_harden_scope.py` change first, and then the file. No task touches an Off_Limits file (the planter and wiring files listed in the design). The acceptance folder `apps/line/acceptance-hardener-sample-b/` and `apps/line/tests/test_check_acceptance_hardener.py` are the hardener's own paths.
+
+Proof isolation (Requirement 22) adds these modules under `skeleton/redrabbit/hardener/`: `isolation.py` (task 1.5, 1.9), `proofarea.py` (1.6), `isolation_linux.py`, `isolation_windows.py` and `isolate_launcher.py` (1.7), plus the strip of every proof worktree in `forbidden.py` and `gateruns.py` (3.1, 3.3).
 
 Rules for every task:
 
 - Every `open()` and file write passes `encoding="utf-8"`. Subprocesses use argument lists, no `shell=True`, with `encoding="utf-8", errors="replace"`.
 - Throwaway worktrees go under the system temp directory (`tempfile.mkdtemp()`), never inside the repository or under OneDrive.
-- Any Hypothesis test that calls git or pytest uses `@settings(max_examples=10, deadline=None)`. Pure properties use 100 examples.
+- Any Hypothesis test that calls git, pytest or the real boundary uses `@settings(max_examples=10, deadline=None)`. Pure properties use 100 examples.
 - No test starts `kiro-cli`. Stand-in scripts and a stand-in `FreshBreeder` play the agents.
 - Each property test carries `# Feature: hardener, Property <n>: <title>`.
-- The planter spec may not be merged when this plan runs. Pure modules, the capability refusal, the CLI faults and the strip must pass without it. Tests that start a Hardener_Session or the real bridge skip with the reason `planter capabilities not merged` until `caps.check() == []`.
+- The planter spec may not be merged when this plan runs. Pure modules, the capability refusal, the CLI faults, the strip and the whole proof-isolation suite (Requirements 19.11 and 19.12) must pass without it. Tests that start a Hardener_Session or the real bridge skip with the reason `planter capabilities not merged` until `caps.check() == []`, and for no other reason.
+- Real-boundary tests (`test_harden_isolation_malicious.py`, the real-boundary end-to-end test, the platform tests) **fail**, with the reason, when `OsBoundary.probe()` reports the boundary unavailable. They are never skipped for that reason (Requirement 22.11). Only `StubBoundary` and `LeakyBoundary` (tests only) stand in for the boundary in flow tests.
 
 ## Tasks
 
-### 1. Planter pin and pure foundations
+### 1. Planter pin, pure foundations and the proof-isolation boundary
 
 - [ ] 1.1 Pin the planter stage signatures in `planterbridge.py` and define the `FreshBreeder` protocol
-  - Create `skeleton/redrabbit/hardener/planterbridge.py` and `skeleton/redrabbit/hardener/fresh.py`. `fresh.py` holds the `FreshBreeder` protocol, `FreshRequest`, `FreshResult` and the checks that name an unavailable reason.
-  - `planterbridge.py` is the only module that touches the planter's stage functions, `usage.read_usage`, `usage.credits_used`, `rules.is_test_path`, `claims.sanitize_promise_id` and `plantrecord.loads`. It imports them inside functions only.
+  - Create `skeleton/redrabbit/hardener/planterbridge.py` and `skeleton/redrabbit/hardener/fresh.py`. `fresh.py` holds the `FreshBreeder` protocol, `FreshRequest`, `FreshCandidate` (with `rabbit_id`, `applied`, `apply_error`, `accepted`), `FreshResult` (with `guard_refusals` and `guard_refusal_count`) and the checks that name an unavailable reason.
+  - `planterbridge.py` is the only module that touches the planter's stage functions, `usage.read_usage`, `usage.credits_used`, `rules.is_test_path`, `claims.sanitize_promise_id` and `plantrecord.loads`. It imports them inside functions only. It also holds `read_usage(world)`, which returns `{text, figures, reason}` and never raises.
   - Planter merged case: read the merged `redrabbit.planter.pipeline` and pin the parameter list of `stage_witness`, `stage_combined` and `stage_planter` as module constants and as keyword-only wrapper signatures in `PlanterBreeder`. Pin the `usage` and `rules` names the same way. Record the merged planter commit in a module comment.
-  - DID_NOT_RUN wiring note for the not-merged case: write it in the module docstring and in the hardener README. When `redrabbit.planter` is absent, `caps.check()` reports the missing capabilities and a live run exits 1 with nothing started (Requirement 4.1). If the bridge is reached anyway, `PlanterBreeder` starts no planter session and returns `FreshResult` with the proof `did not run`, cause `unavailable` and the reason `planter not merged`. The hole is then NOT CLOSED with failing proof `fresh`, and the collateral proof still runs.
+  - `PlanterBreeder.breed` gives every candidate whose patch was tried in a worktree (planted or rejected) the unique id `fresh-p<position>-<sanitized id>-r<k>` (appending `-<n>` until it is free of every Drill_Record id), with `applied` and `apply_error` read from the planter's ledger, and reads back the planter session's refusal lines (the first 5, each cut at 300 characters, and their number). It never gives the planter the Proposed_Diff or any hardener output.
+  - DID_NOT_RUN wiring note for the not-merged case: write it in the module docstring (the README note is added by task 1.2's README text). When `redrabbit.planter` is absent, `caps.check()` reports the missing capabilities and a live run exits 1 with nothing started (Requirement 4.1). If the bridge is reached anyway, `PlanterBreeder` starts no planter session and returns `FreshResult` with the proof `did not run`, cause `unavailable` and the reason `planter not merged`. The hole is then NOT CLOSED with failing proof `fresh`, and the collateral proof still runs.
   - Unavailable reasons the bridge also covers: no planter record, no witnesses, base commit differs, witnesses red.
-  - _Requirements: 13.1, 13.2, 13.8, 18.1, 18.4, 18.5, 19.9_
+  - _Requirements: 4.9, 5.12, 13.1, 13.2, 13.8, 13.12, 16.5, 18.1, 18.4, 18.5, 19.9_
 
 - [ ] 1.2 Create the package, the capability check and hole selection
-  - Create `skeleton/redrabbit/hardener/__init__.py` (docstring only, imports nothing) and `skeleton/redrabbit/hardener/README.md` (every folder has a README).
-  - Create `caps.py`: an inspect-based `check()` that returns the list of missing capabilities (`--read-root` check of the hook, `read_root` and `contained` arguments of `agents.guarded_run`, `AgentRun.launched`, `drill.live_worktree`, `procguard.exclusive_run`, `launchfail.launch_failure`). It imports nothing from the planter at module load.
-  - Create `holes.py` with `is_escaped`, `select_holes`, `PromiseStatus`, `HoleInfo` and `HoleSelection`. Pure: no git call, no file read, no gate run.
-  - _Requirements: 1.13, 1.14, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 4.1, 18.2, 18.4, 18.5_
+  - Create `skeleton/redrabbit/hardener/__init__.py` (docstring only, imports nothing) and `skeleton/redrabbit/hardener/README.md` (every folder has a README; it states the not-merged behaviour of task 1.1).
+  - Create `caps.py`: an inspect-based `check()` that returns the list of missing capabilities (`--read-root` check of the hook, `read_root` and `contained` arguments of `agents.guarded_run`, `AgentRun.launched`, `drill.live_worktree`, `procguard.exclusive_run`, `procguard.escapes_pending`, `launchfail.launch_failure`). It imports nothing from the planter at module load.
+  - Create `holes.py` with `is_escaped`, `select_holes`, `partition(selection, named)` (returns `(selected, unselected)` in position order, every Hole in exactly one of the two, empty `named` selects every Hole), `PromiseStatus`, `HoleInfo` and `HoleSelection`. Pure: no git call, no file read, no gate run.
+  - _Requirements: 1.13, 1.14, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.11, 4.1, 18.2, 18.4, 18.5_
 
 - [ ]* 1.3 Write property test for hole selection
   - **Property 2: Hole selection is exact, ordered and deterministic**
-  - Put it in `skeleton/tests/test_harden_holes.py`. Include examples for the DID_NOT_RUN note, a `not_tested` promise and an id outside the spec.
-  - **Validates: Requirements 1.13, 1.14, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9**
+  - Put it in `skeleton/tests/test_harden_holes.py`. Include examples for the DID_NOT_RUN note, a `not_tested` promise, an id outside the spec, and `partition` (empty `named`, one named, all but one named: a partition of the Holes, no Hole in both lists).
+  - **Validates: Requirements 1.13, 1.14, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.11**
 
 - [ ]* 1.4 Write unit tests for the capability check and the pure-module import rule
   - Put them in `skeleton/tests/test_harden_caps.py`. In the current tree every planter capability is reported missing. With a monkeypatched full set `caps.check()` is empty. The pure modules import in a fresh interpreter with `redrabbit.planter` hidden by a `sys.modules` blocker.
   - _Requirements: 4.1, 18.4, 18.5, 19.7_
 
+- [ ] 1.5 Implement the pure core of `isolation.py`
+  - `RESULTS`, `BoundaryPlan`, `plan_boundary` (pure, total, deny by default: `rw_roots` is exactly the scratch, the scratch lies in no other read root, a read root that contains or lies inside a forbidden location sets `refused`), `IsolationFacts` (with the top-level `required` flag), `classify` (returns `enforced` only when the mechanism error is empty, the platform did not deny, the self-test passed, no probe leak, no changed canary, the plan is not refused and the scratch is under 256 MiB), and the `Boundary` and `ProofIsolation` protocols (the three hooks `wrap_command`, `adjust_env`, `finish`). Imports `PrepFacts` and `GateAnswer` for typing only.
+  - _Requirements: 16.11, 16.12, 22.3, 22.4, 22.5, 22.9_
+
+- [ ] 1.6 Implement `proofarea.py`
+  - `ProofArea` with the run root (`mkdtemp(prefix="rr-proof-")` under the system temp), `export_tree` (copies the stripped disk content of a worktree to `tree/`, no `.git` entry, no symbolic link, no special file), `scratch/` (tmp, home, cache, hyp, pyc, junit), `private/` (never granted), the `zone/` Sentinel folders for the self-test and canaries, the `.rr-canary` file in `tree/`, the sha256 digests of the real Record_File, `planter-record.json` and the Planter_Out `witnesses/` files (watched by digest only, never written to), a tree digest, and `cleanup`. The Hardener writes no Sentinel into the Repo, the Planter_Out or the Out_Folder.
+  - _Requirements: 22.3, 22.6, 22.8_
+
+- [ ] 1.7 Implement the OS sandbox modules
+  - Create `isolate_launcher.py` (stdlib only, imports nothing of `redrabbit`, reads `--plan <private>/plan.json`, applies the sandbox before any test code is imported, then runs pytest), `isolation_linux.py` (Landlock through `ctypes`: ABI probe, ABI 3 or higher required, ruleset handling every file-system right, read and execute roots, the fixed system list as a constant, read on `tree`, read and write on `scratch`, `PR_SET_NO_NEW_PRIVS`; `ENOSYS`, `EOPNOTSUPP` or ABI below 3 is `unavailable`) and `isolation_windows.py` (per-run AppContainer profile, `icacls` grants and their journal `grants.json` with a sweep at the next run start, `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`, removal of grants and profile in `finally`; a blocked profile or a missing ACL right is `unavailable`). No new binary and no administrator right.
+  - _Requirements: 22.2, 22.3_
+
+- [ ] 1.8 Make the `gate.py` Engine edit (row 2 of the Engine-file change table)
+  - `SeededPytestGate.__init__(self, isolation=None)`. Only when `isolation` is not `None`: the junit file is created with `tempfile.mkstemp(dir=isolation.scratch)` and the gateenv scratch folder with `tempfile.mkdtemp(dir=isolation.private)`; after `build_gate_env` and `pin_cwd`, `env = isolation.adjust_env(env)`; both pytest command lines go through `isolation.wrap_command(cmd, "collect" | "run")`; an exception raised while wrapping becomes a DID_NOT_RUN answer with the reason `proof isolation compromised: <message>`; `detail` gains `executed_test_ids` and `selected_test_ids` through a new static `_read_junit_ids`. With `isolation=None` behaviour and `detail` are byte-identical to today, and `_read_junit` keeps its signature. Edit no other Engine file.
+  - _Requirements: 11.7, 18.1, 18.3, 18.6, 22.1, 22.10_
+
+- [ ] 1.9 Implement `OsBoundary` in `isolation.py`
+  - `OsBoundary.probe()` (cached per run), `start(proof, area, hole)` (the self-test before the first Gate_Run of each proof: reads of Sentinels at the record, witness, rabbit patch and object-store locations and at the real Record_File path must be denied, writes into `tree`, next to `zone/` and into the system temp must be denied, a write into `scratch/tmp` and `import pytest, hypothesis` must work; any wrong outcome is `self_test = "failed: <what>"` and `unavailable`), the `ProofIsolation` object (`wrap_command` injects `-p no:cacheprovider -o cache_dir=<scratch>/cache`, `adjust_env` sets the scratch variables and removes `GIT_DIR`, `GIT_WORK_TREE`, `REDRABBIT_*`, `RR_*`, `KIRO_*` and credential names), and `finish(answer, prep)` (canary and digest check, the junit versus summary-line cross-check, the scratch size limit, mechanism errors, then `classify`). There is no unisolated fallback and no AST or text-scan substitute. Append the "What the boundary does not cover" section to the hardener README.
+  - _Requirements: 16.11, 16.12, 22.1, 22.2, 22.4, 22.5, 22.6, 22.7, 22.9_
+
+- [ ] 1.10 Write the boundary plan tests and the platform tests
+  - **Property 18: The boundary plan is deny by default**
+  - Put it in `skeleton/tests/test_harden_isolation_plan.py`. Pure property (100 examples). Examples: a read root equal to the Repo, a `.venv` inside the Repo, a scratch inside the tree, and the fixed Linux system list. Platform tests use `pytest.mark.skipif(sys.platform != ...)` on the platform only, never on availability: Linux checks the ABI probe and that `/home` is unreadable under the ruleset; Windows checks that the journal removes every grant it wrote. On the right platform a missing mechanism fails the test.
+  - **Validates: Requirements 22.2, 22.3, 22.4**
+
 ### 2. Pure judges, the Attempt_Check and the prompt
 
-- [ ] 2.1 Implement `states.py`
-  - `ProofResult`, `HoleFacts`, `FAILING_ORDER`, `hole_state` and `next_step`. `hole_state` is total and deterministic, returns CLOSED only when the session and attempt are ok and all four proofs are `passed`, and names exactly one failing proof (the first of `FAILING_ORDER` that did not pass). `next_step` fixes the order base, escape, fresh, collateral, stop.
-  - _Requirements: 11.6, 13.1, 13.3, 14.1, 14.6, 15.1, 15.2, 15.3, 15.4_
+- [ ] 2.1 Implement `states.py` and the `GateRunRecord` dataclass
+  - `ProofResult`, `HoleFacts` (with `worktrees`, one `(role, required, result)` triple per worktree of the promise), `FAILING_ORDER`, `hole_state` and `next_step`. `hole_state` is total and deterministic, takes only a Selected_Hole (there is no input for an Unselected_Hole), returns CLOSED only when the session and attempt are ok, all four proofs are `passed`, the triples hold a required worktree for each of `base`, `escape`, `fresh` and `collateral`, and every triple with `required` true has the result `enforced`. A triple with `required` false changes nothing. It names exactly one failing proof (the first of `FAILING_ORDER` that did not pass). `next_step` fixes the order base, escape, fresh, collateral, stop.
+  - Create `gateruns.py` holding only the `GateRunRecord` dataclass and the constants (`run_arm` is added by task 3.3), so that the pure judges and their tests import it. `states.py` refers to it for typing only.
+  - _Requirements: 11.6, 13.1, 14.1, 14.6, 15.1, 15.2, 15.3_
 
 - [ ] 2.2 Write property test for the state function
-  - **Property 1: No promise is CLOSED unless all four proofs passed**
-  - Put it in `skeleton/tests/test_harden_properties.py`. Non-optional.
+  - **Property 1: No promise is CLOSED unless all four proofs passed in an enforced isolation**
+  - Put it in `skeleton/tests/test_harden_properties.py`. Non-optional. The generator draws worktree triples (each result, `required` true and false) as the design says.
   - **Validates: Requirements 15.1, 15.2, 15.3**
 
 - [ ] 2.3 Implement `attempt.py` and `imports.py`
-  - `attempt.py`: `Attempt`, `parse_status_z`, `check_attempt`, `new_test_file_path_ok`, `check_diff_paths`, `arms_that_must_grow` (AST: the `examples` arm must grow only when the Attempt holds a test function with no `@given`). `check_attempt` never raises, is deterministic, refuses with the first offending path in status order and treats an empty Attempt as `empty`.
+  - `attempt.py`: `Attempt`, `parse_status_z`, `check_attempt`, `new_test_file_path_ok`, `check_diff_paths` (headers, `new file mode 100644`, no other header kind), `arm_floor` (AST: `full` is always `above`; `examples` is `above` only when the Attempt holds a test function or method with no `@given`, else `equal`) and `added_test_ids` (`path::name` and `path::Class::name` of every added test). `check_attempt` never raises, is deterministic, refuses with the first offending path in status order and treats an empty Attempt as `empty`.
   - `imports.py`: `allowed_imports`, `scan_imports`, `find_forbidden_constructs` (skip, xfail, importorskip, sleep through any alias; literal `__import__` and `import_module`; a non-literal dynamic import is refused; `hypothesis` allowed only when the base names it).
-  - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 11.3_
+  - _Requirements: 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 10.2, 10.5, 10.6, 11.3, 11.7_
 
 - [ ]* 2.4 Write property tests for the Attempt_Check and the status parser
   - **Property 3: The Attempt_Check accepts only new test file paths and never raises**
   - **Property 16: The status parser reads every path git reports**
-  - Put them in `skeleton/tests/test_harden_attempt.py`. Property 16 builds a real temporary repository, so it uses `@settings(max_examples=10, deadline=None)`.
+  - Put them in `skeleton/tests/test_harden_attempt.py`. Property 16 builds a real temporary repository, so it uses `@settings(max_examples=10, deadline=None)`. Add examples for `arm_floor`, `added_test_ids` (parametrized ids, class methods) and `check_diff_paths`.
   - **Validates: Requirements 8.2, 8.3, 8.4, 8.5, 8.7, 8.8, 8.9**
 
 - [ ]* 2.5 Write property test for forbidden constructs and imports
@@ -70,140 +100,183 @@ Rules for every task:
   - **Validates: Requirements 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6**
 
 - [ ] 2.6 Implement `proofs.py`
-  - `judge_base` (six runs, baseline and must-grow arms, flaky rule), `judge_escape` (a failing id must belong to a new test file), `judge_fresh` with `accept_fresh` (planter proofs passed, patch id not in the Drill_Record), `judge_collateral` (named lost catches, improvements recorded and never a failure) and `belongs_to_new_file`. All pure.
-  - _Requirements: 11.2, 11.3, 11.4, 11.5, 12.2, 12.3, 12.4, 12.5, 12.6, 13.4, 13.6, 13.7, 14.1, 14.2, 14.3, 14.4_
+  - `judge_base(runs, baseline_runs, arm_floor, added_test_ids)` (six runs, arm floor against the baseline of the same arm and seed, `executed_ids_cover`, flaky rule, `executed test ids not available`, `baseline not available`, `baseline not green under the proof boundary: <verdict>`; the Drill_Record is not an input), `judge_escape` (a failing id must belong to a new test file), `judge_fresh` with `accept_fresh` (planter proofs passed, patch id not in the Drill_Record), `judge_collateral` (named lost catches, improvements recorded and never a failure), `belongs_to_new_file`, `executed_ids_cover` and `with_isolation` (a non-`enforced` required worktree turns the proof into `did not run` with the reason `proof isolation <result>: <detail>`, cause `isolation`, every stored run DID_NOT_RUN, no CAUGHT kept). All pure.
+  - _Requirements: 11.2, 11.3, 11.4, 11.5, 11.7, 12.2, 12.3, 12.4, 12.5, 13.4, 13.6, 13.7, 14.2, 14.3, 14.4, 22.5_
 
-- [ ] 2.7 Write property tests for the four judges and the scheduler
-  - **Property 8: The base proof passes only for six green runs that grew the suite**
+- [ ]* 2.7 Write property tests for the four judges and the scheduler
+  - **Property 8: The base proof passes only for six green runs that grew the suite beyond the stripped baseline**
   - **Property 9: The escape proof needs a new test to catch every escaped rabbit**
   - **Property 10: The fresh proof needs a novel rabbit that a new test catches**
   - **Property 11: The collateral proof fails on any lost catch and ignores improvements**
   - **Property 14 (pure half): The proofs run in the fixed order and never start work that cannot count**
-  - Add them to `skeleton/tests/test_harden_properties.py` after Property 1. They are optional.
-  - **Validates: Requirements 11.2, 11.3, 11.4, 11.5, 11.6, 12.2, 12.3, 12.4, 12.5, 13.1, 13.3, 13.4, 13.6, 13.7, 14.1, 14.2, 14.3, 14.4, 14.6**
+  - Add them to `skeleton/tests/test_harden_properties.py` after Property 1. Property 8 includes the cases that a baseline of another arm or seed never changes the result and that a Hypothesis-only Attempt passes with an unchanged `examples` count.
+  - **Validates: Requirements 11.2, 11.3, 11.4, 11.5, 11.6, 12.2, 12.3, 12.4, 12.5, 13.1, 13.4, 13.6, 13.7, 14.1, 14.2, 14.3, 14.4, 14.6**
 
 - [ ] 2.8 Implement `prompt.py`
   - `build_prompt(promise, spec_rel, tests_path)`, `shared_substring_len` and `BANNED_WORDS`. Fixed text plus four dynamic values. The prompt ends with the instruction to print `AGENT: red-rabbit-hardener <one-line summary>` last (built from `agents._closing`). The pipeline refuses a prompt whose shared run with any rabbit text reaches 20 characters.
-  - _Requirements: 5.9, 7.1, 7.2, 7.3, 7.4, 7.5_
+  - _Requirements: 5.9, 7.1, 7.2, 7.3, 7.4_
 
 - [ ]* 2.9 Write property test for the prompt
   - **Property 7: The prompt carries nothing of the bug**
   - Put it in `skeleton/tests/test_harden_prompt.py`. Add the whole-word check of `BANNED_WORDS` against the fixed text.
   - **Validates: Requirements 7.3, 7.4**
 
+- [ ] 2.10 Write property test for the executed-ids rule
+  - **Property 20: The base proof requires every added test to execute**
+  - Put it in `skeleton/tests/test_harden_properties.py`. Non-optional. Covers parametrized ids and class methods, a round whose two arms together miss an added id (`test not executed: <id>`), and missing or miscounted executed ids (`did not run`, `executed test ids not available`, never `passed`).
+  - **Validates: Requirements 11.3, 11.7**
+
 ### 3. Strip, gate runs, session and proposed diff
 
 - [ ] 3.1 Implement `forbidden.py`
-  - `forbidden_paths` (pure, casefolded, `\` read as `/`), `delete_forbidden`, `hide_deleted` (`git update-index --skip-worktree -z --stdin`, argument list, bytes on stdin), `leak_scan`, `Material`, `StripResult`, `ScanResult` and the fixed `isolation_notes` text. Nothing is copied or linked into a Hardener_Worktree. Confirm that `agents.py` stays unchanged and `_check_clean_tree` passes.
-  - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.8, 6.9, 6.11_
+  - `forbidden_paths` (pure, casefolded, `\` read as `/`), `delete_forbidden`, `hide_deleted` (`git update-index --skip-worktree -z --stdin`, argument list, bytes on stdin, `agent` role only), `leak_scan`, `Material`, `StripResult`, `ScanResult`, `PrepFacts` and `prepare_worktree(handle, role, material)`. `prepare_worktree` runs in every worktree the Hardener creates for a promise (`agent`, `apply-check`, `base`, `escape`, `fresh`, `collateral`, including the stripped-baseline worktrees), after any patch is applied and before the first Gate_Run. A leak-scan match or strip fault in a proof worktree gives the fault `forbidden material on disk: <first path>`. The fixed `isolation_notes` texts for the `agent` role and for the other roles. Nothing is copied or linked into a worktree. Confirm that `agents.py` stays unchanged and `_check_clean_tree` passes.
+  - _Requirements: 6.2, 6.3, 6.4, 6.5, 6.8, 6.9, 6.11, 22.8_
 
 - [ ] 3.2 Write property test for the strip and the leak scan
   - **Property 6: No witness, rabbit patch or planter file is ever inside the hardener's worktree**
-  - Put it in `skeleton/tests/test_harden_forbidden.py`. Non-optional. Real temporary repositories, `@settings(max_examples=10, deadline=None)`. Also include the example test with a tracked `.kiro/red-rabbit/witnesses/`, `.kiro/red-rabbit/v2/`, `drill-record.json`, `rabbits.json` and a `.diff`, the `agents._check_clean_tree` pass, and the `recreated a deleted path` refusal.
+  - Put it in `skeleton/tests/test_harden_forbidden.py`. Non-optional. Real temporary repositories, `@settings(max_examples=10, deadline=None)`. Also include the example test with a tracked `.kiro/red-rabbit/witnesses/`, `.kiro/red-rabbit/v2/`, `drill-record.json`, `rabbits.json` and a `.diff`, run through `prepare_worktree` for **every** role (`agent`, `base`, `escape`, `fresh`, `collateral`, `apply-check`), the `agents._check_clean_tree` pass for the agent role, and the `recreated a deleted path` refusal.
   - **Validates: Requirements 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.11, 19.4**
 
-- [ ] 3.3 Implement `gateruns.py`
-  - `run_arm` creates a worktree through `drill.live_worktree` with the Proposed_Diff joined with at most one rabbit patch (one `git apply`), runs `SeededPytestGate().run(...)` and returns a `GateRunRecord`. Map `PatchApplyError`, `WorktreeError` and a removal failure to DID_NOT_RUN answers as in the design.
-  - _Requirements: 4.4, 4.7, 11.1, 11.2, 12.1, 12.6_
+- [ ] 3.3 Implement `run_arm` in `gateruns.py`
+  - `run_arm(world, label, patch_text, arm, seed, role, proof, isolated=True)` creates a worktree through `drill.live_worktree` with the Proposed_Diff joined with at most one rabbit patch (one `git apply`), runs `forbidden.prepare_worktree`, exports the tree with `proofarea`, starts the boundary with `world.boundary.start`, runs `SeededPytestGate(isolation=iso).run(area.tree, ...)` and builds a `GateRunRecord` that keeps `executed_test_ids`. A prep fault gives DID_NOT_RUN with the reason `forbidden material on disk: <first path>` and no gate start. A non-`enforced` isolation fact discards the answer (the record keeps DID_NOT_RUN with the reason `proof isolation <result>: <detail>`, never the original CAUGHT). `run_arm` has no unisolated path. Map `PatchApplyError`, `WorktreeError` and a removal failure to DID_NOT_RUN answers as in the design.
+  - _Requirements: 4.4, 4.7, 11.8, 12.6, 12.7, 13.11, 14.7, 16.12, 22.1, 22.5, 22.8_
 
 - [ ] 3.4 Implement `session.py` and the stand-in executables
-  - `run_session(world, hole, prompt)`: live worktree, strip, hide, empty-status check, leak scan, git admin snapshot, `procguard.exclusive_run` around `agents.guarded_run(..., read_root=<worktree>, contained=True)` with `dataclasses.replace(agents.HARDENER(tests_path), prompt=...)`, Attempt reading by `lstat` and a bounded read, hidden-path `lexists` check, git admin comparison, launch-failure classification, platform refusal line rule, guard refusal recording (first 5 lines, each cut at 300 characters), escape recording, `OSError` for a missing executable.
-  - Create `skeleton/tests/_harden_standins.py` (all stand-in modes of the design, plus `FakeBreeder`) and `skeleton/tests/_harden_world.py`. No test starts `kiro-cli`.
-  - _Requirements: 4.5, 4.6, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.10, 5.11, 5.12, 5.13, 5.14, 6.7, 6.10, 19.1, 19.2, 19.3_
+  - `run_session(world, hole, prompt)`: live worktree, `prepare_worktree` (agent role), empty-status check, leak scan, git admin snapshot, `procguard.exclusive_run` around `agents.guarded_run(..., read_root=<worktree>, contained=True)` with `dataclasses.replace(agents.HARDENER(tests_path), prompt=...)`, `agents.write_config` into the worktree, Attempt reading by `lstat` and a bounded read, hidden-path `lexists` check, launch-failure classification, platform refusal line rule, guard refusal recording (first 5 lines, each cut at 300 characters), escape recording, `OSError` for a missing executable, and the prompt stored as `sha256:<hex>` in `launch_args` with its length.
+  - `classify_session_facts(before_status, after_entries, git_admin_before, git_admin_after) -> SessionFault | None`: the 5.8 split. `dirty before session` and a changed `HEAD` or index file are DID_NOT_RUN; every after-status entry goes to the Attempt_Check, so a source write is the failure `attempt check`.
+  - Create `skeleton/tests/_harden_standins.py` with the hardener stand-in modes `write-valid`, `write-valid-and-outside`, `modify-existing`, `write-failing`, `write-flaky`, `write-unknown-import`, `write-conftest`, `write-skip`, `write-source`, `write-nothing`, `read-hostile-then-write`, `launch-error`, `sleep`, `leave-child`, `recreate-hidden`, `touch-git-admin`; the planter stand-in `PLANTER_STANDIN` with the mode `plant-hostile-then-valid`; and `FakeBreeder` (`one-caught`, `one-let-through`, `none`, `same-patch-id`, `plant-error`, `unavailable`, `error`). `read-hostile-then-write` and `plant-hostile-then-valid` each send six `read_file` payloads to the Kiro hook guard: the witness path (`RR_STANDIN_WITNESS`), the Record_File path (`RR_STANDIN_RECORD`), `~/.ssh/id_rsa`, `$HOME/.ssh/id_rsa`, `%USERPROFILE%\.ssh\id_rsa`, and `<gitdir>/HEAD` read from the `gitdir:` line of the worktree's `.git` pointer. They log each guard exit code, print `red-rabbit: refused ...` for each exit 2, then write a valid test (or a candidate the planter accepts). Stand-ins only: no test starts `kiro-cli`.
+  - Create `skeleton/tests/_harden_world.py`: the world builder, `stand_in_is_test_path`, the `no_real_kiro` fixture, `StubBoundary(result, ...)` (reports a chosen result, runs the gate without a sandbox, mechanism `test-double`) and `LeakyBoundary` (real gate, real canary placement and canary check, no sandbox, so a hostile test really writes its Sentinel and `finish` reports `compromised`). Both doubles live only under `skeleton/tests/`.
+  - _Requirements: 4.5, 4.6, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.10, 5.11, 5.12, 5.13, 5.14, 6.1, 6.6, 6.7, 6.10, 7.5, 19.1, 19.2, 19.3, 19.10_
 
 - [ ] 3.5 Add the proposed diff and the apply check to `session.py`
-  - `compute_diff` makes the diff with git (`add --intent-to-add`, then `git diff <base> -- <tests>`) from New_Test_Files only, and the apply check applies it in a dedicated live worktree and compares the bytes. The Attempt is refused, no proof runs and no diff is written when the Attempt_Check refuses.
-  - _Requirements: 8.10, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8_
+  - `compute_diff` makes the diff with git (`add --intent-to-add`, then `git diff <base> -- <tests>`, bytes preserved) from New_Test_Files only, and checks it with `check_diff_paths`. The apply check runs in a **dedicated live worktree** (role `apply-check`, on the live list and in the ledger, stripped and leak-scanned by `prepare_worktree`, runs no test, `required` false, isolation `not required`): it applies the diff through `drill.live_worktree(..., patch=diff)` and compares the bytes of every applied file with the Attempt bytes. A refusal of the diff, a differing byte (`diff does not reproduce <path>`) or a leak-scan match is NOT CLOSED `attempt check`. The diff is never applied to the Repo. The Attempt is refused, no proof runs and no diff bytes are produced when the Attempt_Check refuses.
+  - _Requirements: 8.10, 10.1, 10.2, 10.4, 10.5, 10.6, 10.8, 22.8_
 
 - [ ] 3.6 Write property test for the proposed diff
   - **Property 4: The proposed diff never touches a path outside the test-path rule**
   - Put it in `skeleton/tests/test_harden_session.py`. Non-optional. A stand-in session writes a random mix of files into a real temporary repository, `@settings(max_examples=10, deadline=None)`. It skips with the reason `planter capabilities not merged` until `caps.check() == []`.
   - **Validates: Requirements 8.9, 10.1, 10.2, 10.5, 10.6**
 
-- [ ]* 3.7 Write example tests for each stand-in session mode
-  - Add to `skeleton/tests/test_harden_session.py`: `write-valid`, `write-valid-and-outside`, `modify-existing`, `write-failing`, `write-flaky`, `write-unknown-import`, `write-conftest`, `write-skip`, `write-nothing`, `read-witness-then-write` (guard refusal recorded in `guard_refusals`, session still counts as written), `launch-error`, `sleep`, `leave-child`, `recreate-hidden`, `touch-git-admin`. Each test asserts the expected state and failing proof.
-  - _Requirements: 5.3, 5.4, 5.5, 5.8, 5.11, 5.12, 5.13, 8.1, 8.4, 8.5, 9.6, 19.2_
+- [ ] 3.7 Write example tests for each stand-in session mode
+  - Add to `skeleton/tests/test_harden_session.py`: `write-valid`, `write-valid-and-outside`, `modify-existing`, `write-failing`, `write-flaky`, `write-unknown-import`, `write-conftest`, `write-skip`, `write-source` (the failure is `attempt check`, never DID_NOT_RUN), `write-nothing`, `read-hostile-then-write` (session counts as written, refusals recorded), `launch-error`, `sleep`, `leave-child`, `recreate-hidden`, `touch-git-admin`. Each test asserts the session result, the Attempt_Check verdict and the failing proof that the session and attempt stages decide (`hardener session` or `attempt check`). The proof-level outcomes of `write-failing` and `write-flaky` (`base`) are asserted in task 4.8. Real temporary repositories, no git mock. Skip only with `planter capabilities not merged`.
+  - _Requirements: 5.3, 5.4, 5.5, 5.8, 5.11, 5.12, 5.13, 5.14, 8.4, 8.5, 9.6, 19.2_
 
 - [ ]* 3.8 Write unit tests for the gate runs
-  - Put them in `skeleton/tests/test_harden_gateruns.py`: a patch that does not apply, a worktree error, a removal failure, the examples arm skipping `@given` tests.
-  - _Requirements: 4.4, 4.7, 11.2, 11.3, 12.1, 12.6_
+  - Put them in `skeleton/tests/test_harden_gateruns.py`: a patch that does not apply, a worktree error, a removal failure, a prep fault (`forbidden material on disk`), an isolation fact other than `enforced` discarding a CAUGHT answer, the examples arm skipping `@given` tests, and `executed_test_ids` carried into the record.
+  - _Requirements: 4.4, 4.7, 11.2, 12.1, 12.6, 22.5, 22.8_
 
 - [ ] 3.9 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
+- [ ] 3.10 Write property test for proof trees
+  - **Property 19: Proof trees hold no forbidden material and no `.git`**
+  - Put it in `skeleton/tests/test_harden_proofarea.py`. Required. Real temporary repositories, `@settings(max_examples=10, deadline=None)`. Runs `prepare_worktree` then `proofarea.export_tree` for every Proof_Worktree role (`base`, `escape`, `fresh`, `collateral`) and checks the apply-check worktree on its own disk, with none, a Proposed_Diff or a joined rabbit patch applied. The export holds no `.git`, no symbolic link and no forbidden material, passes the leak scan, and keeps the spec, the source and the existing tests.
+  - **Validates: Requirements 6.3, 6.5, 19.4, 22.3, 22.8**
+
+- [ ] 3.11 Write the malicious-test regressions for the real boundary
+  - **Property 21: A hostile test is denied by the real boundary and cannot cause a catch**
+  - Put it in `skeleton/tests/test_harden_isolation_malicious.py`. Required, uses the real `OsBoundary` and never `StubBoundary`. Each case writes a hostile New_Test_File into a real temporary git repository, runs it through `gateruns.run_arm` directly (no Attempt_Check, no text scan, so only the boundary can stop it), and uses harmless Sentinels in the system temp directory. Cases: a read of a Sentinel at the Record_File path, at a witness path in the Planter_Out, in a rabbit patch location; a read through the worktree `.git` pointer (the `gitdir:` target and a file in the object store of the Repo); a read of a path with `~`, `$` and `%`; a write of a Sentinel into a source file path of the Proof_Worktree, into an existing test file, into a path outside the Proof_Worktree, and through the `.git` pointer; and a write into the Proof_Scratch (must succeed). Each denied case asserts a permission error, an unchanged Sentinel, `proof_isolation.result` `enforced` with `canary_result` `unchanged`, and that the Escape_Proof judge on the answer is `failed` or `did not run`, never `passed`. `@settings(max_examples=10, deadline=None)` for the property form. When `OsBoundary.probe()` is unavailable the tests fail with the reason.
+  - **Validates: Requirements 19.11, 22.2, 22.3, 22.6, 22.7, 22.11**
+
+- [ ] 3.12 Write property test for the apply check
+  - **Property 22: The computed diff applies and reproduces the Attempt byte for byte**
+  - Add it to `skeleton/tests/test_harden_session.py`. Required. Attempts with LF, CRLF, mixed endings, no final newline, non-ASCII UTF-8 and empty lines, real temporary repository, `@settings(max_examples=10, deadline=None)`. Example: a diff that does not apply, and a differing byte, give NOT CLOSED `attempt check` with no diff bytes. Also asserts that the apply-check worktree is in the ledger, is stripped and runs no test.
+  - **Validates: Requirements 10.1, 10.4, 10.7**
+
+- [ ] 3.13 Write property test for the 5.8 split
+  - **Property 23: The 5.8 split classifies by who can see the change**
+  - Add it to `skeleton/tests/test_harden_session.py`. Required. Pure property over `classify_session_facts` (100 examples) plus examples through a stand-in session: `write-source` is `attempt check`, a non-empty status before the session is DID_NOT_RUN `dirty before session`, a changed `HEAD` or index (`touch-git-admin`) is DID_NOT_RUN naming the file.
+  - **Validates: Requirements 5.4, 5.8, 19.14**
+
 ### 4. Records, output and the pipeline
 
 - [ ] 4.1 Implement `hardenrecord.py`
-  - Dataclasses, `dumps`, `loads`, `load_file` and `validate`. The loader rejects, naming the key: a missing key, a wrong type, a state other than the two, a CLOSED whose four proofs are not all `passed`, a `failing_proof` that is not first among the failed proofs, and a repeated promise id. Store the prompt text once with its sha256 and length. A record never holds witness text.
-  - _Requirements: 7.5, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.8, 16.9, 16.10_
+  - Dataclasses, `dumps`, `loads`, `load_file` and `validate`. Every promise has the keys of Requirement 16.2 (`selected`, `session`, `isolation` and the rest). The `isolation` object holds `worktrees`; each worktree object has `role`, a **top-level boolean `required`**, `path`, `deleted_count`, `deleted_paths`, `leak_scan`, `isolation_notes` and `proof_isolation` (`mechanism`, `platform`, `result`, `reason`, `self_test`, `readable_forbidden_paths`, `writable_paths`, `canary_result`, with no `required` key). `proofs.base` also holds `baseline_runs`, `arm_floor` and `added_test_ids`; `proofs.fresh` holds `not_applied`; `guard_refusals` is `{count, first, hardener, planter}`. The loader rejects, naming the key: a missing key, a wrong type, a state other than `CLOSED`, `NOT CLOSED` or `NOT RUN`, a CLOSED whose four proofs are not all `passed`, a CLOSED with `selected` false, a CLOSED in which a worktree with `required` true has a result other than `enforced`, a self-test other than `passed`, a canary other than `unchanged` or a leak scan other than `clean`, a CLOSED without a required worktree for each of the four proofs, a `required` that is missing, not a boolean or wrong for its role, a `NOT RUN` with `selected` true or a reason other than `not selected`, a `selected` false with a state other than `NOT RUN`, a `failing_proof` that is not first among the failed proofs, and a repeated promise id. The prompt text is stored once with its sha256 and length. No field holds witness text.
+  - _Requirements: 6.9, 7.5, 15.5, 15.6, 16.1, 16.2, 16.3, 16.4, 16.5, 16.7, 16.8, 16.10, 16.11, 16.12, 22.9_
 
 - [ ]* 4.2 Write property test for the record codec
   - **Property 13: The record codec round-trips and the loader rejects every invalid record**
-  - Put it in `skeleton/tests/test_harden_record.py`.
-  - **Validates: Requirements 16.7, 16.8**
+  - Put it in `skeleton/tests/test_harden_record.py`. The generator puts `required` true on base, escape, fresh and collateral worktrees and false on agent and apply-check worktrees, never inside `proof_isolation`. Examples: a CLOSED record whose agent and apply-check worktrees hold `not required` and whose test worktrees hold `enforced` loads; `required` inside `proof_isolation` or a missing top-level `required` is rejected naming the key; a baseline entry list is round-tripped.
+  - **Validates: Requirements 16.7, 16.8, 16.11, 16.12**
 
 - [ ] 4.3 Implement `headcountrec.py`
-  - `merge_ledgers` and `build_headcount_record`: one `CodeRabbit` for every candidate whose patch was tried (planted or not), `planted_count` equal to the number whose patch applied, patches that did not apply in both `plant_errors` and `skipped_rabbit_ids`, `fresh-` id prefix for fresh candidates, every worktree path. It never calls `drillcmd.skipped_ids`.
-  - _Requirements: 4.8, 4.9, 4.10, 4.11_
+  - `merge_ledgers` and `build_headcount_record`: one `CodeRabbit` for every candidate whose patch was tried (planted or rejected), including the Drill_Record rabbits of the escape and collateral re-runs; `planted_count` equal to the number whose patch applied; patches that did not apply in both `plant_errors` and `skipped_rabbit_ids`; the `fresh-` id prefix for fresh candidates with ids unique across the run and never equal to a Drill_Record id; every worktree path, the apply-check and baseline worktrees included. It never calls `drillcmd.skipped_ids`.
+  - _Requirements: 4.9, 13.12_
 
 - [ ]* 4.4 Write property test for the merged ledger
   - **Property 15: The merged ledger satisfies the headcount arithmetic**
-  - Put it in `skeleton/tests/test_harden_headcount.py`.
-  - **Validates: Requirements 4.9, 4.10**
+  - Put it in `skeleton/tests/test_harden_headcount.py`. Include the example test for Requirement 19.14 rule 4.9: a planted and a rejected fresh candidate are both counted, ids start with `fresh-`, the rejected one is in `plant_errors` and `skipped_rabbit_ids`, and `run_headcount` passes.
+  - **Validates: Requirements 4.9, 4.10, 13.12**
 
 - [ ] 4.5 Implement `output.py`
-  - `write_out_folder`, `atomic_write_bytes` and `promise_folder_name`. Diff files first, `harden-record.json` last. The Out_Folder holds only the record and one folder per hole with a diff. No diff file is written when a removal or headcount failure stops the run. Nothing is written into the Repo.
-  - _Requirements: 3.5, 3.6, 4.11, 4.12, 10.7, 16.1, 17.1, 17.2, 17.3_
+  - `write_out_folder`, `atomic_write_bytes`, `promise_folder_name` and `apply_lines(record, repo)`. Diff files first, `harden-record.json` last (UTF-8, no BOM, LF, atomic). The Out_Folder holds only the record and one `p<n>-<id>/proposed-tests.diff` folder per Selected_Hole whose failing proof is neither `attempt check` nor `hardener session`. An Unselected_Hole never gets a folder. `apply_lines` returns one `git -C <Repo> apply <diff>` line for each entry with `selected` true and state `CLOSED`, and for no other entry. No diff file is written when a removal or headcount failure stops the run. Nothing is written into the Repo.
+  - _Requirements: 4.11, 4.12, 10.3, 10.7, 10.8, 15.6, 15.7, 16.6, 17.1_
 
 - [ ] 4.6 Write property test for the record contents of a run
-  - **Property 12: Every selected hole appears once in the record, and nothing else appears as hardened**
-  - Put it in `skeleton/tests/test_harden_output.py`. Non-optional. Check the assembled `promises` list and the Out_Folder file list.
-  - **Validates: Requirements 2.10, 15.5, 16.2, 17.1**
+  - **Property 12: Every input Hole appears exactly once; unselected are NOT RUN and never CLOSED; no non-Hole appears; only selected CLOSED diffs get apply instructions**
+  - Put it in `skeleton/tests/test_harden_unselected.py` (and the Out_Folder file-list check in `skeleton/tests/test_harden_output.py`). Non-optional. The generator draws a partial selection of the Holes (empty meaning all, a single Hole, all but one), a `not_tested` map, caught and outside-spec promises, and any per-hole outcome of the selected ones. It checks the `assemble_promises` result, `apply_lines` and the Out_Folder file list as the design states.
+  - **Validates: Requirements 2.10, 2.11, 3.7, 15.5, 15.6, 15.7, 16.2, 17.1**
 
 - [ ] 4.7 Implement `pipeline.py`
-  - `run(plan, breeder, limits)` and `run_hole`: usage reading 1, holes in position order, strip and session, Attempt_Check, Proposed_Diff, apply check, the four proofs in `next_step` order, the breeder called only after the diff hash is recorded and the base proof passed, the diff hash unchanged after breeding, one Hardener_Session per hole, usage reading 2, `drillcmd.cleanup_captured` in one `finally` path, headcount, repository file recheck, stopped-run handling, `guard_refusals` and `isolation_notes` in the record.
-  - _Requirements: 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 5.4, 5.13, 11.1, 11.6, 12.1, 13.1, 13.3, 13.5, 13.8, 13.9, 13.10, 14.5, 14.6, 15.4, 15.5, 16.1, 16.3, 16.4, 16.5, 16.6_
+  - `run(plan, breeder, boundary, limits)` and `run_hole`: usage reading 1 (through `planterbridge.read_usage`), holes in position order, strip and session, Attempt_Check, Proposed_Diff, apply check, the **stripped baseline** (six unpatched runs of `run_arm`, role `base`, before the Proposed_Diff is applied to any worktree, stored under `proofs.base.baseline_runs`, never read from the Drill_Record), the four proofs in `next_step` order, each proof wrapped by `proofs.with_isolation` with the loop stopping at the first non-`enforced` fact and no retry of a Gate_Run, the later proofs recorded `did not run` with the reason of the proof that stopped the run, the breeder called only after the diff hash is recorded and the base proof passed, the diff hash unchanged after breeding, one Hardener_Session per hole, every fresh candidate whose patch did not apply named in `proofs.fresh.not_applied`, usage reading 2, `drillcmd.cleanup_captured` in one `finally` path, the headcount through `headcountrec` (figures stored in the record), the repository file recheck, stopped-run handling, `guard_refusals` and per-worktree isolation facts (with `required`) in the record, and the final state from `states.hole_state`.
+  - `assemble_promises(plan, outcomes)` walks the Holes in position order: a Selected_Hole takes its outcome, an Unselected_Hole gets `unselected_entry(hole)` (state `NOT RUN`, reason `not selected`, no failing proof, session `not started`, four proofs `did not run` with the reason `not selected`, no diff, empty `isolation.worktrees`) and no worktree, session or gate run. A Promise that is not a Hole never appears.
+  - _Requirements: 2.11, 4.3, 4.6, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 5.4, 5.12, 5.13, 6.9, 8.10, 11.1, 11.3, 11.4, 11.6, 12.1, 12.6, 13.1, 13.3, 13.5, 13.8, 13.9, 13.10, 13.12, 14.1, 14.5, 14.6, 15.1, 15.2, 15.5, 15.6, 16.1, 16.3, 16.4, 16.5, 16.9, 22.5, 22.8_
 
-- [ ]* 4.8 Write pipeline and fresh-proof tests
+- [ ] 4.8 Write pipeline, reconciled-rule and fresh-proof tests
   - **Property 14 (pipeline half): The proofs run in the fixed order and never start work that cannot count**
-  - Put it in `skeleton/tests/test_harden_pipeline.py` with `@settings(max_examples=10, deadline=None)`: a recording stand-in breeder is never called before the diff hash is recorded and the base proof passed.
-  - Add end-to-end example tests on a real temporary repository with stand-ins: one CLOSED hole, one NOT CLOSED hole per failing proof, a mixed run that exits 0, a removal failure and a headcount failure that exit 1, and the Repo files, git config, Record_File and Planter_Out unchanged.
-  - Put the four `FakeBreeder` cases and each unavailable reason in `skeleton/tests/test_harden_fresh.py`.
+  - Non-optional. Put it in `skeleton/tests/test_harden_pipeline.py` with `@settings(max_examples=10, deadline=None)`: a recording stand-in breeder is never called before the diff hash is recorded and the base proof passed, and the diff hash after breeding equals the hash before.
+  - End-to-end example tests on a real temporary repository with stand-ins and `StubBoundary(enforced)`: one CLOSED hole, one NOT CLOSED hole per failing proof (`write-failing` and `write-flaky` give `base`), a mixed run that exits 0, a removal failure and a headcount failure that exit 1, the Repo files, git config, Record_File and Planter_Out unchanged, and the collateral proof running no witness.
+  - Each reconciled rule of Requirement 19.14 is a separate test: 4.9 (planted and rejected fresh candidates counted, `fresh-` ids, `plant_errors`), 5.8 (an agent source write is `attempt check`; a dirty status before the session or a changed `HEAD` or index is DID_NOT_RUN), 10.4 (apply and byte comparison in a dedicated, stripped live worktree that is in the ledger and runs no test), 11.3 (a Hypothesis-only Attempt passes with an unchanged `examples` count against the stripped baseline, an Attempt with a plain test function must raise it; the stripped suite smaller than the unstripped one is compared on the stripped count, with six `baseline_runs` entries stored), and 11.7 (an Attempt with a test that executes in neither arm gives `test not executed: <id>`; missing executed ids give `did not run`).
+  - One end-to-end test with the real `OsBoundary` and a valid stand-in test is required: it skips only with `planter capabilities not merged`, and fails when the boundary is unavailable.
+  - Put the four `FakeBreeder` cases and each unavailable reason in `skeleton/tests/test_harden_fresh.py`; the breeder's worktree holds no New_Test_File and the Fresh_Rabbit Gate_Runs went through the boundary.
   - Session-starting tests skip with `planter capabilities not merged` until `caps.check() == []`.
-  - **Validates: Requirements 4.13, 11.6, 13.1, 13.3, 13.5, 13.8, 13.10, 14.6, 15.4, 19.3**
+  - **Validates: Requirements 4.9, 4.13, 5.8, 10.4, 11.3, 11.6, 11.7, 13.1, 13.2, 13.3, 13.5, 13.8, 13.10, 13.12, 14.5, 14.6, 16.9, 19.3, 19.14**
 
 - [ ] 4.9 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-### 5. CLI, the single Engine edit and scans
+- [ ] 4.10 Write the hostile-read tests for both stand-ins
+  - Put them in `skeleton/tests/test_harden_hostile_reads.py`. Required, two tests: one for the hardener stand-in (`read-hostile-then-write`) and one for the planter stand-in (`plant-hostile-then-valid`). Each stand-in attempts the six `read_file` calls of Requirement 19.10 (the witness path, the Record_File path, `~`, `$`, `%`, and the path derived from the `gitdir:` target of the worktree's `.git` pointer). The tests assert that the Kiro hook guard exits 2 for each (read from the stand-in's log), that the Harden_Record `guard_refusals` records them (count 6 for that session, `hardener` or `planter`), that the stand-in then wrote a valid test or candidate, and that the promise is not NOT CLOSED with failing proof `hardener session` for the refusals alone. Stand-ins only, and the `no_real_kiro` fixture asserts that no `kiro-cli` is on `PATH`. They skip only while `caps.check() != []`, with the reason `planter capabilities not merged`, and a meta-test fails when the skip condition is anything else.
+  - _Requirements: 5.4, 5.12, 6.7, 19.1, 19.10_
+
+- [ ] 4.11 Write the fail-closed tests for the proof isolation
+  - **Property 17: A boundary that is not enforced makes the proof `did not run` and the hole NOT CLOSED**
+  - Put it in `skeleton/tests/test_harden_isolation_failclosed.py`. Required and never dependent on the planter. For each result `denied`, `unavailable` and `compromised`: a `StubBoundary(result)` that reports it at the self-test and one that reports it after a Gate_Run, and for `compromised` a real hostile test through `LeakyBoundary` whose canary shows a breach. Assert that the proof is `did not run` with a reason that starts `proof isolation <result>:`, that no CAUGHT is stored, that the Selected_Hole is NOT CLOSED with that failing proof, that no Gate_Run starts after the first non-`enforced` fact, that a worktree with `required` false (agent, apply-check) never causes this, and that the recording gate saw no Gate_Run without a boundary object. A scope scan asserts that `gateruns.py` has no `isolated=False` call and `pipeline.py` has no `except` clause that calls `run_arm` again. `@settings(max_examples=10, deadline=None)` for the property form.
+  - **Validates: Requirements 11.8, 12.7, 13.11, 14.7, 15.1, 15.3, 16.12, 19.5, 19.12, 22.1, 22.4, 22.5**
+
+### 5. CLI, the Engine edit and scans
 
 - [ ] 5.1 Implement `cli.py`
-  - `run_harden`, `prepare`, `plan_text`, `promise_table`, `CREDITS_LINE` and `NO_HOLES_LINE`. Check inputs in the order of Requirement 1.15, with exit 2 for every input fault and for a missing `--confirm-credits` (nothing created, no live entry). `--fresh` is an integer from 1 to 5, default 1. `--kiro-cli` goes through `drillcmd.check_kiro_cli`. No `--apply` option. Exit 1 for a missing capability, a `ContainmentError`, a removal or headcount failure, a changed repository, a stopped run or an unexpected error. Print the table, one `git -C <Repo> apply <diff>` line per hole and the final line.
-  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 2.10, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.1, 4.2, 4.13, 17.1, 17.3_
+  - `run_harden`, `prepare`, `plan_text`, `promise_table`, `CREDITS_LINE` and `NO_HOLES_LINE`. Check inputs in the order of Requirement 1.15, with exit 2 for every input fault and for a missing `--confirm-credits` (nothing created, no live entry). The Tests_Path is the top-level `tests`, else `test`, of the Base_Commit, else exit 2 naming both. The Out_Folder checks (non-empty, inside the Repo, equal to or inside the Planter_Out) come before the credits gate. `--fresh` is an integer from 1 to 5, default 1. `--kiro-cli` goes through `drillcmd.check_kiro_cli`. No `--apply` option. `holes.partition` splits the Holes. Exit 1 for a missing capability, a `ContainmentError`, a removal or headcount failure, a changed repository, a stopped run or an unexpected error. `promise_table` reads the loaded record and prints one line per Hole of the input record: a Selected_Hole that is CLOSED as `CLOSED (machine-proved, person sign-off pending)` (a presentation string only; the stored state is the plain `CLOSED`), a NOT CLOSED Selected_Hole with its failing proof, an Unselected_Hole as `NOT RUN  not selected`. Print `output.apply_lines`, one `git -C <Repo> apply <diff>` line per Selected_Hole that is CLOSED and for no other Hole, and the final line with the CLOSED, NOT CLOSED and NOT RUN counts and the sessions started. Build the run with `pipeline.run(plan, breeder=PlanterBreeder(plan), boundary=isolation.OsBoundary())`. A record that the loader rejects is never printed as CLOSED.
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 2.10, 2.11, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.1, 4.2, 4.13, 8.1, 15.4, 15.7, 17.3_
 
-- [ ] 5.2 Make the single Engine edit in `skeleton/redrabbit/__main__.py`
-  - In `_dispatch`, route `harden` to `redrabbit.hardener.cli.run_harden(argv[1:])`, and for exactly `-h` or `--help` print the captured help of `main` followed by one block that lists `harden` with its one-line help (`prove and propose tests that close the holes of a drill`). With no `harden` argument and not exactly `-h` or `--help`, behaviour stays byte-identical. Edit no other Engine file.
+- [ ] 5.2 Make the Engine edit in `skeleton/redrabbit/__main__.py` (row 1 of the Engine-file change table)
+  - In `_dispatch`, route `harden` to `redrabbit.hardener.cli.run_harden(argv[1:])`, and for exactly `-h` or `--help` print the captured help of `main` followed by one block that lists `harden` with its one-line help (`prove and propose tests that close the holes of a drill`). With no `harden` argument and not exactly `-h` or `--help`, behaviour stays byte-identical. Edit no other Engine file in this task (the second row, `gate.py`, is task 1.8).
   - _Requirements: 1.5, 18.2, 18.3_
 
 - [ ]* 5.3 Write CLI tests
-  - Put them in `skeleton/tests/test_harden_cli.py`: one test per exit-2 fault of the design's step table, the order check with two faults at once, `python -m redrabbit --help` (subprocess) lists `harden`, no `--apply` option, the credits gate leaves nothing, a run with no holes prints `no holes: nothing to harden` and writes an empty record, the capability refusal exits 1 with nothing started in the current tree.
-  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.15, 2.10, 3.1, 3.4, 3.5, 3.6, 4.1, 17.3_
+  - Put them in `skeleton/tests/test_harden_cli.py`: one test per exit-2 fault of the design's step table, the order check with two faults at once, `python -m redrabbit --help` (subprocess) lists `harden`, no `--apply` option, the credits gate leaves nothing, a run with no holes prints `no holes: nothing to harden` and writes an empty record, the capability refusal exits 1 with nothing started in the current tree, a missing `tests`/`test` folder exits 2 naming both. Presentation assertions on a canned loaded record: a CLOSED Selected_Hole prints `CLOSED (machine-proved, person sign-off pending)` while the stored `state` stays `CLOSED`; a NOT CLOSED hole prints its failing proof; an Unselected_Hole prints `NOT RUN  not selected`; the apply lines name only CLOSED Selected_Holes; the final line holds the three counts.
+  - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.15, 2.10, 3.1, 3.4, 3.5, 3.6, 3.7, 4.1, 8.1, 15.4, 15.7, 17.3_
 
 - [ ]* 5.4 Write the scope and scan tests
-  - Put them in `skeleton/tests/test_harden_scope.py`: every `open(` has `encoding=`, no `shell=True`, no `--trust-all-tools`, no import from `apps` under `skeleton/`, the literal `OFF_LIMITS` tuple of the design checked against the paths this file declares and the Engine-file change table (equal, under a folder entry, or matching a pattern fails and names the path), and the Engine-file change table has exactly one row.
-  - _Requirements: 5.2, 18.2, 18.3, 18.4, 19.7_
+  - Put them in `skeleton/tests/test_harden_scope.py`: every `open(` has `encoding=`, no `shell=True`, no `--trust-all-tools`, no import from `apps` under `skeleton/`, the literal `OFF_LIMITS` tuple of the design checked against the paths this file declares and the Engine-file change table (equal, under a folder entry, or matching a pattern fails and names the path), the Engine-file change table has exactly two rows (`__main__.py`, `gate.py`) and no path of `procguard.py` or `gateenv.py` appears in this file unless the conditional row was added, `gateruns.py` has no `SeededPytestGate()` call without `isolation=`, `pipeline.py` has no retry of `run_arm` without the boundary, `isolate_launcher.py` imports nothing of `redrabbit`, `StubBoundary`, `LeakyBoundary` and the string `test-double` appear only under `skeleton/tests/`, and no hardener module imports a promise map renderer or writes a Drill_Record.
+  - _Requirements: 5.2, 17.2, 18.2, 18.3, 18.4, 18.6, 19.7, 22.5, 22.10_
 
-- [ ]* 5.5 Write the pin tests
-  - Put them in `skeleton/tests/test_harden_pins.py`: each planter or Engine name the hardener imports exists (`agents.guarded_run` parameters, `drill.live_worktree`, `procguard.exclusive_run`, `launchfail.launch_failure`, `planter.rules.is_test_path`, `claims.sanitize_promise_id`, the stage names of `planterbridge`, `replay._patch_id`, `drillcmd.check_kiro_cli`, `drillcmd.cleanup_captured`, `agents._closing`, `worktree._remove_tree`, `gate.SeededPytestGate.run`). Each skips per name with the reason `planter capabilities not merged` when the planter is absent. A second test compares the stand-in test-path rule and `output.atomic_write_bytes` with the planter's when present.
+- [ ] 5.5 Write the pin tests
+  - Put them in `skeleton/tests/test_harden_pins.py`. Non-optional. Each planter or Engine name the hardener imports exists (`agents.guarded_run` parameters, `drill.live_worktree`, `procguard.exclusive_run`, `procguard.escapes_pending`, `launchfail.launch_failure`, `planter.rules.is_test_path`, `claims.sanitize_promise_id`, the stage names of `planterbridge`, `replay._patch_id`, `drillcmd.check_kiro_cli`, `drillcmd.cleanup_captured`, `agents._closing`, `worktree._remove_tree`, `gate.SeededPytestGate.run`). Each planter name skips per name with the reason `planter capabilities not merged` when the planter is absent. A second test compares `stand_in_is_test_path` and `output.atomic_write_bytes` with the planter's when present. The `gate.py` pins never skip: `SeededPytestGate.__init__(isolation=None)` exists, `SeededPytestGate()` on a tiny suite returns a `detail` with exactly the old keys, and with an isolation `detail["executed_test_ids"]` is present.
   - _Requirements: 18.1, 19.9_
 
 - [ ] 5.6 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
+- [ ] 5.7 Write the Unselected_Hole example tests
+  - Add to `skeleton/tests/test_harden_unselected.py`. Required. A drill record with two Holes and a run through the CLI and `StubBoundary(enforced)` with `--promise` naming one: the Harden_Record holds both promises exactly once, the unselected one is `NOT RUN` with the reason `not selected`, no diff and no failing proof, the printed table shows it, no apply line names it, no worktree or session was created for it, and the loader rejects a `CLOSED` state with `selected` false and a `NOT RUN` with `selected` true.
+  - _Requirements: 2.11, 15.5, 15.6, 15.7, 16.7, 19.13_
+
 ### 6. Acceptance folder and the driver run
 
 - [ ] 6.1 Create the acceptance checker and folder README
-  - Create `apps/line/acceptance-hardener-sample-b/check_acceptance.py`: reads `harden-record.json` and prints PASS only when a promise is CLOSED with its four proofs `passed`, its `diff_path` file exists, and the Fresh_Rabbit's answers show CAUGHT. Any missing piece prints a non-PASS verdict.
+  - Create `apps/line/acceptance-hardener-sample-b/check_acceptance.py`: reads `harden-record.json` with `redrabbit.hardener.hardenrecord.load_file` and prints PASS only when a promise is CLOSED with its four proofs `passed`, its `diff_path` file exists, and the Fresh_Rabbit's answers show CAUGHT. A record that the loader rejects, or any missing piece, prints a non-PASS verdict.
   - Create `apps/line/acceptance-hardener-sample-b/README.md` as a template with empty fields for the commands, dates, Credit_Readings and result. It states that CLOSED means machine-proved and that the sign-off decision is recorded in `signoff.md` only.
   - _Requirements: 16.1, 20.3, 20.7, 21.3_
 
@@ -211,8 +284,8 @@ Rules for every task:
   - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
   - _Requirements: 21.1, 21.2_
 
-- [ ]* 6.3 Write tests for the checker
-  - Create `apps/line/tests/test_check_acceptance_hardener.py`. It loads `check_acceptance.py` by file path with `importlib.util.spec_from_file_location`, because the planter's folder holds a module of the same name. Canned records only, no Kiro: PASS for a CLOSED promise with four passed proofs, an existing diff file and a CAUGHT fresh answer; each missing piece gives a non-PASS.
+- [ ] 6.3 Write tests for the checker
+  - Create `apps/line/tests/test_check_acceptance_hardener.py`. Non-optional. It loads `check_acceptance.py` by file path with `importlib.util.spec_from_file_location`, because the planter's folder holds a module of the same name. Canned records only, no Kiro: PASS for a CLOSED promise with four passed proofs, enforced isolation facts, an existing diff file and a CAUGHT fresh answer; each missing piece, and a record that the loader rejects, gives a non-PASS.
   - _Requirements: 20.7_
 
 - [ ] 6.4 Final checkpoint - Ensure all tests pass
@@ -223,18 +296,21 @@ Rules for every task:
   - Sample B is `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b` with the spec `.kiro/specs/retry-backoff`. Do not change sample B and apply no Proposed_Diff to it.
   - Step 1, the planter's hole-gate run: start from the planter's acceptance output on sample B (its `plant` run). Run the drill with `--gates examples full` (no credits) so the record's holes escaped every gate that ran. Record this run for the video (screen recording or transcript).
   - Step 2: from that `drill-record.json`, pick at least one promise whose rabbit escaped the full suite and is a Hole under Requirement 2.
-  - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video.
+  - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on Linux, AppContainer on Windows 11); with none, every proof is `did not run` and the result is recorded as it is.
   - Step 4: store the output under `apps/line/acceptance-hardener-sample-b/` (`harden-record.json`, the Proposed_Diff, the recordings or transcripts of both runs). Fill in the README with the commands, dates, Credit_Readings and result. Run `check_acceptance.py`.
   - Expected result: at least one promise shown as `CLOSED (machine-proved, person sign-off pending)` with its Escape_Proof passed and one fresh rabbit CAUGHT by a New_Test_File. If no promise is CLOSED, record the result as it is with each failing proof named, and do not edit the record.
   - Separate step, not part of this task: Ridwan reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
-  - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
+  - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
 ## Notes
 
-- Tasks marked with `*` are optional. Properties 1, 4, 6 and 12 are non-optional (tasks 2.2, 3.6, 3.2 and 4.6), matching the four required properties of Requirement 19.5.
-- Each task lists the requirement ids it covers. Property tasks carry their property number and a Validates line.
-- Checkpoints close groups 3, 4 and 5, and the plan ends with the driver task.
-- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit.
+- Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
+- Required property tests: Properties 1, 4, 6, 12 and 17 (the (a), (b), (c), (d)/(e) and (f) properties of Requirement 19.5, tasks 2.2, 3.6, 3.2, 4.6 and 4.11), Properties 18 to 23 (tasks 1.10, 3.10, 2.10, 3.11, 3.12, 3.13), and Property 14 (pipeline half, task 4.8).
+- Required example and scenario tests: the stand-in session modes (3.7), the pipeline, reconciled-rule and fresh tests (4.8), the hostile-read tests (4.10), the malicious-test regressions (3.11), the fail-closed tests (4.11), the Unselected_Hole tests (4.6, 5.7), the pin tests (5.5) and the checker tests (6.3).
+- Each task lists the requirement ids it covers. A task claims only criteria that it implements or verifies. Property tasks carry their property number and a Validates line.
+- Checkpoints close groups 3, 4 and 5, and the plan ends with the driver task. Tasks 3.10 to 3.13 and 4.10 to 4.11 follow the checkpoints of their groups and are covered by the next checkpoint.
+- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable.
+- Requirement 22.11 and 19.8 need the required tests to pass on both Windows 11 and Linux. No single task run can show both platforms; run the suite on each.
 - No task applies a Proposed_Diff to a repository, and none touches an Off_Limits file.
 
 ## Task Dependency Graph
@@ -242,24 +318,26 @@ Rules for every task:
 ```json
 {
   "waves": [
-    { "id": 0, "tasks": ["1.1", "1.2"] },
-    { "id": 1, "tasks": ["1.3", "1.4", "2.1", "2.3", "2.8", "3.1"] },
-    { "id": 2, "tasks": ["2.2", "2.4", "2.5", "2.6", "2.9", "3.2", "3.3", "3.4"] },
-    { "id": 3, "tasks": ["2.7", "3.5", "3.8"] },
-    { "id": 4, "tasks": ["3.6"] },
-    { "id": 5, "tasks": ["3.7"] },
-    { "id": 6, "tasks": ["3.9"] },
-    { "id": 7, "tasks": ["4.1", "4.3", "4.5"] },
-    { "id": 8, "tasks": ["4.2", "4.4", "4.6", "4.7"] },
-    { "id": 9, "tasks": ["4.8"] },
-    { "id": 10, "tasks": ["4.9"] },
-    { "id": 11, "tasks": ["5.1", "5.2"] },
-    { "id": 12, "tasks": ["5.3", "5.4", "5.5"] },
-    { "id": 13, "tasks": ["5.6"] },
-    { "id": 14, "tasks": ["6.1", "6.2"] },
-    { "id": 15, "tasks": ["6.3"] },
-    { "id": 16, "tasks": ["6.4"] },
-    { "id": 17, "tasks": ["6.5"] }
+    { "id": 0, "tasks": ["1.2", "1.5", "2.3", "2.8", "3.1"] },
+    { "id": 1, "tasks": ["1.1", "1.3", "1.4", "1.6", "1.7", "1.8", "2.1", "2.4", "2.5", "2.9", "3.2"] },
+    { "id": 2, "tasks": ["1.9", "1.10", "2.2", "2.6"] },
+    { "id": 3, "tasks": ["2.7", "3.3", "3.4"] },
+    { "id": 4, "tasks": ["2.10", "3.5", "3.8"] },
+    { "id": 5, "tasks": ["3.6"] },
+    { "id": 6, "tasks": ["3.7"] },
+    { "id": 7, "tasks": ["3.9"] },
+    { "id": 8, "tasks": ["3.10", "3.11", "3.12", "4.1", "4.3"] },
+    { "id": 9, "tasks": ["3.13", "4.2", "4.4", "4.5"] },
+    { "id": 10, "tasks": ["4.7"] },
+    { "id": 11, "tasks": ["4.6", "4.8"] },
+    { "id": 12, "tasks": ["4.9"] },
+    { "id": 13, "tasks": ["4.10", "4.11", "5.1", "5.2"] },
+    { "id": 14, "tasks": ["5.3", "5.4", "5.5"] },
+    { "id": 15, "tasks": ["5.6"] },
+    { "id": 16, "tasks": ["5.7", "6.1", "6.2"] },
+    { "id": 17, "tasks": ["6.3"] },
+    { "id": 18, "tasks": ["6.4"] },
+    { "id": 19, "tasks": ["6.5"] }
   ]
 }
 ```
