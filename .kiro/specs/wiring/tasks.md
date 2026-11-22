@@ -272,7 +272,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 4. Powers and golden tests
 
-- [ ] 4.1 Create the Line_Power
+- [x] 4.1 Create the Line_Power
   - Create `apps/line/power/` with `plugin.json`, `mcp.json`, `README.md`, `TRIALS.md` and `skills/drill/SKILL.md` and `skills/map/SKILL.md`. Write the files in the golden shapes of the design. Do not edit `apps/line/README.md` (planter lane).
   - `plugin.json`: `$schema`, `name` `red-rabbit-line`, `version` equal to the `skeleton/pyproject.toml` version, a description of at most 200 characters, `author`, `keywords` (including `red rabbit`, `rabbit`, `promise map`, `drill`, `acceptance criteria`, `mutation`, `gate`), `homepage`, `repository`, `license` read from the root `LICENSE`. No file path and no hook.
   - `mcp.json`: one server `red-rabbit`, `type` `stdio`, `command` `redrabbit-mcp`, no `args`, no `env`, `autoApprove` of `map`, `task_promises`, `drill_status` only, no absolute path, no `${`.
@@ -281,7 +281,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - `TRIALS.md`: the line format and one `not run` line for each of T1 to T13.
   - _Requirements: 4.15, 8.6, 8.7, 8.8, 9.1, 9.2, 9.3, 9.4, 9.5, 9.7, 9.8, 10.1, 10.2, 10.3, 10.4, 10.5, 10.7, 10.8, 11.1, 11.2, 11.3, 11.4, 11.5, 11.7, 15.12, 15.13_
 
-- [ ] 4.2 Create the Guard_Power
+- [x] 4.2 Create the Guard_Power
   - Create `apps/guarddrill/power/` with `plugin.json`, `mcp.json`, `README.md`, `TRIALS.md` and `skills/drill-guards/SKILL.md`. The folder holds no hook file.
   - `plugin.json`: `name` `red-rabbit-guard-drill`, `version` equal to the `apps/guarddrill/pyproject.toml` version, keywords `red rabbit`, `guard drill`, `guard`, `hook`, `fail-open`, `permission rule`, `kiro hook`. The two keyword lists share only `red rabbit`.
   - `mcp.json`: one server `red-rabbit-guard`, `command` `guarddrill-mcp`, `autoApprove` of `guard_map` and `guard_drill_status` only.
@@ -290,7 +290,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - `TRIALS.md` as for the Line_Power.
   - _Requirements: 8.6, 8.7, 8.8, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 10.1, 10.2, 10.3, 10.6, 10.7, 10.8, 11.1, 11.2, 11.3, 11.4, 11.5, 11.7, 12.12, 15.12, 15.13_
 
-- [ ] 4.3 Write the golden tests for the powers
+- [x] 4.3 Write the golden tests for the powers
   - File: `skeleton/tests/test_mcp_powers.py` (reads files; runs the Handshake_Probe `run_probe` for the Line side and for the Guard side only when `guarddrill` is importable, otherwise skips with a reason). No test passes `--list-tools`.
   - Each `plugin.json` and `mcp.json`: valid UTF-8 JSON, no byte order mark, the required fields, `version` equal to the matching `pyproject.toml`, keyword rules, only its own server, `autoApprove` only read-only tools of its own app, no absolute path, no `${`, no `env`.
   - Each `SKILL.md`: front matter with `name` equal to the folder name, numbered steps, every tool named exists in the tool set of its Server, the text forbids a shell, no `scripts/` folder. The `drill` skill holds the commit-before-mark step. The `drill-guards` skill holds each of the four verdict words `HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN` verbatim, the sentence that `DID NOT RUN` is not a pass, the rule that a layer is named only when the stored result has one, and the names `guard_drill` and `guard_drill_status`.
@@ -298,7 +298,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Neither Power folder holds a hook file, a `*.json` hook or a steering file. The installed server name is derived from `plugin.json` and `mcp.json` and appears in the README.
   - _Requirements: 8.6, 9.2, 9.3, 9.4, 9.5, 9.6, 9.8, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.8, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 12.12, 14.11, 14.12, 14.26_
 
-- [ ] 4.4 Checkpoint - Ensure all tests pass
+- [x] 4.4 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 5. Hook file, Kiro_Feature_Table, lane tests and the conditional plant tool

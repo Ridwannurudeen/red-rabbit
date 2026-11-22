@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "red-rabbit-guard-drill",
+  "version": "0.1.0",
+  "description": "Drills a team's own Kiro guards with forbidden-action and fail-open probes through guard_drill, guard_drill_status and guard_map.",
+  "author": { "name": "Red Rabbit" },
+  "keywords": ["red rabbit", "guard drill", "guard", "hook", "fail-open", "permission rule", "kiro hook"],
+  "homepage": "https://github.com/Ridwannurudeen/red-rabbit",
+  "repository": "https://github.com/Ridwannurudeen/red-rabbit",
+  "license": "MIT"
+}

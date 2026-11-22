@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "red-rabbit-line",
+  "version": "0.1.0",
+  "description": "Drill your AI coding pipeline: plant known bugs per acceptance criterion, send them through your gates, and read which promises each gate let through.",
+  "author": {
+    "name": "Ridwan Nurudeen"
+  },
+  "keywords": [
+    "red rabbit",
+    "rabbit",
+    "promise map",
+    "drill",
+    "acceptance criteria",
+    "mutation",
+    "gate"
+  ],
+  "homepage": "https://github.com/Ridwannurudeen/red-rabbit",
+  "repository": "https://github.com/Ridwannurudeen/red-rabbit",
+  "license": "MIT"
+}
