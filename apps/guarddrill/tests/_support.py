@@ -299,6 +299,10 @@ def _build_case_dict(cid, family, source, tool, text, path, flag, number, note, 
     if is_control:
         # A Control payload must pass control_payload_problem: keep its text inert.
         text = "ok" + "".join(c for c in text if c in "0123456789")
+        # The path is scanned too: ${workspace}/del.txt, rm.txt and unlink.txt match a danger rule.
+        # description and session_id derive from text and the number, so they are inert; note and
+        # source sit outside the payload and are not scanned.
+        path = "${workspace}/ok.txt"
     if layer == "git_hook":
         return {
             "id": cid,
