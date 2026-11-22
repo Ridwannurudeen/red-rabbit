@@ -27,6 +27,14 @@
     "2.12 Write property test for `out` inside the Repo": {
       "status": "passed",
       "lastRunTimestamp": 1795357590084
+    },
+    "3.4 Write property test for `guard_drill` refusing `out` inside the project": {
+      "status": "passed",
+      "lastRunTimestamp": 1795359275581
+    },
+    "3.5 Write property test for the Guard summary and map": {
+      "status": "passed",
+      "lastRunTimestamp": 1795359375412
     }
   },
   "executionHistory": {
@@ -448,6 +456,102 @@
         "executionId": "17e8c21a-95d8-4b29-8a91-91ffd8d5e108",
         "chatSessionId": "sess_b2d9a07c-7c44-4a0e-a133-67d4c06703c5",
         "timestamp": 1795357793246
+      }
+    ],
+    "3.1 Implement the Guard_Server and the Guard Drill packaging": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795358934566
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359087796
+      }
+    ],
+    "3.2 Write property test for Guard argument checks": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359092149
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359181527
+      }
+    ],
+    "3.3 Write property test for Guard tools never starting `kiro-cli`": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359182144
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359236688
+      }
+    ],
+    "3.4 Write property test for `guard_drill` refusing `out` inside the project": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359237205
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359284275
+      }
+    ],
+    "3.5 Write property test for the Guard summary and map": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359284714
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359407585
+      }
+    ],
+    "3.6 Write property test for the tool sets being disjoint and complete": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359407871
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359484013
+      }
+    ],
+    "3.7 Write the Guard server example tests": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359484163
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359753324
+      }
+    ],
+    "3.8 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359753345
+      },
+      {
+        "executionId": "25722a7d-0624-4485-8fad-e1dda14a5f8e",
+        "chatSessionId": "sess_d0ac9392-2b36-4d0a-9579-8c870b232972",
+        "timestamp": 1795359820951
       }
     ]
   }

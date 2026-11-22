@@ -16,6 +16,12 @@ python -m guarddrill live ...
 
 With no subcommand, or an unknown one, the command prints a usage message that lists the three subcommands and exits with code 2.
 
+The MCP server `guarddrill-mcp` (module `guarddrill/mcpserver.py`) serves the tools `guard_drill`, `guard_drill_status` and `guard_map`, and the Guard Drill power in `apps/guarddrill/power/` installs it.
+
+## Reference: the Line post-task hook (copy)
+
+The post-task drill hook lives in `apps/line/docs/post-task-drill.json`. Copy it from there. The hook needs the Line power and the Line server installed, and it applies only to the acceptance criteria of a Line spec task. Guard Drill owns no hook.
+
 ## Do not commit drill outputs
 
 Drill outputs (the Guard_Record, the Guard_Map, guard paths and shim paths) may name a team's guard. They must never be committed. Write them to an output folder outside the drilled project and outside this repository.

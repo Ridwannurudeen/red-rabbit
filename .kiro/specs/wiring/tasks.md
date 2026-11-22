@@ -227,7 +227,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 3. Guard Drill server
 
-- [ ] 3.1 Implement the Guard_Server and the Guard Drill packaging
+- [x] 3.1 Implement the Guard_Server and the Guard Drill packaging
   - Create `apps/guarddrill/guarddrill/mcpserver.py` with `guard_drill`, `guard_drill_status`, `guard_map`, `build_guard_server(jobs=None)` and `main()` (no arguments, no `--list-tools`). It imports the framework from `redrabbit` and registers only the Guard tools. There is no tool for `live` or `compare`.
   - `guard_drill`: `project` must be an existing folder with a `.git` entry (same check as the command line), `timeout` finite and in (0, 3600], `out` outside the project through `textutil.check_output_path`, `confirm_credits` accepted and ignored, `rules` left to the child's own check. Every answer with a `job_id` carries `out`, `record`, `record_written` and `metadata_only_allowance` `null`. On `done`, read `guard-drill-record.json` with `record.load_record` and return counts, per-rule verdicts and layers (a layer only when the stored result has one), and the paths of the record and `guard-map.txt`.
   - `guard_map`: size check, `record.load_record`, `guardmap.render_map`, no file written, no child started.
@@ -235,39 +235,39 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Edit `apps/guarddrill/README.md` only: add one sentence that names the server and the power, and a section titled `Reference: the Line post-task hook (copy)` that points to `apps/line/docs/post-task-drill.json`, says that the hook needs the Line power and the Line server installed, applies only to the acceptance criteria of a Line spec task, and that Guard Drill owns no hook. Task 5.1 replaces the pointer by the identical hook JSON. Do not edit `skeleton/README.md`.
   - _Requirements: 4.4, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 7.11, 8.2, 8.3, 8.4, 8.5, 8.10, 12.12_
 
-- [ ] 3.2 Write property test for Guard argument checks
+- [x] 3.2 Write property test for Guard argument checks
   - File: `apps/guarddrill/tests/test_mcpserver.py`. Guard instance of the property; in process with a recording runner.
   - **Property 1: A failed argument check is a Tool_Error and nothing else**
   - **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.8, 3.11, 3.12, 3.13, 6.3, 6.4**
 
-- [ ] 3.3 Write property test for Guard tools never starting `kiro-cli`
+- [x] 3.3 Write property test for Guard tools never starting `kiro-cli`
   - File: `apps/guarddrill/tests/test_mcpserver.py`. Uses the Stand_In on a temporary `PATH`, so use `@settings(max_examples=10, deadline=None)`.
   - **Property 2: `kiro-cli` is never started without `confirm_credits` true**
   - **Validates: Requirements 4.4, 6.2**
 
-- [ ] 3.4 Write property test for `guard_drill` refusing `out` inside the project
+- [x] 3.4 Write property test for `guard_drill` refusing `out` inside the project
   - File: `apps/guarddrill/tests/test_mcpserver.py`. Uses real temporary git repositories, so use `@settings(max_examples=10, deadline=None)`.
   - **Property 8: `out` inside the Repo is always refused**
   - **Validates: Requirements 3.5, 6.5**
 
-- [ ] 3.5 Write property test for the Guard summary and map
+- [x] 3.5 Write property test for the Guard summary and map
   - File: `apps/guarddrill/tests/test_mcpserver.py`. Reuse the existing Guard_Record strategies. A `layer` appears only for a rule whose stored result has one.
   - **Property 10: The summary comes from the stored record**
   - **Validates: Requirements 6.6, 6.7, 6.9**
 
-- [ ] 3.6 Write property test for the tool sets being disjoint and complete
+- [x] 3.6 Write property test for the tool sets being disjoint and complete
   - File: `apps/guarddrill/tests/test_mcpserver.py` (it lives in `apps/` so that the skeleton never imports `guarddrill`). Covers the Line_Server with and without the planter, and the Guard_Server, in process (100 examples).
   - **Property 14: Tool sets are disjoint and complete per server**
   - **Validates: Requirements 1.4, 3.13, 5.1, 5.2, 6.1, 8.4, 11.6**
 
-- [ ] 3.7 Write the Guard server example tests
+- [x] 3.7 Write the Guard server example tests
   - File: `apps/guarddrill/tests/test_mcpserver.py`. Every session starts with the handshake.
   - `tools/list` lists exactly the three Guard tools; an invalid argument for every tool; `guard_map` with a valid and an invalid record; a Handshake_Probe (`run_probe`) against `guarddrill-mcp` (or `python -m guarddrill.mcpserver`) lists exactly the Guard tools and none of the Line tools.
   - A `guard_drill` on a real temporary repository with one workspace hook returns the same verdicts as `python -m guarddrill drill` for the same inputs, with the isolation backend that the host offers (skip with a reason if none).
   - The Stand_In records no launch for any Guard call; a second start while a Job runs is refused; the running answer holds `out`, `record` and `record_written`.
   - _Requirements: 4.4, 6.1, 6.2, 6.3, 6.6, 6.7, 6.8, 7.5, 7.11, 11.6, 14.4, 14.9, 14.26_
 
-- [ ] 3.8 Checkpoint - Ensure all tests pass
+- [x] 3.8 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 4. Powers and golden tests
