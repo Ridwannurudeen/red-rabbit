@@ -1,0 +1,210 @@
+{
+  "pbtResults": {
+    "1.6 Write property test for the Protocol_Line codec round trip": {
+      "status": "passed",
+      "lastRunTimestamp": 1795352463549
+    },
+    "1.8 Write property test for response ids and notifications": {
+      "status": "passed",
+      "lastRunTimestamp": 1795352746138
+    },
+    "1.11 Write property test for envelope, id and lifecycle faults dispatching nothing": {
+      "status": "passed",
+      "lastRunTimestamp": 1795353497016
+    }
+  },
+  "executionHistory": {
+    "1.1 Create the package scaffold, constants, protocol codec and test support": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352016892
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352144052
+      }
+    ],
+    "1.2 Implement the Job_Table, the child runner and the child command builders": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352149211
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352269700
+      }
+    ],
+    "1.4 Implement the Handshake_Probe client": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352149227
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352269854
+      }
+    ],
+    "1.3 Implement the Server loop, envelope and id checks, lifecycle gate, dispatch and entry point": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352273697
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352409344
+      }
+    ],
+    "1.5 Implement the argument checker and its example tests": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352419267
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352565362
+      }
+    ],
+    "1.6 Write property test for the Protocol_Line codec round trip": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352419766
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352567045
+      }
+    ],
+    "1.12 Write the protocol example tests": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352420723
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352566489
+      }
+    ],
+    "1.13 Write the envelope and id example tests": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352421024
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352565813
+      }
+    ],
+    "1.14 Write the lifecycle and session example tests": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352421575
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352565191
+      }
+    ],
+    "1.15 Write the Handshake_Probe example tests": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352576737
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352638247
+      }
+    ],
+    "1.7 Write property test for protocol version negotiation": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352642905
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352699913
+      }
+    ],
+    "1.8 Write property test for response ids and notifications": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352703126
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352754683
+      }
+    ],
+    "1.9 Write property test for a bad request line never stopping the Server": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795352757870
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353241499
+      }
+    ],
+    "1.10 Write property test for standard output holding only Protocol_Lines": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353244951
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353329279
+      }
+    ],
+    "1.11 Write property test for envelope, id and lifecycle faults dispatching nothing": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353332713
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353508456
+      }
+    ],
+    "1.16 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353514157
+      },
+      {
+        "executionId": "2122b794-1b07-4feb-af20-152cb63bab18",
+        "chatSessionId": "sess_01edd54f-e12b-4f51-9a38-f34fe9613635",
+        "timestamp": 1795353638608
+      }
+    ]
+  }
+}

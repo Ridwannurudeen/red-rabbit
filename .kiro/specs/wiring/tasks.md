@@ -27,14 +27,14 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 1. MCP framework, Job table, envelope and lifecycle rules, server loop and install probe
 
-- [ ] 1.1 Create the package scaffold, constants, protocol codec and test support
+- [x] 1.1 Create the package scaffold, constants, protocol codec and test support
   - Create `skeleton/redrabbit/mcpserver/` with `__init__.py` (docstring only), `consts.py` (`PROTOCOL_VERSIONS`, `DEFAULT_WAIT_SECONDS = 20`, `MAX_WAIT_SECONDS = 120`, `MAX_LINE_BYTES = 1_048_576`, path and size limits) and `protocol.py` (`encode_line`, `decode_line`, `is_request_id` that refuses booleans, `LineReader` with a bounded read, `error_response`, `result_response`, the error codes including -32002). Escape U+2028 and U+2029 by hand.
   - Create `skeleton/redrabbit/mcpserver/README.md` (the Line_Server documentation; later tasks extend it).
   - Create `skeleton/tests/_mcp_client.py` (start a Server as a child with `shell=False`, pipes, a stderr drain thread, `send`, `send_bytes`, `read_line`, `handshake()` that sends `initialize` then `notifications/initialized`, `close`) and `skeleton/tests/_mcp_standins.py` (the `kiro-cli` Stand_In with a launch marker, a slow child that prints on both streams and spawns a heartbeat grandchild that touches a marker file every 0.2 seconds).
   - A fixture asserts that the temporary path holds no `OneDrive`.
   - _Requirements: 1.1, 2.5, 2.9, 2.10, 7.10, 14.1, 14.2, 14.3_
 
-- [ ] 1.2 Implement the Job_Table, the child runner and the child command builders
+- [x] 1.2 Implement the Job_Table, the child runner and the child command builders
   - Create `jobs.py` as design D14 and D12 state. One `threading.Condition` over one lock protects every start, wait, completion, status, retention and shutdown operation. Types: frozen `JobInfo` (job_id, kind, out, record_path, repo_head, repo_dirty, allowance), frozen `JobResult` (state, text, is_error, reason), `Job`, `Ticket`, `JobTable`.
   - `register(info)` is one critical section that checks the Shutdown_State, checks that no Job is `running` (the error names the running Job_Id) and adds the Job as `running` with no child. `launch(job, argv, finish, ticket)` is a second critical section that re-checks the Shutdown_State (a registered Job with no child becomes `failed` with reason `interrupted` and the call answers `NOT STARTED: server stopping`) and only then starts the child through the injectable `runner`. A `Popen` `OSError` moves the Job to `failed` through the same lock. `issue_ticket()` fails at once with `NOT STARTED: server stopping` after shutdown began.
   - The watcher builds the complete `JobResult` outside the lock, then assigns result and state and calls `notify_all()` in one critical section, so a status reader sees `running` with no result or the complete result. Finished Jobs are kept for the life of the process: no eviction and no `keep_finished` setting. An unknown `job_id` is a Tool_Error that says this process never started it.
@@ -44,7 +44,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Create `childcmd.py`: `drill_argv`, `guard_argv`, `plant_argv`, each a list that starts `sys.executable, "-m", <module>, <subcommand>`, one element per value, never `--kiro-cli`, and never the `task` argument.
   - _Requirements: 2.6, 3.13, 4.6, 4.7, 4.8, 4.9, 4.14, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 7.11, 7.12, 7.13, 7.14, 7.15, 7.16_
 
-- [ ] 1.3 Implement the Server loop, envelope and id checks, lifecycle gate, dispatch and entry point
+- [x] 1.3 Implement the Server loop, envelope and id checks, lifecycle gate, dispatch and entry point
   - Create `framework.py`: `ToolSpec` (with `credit`, `read_only`, `starts_job`), `ToolResult`, `ToolFault`, `Lifecycle` (`new`, `initialized-pending`, `ready`), `Outcome` (response, `after_write`, call), `Server` with `handle` (pure dispatch with no I/O, no tool run and no Job), `run_call` and `serve`.
   - `handle` applies the exact order of design D13: not an object (-32600, id null); `jsonrpc` not `"2.0"` (-32600); `method` absent or not a string (-32600); an `id` member that is not a Request_Id (null, boolean, float including 1.0, object, array) gives -32600 with `id` null; no `id` and a method starting `notifications/` is handled as a notification and never answered; no `id` and any other method (`tools/call`, `initialize`, `tools/list`, `ping`, an unknown method) gives exactly one -32600 with `id` null and dispatches nothing; `params` present and not an object gives -32602; then the lifecycle gate.
   - Lifecycle table of D13: `ping` is answered in every state; `initialize` validates `params` in the order params object, string `protocolVersion`, object `capabilities`, `clientInfo` with string `name` and `version` (-32602 naming the member, state stays `new`), answers in state `new` only and sets `initialized-pending` through `after_write` after the response line was written, and a second `initialize` gives -32600 `server is already initialized`; `tools/list` and `tools/call` before `ready` give -32002 `server not initialized` with no argument checked and nothing run; `notifications/initialized` moves `initialized-pending` to `ready` and is ignored in every other state; any other `notifications/*` is ignored; any other method with a valid id gives -32601. The lifecycle value is touched on the reader thread only.
@@ -56,70 +56,70 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Create `skeleton/tests/_mcp_standin_server.py`: a Server built from the framework with stand-in tools (`hold(seconds)`, a tool that prints to standard output, a Job tool whose child is the slow script and whose `block_at` argument makes a worker wait on a release file inside validation or inside launch through the `before_register` and `before_launch` hooks, and tools named `drill` and `plant` that only record a start request). It is also the server of trial T4.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.11, 7.9, 7.15, 7.16, 8.1, 8.5, 14.24_
 
-- [ ] 1.4 Implement the Handshake_Probe client
+- [x] 1.4 Implement the Handshake_Probe client
   - Create `skeleton/redrabbit/mcpserver/probe.py` as design D15 states: `ProbeResult` (ok, protocol_version, server_name, server_version, tool_names, problems), `run_probe(argv, timeout=15.0)` and `main(argv)` (exit 0 pass, 1 probe failed, 2 usage). It uses the standard library only, resolves `argv[0]` with `shutil.which`, starts the command with an argument list and `shell=False`, sends `initialize` (version `2025-06-18`, empty capabilities, a `clientInfo`), reads the answer, sends `notifications/initialized`, sends `tools/list`, reads the answer, closes standard input and waits up to 30 seconds for exit code 0.
   - It fails with a named problem when the command is not found (the message points to the absolute-path fallback), a standard output line is not one JSON object, an answer is a Protocol_Error, the `tools/list` answer lacks `tools`, a line does not arrive within the timeout, or the process exits early or with a non-zero code. `main` prints the server name and version, the protocol version, one line per tool name, then `PASS`, or the problems then `FAIL`. The probe is a client, so it may print.
   - Document `python -m redrabbit.mcpserver.probe <command>` in `skeleton/redrabbit/mcpserver/README.md`.
   - _Requirements: 2.11, 8.7, 11.6, 14.26, 15.17_
 
-- [ ] 1.5 Implement the argument checker and its example tests
+- [x] 1.5 Implement the argument checker and its example tests
   - Create `argcheck.py`: `check_arguments`, `check_path`, `check_out`, `check_wait`, a pure inside-the-Repo helper (the skeleton cannot import `guarddrill`), and one function per check, in the fixed order of the design held in the list `LINE_DRILL_CHECKS`, so a test can assert the order and that no check with a side effect precedes the last check. Booleans are not accepted as integers.
   - Reject `kiro_cli`, `command`, `env` and `shell` by the undeclared-property rule.
   - Create `skeleton/tests/test_mcp_argcheck.py`: one example per fault kind (missing, extra, wrong type, empty, over-long, NUL, relative path, missing folder, `out` inside the Repo, `out` an existing file, `out` a non-empty folder, `wait_seconds` 121, -1, 1.5 and `true`, `task` of the wrong type) and the order of the checks.
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.11, 3.13, 14.4_
 
-- [ ] 1.6 Write property test for the Protocol_Line codec round trip
+- [x] 1.6 Write property test for the Protocol_Line codec round trip
   - File: `skeleton/tests/test_mcp_properties.py` (this is the file the README table names).
   - **Property 6: The Protocol_Line codec round-trips**
   - **Validates: Requirements 1.1, 2.5, 14.16**
 
-- [ ] 1.7 Write property test for protocol version negotiation
+- [x] 1.7 Write property test for protocol version negotiation
   - File: `skeleton/tests/test_mcp_properties.py`. Include a non-string `protocolVersion` giving -32602 that names it, with the lifecycle state staying `new`.
   - **Property 7: Protocol version negotiation**
   - **Validates: Requirements 1.2, 1.3, 1.16**
 
-- [ ] 1.8 Write property test for response ids and notifications
+- [x] 1.8 Write property test for response ids and notifications
   - File: `skeleton/tests/test_mcp_properties.py`. Ids from strings, integers, booleans, floats, null, objects and arrays; every method; every lifecycle state; a message without `id` whose method starts with `notifications/` gets no response.
   - **Property 4: The response id equals the request id, and only valid ids are echoed**
   - **Validates: Requirements 1.6, 1.7, 1.10, 1.13, 1.14**
 
-- [ ] 1.9 Write property test for a bad request line never stopping the Server
+- [x] 1.9 Write property test for a bad request line never stopping the Server
   - File: `skeleton/tests/test_mcp_properties.py`. Starts a Server process, so use `@settings(max_examples=10, deadline=None)`. The bad line is followed by a `ping`, which is answered in every state.
   - **Property 3: A bad request line never stops the Server**
   - **Validates: Requirements 1.6, 1.9, 2.1, 2.2, 2.3, 2.4, 14.15**
 
-- [ ] 1.10 Write property test for standard output holding only Protocol_Lines
+- [x] 1.10 Write property test for standard output holding only Protocol_Lines
   - File: `skeleton/tests/test_mcp_properties.py`. Starts a Server process with the stand-in tool that prints, so use `@settings(max_examples=10, deadline=None)`.
   - **Property 5: Standard output holds only Protocol_Lines**
   - **Validates: Requirements 2.5, 2.6, 2.11, 14.6**
 
-- [ ] 1.11 Write property test for envelope, id and lifecycle faults dispatching nothing
+- [x] 1.11 Write property test for envelope, id and lifecycle faults dispatching nothing
   - File: `skeleton/tests/test_mcp_properties.py`. 100 examples in process through `Server.handle` with a recording runner, in every lifecycle state, and one process test that reads standard output bytes with `@settings(max_examples=10, deadline=None)`. Generated faults: not an object, bad `jsonrpc`, bad `method`, bad `params`, ids that are null, boolean, float, object or array, a missing `id` on a method that does not start with `notifications/` (`tools/call` included), `tools/list` or `tools/call` before `ready`, a second `initialize`, an `initialize` with an invalid member. Assert at most one Protocol_Error with the code of D13, no tool run, no Job registered, no file written, no `out` folder, no child, the Stand_In marker absent, and `tools/call` before `ready` gives -32002 with no argument checked.
   - **Property 15: A message that fails the envelope, id or lifecycle rules dispatches nothing**
   - **Validates: Requirements 1.9, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18, 1.19, 14.23**
 
-- [ ] 1.12 Write the protocol example tests
+- [x] 1.12 Write the protocol example tests
   - File: `skeleton/tests/test_mcp_protocol.py`. After the handshake: `initialize` (both version branches), `tools/list`, `ping`, a notification, an unknown method, an unknown tool, end of file with exit code 0, `serverInfo.version` equal to `pyproject.toml`, and a Server started with an argument exits with code 2 and an empty standard output.
   - A line that is not JSON (the next request is answered), an empty line, a line over 1 048 576 bytes, invalid UTF-8, a JSON array, a request with a non-object `params`.
   - _Requirements: 1.2, 1.3, 1.5, 1.6, 1.7, 1.8, 1.9, 1.11, 1.12, 2.1, 2.2, 2.3, 2.4, 2.11, 14.4, 14.5_
 
-- [ ] 1.13 Write the envelope and id example tests
+- [x] 1.13 Write the envelope and id example tests
   - File: `skeleton/tests/test_mcp_envelope.py`, against the stand-in server whose tools are named `drill` and `plant`.
   - A `tools/call` without `id` (a notification) gives one -32600 with `id` null, and the Stand_In `kiro-cli` marker stays absent, no Job exists, no file is written and no `out` folder is created. A `tools/call` for `drill` and for `plant` with `id` `null`, `true`, `1.0` and an object each give -32600 and run nothing. A message without `"jsonrpc": "2.0"` and one with a wrong value give -32600. `initialize`, `tools/list`, `ping` and an unknown method sent without `id` each give one -32600 with `id` null. `notifications/initialized` sent with an `id` is a request with an unknown method and gets -32601 with the same id. A `notifications/*` message with no `id` gets no line.
   - _Requirements: 1.9, 1.10, 1.13, 1.14, 14.22_
 
-- [ ] 1.14 Write the lifecycle and session example tests
+- [x] 1.14 Write the lifecycle and session example tests
   - File: `skeleton/tests/test_mcp_session.py`. Every test that is not about the handshake performs the handshake first.
   - Lifecycle (Requirement 14.21): `tools/list` and `tools/call` before `initialize` and after `initialize` but before `notifications/initialized` each give -32002 and run nothing; a second `initialize` gives -32600 `server is already initialized` in both later states; `initialize` with no `params`, with a non-object `params`, and with each of a non-string `protocolVersion`, a non-object `capabilities` and a bad `clientInfo` gives -32602, leaves the state `new`, and a later valid `initialize` succeeds; `notifications/initialized` before `initialize` is ignored (a following `tools/list` still gives -32002); `ping` is answered in all three states; the valid order `initialize`, `notifications/initialized`, `tools/list` works; the state moves to `initialized-pending` only after the `initialize` response line was written.
   - Every byte on standard output over a whole session, including a tool that prints and a child that prints, parses as one Protocol_Line ending in LF alone with no CR.
   - Pin the shape of the per-call log line on standard error (tool name, Job_Id, outcome, no argument value) so the Driver runbook can grep it.
   - _Requirements: 1.2, 1.12, 1.15, 1.16, 1.17, 1.18, 1.19, 2.5, 2.6, 2.7, 14.4, 14.6, 14.21, 15.4_
 
-- [ ] 1.15 Write the Handshake_Probe example tests
+- [x] 1.15 Write the Handshake_Probe example tests
   - File: `skeleton/tests/test_mcp_probe.py`. `run_probe` against the Line_Server lists exactly its own tools and no tool of the other app; against stand-in commands that print a non-JSON line, answer `initialize` with an error, never answer, or exit early, it returns `ok` false with a named problem; `main` exits 0 on a pass and 1 on a failure; a command that does not exist fails with the message that points to the absolute-path fallback. The Guard side of the probe test is in task 3.7.
   - _Requirements: 8.7, 11.6, 14.26, 15.17_
 
-- [ ] 1.16 Checkpoint - Ensure all tests pass
+- [x] 1.16 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 2. Line tools, checkbox allowance, Job and shutdown tests
