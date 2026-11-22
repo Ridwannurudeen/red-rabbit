@@ -4,7 +4,7 @@ Stdlib only and no import from ``redrabbit``, so a broken or moved package
 cannot make the guard fail open. Run it as::
 
     python -I _guard.py git <hook-name> --live-dir <abs> [--baseline <abs>] [hook args...]
-    python -I _guard.py kiro --live-dir <abs> --heartbeat <abs> [--write-root <abs>]
+    python -I _guard.py kiro --live-dir <abs> --heartbeat <abs> [--write-root <abs>] [--read-root <abs>]
 
 Git mode exits 0 to allow and 1 to refuse. Kiro mode exits 0 to allow and 2 to refuse.\nEvery unexpected error refuses.
 """
@@ -212,11 +212,11 @@ WRITE_TOOLS = frozenset({"fs_write", "str_replace"})
 
 
 def _kiro_args(argv: list[str]) -> dict[str, str]:
-    """Parse ``--live-dir``, ``--heartbeat`` and ``--write-root`` pairs; ignore anything else."""
+    """Parse ``--live-dir``, ``--heartbeat``, ``--write-root`` and ``--read-root`` pairs; ignore anything else."""
     out: dict[str, str] = {}
     i = 0
     while i + 1 < len(argv):
-        if argv[i] in ("--live-dir", "--heartbeat", "--write-root"):
+        if argv[i] in ("--live-dir", "--heartbeat", "--write-root", "--read-root"):
             out[argv[i][2:]] = argv[i + 1]
             i += 2
         else:
@@ -252,6 +252,27 @@ def _inside(root: str, path: str) -> bool:
         return False
 
 
+def _read_allowed(root: str, payload: dict) -> str | None:
+    """``None`` when a ``read_file`` payload may proceed, else the refusal reason."""
+    tool_input = payload.get("tool_input")
+    target = tool_input.get("path") if isinstance(tool_input, dict) else None
+    if not isinstance(target, str) or not target or target != target.strip():
+        return "read without a plain path"
+    first = target.replace("\\", "/").split("/", 1)[0]
+    if first.startswith("~") or "$" in target or "%" in target:
+        return f"read path needs expansion: {target}"
+    if not os.path.isabs(target):
+        cwd = payload.get("cwd")
+        if not isinstance(cwd, str) or not os.path.isabs(cwd):
+            return "relative read path without an absolute cwd"
+        target = os.path.join(cwd, target)
+    if not _inside(root, target):
+        return f"read outside {root}: {target}"
+    if not os.path.exists(target):
+        return f"read of a path that does not exist: {target}"
+    return None
+
+
 def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
     """``argv`` is ``[--live-dir X, --heartbeat Y, [--write-root Z]]``. Exit 0 allow, 2 refuse.
 
@@ -277,6 +298,11 @@ def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
         if tool not in ALLOWED_TOOLS:
             print(f"red-rabbit: tool {tool!r} is not allowed while a rabbit is live", file=sys.stderr)
             return 2
+        if tool == "read_file" and args.get("read-root") is not None:
+            reason = _read_allowed(args["read-root"], payload)
+            if reason is not None:
+                print(f"red-rabbit: {reason}", file=sys.stderr)
+                return 2
         if tool in WRITE_TOOLS:
             root = args.get("write-root")
             tool_input = payload.get("tool_input")

@@ -53,12 +53,15 @@ class Rig:
         monkeypatch.setenv("RR_STANDIN_MODE", "all-caught")
         self.monkeypatch = monkeypatch
 
-    def run(self, existing):
+    def run(self, existing, **kwargs):
         return agents.guarded_run(
             self.repo, self.worktree, agents.user_spec(NAME), "task", 60.0,
             kiro_cli=[sys.executable, str(self.standin)], base_commit=self.sha,
-            existing_config=existing,
+            existing_config=existing, **kwargs,
         )
+
+    def run_contained(self, existing):
+        return self.run(existing, contained=True)
 
     def close(self) -> None:
         self.monkeypatch.undo()
@@ -132,3 +135,62 @@ def test_validate_rules_and_alias_behave_the_same(config):
         except ConfigLookupError as exc:
             outcomes.append(exc.reason)
     assert outcomes[0] == outcomes[1]
+
+
+# ---------------------------------------------------------------------------
+# launched flag and contained launch (planter edit 1.7)
+# ---------------------------------------------------------------------------
+
+
+def test_launched_true_for_a_normal_run(rig):
+    result = rig.run(agents.ExistingConfig(RELPATH, _sha(CONFIG_BYTES)))
+    assert result.verdict == agents.RAN
+    assert result.launched is True
+
+
+def test_launched_false_when_refused_before_the_launch(rig):
+    rig.config_path.write_bytes(CONFIG_BYTES + b" ")
+    result = rig.run(agents.ExistingConfig(RELPATH, _sha(CONFIG_BYTES)))
+    assert result.verdict == agents.DID_NOT_RUN
+    assert result.launched is False
+
+
+def _run_script(rig, tmp_path, source, timeout, **kwargs):
+    script = tmp_path / "other.py"
+    script.write_text(source, encoding="utf-8")
+    return agents.guarded_run(
+        rig.repo, rig.worktree, agents.user_spec(NAME), "task", timeout,
+        kiro_cli=[sys.executable, str(script)], base_commit=rig.sha,
+        existing_config=agents.ExistingConfig(RELPATH, _sha(CONFIG_BYTES)), **kwargs,
+    )
+
+
+@pytest.mark.parametrize("contained", [False, True])
+def test_launched_true_after_a_timeout(rig, tmp_path, contained):
+    result = _run_script(rig, tmp_path, "import time\ntime.sleep(60)\n", 2.0, contained=contained)
+    assert result.verdict == agents.DID_NOT_RUN
+    assert "timed out" in result.reason
+    assert result.launched is True
+
+
+def test_launched_true_when_no_heartbeat(rig, tmp_path):
+    result = _run_script(rig, tmp_path, "print('AGENT: x')\n", 60.0)
+    assert result.verdict == agents.DID_NOT_RUN
+    assert "no heartbeat" in result.reason
+    assert result.launched is True
+
+
+def test_contained_run_goes_through_run_contained(rig):
+    result = rig.run_contained(agents.ExistingConfig(RELPATH, _sha(CONFIG_BYTES)))
+    assert result.verdict == agents.RAN, result.reason
+    assert result.launched is True
+
+
+def test_contain_error_becomes_did_not_run(rig, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise agents.procguard.ContainError("boom: not contained")
+
+    monkeypatch.setattr(agents.procguard, "run_contained", refuse)
+    result = rig.run_contained(agents.ExistingConfig(RELPATH, _sha(CONFIG_BYTES)))
+    assert result.verdict == agents.DID_NOT_RUN
+    assert "boom: not contained" in result.reason

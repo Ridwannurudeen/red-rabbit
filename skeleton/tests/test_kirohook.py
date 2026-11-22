@@ -479,3 +479,77 @@ def test_preflight_true_for_a_working_command_and_false_for_a_broken_one(env, sp
 def test_preflight_false_when_the_list_is_empty(env, spaced):
     # With nothing live the probe is allowed (exit 0), so it is not a working block.
     assert kirohook.preflight(env.command(), spaced, env.heartbeat) is False
+
+# ---------------------------------------------------------------------------
+# --read-root (planter edit 1.7)
+# ---------------------------------------------------------------------------
+
+
+def _read_payload(path, cwd=None):
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "read_file", "tool_input": {}}
+    if path is not None:
+        payload["tool_input"] = {"path": path}
+    if cwd is not None:
+        payload["cwd"] = cwd
+    return json.dumps(payload).encode("utf-8")
+
+
+def _read_rig(tmp_path):
+    live_dir = tmp_path / "live"
+    live_dir.mkdir()
+    (live_dir / "agent-x").write_text("x", encoding="utf-8")
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "a.txt").write_text("a", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("o", encoding="utf-8")
+    argv = ["--live-dir", str(live_dir), "--heartbeat", str(tmp_path / "hb"), "--read-root", str(root)]
+    return argv, root, outside
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["~/x", "~user/x", "$HOME/x", "%USERPROFILE%/x", " a.txt", "a.txt ", "missing.txt", None, ""],
+)
+def test_read_root_refuses_unsafe_paths(tmp_path, path):
+    argv, root, _ = _read_rig(tmp_path)
+    raw = path if path in (None, "") or not path.startswith(" ") else path
+    if raw == "missing.txt":
+        raw = str(root / "missing.txt")
+    assert _guard.kiro_main(argv, _read_payload(raw)) == 2
+
+
+def test_read_root_refuses_outside_and_relative_without_cwd(tmp_path):
+    argv, root, outside = _read_rig(tmp_path)
+    assert _guard.kiro_main(argv, _read_payload(str(outside))) == 2
+    assert _guard.kiro_main(argv, _read_payload("a.txt")) == 2
+    assert _guard.kiro_main(argv, _read_payload("a.txt", cwd="relative")) == 2
+
+
+def test_read_root_allows_existing_inside_and_relative_with_cwd(tmp_path):
+    argv, root, _ = _read_rig(tmp_path)
+    assert _guard.kiro_main(argv, _read_payload(str(root / "a.txt"))) == 0
+    assert _guard.kiro_main(argv, _read_payload("a.txt", cwd=str(root))) == 0
+
+
+def test_no_read_root_flag_leaves_reads_unchanged(tmp_path):
+    argv, root, outside = _read_rig(tmp_path)
+    argv = argv[:-2]
+    assert _guard.kiro_main(argv, _read_payload(str(outside))) == 0
+    assert _guard.kiro_main(argv, _read_payload("~/x")) == 0
+
+
+def test_build_command_unchanged_without_read_root_and_literal_with_it(tmp_path):
+    base = kirohook.build_command("python", "g.py", "live", "hb", "wr")
+    assert kirohook.build_command("python", "g.py", "live", "hb", "wr", None) == base
+    with_read = kirohook.build_command("python", "g.py", "live", "hb", "wr", "rr")
+    if os.name == "nt":
+        assert "--write-root wr --read-root rr" in with_read
+    else:
+        outer = shlex.split(with_read)
+        assert outer[:2] == ["sh", "-c"]
+        args = shlex.split(outer[2])
+        i = args.index("--write-root")
+        assert args[i:i + 4] == ["--write-root", "wr", "--read-root", "rr"]
+    assert with_read.count("--read-root") == 1
+    assert "--read-root" not in base

@@ -712,3 +712,205 @@ def test_task_host_outside_system32_or_with_an_unreadable_path_still_fails(monke
         _, unknown = watch._suspects()
         assert [key[0] for key in unknown] == [_HOST_PID]
         watch._stop.set()
+
+
+def test_exclusive_run_is_the_old_context_manager_and_holds_the_turn():
+    assert procguard.exclusive_run is procguard._exclusive_run
+    assert "exclusive_run" in procguard.__all__
+    with procguard.exclusive_run(_env()) as held_env:
+        if sys.platform == "win32":
+            assert held_env.get(procguard.RUN_LOCK_ENV) == "1"
+
+
+def test_escapes_pending_shows_an_entry_without_draining_it(escapes):
+    procguard._record_escape("pending one")
+    assert procguard.escapes_pending() == ["pending one"]
+    assert procguard.escapes_pending() == ["pending one"]
+    assert procguard.take_escapes() == ["pending one"]
+    assert procguard.escapes_pending() == []
+
+
+# ---------------------------------------------------------------- console host grace wait
+
+SYSTEM_ROOT = "C:\\Windows"
+CONHOST = "C:\\Windows\\System32\\conhost.exe"
+
+
+@pytest.mark.parametrize("image, parent, job_active, expected", [
+    (CONHOST, 10, False, True),
+    (CONHOST.upper(), 10, False, True),
+    (CONHOST.replace("\\", "/"), 10, False, True),
+    ("C:\\Windows\\System32\\..\\System32\\conhost.exe", 10, False, True),
+    ("C:\\Windows\\SysWOW64\\conhost.exe", 10, False, False),
+    ("C:\\Temp\\conhost.exe", 10, False, False),
+    ("C:\\Windows\\System32\\conhost.exe.exe", 10, False, False),
+    ("C:\\Windows\\System32\\cmd.exe", 10, False, False),
+    (None, 10, False, False),
+    (CONHOST, 99, False, False),
+    (CONHOST, 10, True, False),
+])
+def test_conhost_grace_qualification(image, parent, job_active, expected):
+    tree = {10: 1, 11: 2}
+    assert procguard._conhost_qualifies(image, SYSTEM_ROOT, parent, tree, job_active) is expected
+
+
+def test_conhost_grace_needs_a_system_root():
+    assert not procguard._conhost_qualifies(CONHOST, None, 10, {10: 1}, False)
+
+
+def test_conhost_grace_uses_the_resolver_on_both_paths():
+    seen: list[str] = []
+
+    def resolve(path: str) -> str:
+        seen.append(path)
+        return path.replace("Link", "System32")
+
+    assert procguard._conhost_qualifies(
+        "C:\\Windows\\Link\\conhost.exe", SYSTEM_ROOT, 10, {10: 1}, False, resolve)
+    assert len(seen) == 2
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps = 0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.sleeps += 1
+
+
+def _settle(suspects, alive, qualifies=lambda key, info: True, grace=5.0):
+    clock = _Clock()
+    killed: list[tuple[int, int]] = []
+    problems = procguard._settle_suspects(
+        suspects, qualifies, alive, lambda pid, created: killed.append((pid, created)),
+        clock, clock.sleep, grace)
+    return problems, killed, clock
+
+
+def test_conhost_that_exits_within_the_grace_is_not_reported():
+    key = (4242, 777)
+    checks: list[tuple[int, int]] = []
+
+    def alive(pid, created):
+        checks.append((pid, created))
+        return len(checks) < 4
+
+    problems, killed, clock = _settle({key: (10, "conhost.exe", "S")}, alive)
+    assert problems == [] and killed == []
+    assert clock.now < 5.0
+    assert set(checks) == {key}, "the probe must get the creation time with the pid"
+
+
+def test_conhost_that_outlives_the_grace_is_reported_and_killed():
+    key = (4242, 777)
+    problems, killed, clock = _settle({key: (10, "conhost.exe", "S")}, lambda pid, created: True)
+    assert killed == [key]
+    assert len(problems) == 1
+    assert "process 4242 (conhost.exe, parent 10)" in problems[0]
+    assert "started outside the job while the command ran" in problems[0]
+    assert "outlived the 5s grace wait" in problems[0]
+    assert problems[0].endswith("and was killed")
+    assert clock.now >= 5.0
+
+
+def test_a_suspect_that_does_not_qualify_is_killed_at_once_without_waiting():
+    key = (4242, 777)
+    problems, killed, clock = _settle(
+        {key: (10, "conhost.exe", "S")}, lambda pid, created: True,
+        qualifies=lambda key, info: False)
+    assert killed == [key] and clock.sleeps == 0
+    assert problems == [
+        "process 4242 (conhost.exe, parent 10) started outside the job while the command "
+        "ran and was killed"]
+
+
+def test_only_the_qualifying_suspect_gets_the_grace():
+    console, other = (1, 1), (2, 2)
+    suspects = {console: (10, "conhost.exe", "S"), other: (10, "calc.exe", "S")}
+    problems, killed, _clock = _settle(
+        suspects, lambda pid, created: False, qualifies=lambda key, info: key == console)
+    assert killed == [other]
+    assert len(problems) == 1 and "calc.exe" in problems[0]
+
+
+class _FakeProc:
+    returncode = 0
+
+    def wait(self, timeout=None):
+        return 0
+
+
+class _FakeContainer:
+    proc = _FakeProc()
+
+    def kill(self) -> None:
+        pass
+
+
+class _FakeWatch:
+    def __init__(self, suspects, alive) -> None:
+        self.suspects, self.alive, self.killed = suspects, alive, []
+
+    def bind(self, container) -> None:
+        pass
+
+    def abandon(self) -> None:
+        pass
+
+    def finish(self, container):
+        clock = _Clock()
+        return procguard._settle_suspects(
+            self.suspects, lambda key, info: True, self.alive,
+            lambda pid, created: self.killed.append(pid), clock, clock.sleep, 5.0), []
+
+
+def _run_with_fake_watch(monkeypatch, tmp_path, watch):
+    monkeypatch.setattr(procguard, "_start_watch", lambda paths: watch)
+    monkeypatch.setattr(procguard, "_start", lambda *args: _FakeContainer())
+    return procguard._run_contained([sys.executable, "-c", "pass"], tmp_path, {}, 5)
+
+
+def test_run_records_nothing_for_a_console_host_that_exits_in_time(monkeypatch, tmp_path, escapes):
+    watch = _FakeWatch({(4242, 777): (10, "conhost.exe", "S")}, lambda pid, created: False)
+    done = _run_with_fake_watch(monkeypatch, tmp_path, watch)
+    assert done is not None and done.returncode == 0
+    assert escapes() == [] and watch.killed == []
+
+
+def test_run_records_and_raises_for_a_console_host_that_outlives_the_grace(
+    monkeypatch, tmp_path, escapes
+):
+    watch = _FakeWatch({(4242, 777): (10, "conhost.exe", "S")}, lambda pid, created: True)
+    with pytest.raises(ContainError, match="outlived the 5s grace wait"):
+        _run_with_fake_watch(monkeypatch, tmp_path, watch)
+    assert watch.killed == [4242]
+    recorded = escapes()
+    assert len(recorded) == 1 and recorded[0].startswith("a process escaped the container: ")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only: console host")
+def test_a_console_program_started_by_a_run_process_is_not_an_escape(tmp_path, escapes):
+    command = tmp_path / "console_child.py"
+    command.write_text(
+        "import subprocess, sys\n"
+        "# No creationflags: Windows gives this console program its own console host.\n"
+        "sys.exit(subprocess.run(['cmd', '/c', 'exit 0'], stdin=subprocess.DEVNULL,\n"
+        "                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode)\n",
+        encoding="utf-8",
+    )
+    for attempt in range(20):
+        try:
+            done = run_contained([sys.executable, str(command)], tmp_path, _env(), 60)
+        except ContainError as exc:
+            # Other software on the machine may start a process through a launcher during a
+            # run ("cannot be attributed"); that is not what this test is about.
+            if "escaped the container" in str(exc) or "conhost" in str(exc):
+                pytest.fail(f"run {attempt}: {exc}")
+            continue
+        assert done is not None and done.returncode == 0, f"run {attempt}"
+    assert escapes() == []

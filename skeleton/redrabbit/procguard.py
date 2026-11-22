@@ -88,6 +88,7 @@ keep ``communicate()`` waiting until the child exits.
 
 from __future__ import annotations
 
+import ntpath
 import os
 import signal
 import subprocess
@@ -99,13 +100,18 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-__all__ = ["ContainError", "run_contained", "take_escapes"]
+__all__ = ["ContainError", "escapes_pending", "exclusive_run", "run_contained", "take_escapes"]
 
 JOB_KILL_WAIT_SECONDS = 10.0
 # How long a run waits for another contained run on the machine to finish (Windows).
 LOCK_WAIT_SECONDS = 1800.0
 RUN_LOCK_ENV = "RR_RUN_LOCK_HELD"
 _RUN_LOCK_NAME = "Local\\RedRabbit-contained-run"
+# Windows: how long a console host (conhost.exe) that a run process caused may outlive the
+# job before it counts as an escape. Windows ends it by itself once its last client is gone.
+CONHOST_GRACE_SECONDS = 5.0
+CONHOST_POLL_SECONDS = 0.05
+_CONHOST_NAME = "conhost.exe"
 
 
 class ContainError(OSError):
@@ -117,6 +123,55 @@ _ESCAPES: list[str] = []
 
 def _record_escape(message: str) -> None:
     _ESCAPES.append(message)
+
+
+def _conhost_qualifies(image_path, system_root, parent, tree, job_active, resolve=None) -> bool:
+    """True when a suspect may be given the console host grace wait.
+
+    All of these must hold: its image path is exactly ``%SystemRoot%\\System32\\conhost.exe``
+    (case-insensitive, after ``resolve``); its parent pid is in the run's tree; and the job
+    has no active process. A name alone never qualifies.
+    """
+    if job_active or not image_path or not system_root or parent not in tree:
+        return False
+    fix = resolve or (lambda path: path)
+
+    def norm(path: str) -> str:
+        return ntpath.normcase(ntpath.normpath(fix(path).replace("/", "\\")))
+
+    return norm(image_path) == norm(ntpath.join(system_root, "System32", _CONHOST_NAME))
+
+
+def _settle_suspects(suspects, qualifies, alive, terminate, clock, sleep, grace=None) -> list[str]:
+    """Judge the suspects and return the escape messages; each reported process is killed.
+
+    A qualifying console host that exits within the grace wait is dropped without a message.
+    One that is still alive afterwards is killed, and the message says it outlived the wait.
+    ``suspects`` maps ``(pid, creation time)`` to ``(parent pid, name, sid)``. ``alive`` takes
+    ``(pid, creation time)``, so a reused pid is never mistaken for the console host.
+    """
+    wait = CONHOST_GRACE_SECONDS if grace is None else grace
+    graced = {key for key, info in suspects.items() if qualifies(key, info)}
+    outlived: set = set()
+    if graced:
+        deadline = clock() + wait
+        waiting = set(graced)
+        while True:
+            waiting = {key for key in waiting if alive(*key)}
+            if not waiting or clock() >= deadline:
+                break
+            sleep(CONHOST_POLL_SECONDS)
+        outlived = waiting
+    problems = []
+    for key, (ppid, name, _sid) in sorted(suspects.items()):
+        if key in graced and key not in outlived:
+            continue
+        terminate(*key)
+        reason = "started outside the job while the command ran"
+        if key in outlived:
+            reason += f", outlived the {wait:g}s grace wait for a console host,"
+        problems.append(f"process {key[0]} ({name}, parent {ppid}) {reason} and was killed")
+    return problems
 
 
 def _extra_variants(text: str) -> set[str]:
@@ -169,8 +224,13 @@ def take_escapes() -> list[str]:
     return taken
 
 
+def escapes_pending() -> list[str]:
+    """Return a copy of the containment failures recorded so far, without clearing them."""
+    return list(_ESCAPES)
+
+
 @contextmanager
-def _exclusive_run(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
+def exclusive_run(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
     """Hold the machine-wide run lock (Windows) and yield the environment for the command.
 
     The yielded environment is a copy of `env` that carries `RR_RUN_LOCK_HELD`. An
@@ -212,6 +272,9 @@ def _exclusive_run(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
             k32.ReleaseMutex(handle)
     finally:
         k32.CloseHandle(handle)
+
+
+_exclusive_run = exclusive_run  # the old name stays
 
 
 def run_contained(
@@ -643,6 +706,7 @@ if sys.platform == "win32":
         def __init__(self, proc: subprocess.Popen, job) -> None:
             self.proc = proc
             self.job = job
+            self.drained = False  # True once the job had no active process
 
         def _active(self) -> int:
             info = _BasicAccounting()
@@ -660,6 +724,7 @@ if sys.platform == "win32":
                 deadline = time.monotonic() + JOB_KILL_WAIT_SECONDS
                 while self._active() and time.monotonic() < deadline:
                     time.sleep(0.01)
+                self.drained = not self._active()
             finally:
                 self.job = None
                 _k32.CloseHandle(job)  # KILL_ON_JOB_CLOSE is the backstop
@@ -859,6 +924,22 @@ if sys.platform == "win32":
         folder, _, leaf = os.path.normpath(image_path).replace("/", "\\").rpartition("\\")
         wanted = os.path.normpath(os.path.join(system_root, "System32")).replace("/", "\\")
         return leaf.lower() == name.lower() and folder.lower() == wanted.lower()
+
+    def _process_alive(pid: int, created: int) -> bool:
+        """True while ``pid`` is still the process created at ``created`` (no pid reuse).
+
+        When the process cannot be opened for a reason other than "no such process", it is
+        taken to be alive, so the answer errs towards reporting it.
+        """
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION | 0x00100000, False, pid)
+        if not handle:
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER: no such pid
+        try:
+            if _creation_time(handle) != created:
+                return False
+            return _k32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
+        finally:
+            _k32.CloseHandle(handle)
 
     def _snapshot() -> dict[tuple[int, int], tuple[int, str, str | None]]:
         """Map ``(pid, creation time)`` to ``(parent pid, exe name, owner SID)``."""
@@ -1192,13 +1273,22 @@ if sys.platform == "win32":
             finally:
                 self._stop.set()
                 self._thread.join(timeout=2)
-            problems = []
-            for (pid, created), (ppid, name, _sid) in sorted(suspects.items()):
-                _terminate(pid, created)
-                problems.append(
-                    f"process {pid} ({name}, parent {ppid}) started outside the job "
-                    "while the command ran and was killed"
-                )
+            with self._lock:
+                tree = dict(self.tree)
+            drained = bool(getattr(container, "drained", False))
+            system_root = os.environ.get("SystemRoot")
+
+            def qualifies(key, info) -> bool:
+                # Only a console host in System32 whose parent is a run process, and only once
+                # the run's own processes are all gone. The path is read now, while it is alive.
+                if info[1] != _CONHOST_NAME:
+                    return False
+                return _conhost_qualifies(
+                    _image_path(key[0]), system_root, info[0], tree, not drained,
+                    os.path.realpath)
+
+            problems = _settle_suspects(
+                suspects, qualifies, _process_alive, _terminate, time.monotonic, time.sleep)
             left = [
                 f"process {pid} ({name}, parent {ppid} {parent_image}) was started by a "
                 "remote-creation launcher while the command ran and cannot be attributed to the "

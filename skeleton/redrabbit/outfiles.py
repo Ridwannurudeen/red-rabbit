@@ -23,14 +23,18 @@ def write_text_file(path: Path, text: str) -> None:
     """
     if "\r" in text:
         raise ValueError("text must not contain a carriage return")
+    write_bytes_file(path, text.encode("utf-8"))
+
+
+def write_bytes_file(path: Path, data: bytes) -> None:
+    """Replace ``path`` with exactly ``data`` (same temp file and ``os.replace`` pattern)."""
     target = Path(path)
     fd, tmp_name = tempfile.mkstemp(
         prefix=target.name + ".", suffix=".tmp", dir=str(target.parent)
     )
     try:
-        # newline="" keeps LF as LF on Windows.
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
         os.replace(tmp_name, target)
     except BaseException:
         try:

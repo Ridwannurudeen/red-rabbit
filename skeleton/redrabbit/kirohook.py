@@ -80,15 +80,18 @@ def build_command(
     live_dir: Path | str,
     heartbeat: Path | str,
     write_root: Path | str | None = None,
+    read_root: Path | str | None = None,
 ) -> str:
     """The fail-closed wrapper: ``sh -c`` on Linux, ``cmd /d /c`` on Windows."""
     parts = [python, "-I", guard, "kiro", "--live-dir", live_dir, "--heartbeat", heartbeat]
-    if write_root is not None:
-        parts += ["--write-root", write_root]
+    literal = {1, 3, 4, 6}  # -I, kiro, flags
+    for flag, root in (("--write-root", write_root), ("--read-root", read_root)):
+        if root is not None:
+            literal.add(len(parts))
+            parts += [flag, root]
     for value in parts:
         if any(c in str(value) for c in "\r\n"):
             raise ValueError(f"path contains a newline: {str(value)!r}")
-    literal = {1, 3, 4, 6} | ({8} if write_root is not None else set())  # -I, kiro, flags
     if sys.platform == "win32":
         words = [str(v) if i in literal else _win_arg(v) for i, v in enumerate(parts)]
         return 'cmd /d /c "' + " ".join(words) + ' && exit /b 0 || exit /b 2"'
@@ -122,12 +125,13 @@ def write(
     live_dir: Path | str,
     heartbeat: Path | str,
     write_root: Path | str | None = None,
+    read_root: Path | str | None = None,
 ) -> Path:
     """Write the hook file into ``worktree``, which must be a linked (agent) worktree."""
     worktree = Path(worktree)
     if not _is_agent_worktree(worktree):
         raise ValueError(f"not an agent worktree: {worktree}")
-    command = build_command(python, guard, live_dir, heartbeat, write_root)
+    command = build_command(python, guard, live_dir, heartbeat, write_root, read_root)
     return _write_doc(worktree, command)
 
 

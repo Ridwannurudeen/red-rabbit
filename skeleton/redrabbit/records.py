@@ -217,6 +217,8 @@ class DrillRecord:
     repo_files_excluded: list[str] = field(default_factory=list)
     # The spec's acceptance criteria, in spec order. Old records load with none.
     criteria: list[Promise] = field(default_factory=list)
+    # promise id -> reason it has no rabbit (the NOT TESTED state of the map).
+    not_tested: dict[str, str] = field(default_factory=dict)
 
 # ---------------------------------------------------------------------------
 # Validation helpers
@@ -575,6 +577,13 @@ def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
 
 
 def drill_record_to_dict(dr: DrillRecord) -> dict:
+    out = _drill_record_base_dict(dr)
+    if dr.not_tested:
+        out["not_tested"] = dict(dr.not_tested)
+    return out
+
+
+def _drill_record_base_dict(dr: DrillRecord) -> dict:
     return {
         "base_commit": dr.base_commit,
         "spec_file": dr.spec_file,
@@ -663,6 +672,12 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
             )
         )
 
+    not_tested = d.get("not_tested", {})
+    if not isinstance(not_tested, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in not_tested.items()
+    ):
+        raise ValueError(f"{what}: key 'not_tested' must map strings to strings")
+
     rabbit_ids = {r.rabbit_id for r in rabbits}
     answers: dict[tuple[str, str, int], GateAnswer] = {}
     for entry in _typed(d, "answers", what, list):
@@ -716,4 +731,5 @@ def drill_record_from_dict(d: dict) -> DrillRecord:
         repo_files_sha256=repo_files_sha256,
         repo_files_excluded=repo_files_excluded,
         criteria=criteria,
+        not_tested=dict(not_tested),
     )
