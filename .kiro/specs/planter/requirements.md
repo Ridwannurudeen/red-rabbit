@@ -18,7 +18,7 @@ The spec builds on `skeleton-core` (parser, records, worktree manager, seeded py
 - `headcount.run_headcount` takes a `DrillRecord`. It checks leftover worktrees, refs that reach a rabbit patch, the live list, containment, remotes, the repository files and the planted count against the rabbit count.
 - The sample B repository (`red-rabbit-sample-b`) tracks hand-written witnesses in `.kiro/red-rabbit/witnesses/` and `.kiro/red-rabbit/v2/`, next to its tests in `tests/`. A witness writer that runs in an unstripped checkout of that repository would see them.
 - A previous drill of sample B showed that the example tests and the property tests each let rabbits through. The planter exists to find such holes with rabbits that no person chose.
-- A probe of `kiro-cli` 3.5.0 on 22 Nov 2026 (`chat --v3 --no-interactive --agent <name> --trust-tools=read_file`) showed the following. The write tools are `fs_write` (payload keys `path` and `text`) and `str_replace` (keys `path`, `oldStr`, `newStr` and `replace_all`). The `read_file` payload holds `path`, `offset` and `limit`. One `allow` rule on the scratch folder approves both write tools with only `read_file` trusted. A `read_file` of a `~` path to a file outside the worktree succeeded. Kiro wrote no workspace path of its own. A write that the guard refused left the file absent and printed `[tool] status: Failed: Write File` on stderr, and `kiro-cli` still exited with code 0. No `kiro` process was alive after the exit.
+- A probe of `kiro-cli` 3.5.0 on 22 Nov 2026 (`chat --v3 --no-interactive --agent <name> --trust-tools=read_file`) showed the following. The write tools are `fs_write` (payload keys `path` and `text`) and `str_replace` (keys `path`, `oldStr`, `newStr` and `replace_all`). The `read_file` payload holds `path`, `offset` and `limit`. One `allow` rule on the scratch folder approves both write tools with only `read_file` trusted. A `read_file` of a `~` path to a file outside the worktree succeeded. Kiro wrote no workspace path of its own. A write that the guard refused left the file absent and printed `[tool] status: Failed: Write File` on stderr, and `kiro-cli` still exited with code 0. No `kiro` process was alive after the exit. The model quoted the hook's refusal text with a garbled character on Windows, an encoding defect of the guard's refusal text that is outside this spec, so no check of the Planter reads the text of a refusal beyond its prefix `red-rabbit:` and the status line.
 
 ### Scope
 
@@ -146,7 +146,7 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 11. IF a Kiro_Session ran, a file that its prompt asked for is missing, and its output holds a refusal line that starts with `red-rabbit:` or a line that reports a write tool with `status: Failed`, THEN THE Planter SHALL answer DID_NOT_RUN for that session with a reason that quotes the matching line (cut at 300 characters), SHALL use none of its output, and SHALL NOT read the refusal as a decision of the model, because `kiro-cli` exits with code 0 when a tool is denied.
 12. WHILE a Kiro_Session of a Witness_Agent, a Planter_Agent or a Control runs, THE Kiro hook SHALL answer a `read_file` call with exit code 0 only WHEN the `path` field of the payload is a non-empty string with no leading or trailing whitespace, its first component does not start with `~`, it holds no `$` and no `%`, it is joined, WHEN relative, only to an absolute working directory, it resolves by real path inside the Read_Root, and the path exists, and THE Kiro hook SHALL answer every other `read_file` call with exit code 2.
 13. WHERE a Kiro_Session is of a Witness_Agent, a Planter_Agent or a Control, THE Planter SHALL start it through an opt-in mode of `agents.guarded_run` that runs the agent process through `procguard.run_contained`, and the reviewer path of the Drill_Command SHALL stay unchanged.
-14. IF the contained run of criterion 13 raises a `ContainError`, THEN THE Planter SHALL answer DID_NOT_RUN for that session with a reason that quotes the error, and IF a process of the session tree is still alive after the session ended, THEN THE Planter SHALL record an escape for that session in the Planter_Record.
+14. IF the contained run of criterion 13 raises a `ContainError`, THEN THE Planter SHALL answer DID_NOT_RUN for that session with a reason that quotes the error, and IF a process of the session tree is still alive after the session ended, THEN THE Planter SHALL record an escape for that session in the Planter_Record, SHALL start no further Kiro_Session, and SHALL show each stage after the stop as `did not run`.
 
 ### Requirement 5: The test-path rule and the stripped worktree
 
@@ -183,6 +183,8 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 7. WHEN every Kiro_Session of the run has ended, THE Planter SHALL copy the Valid_Witnesses (after pruning) from the Scratch_Store into the Witness_Folder as `test_w<Promise_Position>.py`, each with its pruned Promise_Card as `card_w<Promise_Position>.json`, every Witness_File as the agent wrote it before pruning into `witnesses/original/` under the same name (with its card), and every Witness_File that failed a check into `witnesses/invalid/` under the same name (with its card).
 8. THE Planter SHALL keep the Scratch_Store out of every Stripped_Worktree and SHALL delete it when the run ends.
 9. THE Planter SHALL call a Promise_Card valid only WHEN `card.json` is UTF-8 JSON with the key `situations`, whose value is a list of 1 to 30 strings, each a single line of at most 200 characters, and a missing or invalid card SHALL NOT make the Witness invalid, and the Planter_Agent of that Promise SHALL then get no card.
+
+10. THE README of the planter SHALL state that the Witness_Agent and Planter_Agent prompts were tuned on sample B.
 
 ### Requirement 7: Witness validity
 
@@ -248,6 +250,8 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 17. WHEN a slot has passed criterion 16, THE Planter SHALL bring each changed file to the line endings of its base copy (WHERE the base copy has only LF or only CRLF line endings) and to its final-newline state, SHALL put the base bytes of the changed paths only into a folder `a/` and the edited files into a folder `b/` inside a private temporary folder outside the Repo, and SHALL compute the diff there with `git -c core.autocrlf=false -c diff.suppressBlankEmpty=false diff --no-index --no-color --no-ext-diff --no-textconv --no-prefix a b`. Git exit code 1 SHALL mean a diff, exit code 0 SHALL mean `no change`, and any other exit code SHALL refuse the Candidate with the message of git. THE Planter SHALL then run the Diff_Check (Requirement 8), the history check (Requirement 8.12) and the Proof on the computed diff text.
 18. WHEN a Clause_Quote is accepted, THE Planter SHALL store as `quote` the exact span of the Promise text that the quote matches, widened over any adjacent backticks and asterisks, and as `quote_given` the text that the agent gave.
 
+19. THE Planter_Agent prompt SHALL ask for each `quote` as one contiguous span of one line of one criterion, copied character for character.
+
 ### Requirement 10: Proof of each rabbit
 
 **User Story:** As a judge, I want every rabbit proven against the witnesses before it is written, so that a rabbit in the folder is real and breaks one promise only.
@@ -306,6 +310,8 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 12. THE Planter_Record codec SHALL provide a serialiser and a loader, and FOR ALL valid Planter_Records, serialising, then loading, then serialising SHALL give the same text, and the loaded record SHALL be equal to the original in every field (round-trip property).
 13. FOR ALL runs, every Promise_Id of the Requirements_File SHALL appear in the Planter_Record exactly once, with the Promise_State `valid rabbits` and at least one Rabbit, or with the Promise_State `NOT TESTED` and one reason code.
 14. THE Planter SHALL record in the entry of a Promise that has the state `valid rabbits` at least one Rabbit, and SHALL never give a Promise the state `valid rabbits` with an empty list.
+15. THE Planter SHALL give each Promise the first of these states that applies, in this order: (1) `not selected`; (2) `did not run`, WHEN the run stopped; (3) `did not run`, WHEN a `ContainError` or `StripError` ended its validity or combined run; (4) `no witness`; (5) `witness invalid`; (6) `did not run`, WHEN its Planter_Agent session did not run; (7) `valid rabbits`, WHEN it has a Rabbit; (8) `did not run`, WHEN a Candidate of the Promise did not reach a verdict; (9) `all rabbits collateral`; (10) `no rabbit bred`.
+16. THE Planter_Record SHALL hold, for each Promise whose Witness was valid, the `isolation` coverage of Requirement 10.15, and the Planter_Record SHALL show the isolation of the run as `partial` WHEN at least one Selected_Promise has no Valid_Witness.
 
 ### Requirement 13: Controls
 
@@ -373,6 +379,8 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 12. THE test suite SHALL hold example tests for: a Witness that imports a test module of the Repo is invalid; the drill on a Rabbit_Folder with no entry exits with code 2; a hook file of the Repo is absent from a Stripped_Worktree (detected by a marker test); a `requirements_sha256` mismatch makes the Drill_Command exit with code 2; a `planter-record.json` with another `base_commit` prints a notice and continues.
 13. THE test suite SHALL hold, with `@settings(max_examples=10, deadline=None)` WHERE a test calls git, a Hypothesis test that `git apply` of a computed diff to the base copy gives the normalised edit for files with LF, with CRLF and with no final newline, and a Hypothesis test of the Clause_Quote check with positive quotes with and without backticks, negative quotes that overlap the marker or the title or hold fewer than 3 words, and the property that a stored `quote` is always a substring of the Promise text.
 14. THE separation test SHALL build its search string from two parts and SHALL skip its own file.
+15. THE Hypothesis generators of the Test_Path_Rule and Source_Rule tests SHALL mix upper and lower case in paths (for example `DOCS/conf.py`, `Setup.py`, `.GitHub/x.py`, `.KIRO/x.py`).
+16. THE end-to-end test of the Proof SHALL re-apply each written diff in a fresh Stripped_Worktree and run the Witness_Folder itself, and SHALL check that every Rabbit fails its own Witness and passes every other.
 
 ### Requirement 17: The acceptance run (the hole gate)
 
@@ -388,7 +396,11 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 6. THE acceptance run SHALL keep the plant Out_Folder and the drill Out_Folder in this repository under `apps/line/`, with their own README that states the command lines, the date, the counts of criterion 3 and the credits used.
 7. THE person sign-off SHALL be a separate step, done by Ridwan after the acceptance run, in which Ridwan reads each Rabbit that escaped a gate (the Rabbit diff, its Clause_Quote and the Promise text) and records one line per escape in a sign-off file in the acceptance folder: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name Ridwan.
 8. THE README of the acceptance folder SHALL claim a hole only for an escape that has a sign-off line of `real bug`, and SHALL list each other escape as `unsigned` or with its sign-off result.
-9. THE spec tasks SHALL state that the Driver runs the acceptance run and that Ridwan does the sign-off, and no Kiro session and no test SHALL perform either.
+9. THE spec tasks SHALL state that the Driver runs the canary, the acceptance run and the `/usage` check, and that Ridwan does the sign-off, and no Kiro session and no test SHALL perform any of them.
+10. BEFORE the acceptance run, THE Driver SHALL run a canary: `python -m redrabbit plant --repo <sample B> --spec .kiro/specs/retry-backoff --out <folder> --promise AC-1 --per-promise 1 --confirm-credits`, with `<folder>` a new empty folder under the system temporary directory, which starts 2 Kiro sessions.
+11. THE canary SHALL pass only WHEN the Planter_Record shows both sessions with the result `ran` and with no refusal line and no changed-path reason, the folder `witnesses/` holds `card_w1.json` and `test_w1.py` (at its top level, in `original/` or in `invalid/`), and the Planter_Record holds at least one Candidate with a computed diff.
+12. THE acceptance run SHALL start only after a canary that passed, and the acceptance run SHALL be the last task of the spec.
+13. THE Driver SHALL run the full test suite and the `/usage` command of Requirement 14.2 before the canary, and SHALL keep the full unfiltered output of the `/usage` command in the README of the acceptance folder.
 
 ## Open Design Questions
 
