@@ -112,3 +112,9 @@ then `FAIL`.
   install check.
 - From code: `run_probe(argv, timeout=15.0)` returns a `ProbeResult` (`ok`,
   `protocol_version`, `server_name`, `server_version`, `tool_names`, `problems`).
+
+## Scan tests and the static planning check
+
+`skeleton/tests/test_mcp_scans.py` scans the new modules and tests for `open(` without `encoding=`, the shell flag, the trust-all flag, imports from `apps`, the list-tools flag, `print(` in a Server module (the probe is exempt) and the kiro-cli argument in `childcmd.py`.
+
+It also holds the tuple `PLANTER_OFF_LIMITS` and checks the paths that the plan declares as created or edited (the declaration lines of the wiring `tasks.md` and the "Edited files" table of the design). That static planning check detects a wrong declaration in the plan only. It cannot detect an actual edit to an existing off-limits file. The actual-edit check is the Driver trial T12, a `git diff --name-only` comparison on the wiring lane.

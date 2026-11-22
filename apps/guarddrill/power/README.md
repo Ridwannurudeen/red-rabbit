@@ -59,7 +59,23 @@ This power ships no Post_Task_Hook, because Criterion_Ids and task links exist o
 
 ## Reference: the Line post-task hook (copy)
 
-The Line post-task hook is in `apps/line/docs/post-task-drill.json`. The hook needs the Line power and server, and it applies only to the criteria of a Line spec task. Guard Drill owns no hook, and this folder holds no hook file.
+The Line post-task hook is below, identical to `apps/line/docs/post-task-drill.json`. The hook needs the Line power and server, and it applies only to the criteria of a Line spec task. Guard Drill owns no hook, and this folder holds no hook file.
+
+```json
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Red Rabbit: drill the promises of the finished task",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "agent",
+        "prompt": "A spec task just finished. Drill the promises that it implemented, in this order, and use only MCP tools. Do not run a shell command and do not edit a file.\n1. Get the id of the task that just finished from this source: TASK_ID_SOURCE: UNPROVEN (trial T10 names it). If the id is not available from that source, reply exactly `RED RABBIT: DID_NOT_RUN: task identifier unavailable` and stop. Never work out the task from tasks.md, from the checkbox states, from git or from the conversation.\n2. Call the tool `task_promises` of the MCP server `power-red-rabbit-line-red-rabbit` with `repo` (the absolute workspace root), `spec` (the spec folder, `.kiro/specs/<name>`) and `task` (the id from step 1).\n3. If `matched` is empty, reply `RED RABBIT: DID_NOT_RUN: no criterion of this task matched` followed by the `unmatched` tokens, and stop.\n4. Call `drill` of the same server with `repo`, `spec`, `rabbits` (the absolute path of `<spec folder>/rabbits`), `criteria` set to `matched`, `task` set to the id from step 1, `gates` set to [\"examples\", \"full\"] and `require_clean` set to true. Never include `reviewer` in `gates` and never set `confirm_credits`: this hook must cost no credits.\n5. While the state is `running`, call `drill_status` with the `job_id` until the state is `done` or `failed`.\n6. Start your report with the line `RED RABBIT: RAN`. Then write one line per criterion and gate cell, as `<criterion id> <gate>: <cell label>`, the first 12 characters of the commit, and the `metadata_only_allowance` field as the tool returned it.\n7. If any tool returns an error, or a tool is not found, or the Job is `failed`, or the rabbits folder does not exist, reply `RED RABBIT: DID_NOT_RUN: <reason>` with the text of the error. If the error starts with `NOT STARTED:`, the reason is that text and the paths it lists. Report no verdict and never report a pass in that case."
+      }
+    }
+  ]
+}
+```
 
 ## Driver trial results
 

@@ -378,17 +378,16 @@ class JobTable:
             try:
                 child.terminate_tree()
             except Exception as exc:  # noqa: BLE001
-                print(f"stop_all: could not end a child: {type(exc).__name__}", file=sys.stderr)
+                sys.stderr.write(f"stop_all: could not end a child: {type(exc).__name__}\n")
         for job, _child in targets:  # step 4
             watcher = job.watcher
             if watcher is not None:
                 watcher.join(grace)
         live = "python -m redrabbit live list <repo>"
         for job_id in ended:  # step 5
-            print(
+            sys.stderr.write(
                 f"red-rabbit-mcp: Job {job_id} ended by shutdown; "
-                f"leftover worktrees are named by `{live}`",
-                file=sys.stderr,
+                f"leftover worktrees are named by `{live}`\n"
             )
         try:
             sys.stderr.flush()

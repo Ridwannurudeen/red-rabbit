@@ -6,11 +6,10 @@ It has two applications on one engine. The slice drill (`apps/line`) plants one 
 
 ## Status
 
-Both applications run from source today. The engine, the slice drill and Guard Drill have offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards.
+Both applications run from source today. The engine, the slice drill and Guard Drill have offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both applications are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. Neither power has been run in a live Kiro session yet (see the trial list below).
 
 Not done yet:
 
-- The slice drill is not packaged as a Kiro power. `apps/line` holds a README and the rabbit set of one acceptance run.
 - The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
 - The five IDE exit-code trials of Guard Drill are not recorded. The map labels the IDE reading `per documentation, not confirmed`.
 - Nothing plants rabbits for you. You supply the diffs.
@@ -151,6 +150,36 @@ python -m redrabbit containment install . --portable-hook
 The committed hook command holds no user, temp or absolute path. It runs `python` (`python3` off Windows) from `PATH`, the tracked guard `skeleton/redrabbit/_guard.py`, and the live folder and heartbeat in `.git/red-rabbit/`, all relative to the workspace root, which Kiro uses as the working directory of a workspace hook. `.git/red-rabbit/` is per clone and never committed. If the interpreter or the script cannot start, or the hook runs from another folder, the command exits 2 and Kiro blocks the tool call.
 
 The file is written for the platform that ran the install (`cmd /d /c` on Windows, `sh -c` elsewhere). After cloning on the other platform, run the command above again. Plain `containment install <repo>` stays as it was: git hooks with absolute paths in `.git/hooks`, which are never committed, and no Kiro hook. For another repository, `--portable-hook` needs the guard script inside that repository and refuses a linked worktree.
+
+## How each Kiro feature is used
+
+| Kiro feature | Its one job here | The file that proves it |
+|---|---|---|
+| Specs | State what each build promises, so that each acceptance criterion gets one rabbit and each task names the criteria it implements. | `.kiro/specs/` |
+| Steering | Fix the language, input and output, worktree and product rules that every agent session follows. | `.kiro/steering/` |
+| Custom agents | Run the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
+| Hooks | Act on a Kiro event with no person in the loop: refuse a forbidden tool call, and drill a finished task. | `.kiro/hooks/red-rabbit-guard.json`, `apps/line/docs/post-task-drill.json` |
+| MCP server | Let an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
+| Powers | Package each application's server, skills and wake words, so that one install adds one application. | `apps/line/power/`, `apps/guarddrill/power/` |
+| Property tests | Check, for many generated inputs, that the server refuses bad arguments and never starts `kiro-cli` unasked. | `skeleton/tests/test_mcp_properties.py` |
+
+Verified in a live session, or not yet run. The Driver runs each trial by hand and records it in `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md`. When a trial is run, its line there gives the date and the Kiro version.
+
+| Trial | Status |
+|---|---|
+| T1 | not yet run |
+| T2 | not yet run |
+| T3 | not yet run |
+| T4 | not yet run |
+| T5 | not yet run |
+| T6 | not yet run |
+| T7 | not yet run |
+| T8 | not yet run |
+| T9 | not yet run |
+| T10 | not yet run |
+| T11 | not yet run |
+| T12 | not yet run |
+| T13 | not yet run |
 
 ## Tests
 

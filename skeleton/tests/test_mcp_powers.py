@@ -64,8 +64,7 @@ POWER_KEYS = sorted(POWERS)
 
 
 def _raw(path: Path) -> bytes:
-    with open(path, "rb") as fh:
-        return fh.read()
+    return Path(path).read_bytes()
 
 
 def _text(path: Path) -> str:

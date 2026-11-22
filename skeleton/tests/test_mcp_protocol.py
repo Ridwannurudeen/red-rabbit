@@ -173,7 +173,7 @@ def test_real_server_version_matches_pyproject():
 
 def test_real_server_with_argument_exits_two_and_prints_nothing():
     # Deliberately no handshake: the server must refuse to start.
-    c = McpClient([sys.executable, "-m", "redrabbit.mcpserver", "--list-tools"],
+    c = McpClient([sys.executable, "-m", "redrabbit.mcpserver", "--unknown-option"],
                   env=_env(), cwd=SKELETON)
     code = c.close()
     assert code == 2

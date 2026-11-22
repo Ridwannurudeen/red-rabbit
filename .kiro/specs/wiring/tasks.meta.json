@@ -601,6 +601,90 @@
         "chatSessionId": "sess_538a20f5-33b8-448a-aa66-1ae5beb64954",
         "timestamp": 1795362749418
       }
+    ],
+    "5.1 Create the post-task hook file and document it": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368319910
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368395855
+      }
+    ],
+    "5.2 Write the golden test for the hook file": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368395881
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368483295
+      }
+    ],
+    "5.3 Add the Kiro_Feature_Table to the root README": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368483319
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368587690
+      }
+    ],
+    "5.6 Add the `plant` tool (conditional on the planter state)": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368483340
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368588816
+      }
+    ],
+    "5.4 Write the README table test": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368593204
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368748363
+      }
+    ],
+    "5.5 Write the scan tests and the static planning check": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368593260
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368749579
+      }
+    ],
+    "5.7 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368752504
+      },
+      {
+        "executionId": "eb230596-34de-484b-baca-27d1eee99cf1",
+        "chatSessionId": "sess_27b9137a-f142-41c8-9b62-a227bb2060a6",
+        "timestamp": 1795368805349
+      }
     ]
   }
 }

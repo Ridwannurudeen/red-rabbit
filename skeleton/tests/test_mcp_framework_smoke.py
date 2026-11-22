@@ -60,7 +60,7 @@ def test_envelope_faults_and_second_initialize(tmp_no_onedrive):
 
 def test_server_with_argument_exits_2():
     done = subprocess.run(
-        [sys.executable, "-m", "redrabbit.mcpserver", "--list-tools"],
+        [sys.executable, "-m", "redrabbit.mcpserver", "--unknown-option"],
         stdin=subprocess.DEVNULL, capture_output=True, shell=False,
     )
     assert done.returncode == 2

@@ -303,14 +303,14 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 5. Hook file, Kiro_Feature_Table, lane tests and the conditional plant tool
 
-- [ ] 5.1 Create the post-task hook file and document it
+- [x] 5.1 Create the post-task hook file and document it
   - Create `apps/line/docs/post-task-drill.json` in the exact shape of the design: version `v1`, trigger `PostTaskExec`, action type `agent`, a prompt that names `task_promises`, `drill`, `drill_status`, the installed server name `power-red-rabbit-line-red-rabbit`, `DID_NOT_RUN`, `RED RABBIT:` (`RAN` or `DID_NOT_RUN`), the exact text `RED RABBIT: DID_NOT_RUN: task identifier unavailable`, the placeholder `TASK_ID_SOURCE: UNPROVEN`, the argument `task` set to the Task_Id, `require_clean` true, gates `examples` and `full` only, no `confirm_credits`, no shell, no file edit. The prompt forbids inferring the task from `tasks.md`, the checkbox states, git or the conversation. A `NOT STARTED:` error is a reason for `DID_NOT_RUN` with the listed paths. UTF-8, no byte order mark.
   - Create `apps/line/docs/README.md` (new folder README): one paragraph that names the hook file and says it is copied into `.kiro/hooks/`.
   - Edit `apps/line/power/README.md`: the same JSON in a fenced block between two marker comments, the PowerShell and Linux copy commands, the sentence that the Power itself holds no hook, the markers `UNVERIFIED IN A LIVE SESSION` next to the trigger name and the action type, the text `BLOCKED: task identifier unproven, UNVERIFIED IN A LIVE SESSION` next to the hook (the hook is not presented as working), the rule that the implementation changes of a task are committed before the task is marked complete because the hook fires after the mark, and the one change that `require_clean` tolerates (the checkbox line of the identified task). It never tells the user to commit after completion.
   - Replace the pointers in the `Reference: the Line post-task hook (copy)` sections of `apps/guarddrill/power/README.md` and `apps/guarddrill/README.md` by the identical hook JSON in a fenced block, keeping the sentences about the Line power and server and about Line task criteria. The Guard_Power folder still holds no hook file.
   - _Requirements: 4.10, 4.12, 4.15, 8.10, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.9, 12.10, 12.11, 12.12, 12.13, 12.14_
 
-- [ ] 5.2 Write the golden test for the hook file
+- [x] 5.2 Write the golden test for the hook file
   - File: `skeleton/tests/test_mcp_hookfile.py`.
   - Valid UTF-8 JSON without a byte order mark; trigger `PostTaskExec`; action type `agent`; the prompt holds `task_promises`, `drill`, `drill_status`, `DID_NOT_RUN`, `RED RABBIT:`, the exact text `RED RABBIT: DID_NOT_RUN: task identifier unavailable`, the argument `task` and the installed server name derived from the power files; it holds no `confirm_credits`, no `reviewer` in a gate list and no instruction to run a shell.
   - The fenced JSON of the Line power README, of the Guard power README and of `apps/guarddrill/README.md` each equals the hook file after parsing both as JSON.
@@ -318,18 +318,18 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - The Guard_Power folder holds no hook file.
   - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.7, 12.8, 12.9, 12.10, 12.12, 12.13, 12.14, 14.11_
 
-- [ ] 5.3 Add the Kiro_Feature_Table to the root README
+- [x] 5.3 Add the Kiro_Feature_Table to the root README
   - Edit `README.md`: one added section with the table of the design (columns `Kiro feature`, `Its one job here`, `The file that proves it`; rows specs, steering, custom agents, hooks, MCP server, powers, property tests; paths in code format, repository-relative; the property-test row names `skeleton/tests/test_mcp_properties.py`).
   - Add the short verified or `not yet run` list that mirrors the `TRIALS.md` files (T1 to T13), mark the two Powers as packaged in the Status section, and remove the lines that say the slice drill is not packaged as a Kiro power. Make no other edit.
   - If a path named in the table does not exist (for example `.kiro/hooks/red-rabbit-guard.json` or `.kiro/agents/red-rabbit-reviewer.json`), do not create it; report the path in the task result so the user can decide.
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8_
 
-- [ ] 5.4 Write the README table test
+- [x] 5.4 Write the README table test
   - File: `skeleton/tests/test_mcp_readme.py`.
   - The table has three columns and the seven feature names, no two `Its one job here` cells are equal, every backticked path in the last column exists, and the Status section no longer says the slice drill is not packaged.
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 14.12_
 
-- [ ] 5.5 Write the scan tests and the static planning check
+- [x] 5.5 Write the scan tests and the static planning check
   - File: `skeleton/tests/test_mcp_scans.py`.
   - Scan the new modules and tests for `open(` without `encoding=`, `shell=True`, `--trust-all-tools`, an import from `apps` inside `skeleton/`, `--list-tools` anywhere, a `print(` in a Server module (the probe module is exempt), and a `--kiro-cli` argument in `childcmd.py`.
   - Pin that `drillcmd.DEFAULT_GATES`, `RECORD_NAME`, `TEXT_NAME` and `HTML_NAME` exist, so a rename in the planter lane fails loudly.
@@ -337,7 +337,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Assert that `pytest` and `hypothesis==6.150.0` are the only third-party imports of the new tests.
   - _Requirements: 2.10, 2.11, 3.13, 8.3, 8.10, 14.18, 14.19, 14.20_
 
-- [ ] 5.6 Add the `plant` tool (conditional on the planter state)
+- [x] 5.6 Add the `plant` tool (conditional on the planter state)
   - At the start of this task, check whether `redrabbit.planter` can be found (`importlib.util.find_spec`, no import). If it is found, add `skeleton/redrabbit/mcpserver/plantool.py` and register `plant` in `linetools.build_line_server` by one registry line. If it is not found, add the module anyway but leave it unregistered, and say so in the task result so the user can finish this task after the planter merges.
   - `plant`: required `repo`, `spec`, `out`, `confirm_credits`; optional `per_promise`, `promise`, `controls`, `wait_seconds`. It is always a Credit_Tool_Call and runs `[sys.executable, "-m", "redrabbit", "plant", ...]` as a Job with the same rules as `drill` (record `null`, `record_written` false). Read the flag names from the planter's published command line at this time.
   - Add the `plant` lines to the Line_Power skill files and README tool list only when the tool is registered.
@@ -345,7 +345,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Write `skeleton/tests/test_mcp_plant.py`: after the handshake, `tools/list` has `plant` exactly when the planter is present; `plant` with `confirm_credits` false or missing gives `NOT STARTED:` and leaves the Stand_In marker absent.
   - _Requirements: 4.1, 4.2, 5.1, 5.12, 5.13, 7.11, 14.7_
 
-- [ ] 5.7 Checkpoint - Ensure all tests pass
+- [x] 5.7 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 6. Driver trials
