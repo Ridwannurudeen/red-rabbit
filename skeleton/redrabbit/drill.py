@@ -200,6 +200,9 @@ def _live_worktree(
                 live.clear_baseline(repo)
 
 
+live_worktree = _live_worktree  # public name for the planter; the underscore name stays
+
+
 _KEPT_DETAIL_KEYS = ("seed", "arm", "tests_selected", "tests_executed", "failing_test_ids", "warnings")
 
 

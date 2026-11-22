@@ -136,4 +136,5 @@ def st_drill_record(draw) -> DrillRecord:
         repo_files_sha256=draw(st.one_of(st.just(""), _SHA64)),
         repo_files_excluded=draw(st.lists(_SINGLE_LINE, max_size=2)),
         criteria=criteria,
+        not_tested=draw(st.dictionaries(_SINGLE_LINE, _SINGLE_LINE, max_size=3)),
     )

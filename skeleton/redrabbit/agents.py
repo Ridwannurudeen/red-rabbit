@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 
-from redrabbit import containment, kirohook, live
+from redrabbit import containment, kirohook, live, procguard
 from redrabbit.githooks import GUARD_PATH
 
 AGENTS_DIR = ".kiro/agents"
@@ -219,6 +219,7 @@ class AgentRun:
     exit_code: int | None = None
     stdout: str = ""
     stderr: str = ""
+    launched: bool = False  # True once the agent process has started
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -309,6 +310,14 @@ def _run_agent(args: list[str], cwd: Path, timeout: float) -> subprocess.Complet
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
 
+def _run_agent_contained(args: list[str], cwd: Path, timeout: float) -> subprocess.CompletedProcess:
+    """Run the agent through ``procguard.run_contained``; a timeout raises ``TimeoutExpired``."""
+    proc = procguard.run_contained(args, cwd, dict(os.environ), timeout)
+    if proc is None:
+        raise subprocess.TimeoutExpired(args, timeout, output="")
+    return proc
+
+
 def guarded_run(
     repo: Path,
     worktree: Path,
@@ -320,6 +329,8 @@ def guarded_run(
     hook_python: Path | str = sys.executable,
     base_commit: str = "HEAD",
     existing_config: ExistingConfig | None = None,
+    read_root: Path | str | None = None,
+    contained: bool = False,
 ) -> AgentRun:
     """Run one agent inside the containment context (AC-42).
 
@@ -345,7 +356,8 @@ def guarded_run(
             write_config(worktree, spec)
         write_root = worktree / spec.write_root if spec.write_root is not None else None
         hook_file = kirohook.write(
-            worktree, hook_python, GUARD_PATH, live.live_dir(repo), heartbeat, write_root
+            worktree, hook_python, GUARD_PATH, live.live_dir(repo), heartbeat, write_root,
+            read_root=read_root,
         )
         kirohook.exclude(worktree)
         with open(hook_file, encoding="utf-8") as fh:
@@ -374,25 +386,35 @@ def guarded_run(
                 )
         args = launch_args(spec, task_prompt, kiro_cli)
         try:
-            proc = _run_agent(args, worktree, timeout)
+            if contained:
+                proc = _run_agent_contained(args, worktree, timeout)
+            else:
+                proc = _run_agent(args, worktree, timeout)
+        except procguard.ContainError as exc:
+            return AgentRun(DID_NOT_RUN, entry, reason=str(exc))
         except subprocess.TimeoutExpired as exc:
             # _run_agent has killed the agent's whole process tree and waited for it.
             out = exc.stdout if isinstance(exc.stdout, str) else ""
-            return AgentRun(DID_NOT_RUN, entry, reason=f"timed out after {timeout}s", stdout=out)
+            return AgentRun(
+                DID_NOT_RUN, entry, reason=f"timed out after {timeout}s",
+                stdout=out, launched=True,
+            )
         line = parse_agent_line(proc.stdout)
         if not heartbeat.exists():
             return AgentRun(
                 DID_NOT_RUN, entry, reason="the Kiro hook never fired (no heartbeat)",
                 agent_line=line, exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr,
+                launched=True,
             )
         if line is None:
             return AgentRun(
                 DID_NOT_RUN, entry, reason="no AGENT: line in the output",
                 exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr,
+                launched=True,
             )
         return AgentRun(
             RAN, entry, agent_line=line, exit_code=proc.returncode,
-            stdout=proc.stdout, stderr=proc.stderr,
+            stdout=proc.stdout, stderr=proc.stderr, launched=True,
         )
     finally:
         live.unregister(repo, entry)

@@ -308,3 +308,27 @@ def test_output_files_hold_exactly_the_new_bytes(previous, new_text, bad_prefix,
 
     assert "\r" not in render_text(record)
     assert "\r" not in render_html(record)
+
+
+def test_write_bytes_file_writes_exact_bytes_and_leaves_no_temp_file():
+    import tempfile
+    from pathlib import Path
+
+    from redrabbit.outfiles import write_bytes_file, write_text_file
+
+    data = b"\xef\xbb\xbfa\r\nb\x00\xff"
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "out.bin"
+        target.write_bytes(b"old")
+        write_bytes_file(target, data)
+        assert target.read_bytes() == data
+        assert [p.name for p in Path(folder).iterdir()] == ["out.bin"]
+
+        text_target = Path(folder) / "t.txt"
+        try:
+            write_text_file(text_target, "a\r\nb")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("carriage return was accepted")
+        assert not text_target.exists()

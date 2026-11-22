@@ -227,3 +227,9 @@ def test_forced_removal_failure(world, monkeypatch, capsys):
     monkeypatch.undo()
     for p in set(state["attempted"]):
         real_remove(WorktreeManager(), Path(p), world.repo)
+
+
+def test_live_worktree_is_the_public_name_of_the_private_one():
+    from redrabbit import drill
+
+    assert drill.live_worktree is drill._live_worktree
