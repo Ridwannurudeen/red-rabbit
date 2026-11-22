@@ -350,7 +350,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
 
 ### 6. Driver trials
 
-- [ ] 6.1 Build the Driver runbook
+- [x] 6.1 Build the Driver runbook
   - Create `apps/line/docs/driver-trials.md`: for T1 to T13, the exact command (for example `kiro-cli chat --v3 --no-interactive --trust-workspace --trust-tools=@<server>/map` with the server's standard error sent to a log file), the pass condition read from the Server's own log and never from the exit code of `kiro-cli`, and the `TRIALS.md` line to write (`<trial id> | <surface> | <Kiro version> | <date> | passed / failed / not run | <evidence>`). T4 uses the stand-in server `skeleton/tests/_mcp_standin_server.py` with its tool `hold(seconds)`, registered in the `.kiro/settings/mcp.json` of the sample project for the trial only. T13 uses `python -m redrabbit.mcpserver.probe`. No trial uses `--list-tools`, and neither Server has an option for the trials.
   - The order is T10 before T6 and T11. Trials never run in the test suite and never start from a Kiro session.
   - _Requirements: 2.7, 7.10, 15.1, 15.2, 15.4, 15.6, 15.14, 15.15, 15.16, 15.17_
