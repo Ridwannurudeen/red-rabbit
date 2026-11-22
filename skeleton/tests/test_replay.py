@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -70,11 +71,47 @@ def diffs(workdir: Path, **named: str) -> Path:
     return folder
 
 
-def test_two_diffs_give_two_rabbits(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = diffs(workdir, a=PATCH_CAUGHT, b=PATCH_ESCAPED)
-    record, _ = replay(repo, sha, folder, [0], workdir / "out.json")
-    assert len(record.rabbits) == 2
+def _replay_once(files, writes):
+    """Build a repository, write the diffs in the given order and replay them once.
+
+    A repository and a replay cost many git calls that each run the installed hooks. The tests
+    below that only read the result of the same replay share one run through a module fixture.
+    """
+    workdir = Path(tempfile.mkdtemp(prefix="rr-replay-test-"))
+    repo, sha = make_repo(files)
+    try:
+        install_containment(repo)
+        folder = workdir / "diffs"
+        folder.mkdir()
+        for name, diff in writes:
+            write_rabbit(folder, name, diff)
+        out = workdir / "out.json"
+        record, report = replay(repo, sha, folder, [0], out)
+        yield SimpleNamespace(
+            repo=repo, sha=sha, workdir=workdir, folder=folder, out=out, record=record, report=report
+        )
+    finally:
+        remove_tree(repo)
+        remove_tree(workdir)
+
+
+@pytest.fixture(scope="module")
+def replayed_a_then_b():
+    yield from _replay_once(GREEN_FILES, [("a", PATCH_CAUGHT), ("b", PATCH_ESCAPED)])
+
+
+@pytest.fixture(scope="module")
+def replayed_b_then_a():
+    yield from _replay_once(GREEN_FILES, [("b", PATCH_ESCAPED), ("a", PATCH_CAUGHT)])
+
+
+@pytest.fixture(scope="module")
+def replayed_a_only():
+    yield from _replay_once(GREEN_FILES, [("a", PATCH_CAUGHT)])
+
+
+def test_two_diffs_give_two_rabbits(replayed_a_then_b):
+    assert len(replayed_a_then_b.record.rabbits) == 2
 
 
 def test_two_arms_times_two_seeds_per_rabbit(make, workdir):
@@ -101,13 +138,10 @@ def test_abbreviated_sha_is_resolved_to_full_sha(make, workdir):
     assert len(record.base_commit) == 40
 
 
-def test_reviewer_answers_present_is_false(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = diffs(workdir, a=PATCH_CAUGHT)
-    out = workdir / "out.json"
-    record, _ = replay(repo, sha, folder, [0], out)
+def test_reviewer_answers_present_is_false(replayed_a_only):
+    record = replayed_a_only.record
     assert record.reviewer_answers_present is False
-    with open(out, encoding="utf-8") as fh:
+    with open(replayed_a_only.out, encoding="utf-8") as fh:
         assert json.load(fh)["reviewer_answers_present"] is False
 
 
@@ -141,14 +175,8 @@ def test_guard_rabbit_file_raises_and_creates_no_worktree(make, workdir):
     assert not (workdir / "out.json").exists()
 
 
-def test_diffs_processed_in_lexicographic_order(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = workdir / "diffs"
-    folder.mkdir()
-    write_rabbit(folder, "b", PATCH_ESCAPED)
-    write_rabbit(folder, "a", PATCH_CAUGHT)
-    record, _ = replay(repo, sha, folder, [0], workdir / "out.json")
-    assert [r.rabbit_id for r in record.rabbits] == ["a", "b"]
+def test_diffs_processed_in_lexicographic_order(replayed_b_then_a):
+    assert [r.rabbit_id for r in replayed_b_then_a.record.rabbits] == ["a", "b"]
 
 
 def test_same_promise_different_rabbits_stay_separate(make, workdir):
@@ -234,16 +262,14 @@ def test_red_baseline_creates_no_mutant_worktree(make, workdir, monkeypatch):
     assert (report.planted_count, report.counted_back_count) == (0, 0)
 
 
-def test_replay_returns_real_headcount_report(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = diffs(workdir, a=PATCH_CAUGHT, b=PATCH_ESCAPED)
-    record, report = replay(repo, sha, folder, [0], workdir / "out.json")
+def test_replay_returns_real_headcount_report(replayed_a_then_b):
+    record, report = replayed_a_then_b.record, replayed_a_then_b.report
     assert report.planted_count == report.counted_back_count == len(record.rabbits) == 2
     assert report.leftover_worktrees == []
     assert report.rabbit_refs == []
     assert record.worktree_paths
     assert not any(Path(p).exists() for p in record.worktree_paths)
-    assert (workdir / "out.json").is_file()
+    assert replayed_a_then_b.out.is_file()
 
 
 def test_headcount_error_propagates(make, workdir):
@@ -376,11 +402,8 @@ def test_cleanup_removes_a_live_worktree(make):
     assert registered_worktrees(repo) == 1
 
 
-def test_no_worktree_stays_registered_after_replay(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = diffs(workdir, a=PATCH_CAUGHT)
-    replay(repo, sha, folder, [0], workdir / "out.json")
-    assert registered_worktrees(repo) == 1
+def test_no_worktree_stays_registered_after_replay(replayed_a_only):
+    assert registered_worktrees(replayed_a_only.repo) == 1
 
 
 def test_replay_cleans_up_registered_worktrees_when_a_run_fails(make, workdir, monkeypatch):
@@ -402,13 +425,8 @@ def test_replay_cleans_up_registered_worktrees_when_a_run_fails(make, workdir, m
     assert registered_worktrees(repo) == 1
 
 
-def test_spec_file_is_diff_folder_and_spec_hash_covers_sorted_diffs(make, workdir):
-    repo, sha = make(GREEN_FILES)
-    folder = workdir / "diffs"
-    folder.mkdir()
-    write_rabbit(folder, "b", PATCH_ESCAPED)
-    write_rabbit(folder, "a", PATCH_CAUGHT)
-    record, _ = replay(repo, sha, folder, [0], workdir / "out.json")
-    assert record.spec_file == str(folder)
+def test_spec_file_is_diff_folder_and_spec_hash_covers_sorted_diffs(replayed_b_then_a):
+    record = replayed_b_then_a.record
+    assert record.spec_file == str(replayed_b_then_a.folder)
     expected = hashlib.sha256("\n".join([PATCH_CAUGHT, PATCH_ESCAPED]).encode("utf-8"))
     assert record.spec_hash == expected.hexdigest()

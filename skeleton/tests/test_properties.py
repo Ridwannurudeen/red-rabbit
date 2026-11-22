@@ -322,7 +322,6 @@ def _planted_repo(words: list[str]):
     from test_headcount import make_drill, make_rabbit
 
     repo, sha = make_repo({"f.txt": "base\n"})
-    install_containment(repo)
     try:
         rabbits = []
         paths = []
@@ -337,6 +336,10 @@ def _planted_repo(words: list[str]):
                 assert (path / "f.txt").read_text(encoding="utf-8") == f"{word}{i}\n"
             finally:
                 mgr.remove(path)
+        # Containment goes in after the worktrees are gone. The headcount tests start from a repository
+        # that has hooks, but no live entry exists while the worktrees are made, so the hooks would only
+        # have approved each ref update at 0.2 s per call.
+        install_containment(repo)
         yield repo, make_drill(rabbits, paths=paths)
     finally:
         remove_tree(repo)

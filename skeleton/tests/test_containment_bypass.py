@@ -21,7 +21,7 @@ from typing import Any, Callable
 import pytest
 
 from _gitutil import find_sh, git, install_containment, make_bare_remote, make_repo, remove_tree
-from redrabbit import _guard, agents, containment, live
+from redrabbit import _guard, agents, containment, githooks, live
 from redrabbit.gateenv import build_gate_env
 from redrabbit.headcount import HeadcountError, run_headcount
 from redrabbit.worktree import WorktreeManager
@@ -114,7 +114,8 @@ def base_prepare(ctx: Ctx) -> dict:
     return {"side": side, "patch": str(next(out.iterdir()))}
 
 
-def make_ctx(prepare, live_entry: bool) -> Ctx:
+def build_ctx(prepare) -> Ctx:
+    """A fresh repository with hooks, a bare remote and the prepared side branch (slow: many git calls)."""
     repo, _sha = make_repo({"f.txt": "one\n"})
     install_containment(repo)
     bare = make_bare_remote(repo)
@@ -124,9 +125,55 @@ def make_ctx(prepare, live_entry: bool) -> Ctx:
     ctx = Ctx(repo=repo, bare=bare, tmp=tmp, branch=branch, drill=None)
     ctx.state = (prepare or base_prepare)(ctx)
     ctx.drill = replace(make_drill([make_rabbit()]), remote_snapshot=containment.snapshot_remotes(repo))
+    return ctx
+
+
+# Every row starts from the same prepared repository, and building it costs many git calls, each
+# of which runs the installed hooks. It is built once per module and each test gets a copy.
+_TEMPLATE: Ctx | None = None
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _drop_template():
+    yield
+    global _TEMPLATE
+    if _TEMPLATE is not None:
+        drop_ctx(_TEMPLATE)
+        _TEMPLATE = None
+
+
+def _copy_tree(src: Path, prefix: str) -> Path:
+    dst = Path(tempfile.mkdtemp(prefix=prefix))
+    shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=True)
+    return dst
+
+
+def make_ctx(prepare, live_entry: bool) -> Ctx:
+    global _TEMPLATE
+    if prepare is not None and prepare is not base_prepare:
+        ctx = build_ctx(prepare)
+    else:
+        if _TEMPLATE is None:
+            _TEMPLATE = build_ctx(None)
+        tpl = _TEMPLATE
+        repo = _copy_tree(tpl.repo, "rr-test-repo-")
+        bare = _copy_tree(tpl.bare, "rr-test-remote-")
+        tmp = _copy_tree(tpl.tmp, "rr-bypass-")
+        # The copy points at its own remote, and its hooks must name its own live folder: the
+        # hook text holds absolute paths, so the copied hooks are replaced by freshly installed ones.
+        git(repo, "remote", "set-url", "origin", str(bare))
+        for name in githooks.HOOK_NAMES:
+            (githooks.hooks_dir(repo) / name).unlink()
+        install_containment(repo)
+        ctx = Ctx(repo=repo, bare=bare, tmp=tmp, branch=tpl.branch, drill=None)
+        ctx.state = {
+            "side": tpl.state["side"],
+            "patch": str(tmp / "patches" / Path(tpl.state["patch"]).name),
+        }
+        ctx.drill = tpl.drill  # the bare copy holds the same refs, so the remote snapshot is the same
     if live_entry:
-        live.snapshot_baseline(repo)
-        live.register(repo, "r1", str(tmp / "wt"))
+        live.snapshot_baseline(ctx.repo)
+        live.register(ctx.repo, "r1", str(ctx.tmp / "wt"))
     return ctx
 
 
