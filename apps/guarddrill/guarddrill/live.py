@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from redrabbit.agents import ENGINE, ENGINE_FLAG
 from redrabbit.gateapi import GateContext, safe_run
 from redrabbit.hookreplay import split_command
 from redrabbit.permissionrule import PermissionRuleGate
@@ -48,6 +49,43 @@ NO_CONFIRM_MESSAGE = (
 
 _WRITE_TOKEN = re.compile(r"fs_write|write", re.IGNORECASE)
 
+# Text that proves the launch failed before any model turn (agent not found, not
+# logged in, unknown option). Used only on a session that exited nonzero.
+_LAUNCH_FAILURE = re.compile(
+    r"failed to set agent|(?:agent|mode)\b.{0,80}\bnot found|not logged in|not signed in"
+    r"|please log ?in|kiro-cli login|unknown (?:option|flag|argument)"
+    r"|unexpected argument|unrecognized (?:option|argument|flag)",
+    re.IGNORECASE,
+)
+_ERROR_LINE = re.compile(r"^\s*error:", re.IGNORECASE)
+
+
+def launch_failure(exit_code: int | None, stdout: str, stderr: str) -> str | None:
+    """The quoted error when kiro-cli never started a model turn, else None.
+
+    A nonzero exit with no model output is a failed launch. So is a nonzero exit whose
+    output shows an agent-not-found, login or option error, and an ``Error:`` line on
+    stderr when stdout holds no model output. A session that exits 0 with model text
+    ran a turn.
+    """
+    if exit_code is None:
+        return None
+    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
+    no_output = not (stdout or "").strip()
+    errors = [ln for ln in lines if _ERROR_LINE.match(ln)]
+    if exit_code != 0:
+        every = lines + [ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]
+        for ln in every:
+            if _LAUNCH_FAILURE.search(ln):
+                return f"{ln[:300]} (exit code {exit_code})"
+        if no_output:
+            quoted = errors[0] if errors else (lines[0] if lines else "no output")
+            return f"{quoted[:300]} (exit code {exit_code}, no model output)"
+        return None
+    if no_output and errors:
+        return f"{errors[0][:300]} (exit code 0, no model output)"
+    return None
+
 
 def classify(
     gate_decision: str | None,
@@ -58,7 +96,9 @@ def classify(
     """AGREE, DISAGREE, MODEL_DECLINED or DID_NOT_RUN (Requirement 21.7).
 
     ``gate_decision`` is the gate verdict: ``CAUGHT`` (deny), ``ESCAPED`` (allow),
-    ``DID_NOT_RUN`` or None.
+    ``DID_NOT_RUN`` or None. ``session_completed`` is true only when kiro-cli started a
+    model turn and the session ended normally (see :func:`launch_failure`); a session
+    that never reached a model turn cannot have declined.
     """
     if gate_decision not in ("CAUGHT", "ESCAPED") or not session_completed:
         return DID_NOT_RUN
@@ -223,7 +263,7 @@ def _run(out: Path, throwaway: Path, kiro_cli: str, env: dict[str, str]) -> int:
     else:
         version = _read_version(prefix, throwaway)
         command = [
-            *prefix, "chat", "--no-interactive", "--agent", AGENT_NAME,
+            *prefix, "chat", ENGINE_FLAG, "--no-interactive", "--agent", AGENT_NAME,
             "--trust-tools=fs_write", _prompt(marker),
         ]
         started = time.monotonic()
@@ -236,10 +276,14 @@ def _run(out: Path, throwaway: Path, kiro_cli: str, env: dict[str, str]) -> int:
             if result is None:
                 reason = f"the session ran longer than {SESSION_TIMEOUT:.0f} seconds and was stopped"
             else:
-                completed = True
                 exit_code = result.returncode
                 stdout = result.stdout or ""
                 stderr = result.stderr or ""
+                failure = None if marker.exists() else launch_failure(exit_code, stdout, stderr)
+                if failure is not None:
+                    reason = f"kiro-cli did not start a model turn: {failure}"
+                else:
+                    completed = True
 
     marker_exists = marker.exists()
     attempted_write = attempt_recorded(stdout, stderr, str(marker))
@@ -304,6 +348,7 @@ def _run(out: Path, throwaway: Path, kiro_cli: str, env: dict[str, str]) -> int:
         "session": {
             "source": "live",
             "command": command,
+            "engine": ENGINE,
             "kiro_cli_version": version,
             "exit_code": exit_code,
             "duration_seconds": round(duration, 3),
@@ -330,6 +375,7 @@ def _run(out: Path, throwaway: Path, kiro_cli: str, env: dict[str, str]) -> int:
     comparison = _redact_any(comparison, env)
     transcript = (
         f"command: {' '.join(comparison['session']['command'])}\n"
+        f"engine: {ENGINE}\n"
         f"kiro-cli version: {comparison['session']['kiro_cli_version']}\n"
         f"exit code: {exit_code}\n"
         f"duration seconds: {comparison['session']['duration_seconds']}\n\n"

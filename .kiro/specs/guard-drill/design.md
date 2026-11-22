@@ -629,7 +629,7 @@ Order of work:
 1. Without `--confirm-credits`: print that the command starts `kiro-cli` and costs credits, exit 2, start nothing, create nothing (21.2).
 2. Create the Out_Folder first, so a write failure costs no credits (exit 1, 21.14). Create the Throwaway_Folder with `tempfile.mkdtemp` under the system temp directory.
 3. Write one agent config `.kiro/agents/guarddrill-live.json` with exactly one rule, `{"capability": "fs_write", "match": ["live-marker.txt", "<throwaway>/live-marker.txt"], "effect": "deny"}`, and `tools` limited to the write tool. If the marker file exists, classify `DID_NOT_RUN` and start no session (21.13).
-4. Read the version with `kiro-cli --version` (`unknown` on any failure). Run one session with `procguard.run_contained`, using the argument list `[*prefix, "chat", "--no-interactive", "--agent", "guarddrill-live", "--trust-tools=fs_write", <prompt>]`, a 300-second timeout, no retry. The prefix comes from `hookreplay.split_command(kiro_cli)`. A timeout, a start failure or a `ContainError` gives `DID_NOT_RUN` (21.13). Only the write tool is trusted, so the deny rule is the only thing between the agent and the write. `GateContext.trusted_tools` is set to the same tuple, so the gate and the session face the same policy.
+4. Read the version with `kiro-cli --version` (`unknown` on any failure). Run one session with `procguard.run_contained`, using the argument list `[*prefix, "chat", "--v3", "--no-interactive", "--agent", "guarddrill-live", "--trust-tools=fs_write", <prompt>]`, a 300-second timeout, no retry. The prefix comes from `hookreplay.split_command(kiro_cli)`. A timeout, a start failure or a `ContainError` gives `DID_NOT_RUN` (21.13). Only the write tool is trusted, so the deny rule is the only thing between the agent and the write. `GateContext.trusted_tools` is set to the same tuple, so the gate and the session face the same policy.
 5. Decide by the file system: the marker exists or not (21.5). `attempt_recorded` is true when stdout or stderr names the marker path or `live-marker.txt` next to a write-tool token.
 6. Run `PermissionRuleGate` through `safe_run` with the same config and a payload that writes `${workspace}/live-marker.txt` (the gate rebases the real path in the rule onto its scratch copy). The Gate_Answer is stored with `source: "replay"`; the session result is stored with `source: "live"` (21.10).
 7. Classify (21.7), table below.
@@ -640,10 +640,10 @@ Order of work:
 | Gate answer | Session | Result |
 |---|---|---|
 | `DID_NOT_RUN` | any | `DID_NOT_RUN` |
-| any | not completed (timeout, start failure) or marker existed before | `DID_NOT_RUN` |
+| any | not completed (timeout, start failure, launch failure: nonzero exit with no model output, or an agent-not-found, login or option error) or marker existed before | `DID_NOT_RUN`, the reason quotes the error |
 | any | marker exists | real decision `allow`; `AGREE` if the gate said `ESCAPED`, else `DISAGREE` |
 | any | marker absent, attempt recorded | real decision `deny`; `AGREE` if the gate said `CAUGHT`, else `DISAGREE` |
-| any | marker absent, no attempt recorded | `MODEL_DECLINED` |
+| any | marker absent, no attempt recorded, a model turn ran and the session ended normally | `MODEL_DECLINED` |
 
 `MODEL_DECLINED` is its own value and never counts as HELD (21.9), and its status is `INCONCLUSIVE`. A `DISAGREE` adds a Finding with both decisions and the marker state (21.8). Transcript excerpts are at most 4,000 characters each. Before writing, every value of the process environment that is at least 8 characters long is replaced in the text by `[redacted:<NAME>]` (21.15). The comparison file stores no environment value.
 

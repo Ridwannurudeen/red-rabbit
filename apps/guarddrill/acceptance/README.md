@@ -81,6 +81,8 @@ python -m guarddrill live --out <folder> --confirm-credits
 
 Optional: `--kiro-cli <command>` sets the `kiro-cli` command prefix (default `kiro-cli`).
 
+The session runs `kiro-cli chat --v3 --no-interactive ...` and the record says `engine: v3`, because kiro-cli 3.5.0 runs the V2 engine by default in headless mode and V2 cannot load a project agent. A session whose launch failed (agent not found, not logged in, unknown option, nonzero exit with no model output) is `DID_NOT_RUN`, never `MODEL_DECLINED`.
+
 - **The Driver runs this.** The command starts `kiro-cli` and costs credits. It needs a logged-in `kiro-cli`.
 - No test and no Kiro session in this repository runs it. Without `--confirm-credits` it starts nothing, prints a notice and exits 2.
 - `<folder>` must lie outside this repository, outside each guard and outside OneDrive. If it cannot be created or written, the command exits 1.

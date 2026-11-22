@@ -46,4 +46,4 @@ Guard Drill makes one additive change to the Engine: an optional launcher prefix
 
 ## Status
 
-Guard Drill runs from source and its offline suite passes. The five IDE exit-code trials are not recorded yet, so the map labels the IDE reading `per documentation, not confirmed`. The `live` subcommand is optional, starts the real `kiro-cli` and costs credits.
+Guard Drill runs from source and its offline suite passes. The five IDE exit-code trials are not recorded yet, so the map labels the IDE reading `per documentation, not confirmed`. The `live` subcommand is optional, starts the real `kiro-cli` and costs credits. It launches `kiro-cli chat --v3 --no-interactive ...` because kiro-cli 3.5.0 runs the V2 engine by default in headless mode, and V2 cannot load a project agent (`Mode 'guarddrill-live' not found`).
