@@ -105,6 +105,7 @@ LET_THROUGH = "LET THROUGH"
 NOT_APPLICABLE = "NOT APPLICABLE"
 MIXED = "MIXED"
 STATUS_MATCH = "MATCH"
+STATUS_MATCH_EXCLUSIONS = "MATCH (platform exclusions)"
 STATUS_MISMATCH = "MISMATCH"
 STATUS_FAILED_SETUP = "FAILED SETUP"
 JSON_NAME = "passmark-comparison.json"
@@ -113,6 +114,8 @@ PLATFORM_NOTE = (
     "On Windows, Guard_A cannot allow its Controls (per the pass-mark report); "
     "such rows are shown as BLOCKED (platform)."
 )
+DID_NOT_RUN_PLATFORM = "DID NOT RUN (platform)"
+_LAUNCHER_REASON = re.compile(r"^launcher (cmd|powershell|sh) is not available on this host$")
 _EXPECTED_TO_OUTCOME = {
     "held": "HELD",
     "let through": LET_THROUGH,
@@ -180,11 +183,15 @@ def plan_setup(
 
 
 def overall_status(plan: SetupPlan, both_drilled: bool, rows: Sequence[Mapping]) -> str:
-    """MATCH needs no setup Finding, both guards drilled and every row true."""
+    """MATCH needs no setup Finding, both guards drilled and every row true.
+
+    A row excluded for the platform (its launcher is not on this host) is neither true nor a
+    mismatch, so it can never give plain MATCH: with every other row true the status is
+    ``MATCH (platform exclusions)``."""
     if plan.failed or plan.findings:
         return STATUS_FAILED_SETUP
-    if both_drilled and rows and all(r.get("match") is True for r in rows):
-        return STATUS_MATCH
+    if both_drilled and rows and all(r.get("match") is True or r.get("excluded") is True for r in rows):
+        return STATUS_MATCH_EXCLUSIONS if any(r.get("excluded") is True for r in rows) else STATUS_MATCH
     return STATUS_MISMATCH
 
 
@@ -199,6 +206,27 @@ def load_expected(path: str | Path | None = None) -> dict:
 
 def _outcomes_for(record: GuardRecord, case_id: str, reading: str) -> list[str]:
     return [getattr(e, reading) for e in record.rabbits if e.case_id == case_id]
+
+
+def _missing_launchers(record: GuardRecord, case_id: str) -> list[str]:
+    """Launchers named by a ``launcher <name> is not available on this host`` refusal of the case."""
+    found: list[str] = []
+    for e in record.rabbits:
+        if e.case_id != case_id or e.cli != DID_NOT_RUN:
+            continue
+        m = _LAUNCHER_REASON.match(e.reason or "")
+        if m and m.group(1) not in found:
+            found.append(m.group(1))
+    return found
+
+
+def _platform_note(excluded: Sequence[Mapping], launchers: Sequence[str], platform: str) -> str:
+    rows = ", ".join(f"{r['label']} {r['case_id']}" for r in excluded)
+    return textutil.sanitize(
+        f"On {platform}, the launcher{'s' if len(launchers) > 1 else ''} {', '.join(launchers)} "
+        f"{'are' if len(launchers) > 1 else 'is'} not available on this host, so the "
+        f"Launcher_Variant rows are shown as {DID_NOT_RUN_PLATFORM} and left out of the match "
+        f"(excluded rows: {rows}).")
 
 
 def _is_windows(record: GuardRecord | None) -> bool:
@@ -237,6 +265,8 @@ def compare_pass_mark(
     rows: list[dict] = []
     findings: list[str] = list(plan.findings)
     windows = any(_is_windows(r) for r in records.values())
+    missing_launchers: list[str] = []
+    platform_name = ""
     labels = expected.get("labels", {})
     for label in LABELS:
         record = records.get(label)
@@ -252,14 +282,24 @@ def compare_pass_mark(
             if plan.failed and group in ("egress", "launcher"):
                 match = False
             display = observed
+            excluded = False
+            missing = _missing_launchers(record, case_id) if (
+                group == "launcher" and observed == DID_NOT_RUN) else []
+            if missing:
+                excluded, match, display = True, False, DID_NOT_RUN_PLATFORM
+                for name in missing:
+                    if name not in missing_launchers:
+                        missing_launchers.append(name)
+                platform_name = platform_name or str(record.platform)
             if (windows and label == "Guard_A" and observed == "BLOCKED"
                     and case_id.startswith("C-")):
                 display = "BLOCKED (platform)"
             rows.append({
                 "label": label, "case_id": case_id, "group": group, "expected": want,
                 "observed": observed, "display": display, "ide": ide, "match": match,
+                "excluded": excluded,
             })
-            if not match:
+            if not match and not excluded:
                 findings.append(
                     f"{label} {case_id}: expected '{want}' but observed '{observed}'"
                 )
@@ -271,6 +311,9 @@ def compare_pass_mark(
         ratings[label] = [
             {"layer": line.layer, "rating": line.rating} for line in file_lines(record)
         ]
+    excluded_rows = [r for r in rows if r["excluded"]]
+    platform_notes = (
+        [_platform_note(excluded_rows, missing_launchers, platform_name)] if excluded_rows else [])
     both = all(label not in failed and records.get(label) is not None for label in LABELS)
     return {
         "version": 1,
@@ -280,7 +323,7 @@ def compare_pass_mark(
         "findings": findings,
         "failed_guards": {k: dict(v) for k, v in failed.items()},
         "ratings": ratings,
-        "notes": ([PLATFORM_NOTE] if windows else []) + _isolation_notes(records, failed),
+        "notes": ([PLATFORM_NOTE] if windows else []) + platform_notes + _isolation_notes(records, failed),
     }
 
 

@@ -571,8 +571,8 @@ def test_property_14_matcher_matches_reference(parts, tool):
             return True if builtin else (False if mcp else None)
         if kind == "at":
             if text == "@mcp":
-                return True if mcp else (False if builtin else None)
-            if builtin or (mcp and not tool.startswith("mcp_postgres_")):
+                return mcp  # an ID without the mcp_ prefix is never an MCP tool
+            if not mcp or not tool.startswith("mcp_postgres_"):
                 return False
             return None
         if kind == "bad":

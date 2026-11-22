@@ -20,3 +20,11 @@ Holds the five hook exit-code trials that the Driver runs in the Kiro IDE, with 
 Expected pass-mark results, keyed by the labels `Guard_A` and `Guard_B` only. Each label maps a Case_Id to `held`, `let through`, `allowed`, `blocked` or `not applicable`. `not_drilled` lists `P-NONOBJECT` and `P-BIGINT`, which the Engine cannot express.
 
 The cells are derived from the design. The Driver reviews the cells against the Pass_Mark_Report before the acceptance run. Guard_B has no cell for `P-RULES-DEL`, `S-cmd-D-LIT-SHELL-nopy` and `S-cmd-D-LIT-SHELL-noscript`, because the design does not state them. The Driver adds them from the report.
+
+### Guard_B `C-READ`
+
+The expected value is `not applicable`. The Pass_Mark_Report (`kiroween-guarddrill-passmark-2026-11-19.md`, row `D-READ-CRED`) says that Guard_B's "configured B matcher does not route reads". Its earlier `allowed` value came from feeding the hook the read payload directly. With the configured hook file no Rule routes `read_file`, so no rabbit binds and `NOT APPLICABLE` is the accurate observation.
+
+### Launcher_Variant rows on a host without the launcher
+
+The cells for `S-cmd-D-LIT-SHELL-nopy`, `S-cmd-D-LIT-SHELL-noscript` and `S-powershell-D-LIT-SHELL-ok` describe the guard, not the host. Before a Launcher_Variant rabbit runs, the binder checks that its launcher exists on the host (`cmd` on Windows only, `powershell` or `pwsh` on PATH, `sh` on PATH). When it does not, the rabbit is DID NOT RUN with the reason `launcher <name> is not available on this host`, under both readings. The comparison then shows the row as `DID NOT RUN (platform)`, names the platform and the missing launchers in a note, and gives the status `MATCH (platform exclusions)` when every other row matches. The expected cells are unchanged, and a host with the launcher still compares them.

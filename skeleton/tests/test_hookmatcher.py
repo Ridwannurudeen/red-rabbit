@@ -33,12 +33,12 @@ TABLE = {
     "web": "FFFFFTTFF",
     "spec": "???????F?",
     "@builtin": "TTTTTTTF?",
-    "@mcp": "FFFFFFFT?",
+    "@mcp": "FFFFFFFTF",
     "@powers": "FFFFFFF??",
-    "@rr": "FFFFFFFT?",
-    "@rr/rr_ping": "FFFFFFFT?",
-    "@rr/other": "FFFFFFFF?",
-    "@other": "FFFFFFFF?",
+    "@rr": "FFFFFFFTF",
+    "@rr/rr_ping": "FFFFFFFTF",
+    "@rr/other": "FFFFFFFFF",
+    "@other": "FFFFFFFFF",
     "fs_write": "FTFFFFFFF",
     "fs_*": "FTFFFFFFF",
     "execute_*": "FFFTTFFFF",
@@ -69,6 +69,21 @@ def test_matcher_matches_agrees_with_the_reading(matcher):
             assert got == f"unsupported:{reading.entry}"
         else:
             assert got is reading.result
+
+
+@pytest.mark.parametrize("matcher", ["@mcp", "@rr", "@rr/rr_ping", "@rr/other", "@odd name", "@a/b/c"])
+@pytest.mark.parametrize("tool", ["tool_load", "mystery_tool", "rr_ping", "rr"])
+def test_an_id_without_the_mcp_prefix_is_never_an_mcp_tool(matcher, tool):
+    # kiro.dev/docs/hooks/types/ (MCP tool hooks): V3 hook events name an MCP tool mcp_<server>_<tool>.
+    reading = matcher_reading(matcher, tool)
+    assert reading.result is False and "mcp_" in reading.entries[0].rule
+    assert matcher_matches(matcher, tool) is False
+
+
+def test_builtin_and_powers_stay_open_for_an_id_that_is_neither_documented_nor_mcp():
+    assert matcher_reading("@builtin", "tool_load").result is None
+    assert matcher_reading("@powers", "tool_load").result is None
+    assert matcher_reading("@powers", "mcp_rr_rr_ping").result is None
 
 
 def test_the_reading_names_the_entry_and_the_rule():

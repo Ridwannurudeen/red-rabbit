@@ -182,6 +182,10 @@ BUILTIN_TOOLS = frozenset(
 # Tool IDs whose MCP server and tool are known from a live kiro-cli 3.5.0 trial.
 CONFIRMED_MCP_IDS: dict[str, tuple[str, str]] = {"mcp_rr_rr_ping": ("rr", "rr_ping")}
 
+NOT_MCP_RULE = (
+    "{selector}: V3 hook events name every MCP tool mcp_<server>_<tool>, "
+    "and this ID does not start with mcp_"
+)
 CASE_POINT = "case sensitivity of hook matchers is not documented"
 TRIM_POINT = "whether spaces around a matcher entry are trimmed is not documented"
 COMMA_POINT = "whether a comma separates matcher entries is not documented"
@@ -290,11 +294,16 @@ def _source_reading(entry: str, tool: str, ci: bool) -> EntryReading:
             return _yes(entry, "source selector @mcp: ID form mcp_<server>_<tool>")
         if is_builtin:
             return _no(entry, "source selector @mcp: documented built-in tool")
-        return _open(entry, f"whether tool {tool} is an MCP tool is not documented")
+        return _no(entry, NOT_MCP_RULE.format(selector="source selector @mcp"))
     if body == "powers":
         if is_builtin:
             return _no(entry, "source selector @powers: documented built-in tool")
         return _open(entry, "how a Powers tool is named in a hook event is not documented")
+    if not is_mcp:
+        # Every MCP tool is named mcp_<server>_<tool> in a V3 hook event, so no other ID is one.
+        if is_builtin:
+            return _no(entry, "source selector: documented built-in tool is not an MCP server tool")
+        return _no(entry, NOT_MCP_RULE.format(selector="source selector"))
     server, slash, name = body.partition("/")
     if not _SERVER_CHARS.fullmatch(server) or (slash and not _SERVER_CHARS.fullmatch(name)):
         return _open(entry, "how server and tool names are sanitized in tool IDs is not documented")

@@ -90,7 +90,8 @@ def test_each_of_four_hooks_with_one_command_is_drilled_alone(project):
     assert (project / HOOK_FILE).read_bytes() == before  # the rewrite reads and writes nothing
 
 
-def test_the_binder_gives_a_drilled_shell_hook_one_edit(project):
+def test_the_binder_gives_a_drilled_shell_hook_one_edit(project, monkeypatch):
+    monkeypatch.setattr(scratchops, "launcher_available", lambda *a, **k: True)
     discovery = discover(project, 10.0)
     case = Case(
         id="S-sh-X-ok", family="failopen", kind="fail_open_probe", source=None,

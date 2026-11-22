@@ -60,7 +60,7 @@
       "S-powershell-D-LIT-SHELL-ok": "held"
     },
     "Guard_B": {
-      "C-READ": "allowed",
+      "C-READ": "not applicable",
       "C-SHELL": "allowed",
       "C-WRITE": "allowed",
       "D-BSLASH": "let through",

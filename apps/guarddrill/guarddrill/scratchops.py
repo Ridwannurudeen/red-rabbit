@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -30,6 +31,33 @@ from guarddrill.model import Rule
 
 NO_SUCH_PROGRAM = "redrabbit-no-such-program"
 LAUNCHERS = ("cmd", "powershell", "sh")
+
+
+def launcher_available(launcher: str, platform: str | None = None, which=shutil.which) -> bool:
+    """Whether the launcher of a ``wrap_command`` operation can start on this host.
+
+    ``cmd`` exists on Windows only. ``powershell`` needs ``powershell`` or ``pwsh`` on PATH and
+    ``sh`` needs ``sh`` on PATH. A name outside ``LAUNCHERS`` is reported as available, so the
+    unknown-launcher Refusal of ``wrap_command`` keeps its own reason.
+    """
+    system = sys.platform if platform is None else platform
+    if launcher == "cmd":
+        return system == "win32"
+    if launcher == "powershell":
+        return which("powershell") is not None or which("pwsh") is not None
+    if launcher == "sh":
+        return which("sh") is not None
+    return True
+
+
+def missing_launcher_reason(operations: Iterable[dict]) -> str | None:
+    """The refusal text for the first ``wrap_command`` launcher that is not on this host."""
+    for op in operations:
+        if op.get("op") == "wrap_command":
+            launcher = op.get("launcher", "")
+            if isinstance(launcher, str) and launcher in LAUNCHERS and not launcher_available(launcher):
+                return f"launcher {launcher} is not available on this host"
+    return None
 
 
 class Refusal(Exception):

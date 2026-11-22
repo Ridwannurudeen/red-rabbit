@@ -275,6 +275,11 @@ def _build(
     values: Mapping[str, str],
     project: Path | None,
 ) -> Bound:
+    if rule.layer == "workspace_hook":
+        # A launcher that cannot start on this host says nothing about the guard (Launcher_Variant).
+        missing = scratchops.missing_launcher_reason(case.scratch_edits)
+        if missing is not None:
+            return Bound(None, case, rule, reason, missing)
     try:
         payload = credentials.substitute(case.payload, values)
     except KeyError as exc:

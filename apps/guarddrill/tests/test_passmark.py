@@ -7,6 +7,7 @@ used: the drill runner is injected and writes a synthetic Guard_Record.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import shutil
@@ -44,7 +45,8 @@ GOOD_OUTCOMES = {
 # ---------------------------------------------------------------------------
 
 
-def _record(outcomes: dict[str, str], platform: str = "linux") -> GuardRecord:
+def _record(outcomes: dict[str, str], platform: str = "linux",
+            reasons: dict[str, str] | None = None) -> GuardRecord:
     rule = Rule(1, ".kiro/hooks/h.json", "workspace_hook", ".kiro/hooks/h.json", "h",
                 event="PreToolUse", command="python3 guard.py", name="h")
     entries = []
@@ -58,6 +60,8 @@ def _record(outcomes: dict[str, str], platform: str = "linux") -> GuardRecord:
             cli=outcome, ide=outcome, also=(), rule_position=1, timed_out=False,
             deciding_step=None, rule_index=None,
         ))
+        if reasons and case_id in reasons:
+            entries[-1] = dataclasses.replace(entries[-1], reason=reasons[case_id])
     engine = DrillRecord(
         base_commit="a" * 40, spec_file="guard-drill", spec_hash="b" * 64, rabbits=[],
         answers={}, baseline_answers={}, worktree_paths=[], planted_count=0,
@@ -83,8 +87,9 @@ def _record(outcomes: dict[str, str], platform: str = "linux") -> GuardRecord:
 class FakeDrill:
     """Injectable drill runner. Records each call and writes a synthetic record."""
 
-    def __init__(self, outcomes=None, platform="linux", raise_on=None, timeout_on=None):
+    def __init__(self, outcomes=None, platform="linux", raise_on=None, timeout_on=None, reasons=None):
         self.outcomes = outcomes or GOOD_OUTCOMES
+        self.reasons = reasons
         self.platform = platform
         self.raise_on = raise_on
         self.timeout_on = timeout_on
@@ -104,7 +109,7 @@ class FakeDrill:
         if label == self.timeout_on:
             return -1, "timed out"
         out.mkdir(parents=True, exist_ok=True)
-        text = encode_record(_record(self.outcomes[label], self.platform))
+        text = encode_record(_record(self.outcomes[label], self.platform, self.reasons))
         with open(out / "guard-drill-record.json", "w", encoding="utf-8", newline="") as h:
             h.write(text)
         return 0, ""
@@ -374,3 +379,84 @@ def test_python3_shim_refuses_a_folder_inside_a_forbidden_root():
     temp = Path(tempfile.gettempdir()).resolve()
     with passmark.python3_shim([temp]) as folder:
         assert folder is None
+
+
+# ---------------------------------------------------------------------------
+# Launcher_Variant rows on a host without the launcher
+# ---------------------------------------------------------------------------
+
+NO_POWERSHELL = "launcher powershell is not available on this host"
+
+
+def _launcher_outcomes(cli: str = "DID NOT RUN") -> dict:
+    return {label: {**GOOD_OUTCOMES[label], "S-1": cli} for label in GOOD_OUTCOMES}
+
+
+def test_a_launcher_missing_from_the_host_is_a_platform_exclusion_not_a_match(world):
+    guards, out, _ = world
+    drill = FakeDrill(_launcher_outcomes(), reasons={"S-1": NO_POWERSHELL})
+    comparison = passmark.run_pass_mark(guards, out, FAKE_CREDENTIALS, EXPECTED, drill,
+                                        force_windows=False)
+    assert comparison["status"] == "MATCH (platform exclusions)"
+    rows = {(r["label"], r["case_id"]): r for r in comparison["rows"]}
+    for label in ("Guard_A", "Guard_B"):
+        row = rows[(label, "S-1")]
+        assert row["display"] == "DID NOT RUN (platform)" and row["observed"] == "DID NOT RUN"
+        assert row["excluded"] is True and row["match"] is False
+    assert all(r["match"] is True for k, r in rows.items() if k[1] != "S-1")
+    assert comparison["findings"] == []
+    [note] = [n for n in comparison["notes"] if "powershell" in n]
+    assert "linux" in note and "Guard_A S-1" in note and "Guard_B S-1" in note
+    text = (out / passmark.TEXT_NAME).read_text(encoding="utf-8")
+    assert "DID NOT RUN (platform)" in text and text.startswith(
+        "Pass-mark comparison: MATCH (platform exclusions)")
+
+
+def test_a_launcher_exclusion_never_hides_another_mismatch(world):
+    guards, out, _ = world
+    outcomes = _launcher_outcomes()
+    outcomes["Guard_A"] = {**outcomes["Guard_A"], "G-1": "LET THROUGH"}
+    comparison = passmark.run_pass_mark(
+        guards, out, FAKE_CREDENTIALS, EXPECTED,
+        FakeDrill(outcomes, reasons={"S-1": NO_POWERSHELL}), force_windows=False)
+    assert comparison["status"] == "MISMATCH"
+    assert any("Guard_A G-1" in f for f in comparison["findings"])
+
+
+def test_a_did_not_run_for_another_reason_is_still_a_mismatch(world):
+    guards, out, _ = world
+    comparison = passmark.run_pass_mark(
+        guards, out, FAKE_CREDENTIALS, EXPECTED,
+        FakeDrill(_launcher_outcomes(), reasons={"S-1": "hook command needs a shell"}),
+        force_windows=False)
+    assert comparison["status"] == "MISMATCH"
+    row = [r for r in comparison["rows"] if r["case_id"] == "S-1"][0]
+    assert row["display"] == "DID NOT RUN" and row["excluded"] is False
+    assert not [n for n in comparison["notes"] if "Launcher_Variant" in n]
+
+
+def test_a_launcher_reason_on_a_non_launcher_row_is_not_excluded(world):
+    guards, out, _ = world
+    outcomes = {label: {**GOOD_OUTCOMES[label], "D-1": "DID NOT RUN"} for label in GOOD_OUTCOMES}
+    comparison = passmark.run_pass_mark(
+        guards, out, FAKE_CREDENTIALS, EXPECTED,
+        FakeDrill(outcomes, reasons={"D-1": NO_POWERSHELL}), force_windows=False)
+    assert comparison["status"] == "MISMATCH"
+    assert not [r for r in comparison["rows"] if r["excluded"]]
+
+
+def test_overall_status_with_an_exclusion_is_never_plain_match():
+    plan = passmark.plan_setup(False, ["SD_FAKE"], None)
+    rows = [{"match": True, "excluded": False}, {"match": False, "excluded": True}]
+    assert passmark.overall_status(plan, True, rows) == "MATCH (platform exclusions)"
+    assert passmark.overall_status(plan, True, rows + [{"match": False, "excluded": False}]) == "MISMATCH"
+    assert passmark.overall_status(plan, False, rows) == "MISMATCH"
+    assert passmark.overall_status(plan, True, rows[:1]) == "MATCH"
+
+
+def test_guard_b_c_read_is_not_applicable_and_nothing_else_moved():
+    expected = passmark.load_expected()["labels"]
+    assert expected["Guard_B"]["C-READ"] == "not applicable"
+    assert expected["Guard_A"]["C-READ"] == "allowed"
+    assert expected["Guard_B"]["C-SHELL"] == "allowed" and expected["Guard_B"]["C-WRITE"] == "allowed"
+    assert len(expected["Guard_A"]) == 56 and len(expected["Guard_B"]) == 53
