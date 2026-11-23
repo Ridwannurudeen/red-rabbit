@@ -42,6 +42,7 @@ class CellView:
     escaped: int
     did_not_run: int
     rabbits: tuple[RabbitView, ...]
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class RowView:
     criterion_id: str
     text: str
     cells: tuple[CellView, ...]
+    not_tested: str = ""
 
 
 @dataclass(frozen=True)
@@ -180,9 +182,15 @@ def build_map_view(record: DrillRecord) -> MapView:
             rabbits = rabbits_by_promise.get(key, [])
             promise_keys = [key]
         cells: list[CellView] = []
+        reason = ""
+        if not rabbits and key != NOT_IN_SPEC and key in record.not_tested:
+            reason = record.not_tested[key]
         for gate in columns:
             if not rabbits:
-                cells.append(CellView("no rabbit", 0, 0, 0, ()))
+                if reason:
+                    cells.append(CellView("NOT TESTED", 0, 0, 0, (), note=reason))
+                else:
+                    cells.append(CellView("no rabbit", 0, 0, 0, ()))
                 continue
             entries = []
             for p in promise_keys:
@@ -208,7 +216,8 @@ def build_map_view(record: DrillRecord) -> MapView:
                 )
             c, e_, d = counts["CAUGHT"], counts["ESCAPED"], counts["DID_NOT_RUN"]
             cells.append(CellView(cell_label(c, e_, d), c, e_, d, tuple(rviews)))
-        rows.append(RowView(row_id if key != NOT_IN_SPEC else NOT_IN_SPEC, text, tuple(cells)))
+        rows.append(RowView(row_id if key != NOT_IN_SPEC else NOT_IN_SPEC, text, tuple(cells),
+                            not_tested=reason))
 
     lines = []
     for gate in columns:

@@ -37,7 +37,8 @@ from redrabbit.worktree import WorktreeError
 
 __all__ = [
     "COMBINED_REASON", "BASE_RED_REASON", "CandidateOutcome", "Limits", "PlantPlan", "PlanterState",
-    "RunContext", "WitnessState", "promise_outcome", "stage_combined", "stage_planter", "stage_witness",
+    "RunContext", "WitnessState", "promise_outcome", "stage_combined", "stage_controls", "stage_planter",
+    "stage_witness",
 ]
 
 REASON_CHARS = 300
@@ -99,6 +100,10 @@ class RunContext:
     usage_after: Any = None
     planters: dict[str, "PlanterState"] = field(default_factory=dict)  # by Promise_Id
     history: Any = None  # HistoryIndex, created at the first planter stage
+    controls: list = field(default_factory=list)  # ControlResult, valid and invalid
+    control_diffs: dict[str, str] = field(default_factory=dict)  # valid control id -> diff text
+    control_rejected_diffs: dict[str, str] = field(default_factory=dict)  # invalid control id -> diff text
+    control_rejected_files: dict[str, bytes] = field(default_factory=dict)  # "<id>/<repo path>" -> bytes
 
     @property
     def sessions_started(self) -> int:
@@ -628,3 +633,43 @@ def stage_planter(ctx: RunContext, promise: Promise) -> PlanterState:
             earlier[o.patch_id] = o.rabbit_id
         _note_stop(ctx)
     return state
+
+
+# ------------------------------------------------------------------ controls stage
+
+def stage_controls(ctx: RunContext) -> list:
+    """Run a loud and a clean Control for the first Selected_Promise (by position) with a valid witness."""
+    from redrabbit.planter.controls import run_controls
+
+    plan = ctx.plan
+    if not plan.controls:
+        return []
+    first = next(
+        (p for p in plan.promises if p.id in plan.selected_ids and ctx.witnesses.get(p.id) is not None
+         and ctx.witnesses[p.id].valid and ctx.witnesses[p.id].source is not None),
+        None,
+    )
+    if first is None or ctx.stop:
+        return []
+    prefix = plan.spec_folder.rstrip("/") + "/"
+    spec_files = [p[len(prefix):] for p in _listing(plan.repo, plan.base_commit, plan.spec_folder) if p.startswith(prefix)]
+    source_paths = [p for p in _listing(plan.repo, plan.base_commit) if is_source_path(p)]
+    seeded = _source_bytes(plan.repo, plan.base_commit) <= slotmod.SEED_LIMIT_BYTES
+    witnesses = {
+        pid: (ws.file_name, ws.source) for pid, ws in ctx.witnesses.items() if ws.valid and ws.source is not None
+    }
+    results = run_controls(
+        ctx, first, witnesses, spec_files=spec_files, source_paths=source_paths, seeded=seeded,
+        after_session=_note_stop,
+    )
+    for r in results:
+        ctx.controls.append(r)
+        if r.valid:
+            ctx.control_diffs[r.rabbit_id] = r.diff
+        else:
+            if r.diff:
+                ctx.control_rejected_diffs[r.rabbit_id] = r.diff
+            for path, data in r.files.items():
+                ctx.control_rejected_files[f"{r.rabbit_id}/{path}"] = bytes(data)
+    _note_stop(ctx)
+    return results

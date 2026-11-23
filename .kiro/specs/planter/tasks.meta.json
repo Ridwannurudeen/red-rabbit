@@ -11,6 +11,10 @@
     "2.4 Add the witness runner, the validity judge and the pruner": {
       "status": "passed",
       "lastRunTimestamp": 1795358015988
+    },
+    "4.1 Add the Planter_Record": {
+      "status": "passed",
+      "lastRunTimestamp": 1795428786502
     }
   },
   "executionHistory": {
@@ -240,6 +244,90 @@
         "executionId": "872fac5f-5b6b-478d-8e03-7ff1f5516ef8",
         "chatSessionId": "sess_369b8df8-bb58-4ea5-bd94-5e22b551af59",
         "timestamp": 1795372335168
+      }
+    ],
+    "4.1 Add the Planter_Record": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428429463
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428800526
+      }
+    ],
+    "4.2 Build the Headcount_Record": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428429488
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428801004
+      }
+    ],
+    "4.5 Add the Credit_Reading": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428429499
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428801823
+      }
+    ],
+    "4.3 Write the Out_Folder": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428810269
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795429506001
+      }
+    ],
+    "4.6 Show NOT TESTED in the promise map and read the planter record in the drill": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795428810403
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795429505990
+      }
+    ],
+    "4.4 Add the controls": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795429508975
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795432531536
+      }
+    ],
+    "4.7 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795432540411
+      },
+      {
+        "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
+        "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
+        "timestamp": 1795433421331
       }
     ]
   }

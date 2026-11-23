@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from redrabbit.inputs import (
 from redrabbit.manifest import load_rabbits
 from redrabbit.maphtml import render_html
 from redrabbit.maptext import render_text
+from redrabbit.planter import plantrecord
 from redrabbit.records import CodeRabbit, DrillRecord, drill_record_from_dict
 from redrabbit.replay import _git_version, _version
 from redrabbit.reviewer import ReviewerGate
@@ -37,6 +38,14 @@ DEFAULT_GATES = ["examples", "full", "reviewer"]
 RECORD_NAME = "drill-record.json"
 TEXT_NAME = "promise-map.txt"
 HTML_NAME = "promise-map.html"
+CONTROLS_NOTICE = (
+    "controls run: a loud control should read caught and a clean control should read "
+    "escaped in every gate column."
+)
+CONTROLS_MIXED_NOTICE = (
+    "controls and rabbits are mixed in this run: a loud control should read caught and a "
+    "clean control should read escaped, and the gate lines count both."
+)
 
 
 @dataclass(frozen=True)
@@ -51,7 +60,8 @@ class DrillPlan:
     kiro_cli: tuple[str, ...]
     out: Path
     user_reviewer: UserReviewerConfig | None = None
-
+    not_tested: dict[str, str] = field(default_factory=dict)
+    notices: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class CleanupError:
@@ -91,6 +101,7 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
     repo, base_commit = resolve_repo(args.repo)
     spec = read_requirements(repo, base_commit, args.spec)
     rabbits = load_rabbits(args.rabbits, repo, spec.criteria)
+    loaded = plantrecord.load_not_tested(Path(args.rabbits), spec.criteria, spec.sha256, base_commit)
     if args.reviewer_agent is not None and "reviewer" not in gates:
         raise InputError("--reviewer-agent needs the reviewer gate: add it to --gates")
     user = None
@@ -107,6 +118,8 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
         kiro_cli=kiro_cli,
         out=Path(args.out),
         user_reviewer=user,
+        not_tested=dict(loaded.not_tested),
+        notices=tuple(loaded.notices),
     )
 
 
@@ -184,6 +197,7 @@ def assemble_record(plan: DrillPlan, run, ledger: DrillLedger, started_at: str,
         repo_files_sha256=repo_files_sha256,
         repo_files_excluded=list(excluded),
         criteria=list(plan.spec.criteria),
+        not_tested=dict(plan.not_tested),
     )
 
 
@@ -204,6 +218,8 @@ def _print_console(text: str) -> None:
 
 
 def execute(plan: DrillPlan) -> int:
+    for notice in plan.notices:
+        print(notice)
     containment.verify(plan.repo)
     remote_snapshot = containment.snapshot_remotes(plan.repo)
     excluded = _output_exclusion(plan.repo, plan.out)
@@ -270,6 +286,11 @@ def execute(plan: DrillPlan) -> int:
         f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
         f"written to {plan.out}"
     )
+    ctl = sum(1 for r in stored.rabbits if r.rabbit_id.startswith("ctl-"))
+    if ctl == len(stored.rabbits) and ctl:
+        print(CONTROLS_NOTICE)
+    elif ctl:
+        print(CONTROLS_MIXED_NOTICE)
     return 0
 
 

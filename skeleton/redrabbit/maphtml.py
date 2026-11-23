@@ -96,8 +96,11 @@ def _rabbit(r: RabbitView) -> list[str]:
 
 def _cell(r: int, c: int, cell: CellView) -> str:
     cid = f"cell-{r}-{c}"
-    if not cell.rabbits:
+    if not cell.rabbits and not cell.note:
         return f'<td id="{cid}">{esc(cell.label)}</td>'
+    if not cell.rabbits:
+        return (f'<td id="{cid}"><details><summary>{esc(cell.label)}</summary>'
+                f"<p>reason: {esc(cell.note)}</p></details></td>")
     parts = [f'<td id="{cid}"><details><summary>{esc(cell.label)}</summary>']
     for rv in cell.rabbits:
         parts.extend(_rabbit(rv))

@@ -70,6 +70,10 @@ def _header(view: MapView) -> list[str]:
     return out
 
 
+def _not_tested_line(reason: str, indent: int) -> str:
+    return " " * indent + _cut("not tested: " + _clean(reason), WIDTH - indent)
+
+
 def _table(view: MapView) -> list[str]:
     ids = [_cut(_clean(r.criterion_id), _ID_CAP) for r in view.rows]
     id_w = min(_ID_CAP, max([2] + [len(i) for i in ids]))
@@ -95,6 +99,8 @@ def _table(view: MapView) -> list[str]:
                 for lab in labels:
                     parts.append((lab[i] if i < len(lab) else "").ljust(_GATE_W))
                 out.append(sep.join(parts).rstrip())
+            if row.not_tested:
+                out.append(_not_tested_line(row.not_tested, id_w + _GAP))
         return out
 
     out.append("ID".ljust(id_w) + sep + "Criterion")
@@ -107,6 +113,8 @@ def _table(view: MapView) -> list[str]:
         for gate, cell in zip(gates, row.cells):
             for line in wrap_cell(f"{gate}: {cell.label}", text_w):
                 out.append(indent + line)
+        if row.not_tested:
+            out.append(_not_tested_line(row.not_tested, id_w + _GAP))
     return out
 
 

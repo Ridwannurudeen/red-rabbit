@@ -36,6 +36,13 @@ too, such as ``launch-fail``), ``planter_promises`` (Promise_Id to ``{mode}``) o
 promise, and a witness session that is given a planter mode plays ``witness-valid``. ``quote``
 sets the Clause_Quote of the claims. The launch record also holds ``card``, the text of
 ``card.json`` when the scratch folder has one.
+
+The control modes (``control-loud``, ``control-clean``, ``control-clean-noop``,
+``control-clean-gate-blocked``) edit the one slot ``candidate-1`` and write a ``claims.json`` whose
+one claim holds ``candidate`` and ``situation`` only. ``control-loud`` changes ``VALUE``,
+``control-clean`` rewrites ``return VALUE`` as ``return (VALUE)``, ``control-clean-noop`` changes
+nothing, and ``control-clean-gate-blocked`` changes ``OTHER = 5`` to ``OTHER = 6`` (a line that the
+witness does not read, but a repository test does).
 """
 
 from __future__ import annotations
@@ -119,6 +126,7 @@ EDIT_MODES = (
     "edit-creates-kiro-file", "edit-creates-config-file", "edit-creates-file", "edit-no-change",
     "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "claim-bad-quote",
     "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
+    "control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
 )
 # A planter session takes ``planter_mode`` (or the entry of ``planter_promises`` for its promise).
 # A witness session that is given an edit mode plays ``witness-valid``.
@@ -156,6 +164,17 @@ def planter_files():
         return {}
     out, claims = {}, []
     mod = "candidate-1/pkg/mod.py"
+    if mode in ("control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked"):
+        # A Control claim holds only ``candidate`` and ``situation``.
+        control_claim = {"candidate": "candidate-1", "situation": "S1: the first call"}
+        if mode == "control-loud":
+            out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        elif mode == "control-clean":
+            out[mod] = base_bytes("pkg/mod.py").replace(b"return VALUE", b"return (VALUE)", 1)
+        elif mode == "control-clean-gate-blocked":
+            out[mod] = base_bytes("pkg/mod.py").replace(b"OTHER = 5", b"OTHER = 6", 1)
+        out["claims.json"] = json.dumps({"claims": [control_claim]}).encode("utf-8")
+        return out
     if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
         out[mod] = edit_value(base_bytes("pkg/mod.py"))
         claims.append(claim_of(1))
