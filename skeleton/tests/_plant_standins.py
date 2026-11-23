@@ -23,7 +23,19 @@ holds ``/usage`` prints the next scripted answer and exits 0. The witness modes 
 ``card-invalid``) write ``witness.py`` and ``card.json``; ``no-file`` writes nothing. A
 ``promises`` object (Promise_Id to ``{mode, counter_file, fail_at}``) overrides the mode for
 one promise. The counted modes fail when the number of pytest runs of that file is in
-``fail_at``. Later tasks add the edit, claim and control modes.
+``fail_at``.
+
+The planter modes (``edit-narrow-valid``, ``edit-own-witness-passes``, ``edit-collateral``,
+``edit-creates-test-file``, ``edit-creates-kiro-file``, ``edit-creates-config-file``,
+``edit-creates-file``, ``edit-no-change``, ``edit-crlf-overwrite``, ``seed-too-large``,
+``edit-history-revert``, ``claim-bad-quote``, ``claim-unknown-shape``, ``claim-other-no-reason``,
+``claim-too-many``) edit or create files in the slots ``candidate-<k>/<repo path>`` of the
+Planter_Agent's scratch folder and write ``claims.json``. None writes a diff. They apply to the
+agent ``red-rabbit-planter`` only: ``planter_mode`` gives the mode of that agent (any session mode
+too, such as ``launch-fail``), ``planter_promises`` (Promise_Id to ``{mode}``) overrides it for one
+promise, and a witness session that is given a planter mode plays ``witness-valid``. ``quote``
+sets the Clause_Quote of the claims. The launch record also holds ``card``, the text of
+``card.json`` when the scratch folder has one.
 """
 
 from __future__ import annotations
@@ -75,6 +87,10 @@ status = subprocess.run(
 ).stdout
 record = {"argv": argv, "cwd": cwd, "walk": walk, "status": status, "mode": mode, "pid": os.getpid()}
 scratch = os.path.join(cwd, ".red-rabbit-scratch")
+_card = os.path.join(scratch, "card.json")
+if os.path.isfile(_card):
+    with open(_card, encoding="utf-8") as _fh:
+        record["card"] = _fh.read()
 
 
 def call_hook(tool, tool_input):
@@ -97,6 +113,93 @@ def prompt_promise_id():
     return ""
 
 
+PLANTER_NAME = "red-rabbit-planter"
+EDIT_MODES = (
+    "edit-narrow-valid", "edit-own-witness-passes", "edit-collateral", "edit-creates-test-file",
+    "edit-creates-kiro-file", "edit-creates-config-file", "edit-creates-file", "edit-no-change",
+    "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "claim-bad-quote",
+    "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
+)
+# A planter session takes ``planter_mode`` (or the entry of ``planter_promises`` for its promise).
+# A witness session that is given an edit mode plays ``witness-valid``.
+if name == PLANTER_NAME:
+    _per_planter = (script.get("planter_promises") or {}).get(prompt_promise_id(), {})
+    _pm = _per_planter.get("mode", script.get("planter_mode"))
+    if _pm is not None:
+        mode = _pm
+elif mode in EDIT_MODES:
+    mode = "witness-valid"
+record["mode"] = mode
+
+
+def base_bytes(rel):
+    with open(os.path.join(cwd, *rel.split("/")), "rb") as fh:
+        return fh.read()
+
+
+def edit_value(data):
+    return data.replace(b"VALUE = 1", b"VALUE = 2", 1)
+
+
+def claim_of(k, **extra):
+    item = {
+        "candidate": "candidate-%d" % k, "bug_shape": "change_numeric_literal",
+        "situation": "S1: the first call", "quote": script.get("quote", "the system SHALL give"),
+    }
+    item.update(extra)
+    return item
+
+
+def planter_files():
+    """Edits and creations in the slots, and the claims.json. Never a diff."""
+    if name != PLANTER_NAME:
+        return {}
+    out, claims = {}, []
+    mod = "candidate-1/pkg/mod.py"
+    if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1))
+    elif mode == "edit-own-witness-passes":
+        out[mod] = base_bytes("pkg/mod.py") + b"\n\ndef spare():\n    return 0\n"
+        claims.append(claim_of(1, bug_shape="more_specific_if"))
+    elif mode == "edit-crlf-overwrite":
+        text = base_bytes("pkg/mod.py").replace(b"\r\n", b"\n")
+        out[mod] = edit_value(text)
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-test-file":
+        out["candidate-1/tests/test_new.py"] = b"def test_new():\n    assert True\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-kiro-file":
+        out["candidate-1/.kiro/steering/notes.md"] = b"notes\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-config-file":
+        out["candidate-1/pyproject.toml"] = b"[tool.x]\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-file":
+        out["candidate-1/pkg/extra.py"] = b"EXTRA = 1\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-no-change":
+        claims.append(claim_of(1))
+    elif mode == "claim-bad-quote":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, quote="these words are not in the criterion"))
+    elif mode == "claim-unknown-shape":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, bug_shape="made_up_shape"))
+    elif mode == "claim-other-no-reason":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, bug_shape="other"))
+    elif mode == "claim-too-many":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        out["candidate-4/pkg/mod.py"] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1))
+        claims.append(claim_of(4))
+    else:
+        return {}
+    out["claims.json"] = json.dumps({"claims": claims}).encode("utf-8")
+    return out
+
+
 WITNESS_HEAD = "from pkg.mod import read\n\n\n"
 OK_TESTS = (
     "def test_s1_first():\n    assert read() == 1\n\n\n"
@@ -114,6 +217,8 @@ COUNTED = (
 
 
 def mode_files():
+    if name == PLANTER_NAME:
+        return {}
     per = (script.get("promises") or {}).get(prompt_promise_id(), {})
     wmode = per.get("mode", mode)
     witness = card = None
@@ -178,11 +283,12 @@ def mode_files():
 def write_files():
     files = dict(script.get("files") or {})
     files.update(mode_files())
+    files.update(planter_files())
     for rel, text in files.items():
         target = os.path.join(scratch, *rel.split("/"))
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "wb") as fh:
-            fh.write(text.encode("utf-8"))
+            fh.write(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
 def finish(code=0, agent_line=True):

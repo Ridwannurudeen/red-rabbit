@@ -16,11 +16,18 @@ from pathlib import Path
 from typing import Any
 
 from redrabbit import drill, live
+from redrabbit.replay import _patch_id
 from redrabbit.drill import DrillLedger
+from redrabbit.headcount import HeadcountError
+from redrabbit.planter import candidates as slotmod
 from redrabbit.planter import witness as judge
-from redrabbit.planter.agentspecs import witness_spec
+from redrabbit.planter.agentspecs import planter_spec, witness_spec
+from redrabbit.planter.claims import Claim, check_quote, parse_claims
+from redrabbit.planter.diffcheck import DiffCheck, check_diff
+from redrabbit.planter.history import HistoryIndex
 from redrabbit.planter.plan import Limits, PlantPlan
-from redrabbit.planter.prompts import witness_prompt
+from redrabbit.planter.proof import OtherOutcome, run_proof
+from redrabbit.planter.prompts import CARD_FILE, planter_prompt, witness_prompt
 from redrabbit.planter.rules import is_source_path
 from redrabbit.planter.session import SessionOutcome, run_session
 from redrabbit.planter.states import PromiseFacts, promise_state
@@ -29,8 +36,8 @@ from redrabbit.records import Promise
 from redrabbit.worktree import WorktreeError
 
 __all__ = [
-    "COMBINED_REASON", "BASE_RED_REASON", "Limits", "PlantPlan", "RunContext", "WitnessState",
-    "promise_outcome", "stage_combined", "stage_witness",
+    "COMBINED_REASON", "BASE_RED_REASON", "CandidateOutcome", "Limits", "PlantPlan", "PlanterState",
+    "RunContext", "WitnessState", "promise_outcome", "stage_combined", "stage_planter", "stage_witness",
 ]
 
 REASON_CHARS = 300
@@ -90,6 +97,8 @@ class RunContext:
     combined_runs: list[WitnessRun] = field(default_factory=list)
     usage_before: Any = None
     usage_after: Any = None
+    planters: dict[str, "PlanterState"] = field(default_factory=dict)  # by Promise_Id
+    history: Any = None  # HistoryIndex, created at the first planter stage
 
     @property
     def sessions_started(self) -> int:
@@ -346,12 +355,20 @@ def stage_combined(ctx: RunContext) -> bool:
 
 
 def promise_outcome(ctx: RunContext, promise_id: str) -> tuple[str, str | None, str]:
-    """The promise state after the witness stage (planter fields are still ``not run``)."""
+    """The promise state after the witness stage and the planter stage."""
     w = ctx.witnesses.get(promise_id)
     selected = promise_id in ctx.plan.selected_ids
+    p = ctx.planters.get(promise_id)
     if w is None:
         return promise_state(PromiseFacts(
             selected, "not run", False, False, "", "", "not run", "", 0, 0, 0, 0, ctx.stop))
+    planter_session = p.session_state if p is not None else "not run"
+    if p is None:
+        planter_reason = ""
+    elif p.session_state == "did not run":
+        planter_reason = p.reason
+    else:
+        planter_reason = p.summary
     return promise_state(PromiseFacts(
         selected=selected,
         witness_session=w.session_state,  # type: ignore[arg-type]
@@ -359,8 +376,255 @@ def promise_outcome(ctx: RunContext, promise_id: str) -> tuple[str, str | None, 
         witness_valid=w.valid,
         witness_reason=w.reason,
         validity_did_not_run=w.validity_did_not_run,
-        planter_session="not run",
-        planter_reason="",
-        rabbits=0, collateral=0, other_proofed=0, unjudged=0,
-        stopped=w.stopped,
+        planter_session=planter_session,  # type: ignore[arg-type]
+        planter_reason=planter_reason,
+        rabbits=len(p.rabbits) if p else 0,
+        collateral=sum(1 for c in p.candidates if c.kind == "collateral") if p else 0,
+        other_proofed=sum(1 for c in p.candidates if c.reached_proof and c.kind == "refused") if p else 0,
+        unjudged=sum(1 for c in p.candidates if c.kind == "did_not_run") if p else 0,
+        stopped=w.stopped or (p.stopped if p else ""),
     ))
+
+
+# ------------------------------------------------------------------ planter stage
+
+@dataclass
+class CandidateOutcome:
+    """What happened to one candidate: its claim, its checks, its fate and what the Rejected_Folder keeps."""
+
+    rabbit_id: str
+    promise_id: str
+    position: int
+    k: int
+    slot: str
+    claim: Claim | None = None
+    quote: str = ""  # the exact span of the Promise text (empty until the quote check passed)
+    quote_given: str = ""  # the text the agent gave
+    diff: str | None = None
+    diff_check: DiffCheck | None = None
+    kind: str = "pending"  # pending, rabbit, refused, collateral, did_not_run
+    stage: str = ""
+    reason: str = ""
+    checks: dict[str, str] = field(default_factory=dict)  # the four proof checks, when the proof ran
+    collateral: tuple[OtherOutcome, ...] = ()  # the witnesses that the candidate tripped
+    covered: tuple[str, ...] = ()
+    uncovered: tuple[str, ...] = ()
+    files: dict[str, bytes] = field(default_factory=dict)  # refused slot files, repository path to bytes
+    patch_id: str = ""
+    reached_proof: bool = False  # a worktree was made for the candidate
+
+    def refuse(self, stage: str, reason: str) -> None:
+        self.kind, self.stage, self.reason = "refused", stage, _cut(reason)
+
+
+@dataclass
+class PlanterState:
+    """Everything the planter stage learned about one promise."""
+
+    promise: Promise
+    position: int
+    session: SessionOutcome | None = None
+    session_state: str = "not run"  # not run, ran, did not run
+    reason: str = ""  # why the session did not run
+    claims_fault: str | None = None  # a fault of claims.json as a whole
+    candidates: list[CandidateOutcome] = field(default_factory=list)
+    stopped: str = ""
+    seeded: bool = True
+    prompt: str = ""
+
+    @property
+    def rabbits(self) -> list[CandidateOutcome]:
+        """The proven candidates in slot order: the manifest list."""
+        return [c for c in self.candidates if c.kind == "rabbit"]
+
+    @property
+    def rejected(self) -> list[CandidateOutcome]:
+        """The refused and collateral candidates: the rejected list."""
+        return [c for c in self.candidates if c.kind in ("refused", "collateral")]
+
+    @property
+    def rejected_diffs(self) -> dict[str, str]:
+        return {c.rabbit_id: c.diff for c in self.rejected if c.diff}
+
+    @property
+    def rejected_files(self) -> dict[str, bytes]:
+        """``<Rabbit_Id>/<repo path>`` to bytes, for ``rejected/``."""
+        return {f"{c.rabbit_id}/{path}": data for c in self.candidates for path, data in c.files.items()}
+
+    @property
+    def summary(self) -> str:
+        """The reason of ``no rabbit bred``: what became of the candidates."""
+        if not self.candidates:
+            return _cut(self.claims_fault or "the session left no candidate")
+        parts = [f"{c.rabbit_id}: {c.stage}: {c.reason}" for c in self.candidates if c.kind != "rabbit"]
+        return _cut("; ".join(parts))
+
+
+@dataclass(frozen=True)
+class _ProofCandidate:
+    rabbit_id: str
+    promise_id: str
+    diff: str
+
+
+_CLAIM_STAGE = {"claim": "claims", "diff": "diff check"}
+
+
+def _source_bytes(repo: Path, base_commit: str) -> int:
+    """Total size of the Source_Rule blobs of the commit (links left out)."""
+    try:
+        proc = subprocess.run(
+            ["git", "ls-tree", "-r", "-l", "-z", base_commit], cwd=str(repo), capture_output=True,
+            encoding="utf-8", errors="replace", shell=False, check=False,
+        )
+    except OSError:
+        return 0
+    if proc.returncode != 0:
+        return 0
+    total = 0
+    for entry in proc.stdout.split("\0"):
+        meta, _, path = entry.partition("\t")
+        parts = meta.split()
+        if len(parts) != 4 or parts[0] == "120000" or parts[1] != "blob" or not is_source_path(path):
+            continue
+        try:
+            total += int(parts[3])
+        except ValueError:
+            continue
+    return total
+
+
+def _history(ctx: RunContext) -> HistoryIndex:
+    if ctx.history is None:
+        ctx.history = HistoryIndex(ctx.plan.repo)
+    return ctx.history
+
+
+def _apply_verdict(o: CandidateOutcome, verdict: Any) -> None:
+    o.checks = dict(verdict.checks)
+    if verdict.kind == "rabbit":
+        o.kind = "rabbit"
+    elif verdict.kind == "collateral":
+        o.kind, o.stage, o.reason = "collateral", "isolation", _cut(verdict.reason)
+        o.collateral = tuple(verdict.collateral)
+    elif verdict.kind == "did_not_run":
+        o.kind, o.stage, o.reason = "did_not_run", "did not run", _cut(verdict.reason)
+    else:
+        o.refuse(verdict.stage, verdict.reason)
+
+
+def _check_candidates(ctx: RunContext, state: PlanterState, outs: list[CandidateOutcome]) -> None:
+    """Quote check, diff check and the one-batch history check of a promise."""
+    promise = state.promise
+    for o in outs:
+        if o.kind != "pending":
+            continue
+        quote = check_quote(o.quote_given, promise.text)
+        if not quote.ok:
+            o.refuse("quote", quote.reason)
+            continue
+        o.quote = quote.span
+        o.diff_check = check_diff(o.diff or "")
+        if not o.diff_check.ok:
+            o.refuse("diff check", o.diff_check.reason)
+    live_diffs = {o.rabbit_id: o.diff for o in outs if o.kind == "pending" and o.diff}
+    if not live_diffs:
+        return
+    try:
+        hits = _history(ctx).find(live_diffs)
+    except (HeadcountError, OSError) as exc:
+        for o in outs:
+            if o.rabbit_id in live_diffs:
+                o.kind, o.stage, o.reason = "did_not_run", "did not run", _cut(f"history check failed: {exc}")
+        return
+    for o in outs:
+        holders = hits.get(o.rabbit_id)
+        if holders:
+            o.refuse("history", f"diff already present in repository history ({holders[0][0]})")
+
+
+def stage_planter(ctx: RunContext, promise: Promise) -> PlanterState:
+    """One Planter_Agent session for ``promise``, then the checks and the proof of each candidate."""
+    plan = ctx.plan
+    state = PlanterState(promise=promise, position=_position(plan, promise))
+    ctx.planters[promise.id] = state
+    w = ctx.witnesses.get(promise.id)
+    if w is None or not w.valid:
+        return state
+    if ctx.stop:
+        state.stopped = ctx.stop
+        return state
+
+    prefix = plan.spec_folder.rstrip("/") + "/"
+    spec_files = [p[len(prefix):] for p in _listing(plan.repo, plan.base_commit, plan.spec_folder) if p.startswith(prefix)]
+    source_paths = [p for p in _listing(plan.repo, plan.base_commit) if is_source_path(p)]
+    state.seeded = _source_bytes(plan.repo, plan.base_commit) <= slotmod.SEED_LIMIT_BYTES
+    card: bytes | None = None
+    if w.card is not None and w.card_file is not None and Path(w.card_file).is_file():
+        card = Path(w.card_file).read_bytes()
+    state.prompt = planter_prompt(
+        promise, plan.spec_folder, spec_files, source_paths, CARD_FILE if card is not None else None,
+        plan.per_promise, state.seeded,
+    )
+    outcome = run_session(
+        ctx, "planter", promise, planter_spec(), state.prompt, ["claims.json"], card=card,
+        slot_count=plan.per_promise,
+    )
+    ctx.sessions.append(outcome)
+    state.session = outcome
+    _note_stop(ctx)
+    if not outcome.ran or outcome.copies is None:
+        state.session_state = "did not run"
+        state.reason = _cut(outcome.reason or "no source copies were kept")
+        return state
+    state.session_state = "ran"
+
+    claims, faults, whole = parse_claims(outcome.files.get("claims.json"))
+    state.claims_fault = whole
+    if whole is not None:
+        faults = {name: whole for name in outcome.slots}
+    built = slotmod.build_candidates(
+        state.position, promise.id, outcome.copies, outcome.slots, claims, faults, plan.per_promise
+    )
+    outs: list[CandidateOutcome] = []
+    for c in built:
+        o = CandidateOutcome(c.rabbit_id, promise.id, state.position, c.k, c.slot, claim=c.claim)
+        if c.claim is not None:
+            o.quote_given = c.claim.quote
+        o.diff = c.diff_text
+        if c.stage:
+            o.refuse(_CLAIM_STAGE.get(c.stage, c.stage), c.fault or "")
+            o.files = {p: bytes(d) for p, d in c.refused_files.items()}
+        outs.append(o)
+    state.candidates = outs
+
+    _check_candidates(ctx, state, outs)
+
+    witnesses = {
+        pid: (ws.file_name, ws.source) for pid, ws in ctx.witnesses.items() if ws.valid and ws.source is not None
+    }
+    others = [pid for pid in plan.selected_ids if pid != promise.id]
+    covered = tuple(pid for pid in others if pid in witnesses)
+    uncovered = tuple(pid for pid in others if pid not in witnesses)
+    earlier: dict[str, str] = {}
+    for o in outs:
+        if o.kind != "pending":
+            continue
+        if ctx.stop:
+            o.kind, o.stage, o.reason = "did_not_run", "did not run", _cut(ctx.stop)
+            continue
+        try:
+            o.patch_id = _patch_id(plan.repo, o.diff or "", o.rabbit_id)
+        except ValueError as exc:
+            o.refuse("diff check", str(exc))
+            continue
+        if o.patch_id in earlier:
+            o.refuse("duplicate", f"same patch id as {earlier[o.patch_id]}")
+            continue
+        o.reached_proof, o.covered, o.uncovered = True, covered, uncovered
+        verdict = run_proof(ctx, _ProofCandidate(o.rabbit_id, promise.id, o.diff or ""), witnesses)
+        _apply_verdict(o, verdict)
+        if o.kind == "rabbit":
+            earlier[o.patch_id] = o.rabbit_id
+        _note_stop(ctx)
+    return state
