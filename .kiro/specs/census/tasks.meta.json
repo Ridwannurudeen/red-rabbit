@@ -24,6 +24,78 @@
         "chatSessionId": "sess_6335e62e-6089-4d98-8c65-d4066acb358f",
         "timestamp": 1795453950908
       }
+    ],
+    "2.1 Implement `gitenv.py`: the allowlisted Git_Env, child environment and bounded process runner": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454514733
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454593577
+      }
+    ],
+    "2.2 Implement `treecheck.py`: pre-checkout tree validation": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454594058
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454691896
+      }
+    ],
+    "2.3 Implement `clone.py` part 1: locked-down init, local configuration, fetch and sha check": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454599329
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454691924
+      }
+    ],
+    "2.4 Implement `clone.py` part 2: quota, post-checkout size cap and the zero-remote proof": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454701500
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454779771
+      }
+    ],
+    "2.5 Implement `clone.py` part 3: assemble `real_cloner` and the shared helpers": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454780065
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454909584
+      }
+    ],
+    "2.6 Implement the preparation half of `drive.py`": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454909596
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795455020761
+      }
     ]
   }
 }
