@@ -35,7 +35,8 @@ PLANT_PROPERTIES: dict = {
     "controls": {"type": "integer", "minimum": 0},
     "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 120},
 }
-PLANT_REQUIRED = ("repo", "spec", "out", "confirm_credits")
+# confirm_credits is not required: a missing flag is the same as false (NOT STARTED, check 6).
+PLANT_REQUIRED = ("repo", "spec", "out")
 
 
 class _Shape:
