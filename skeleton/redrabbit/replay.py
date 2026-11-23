@@ -231,10 +231,15 @@ def main(argv: list[str] | None = None) -> int:
     from redrabbit import drillcmd, rendercmd
 
     drillcmd.add_subparsers(sub)
+    from redrabbit.planter import cli as plantcli
+
+    plantcli.add_subparsers(sub)
     args = parser.parse_args(argv)
 
     if args.command == "drill":
         return drillcmd.run_drill(args)
+    if args.command == "plant":
+        return plantcli.run_plant(args)
     if args.command == "render":
         return rendercmd.run_render(args)
 

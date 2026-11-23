@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from _gitutil import find_sh, git, make_bare_remote, make_repo, remove_tree
+from _gitutil import find_sh, git, git_bare, make_bare_remote, make_repo, remove_tree
 from _standins import hook_json
 from redrabbit import containment, githooks, guardscratch as gs, live
 from redrabbit.gateapi import GateContext, safe_run
@@ -118,7 +118,7 @@ def full_state(repo: Path, bare: Path) -> dict:
     return {
         "repo": gs.repo_state(repo),
         "head": git(repo, "rev-parse", "HEAD").stdout.strip(),
-        "remote": git(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout,
+        "remote": git_bare(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout,
     }
 
 

@@ -163,3 +163,14 @@ def test_no_notice_without_control_ids(world, capsys):
     code, out, err = _run(world, capsys)
     assert code == 0, err
     assert "controls" not in out
+
+
+def test_drill_on_an_empty_rabbit_list_exits_2(world, capsys):
+    # Requirement 11.9: the empty case that Property 8 does not cover.
+    for diff in world.rabbits.glob("*.diff"):
+        diff.unlink()
+    (world.rabbits / "rabbits.json").write_text(json.dumps({"rabbits": []}), encoding="utf-8")
+    code, _, err = _run(world, capsys)
+    assert code == 2
+    assert "*.diff" in err or "rabbit" in err
+    assert not world.out.exists()

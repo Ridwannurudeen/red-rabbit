@@ -15,6 +15,10 @@
     "4.1 Add the Planter_Record": {
       "status": "passed",
       "lastRunTimestamp": 1795428786502
+    },
+    "5.3 Add the end-to-end offline tests as one matrix": {
+      "status": "passed",
+      "lastRunTimestamp": 1795453007670
     }
   },
   "executionHistory": {
@@ -328,6 +332,66 @@
         "executionId": "9bd34db8-d008-4531-8a59-492806a84cfd",
         "chatSessionId": "sess_9594d354-f0bf-4047-b876-d1454f478b39",
         "timestamp": 1795433421331
+      }
+    ],
+    "5.1 Add the plant command and register it": [
+      {
+        "executionId": "fbcf782e-9357-4229-8473-80187a05e2e4",
+        "chatSessionId": "sess_60e8670c-732a-4e62-9aa9-3dc99b1ac7e6",
+        "timestamp": 1795435063546
+      },
+      {
+        "executionId": "fbcf782e-9357-4229-8473-80187a05e2e4",
+        "chatSessionId": "sess_60e8670c-732a-4e62-9aa9-3dc99b1ac7e6",
+        "timestamp": 1795435617466
+      }
+    ],
+    "5.2 Add the run, the finalisation and the failure paths": [
+      {
+        "executionId": "fbcf782e-9357-4229-8473-80187a05e2e4",
+        "chatSessionId": "sess_60e8670c-732a-4e62-9aa9-3dc99b1ac7e6",
+        "timestamp": 1795435617657
+      },
+      {
+        "executionId": "fbcf782e-9357-4229-8473-80187a05e2e4",
+        "chatSessionId": "sess_60e8670c-732a-4e62-9aa9-3dc99b1ac7e6",
+        "timestamp": 1795438755398
+      }
+    ],
+    "5.3 Add the end-to-end offline tests as one matrix": [
+      {
+        "executionId": "fbcf782e-9357-4229-8473-80187a05e2e4",
+        "chatSessionId": "sess_60e8670c-732a-4e62-9aa9-3dc99b1ac7e6",
+        "timestamp": 1795438757219
+      },
+      {
+        "executionId": "7401a01c-24b9-4c04-8b2b-17ef70fc1dbe",
+        "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
+        "timestamp": 1795453026974
+      }
+    ],
+    "5.4 Add the separation test, the scan, the READMEs and the exports": [
+      {
+        "executionId": "7401a01c-24b9-4c04-8b2b-17ef70fc1dbe",
+        "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
+        "timestamp": 1795453032900
+      },
+      {
+        "executionId": "7401a01c-24b9-4c04-8b2b-17ef70fc1dbe",
+        "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
+        "timestamp": 1795453433569
+      }
+    ],
+    "5.5 Checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "7401a01c-24b9-4c04-8b2b-17ef70fc1dbe",
+        "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
+        "timestamp": 1795453438921
+      },
+      {
+        "executionId": "7401a01c-24b9-4c04-8b2b-17ef70fc1dbe",
+        "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
+        "timestamp": 1795455648690
       }
     ]
   }

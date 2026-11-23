@@ -30,6 +30,23 @@ def git(
     )
 
 
+def git_bare(
+    bare: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    """Run git against a bare repository, naming it with ``--git-dir``.
+
+    Never relies on the working directory: ``safe.bareRepository=explicit`` makes git
+    refuse a bare repository found by changing into it (exit 128).
+    """
+    return _real_run(
+        ["git", f"--git-dir={bare}", *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=check,
+        env=None if env is None else {**os.environ, **env},
+    )
+
 def _clear_readonly_and_retry(func, path, _exc) -> None:
     """``shutil.rmtree`` onexc handler: clear the read-only bit and retry the call."""
     os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)

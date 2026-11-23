@@ -260,3 +260,120 @@ def test_property_12_the_headcount_counts_back(entries):
         assert live.read_live(repo).state == "empty"
     finally:
         remove_tree(repo)
+
+
+# ------------------------------------------------------------------ task 5.3: the end-to-end matrix
+#
+# One @given test runs the whole ``plant`` pipeline (through ``replay.main``) once per example, on a
+# small real repository with scripted stand-ins, and asserts Properties 1, 4, 12 and 16 on the result.
+# No test starts kiro-cli.
+
+from _plant_world import USAGE_ANSWERS, failing_witness_files, make_multi_world, run_plant_cli
+from redrabbit.planter import plantrecord
+
+WITNESS_MODES = [
+    "witness-valid", "witness-one-bad-test", "witness-fails-base", "no-file", "launch-fail", "write-denied",
+]
+PLANTER_MODES = [
+    "edit-narrow-valid", "edit-two-valid", "edit-collateral", "edit-history-revert",
+    "edit-own-witness-passes", "claim-bad-quote", "no-file", "launch-fail", "write-denied",
+]
+VALID_WITNESS = ("witness-valid", "witness-one-bad-test")
+SESSION_FAILURES = ("launch-fail", "write-denied")
+
+
+def _load_record(out: Path):
+    return plantrecord.loads((out / "planter-record.json").read_text(encoding="utf-8"))
+
+
+# Feature: planter, Property 1: Every rabbit in rabbits.json is proved (end to end)
+# Feature: planter, Property 4: Every promise is accounted for exactly once (end to end)
+# Feature: planter, Property 12: The headcount counts back (end to end)
+# Feature: planter, Property 16: A launch failure is never read as a model decision (end to end)
+# **Validates: Requirements 4.1, 4.2, 4.4, 4.11, 10.7, 10.12, 11.5, 11.6, 11.7, 11.8, 12.13, 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.10, 16.16**
+@settings(max_examples=10, deadline=None)
+@given(
+    n=st.integers(min_value=1, max_value=3),
+    per=st.integers(min_value=1, max_value=2),
+    use_select=st.booleans(),
+    mask=st.lists(st.booleans(), min_size=3, max_size=3),
+    wmodes=st.lists(st.sampled_from(WITNESS_MODES), min_size=3, max_size=3),
+    pmodes=st.lists(st.sampled_from(PLANTER_MODES), min_size=3, max_size=3),
+)
+def test_end_to_end_matrix_properties_1_4_12_16(n, per, use_select, mask, wmodes, pmodes):
+    ids = [str(k) for k in range(1, n + 1)]
+    select = [pid for pid, keep in zip(ids, mask) if keep] if use_select else []
+    selected = select or ids
+    script = {
+        "multi": True, "mode": "witness-valid", "usage": USAGE_ANSWERS,
+        "promises": {pid: {"mode": wmodes[k]} for k, pid in enumerate(ids)},
+        "planter_promises": {pid: {"mode": pmodes[k]} for k, pid in enumerate(ids)},
+    }
+    w = make_multi_world(n)
+    try:
+        code, out = run_plant_cli(w, script, per=per, select=select)
+        assert code == 0
+
+        # Property 12 (end to end): the headcount passed, no worktree is left, the live list is empty.
+        record = _load_record(out)
+        assert record.headcount.result == "passed"
+        assert record.headcount.planted_count == record.headcount.counted_back_count
+        assert w.worktrees() == 1
+        assert w.live_entries() == []
+
+        # Property 4 (end to end): every promise appears exactly once, with a state and a reason.
+        assert [p.promise_id for p in record.promises] == ids
+        for p in record.promises:
+            assert p.state in ("valid rabbits", "NOT TESTED")
+            if p.state == "NOT TESTED":
+                assert p.reason_code and p.reason and not p.rabbits
+            else:
+                assert p.reason_code is None and p.rabbits
+            if p.promise_id not in selected:
+                assert (p.state, p.reason_code) == ("NOT TESTED", "not selected")
+        table = plantcli_table(record)
+        assert [line.split(":", 1)[0] for line in table.splitlines()] == ids
+
+        # Property 16 (end to end): a launch failure or a platform refusal is never read as a
+        # model decision.
+        for k, p in enumerate(record.promises):
+            if p.promise_id not in selected:
+                continue
+            # A planter session only runs when the promise kept a valid witness, so the planter
+            # mode only counts then.
+            failed_session = wmodes[k] in SESSION_FAILURES or (
+                wmodes[k] in VALID_WITNESS and pmodes[k] in SESSION_FAILURES
+            )
+            if wmodes[k] in SESSION_FAILURES:
+                assert (p.state, p.reason_code) == ("NOT TESTED", "no witness")
+            elif wmodes[k] in VALID_WITNESS and pmodes[k] in SESSION_FAILURES:
+                assert (p.state, p.reason_code) == ("NOT TESTED", "did not run")
+            if failed_session:
+                assert p.reason_code not in ("witness invalid", "no rabbit bred")
+
+        # Property 1 (end to end): rabbits.json names proved rabbits and nothing else.
+        manifest = json.loads((out / "rabbits.json").read_text(encoding="utf-8"))["rabbits"]
+        listed = [e["diff"][: -len(".diff")] for e in manifest]
+        proved = {r.rabbit_id: r for p in record.promises for r in p.rabbits}
+        assert sorted(listed) == sorted(proved)
+        assert sorted(f.name[: -len(".diff")] for f in out.glob("*.diff")) == sorted(listed)
+        refused = {r.rabbit_id for p in record.promises for r in p.rejected}
+        assert not refused & set(listed)
+        assert not [i for i in listed if i.startswith("ctl-")] and not (out / "controls").exists()
+        witness_for = {e["diff"][: -len(".diff")]: f"test_w{e['criterion']}.py" for e in manifest}
+        for rid, r in proved.items():
+            iso = r.proof.isolation
+            assert (r.proof.applies, r.proof.own_witness_fails, r.proof.base_is_green) == ("pass",) * 3
+            assert iso.result == ("partial" if iso.uncovered else "pass")
+            assert all(o.exit_code == 0 for o in iso.others)
+            # The test re-applies the written diff and runs the written witnesses itself.
+            failing = failing_witness_files(w, out, f"{rid}.diff")
+            assert failing == {witness_for[rid]}, (rid, failing)
+    finally:
+        w.close()
+
+
+def plantcli_table(record) -> str:
+    from redrabbit.planter import cli as plantcli
+
+    return plantcli.promise_table(record)

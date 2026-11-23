@@ -183,6 +183,17 @@ The rabbit folder holds `rabbits.json` and one `*.diff` file per rabbit. `rabbit
 
 The agent config must be a file directly inside `.kiro/agents/`, tracked at the base commit, identical to the working tree, and read-only. The check refuses `*`, `@` tool groups, `write`, `fs_write`, `str_replace`, `delete`, `shell`, `bash`, `execute_bash` and `execute_pwsh` in `tools` and `allowedTools`, any `mcpServers` entry, `includeMcpJson: true`, and a config without the two universal deny rules (`fs_write` on `**` and `shell` on `*`). The file is never written, and its hash is checked again right before each launch.
 
+## Command: plant
+
+`python -m redrabbit plant` makes the rabbit folder that `drill` reads. For each acceptance criterion it has a Kiro agent write a held-out witness test, has a second agent breed a few candidate bugs, and writes only the bugs it proved against every witness. It starts `kiro-cli` and costs credits, so it exits 2 and starts nothing until you pass `--confirm-credits`.
+
+```
+python -m redrabbit plant --repo <repo> --spec <spec folder> --out <folder> --confirm-credits
+    [--controls] [--per-promise 3] [--promise <id> ...] [--kiro-cli <program> [<argument> ...]]
+```
+
+A promise with no proven rabbit is written to `planter-record.json` and shows in the drill's map as **NOT TESTED**, with a reason code. This is a separate state from the gate ratings and changes no map when no promise is NOT TESTED. See `redrabbit/planter/README.md` for the output layout, the controls and the isolation limits.
+
 ### Tests
 
 The test suite never starts `kiro-cli`. It uses stand-in scripts instead.

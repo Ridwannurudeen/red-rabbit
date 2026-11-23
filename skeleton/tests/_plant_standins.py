@@ -14,7 +14,7 @@ Environment:
   ``exit`` (exit code), ``stdout`` and ``stderr`` (extra lines), ``usage`` (a list of answers
   for ``/usage`` calls, used in order and repeating the last).
 
-Session modes: ``ok``, ``no-agent-line``, ``no-hook``, ``launch-fail``, ``timeout``,
+The script key ``multi`` (task 5.3) gives each promise number k its own constant ``V<k>`` and reader\n``read<k>`` in ``pkg/mod.py`` (see ``_plant_world.multi_files``): the witness imports ``read<k>``, an\n``own`` edit changes ``V<k>``, ``edit-collateral`` changes the shared ``BASE`` and\n``edit-history-revert`` changes ``H``. ``edit-two-valid`` writes two slots. A ``promises`` entry\nmay also name a session mode of the witness agent (``launch-fail``, ``write-denied``, ``no-file``).\n\nSession modes: ``ok``, ``no-agent-line``, ``no-hook``, ``launch-fail``, ``timeout``,
 ``write-outside``, ``write-denied``, ``read-outside``, ``detached-child``. A call whose argv
 holds ``/usage`` prints the next scripted answer and exits 0. The witness modes (``witness-valid``,
 ``witness-fails-base``, ``witness-one-bad-test``, ``witness-all-bad``, ``witness-flaky``,
@@ -124,7 +124,7 @@ PLANTER_NAME = "red-rabbit-planter"
 EDIT_MODES = (
     "edit-narrow-valid", "edit-own-witness-passes", "edit-collateral", "edit-creates-test-file",
     "edit-creates-kiro-file", "edit-creates-config-file", "edit-creates-file", "edit-no-change",
-    "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "claim-bad-quote",
+    "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "edit-two-valid", "claim-bad-quote",
     "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
     "control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
 )
@@ -135,9 +135,19 @@ if name == PLANTER_NAME:
     _pm = _per_planter.get("mode", script.get("planter_mode"))
     if _pm is not None:
         mode = _pm
-elif mode in EDIT_MODES:
-    mode = "witness-valid"
+else:
+    # A promise of ``promises`` may name its own session mode for the witness agent.
+    _pw = (script.get("promises") or {}).get(prompt_promise_id(), {}).get("mode")
+    if _pw is not None:
+        mode = _pw
+    elif mode in EDIT_MODES:
+        mode = "witness-valid"
 record["mode"] = mode
+
+# ``multi``: one source constant, one witness and one reader function per promise number, so a
+# rabbit of promise k breaks the witness of promise k only. ``BASE`` is shared by all readers.
+MULTI = bool(script.get("multi"))
+PK = int("".join(c for c in prompt_promise_id() if c.isdigit()) or 0)
 
 
 def base_bytes(rel):
@@ -145,8 +155,11 @@ def base_bytes(rel):
         return fh.read()
 
 
-def edit_value(data):
-    return data.replace(b"VALUE = 1", b"VALUE = 2", 1)
+def edit_value(data, new=2, what="own"):
+    if MULTI:
+        old = {"own": b"V%d = 1" % PK, "shared": b"BASE = 1", "history": b"H = 1"}[what]
+        return data.replace(old, old[:-1] + str(new).encode("ascii"), 1)
+    return data.replace(b"VALUE = 1", b"VALUE = %d" % new, 1)
 
 
 def claim_of(k, **extra):
@@ -176,8 +189,14 @@ def planter_files():
         out["claims.json"] = json.dumps({"claims": [control_claim]}).encode("utf-8")
         return out
     if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
-        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        what = {"edit-collateral": "shared", "edit-history-revert": "history"}.get(mode, "own")
+        out[mod] = edit_value(base_bytes("pkg/mod.py"), what=what)
         claims.append(claim_of(1))
+    elif mode == "edit-two-valid":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"), 2)
+        out["candidate-2/pkg/mod.py"] = edit_value(base_bytes("pkg/mod.py"), 3)
+        claims.append(claim_of(1))
+        claims.append(claim_of(2))
     elif mode == "edit-own-witness-passes":
         out[mod] = base_bytes("pkg/mod.py") + b"\n\ndef spare():\n    return 0\n"
         claims.append(claim_of(1, bug_shape="more_specific_if"))
@@ -293,6 +312,8 @@ def mode_files():
         card = CARD2
     out = {}
     if witness is not None:
+        if MULTI:
+            witness = witness.replace("from pkg.mod import read\n", "from pkg.mod import read%d as read\n" % PK)
         out["witness.py"] = witness
     if card is not None:
         out["card.json"] = card

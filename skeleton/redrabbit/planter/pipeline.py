@@ -9,23 +9,33 @@ Later tasks add the planter stage and the finalisation.
 
 from __future__ import annotations
 
+import hashlib
+import shutil
 import subprocess
+import sys
+import tempfile
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from redrabbit import drill, live
-from redrabbit.replay import _patch_id
+from redrabbit import containment, drill, drillcmd, guardscratch, live, procguard
+from redrabbit.replay import _git_version, _patch_id, _version
 from redrabbit.drill import DrillLedger
-from redrabbit.headcount import HeadcountError
+from redrabbit.headcount import HeadcountError, run_headcount
 from redrabbit.planter import candidates as slotmod
+from redrabbit.planter import output as outmod
+from redrabbit.planter import plantrecord as pr
+from redrabbit.planter import rules as rulemod
+from redrabbit.planter import usage as usagemod
 from redrabbit.planter import witness as judge
 from redrabbit.planter.agentspecs import planter_spec, witness_spec
 from redrabbit.planter.claims import Claim, check_quote, parse_claims
 from redrabbit.planter.diffcheck import DiffCheck, check_diff
+from redrabbit.planter.headcountrec import build_headcount_record, make_listed_rabbit
 from redrabbit.planter.history import HistoryIndex
-from redrabbit.planter.plan import Limits, PlantPlan
+from redrabbit.planter.plan import Limits, PlantOutcome, PlantPlan
 from redrabbit.planter.proof import OtherOutcome, run_proof
 from redrabbit.planter.prompts import CARD_FILE, planter_prompt, witness_prompt
 from redrabbit.planter.rules import is_source_path
@@ -37,7 +47,7 @@ from redrabbit.worktree import WorktreeError
 
 __all__ = [
     "COMBINED_REASON", "BASE_RED_REASON", "CandidateOutcome", "Limits", "PlantPlan", "PlanterState",
-    "RunContext", "WitnessState", "promise_outcome", "stage_combined", "stage_controls", "stage_planter",
+    "RunContext", "WitnessState", "promise_outcome", "run", "stage_combined", "stage_controls", "stage_planter",
     "stage_witness",
 ]
 
@@ -417,6 +427,8 @@ class CandidateOutcome:
     files: dict[str, bytes] = field(default_factory=dict)  # refused slot files, repository path to bytes
     patch_id: str = ""
     reached_proof: bool = False  # a worktree was made for the candidate
+    own_exit_code: int | None = None  # the own witness run after the patch, when it was judged
+    own_failing: tuple[str, ...] = ()
 
     def refuse(self, stage: str, reason: str) -> None:
         self.kind, self.stage, self.reason = "refused", stage, _cut(reason)
@@ -507,6 +519,9 @@ def _history(ctx: RunContext) -> HistoryIndex:
 
 def _apply_verdict(o: CandidateOutcome, verdict: Any) -> None:
     o.checks = dict(verdict.checks)
+    own = getattr(verdict, "own", None)
+    if own is not None:
+        o.own_exit_code, o.own_failing = own.exit_code, tuple(own.failing_test_ids)
     if verdict.kind == "rabbit":
         o.kind = "rabbit"
     elif verdict.kind == "collateral":
@@ -673,3 +688,426 @@ def stage_controls(ctx: RunContext) -> list:
                 ctx.control_rejected_files[f"{r.rabbit_id}/{path}"] = bytes(data)
     _note_stop(ctx)
     return results
+
+
+# ------------------------------------------------------------------ the record
+
+EXCERPT_CHARS = 2000
+MESSAGE_CHARS = 1000
+LIST_LIMIT = 200
+WITNESS_PREFIX = "witnesses/"
+_NO_RUN = pr.RunSummary(None, 0, 0, (), "did not run", 0.0)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _summary(run: WitnessRun | None) -> pr.RunSummary:
+    if run is None:
+        return _NO_RUN
+    outcome = "timeout" if run.timed_out else ("green" if run.exit_code == 0 else "red")
+    return pr.RunSummary(
+        run.exit_code, run.selected, run.executed, tuple(run.failing_test_ids), outcome,
+        float(run.duration_seconds),
+    )
+
+
+def _three(runs: list[WitnessRun]) -> tuple[pr.RunSummary, ...]:
+    shown = [_summary(r) for r in runs[:VALIDITY_RUNS]]
+    return tuple(shown + [_NO_RUN] * (VALIDITY_RUNS - len(shown)))
+
+
+def _read(path: Path | None) -> bytes | None:
+    if path is None:
+        return None
+    try:
+        return Path(path).read_bytes()
+    except OSError:
+        return None
+
+
+def _witness_files(ctx: RunContext, w: WitnessState) -> tuple[pr.WitnessEntry | None, dict[str, bytes]]:
+    """The record entry of a witness and the files that go under ``witnesses/``."""
+    if not w.file_present:
+        return None, {}
+    data = _read(w.store_file)
+    if data is None:
+        data = w.original_source or b""
+    folder = "" if w.valid else "invalid/"
+    key = folder + w.file_name
+    files = {key: data}
+    original_key = key
+    if w.pruned and w.original_source is not None:
+        original_key = "original/" + w.file_name
+        files[original_key] = w.original_source
+    card = None
+    if w.card is not None:
+        card_data = _read(w.card_file)
+        if card_data is not None:
+            card_key = folder + f"card_w{w.position}.json"
+            files[card_key] = card_data
+            card = pr.CardRef(WITNESS_PREFIX + card_key, tuple(w.card))
+    combined = None
+    if ctx.combined_runs and (w.valid or w.reason in (COMBINED_REASON, BASE_RED_REASON)):
+        combined = _summary(ctx.combined_runs[0 if w.reason == COMBINED_REASON else -1])
+    entry = pr.WitnessEntry(
+        file=WITNESS_PREFIX + key,
+        original_file=WITNESS_PREFIX + original_key,
+        sha256=hashlib.sha256(data).hexdigest(),
+        valid=w.valid,
+        invalid_reason="" if w.valid else (w.reason or w.validity_did_not_run),
+        runs=_three(w.runs),
+        pruned=tuple(pr.PrunedTest(t, line) for t, line in w.pruned),
+        pruned_runs=_three(w.fresh_runs) if w.fresh_runs else None,
+        card=card,
+        combined=combined,
+    )
+    return entry, files
+
+
+def _description(c: CandidateOutcome) -> str:
+    claim = c.claim
+    return outmod.description_of(claim.bug_shape if claim else "", claim.situation if claim else "")
+
+
+def _rabbit_entry(ctx: RunContext, c: CandidateOutcome) -> pr.RabbitEntry:
+    w = ctx.witnesses[c.promise_id]
+    claim = c.claim
+    assert claim is not None
+    others = tuple(
+        pr.OtherWitness(pid, WITNESS_PREFIX + ctx.witnesses[pid].file_name, 0, "green") for pid in c.covered
+    )
+    iso = pr.IsolationResult("partial" if c.uncovered else "pass", c.covered, c.uncovered, others)
+    return pr.RabbitEntry(
+        rabbit_id=c.rabbit_id, promise_id=c.promise_id, diff=c.diff or "", slot=c.slot,
+        bug_shape=claim.bug_shape, shape_reason=claim.shape_reason or "", situation=claim.situation,
+        quote=c.quote, quote_given=c.quote_given, witness_file=WITNESS_PREFIX + w.file_name,
+        witness_before=pr.WitnessBefore("passed", _three(w.fresh_runs if w.pruned else w.runs)),
+        witness_after=pr.WitnessAfter("failed", c.own_exit_code, c.own_failing),
+        proof=pr.ProofResult("pass", "pass", iso, "pass"),
+    )
+
+
+def _rejected_entry(ctx: RunContext, c: CandidateOutcome) -> pr.RejectedEntry:
+    if c.diff and c.kind in ("refused", "collateral"):
+        path: str | None = f"rejected/{c.rabbit_id}.diff"
+    elif c.files:
+        path = f"rejected/{c.rabbit_id}/"
+    else:
+        path = None
+    coll = tuple(
+        pr.CollateralWitness(o.promise_id, WITNESS_PREFIX + o.witness_file, tuple(o.failing_test_ids))
+        for o in c.collateral
+    )
+    return pr.RejectedEntry(c.rabbit_id, c.promise_id, c.stage or "did not run", c.reason, coll, path)
+
+
+def _strip_entry(reports: list[Any]) -> pr.StripEntry | None:
+    reports = [r for r in reports if r is not None]
+    if not reports:
+        return None
+    files = list(dict.fromkeys(f for r in reports for f in r.deleted_files))
+    dirs = list(dict.fromkeys(d for r in reports for d in r.deleted_dirs))
+    hooks = list(dict.fromkeys(h for r in reports for h in r.deleted_hooks))
+    return pr.StripEntry(len(files), tuple(files[:LIST_LIMIT]), tuple(dirs), tuple(hooks[:LIST_LIMIT]))
+
+
+def _reading(r: Any) -> pr.CreditReading | None:
+    if r is None:
+        return None
+    return pr.CreditReading(
+        r.text, {name: pr.Figure(float(u), float(t)) for name, (u, t) in r.figures.items()}, r.reason
+    )
+
+
+def _session_entry(s: Any) -> pr.SessionEntry:
+    return pr.SessionEntry(
+        role=s.role, promise_id=s.promise_id, agent=s.agent, launch_args=tuple(s.launch_args),
+        result="ran" if s.ran else "did not run", launched=bool(s.launched), reason=s.reason,
+        duration_seconds=float(s.duration_seconds), output_excerpt=(s.output_excerpt or "")[:EXCERPT_CHARS],
+        escapes=tuple(s.escapes),
+    )
+
+
+def _cost(ctx: RunContext) -> pr.CostBlock:
+    started = [s for s in ctx.sessions if s.launched]
+    counts = {role: sum(1 for s in started if s.role == role) for role in pr.SESSION_ROLES}
+    by_name, used = usagemod.credits_used(ctx.usage_before, ctx.usage_after)
+    return pr.CostBlock(
+        pr.SessionCounts(counts["witness"], counts["planter"], counts["control"], len(started)),
+        _reading(ctx.usage_before), _reading(ctx.usage_after),
+        {k: float(v) for k, v in by_name.items()}, used,
+        (*ctx.plan.kiro_cli, *usagemod.USAGE_ARGS),
+    )
+
+
+def _listed(ctx: RunContext) -> list:
+    """One CodeRabbit for every candidate or control whose patch was tried in a worktree."""
+    repo = ctx.plan.repo
+    listed: list = []
+    for p in ctx.planters.values():
+        for c in p.candidates:
+            if c.reached_proof and c.diff:
+                try:
+                    listed.append(make_listed_rabbit(
+                        repo, c.rabbit_id, c.promise_id, c.diff, _description(c),
+                        c.claim.situation if c.claim else ""))
+                except ValueError:
+                    continue
+    for r in ctx.controls:
+        if r.reached_worktree and r.diff:
+            try:
+                listed.append(make_listed_rabbit(
+                    repo, r.rabbit_id, r.promise_id, r.diff, _cut(f"control {r.mode}: {r.reason}"),
+                    r.situation or r.reason))
+            except ValueError:
+                continue
+    return listed
+
+
+def _headcount(ctx: RunContext, remotes: dict, files_sha: str, started: str) -> tuple[pr.HeadcountFigures, str]:
+    """Build the Headcount_Record and count back. Returns the figures and the error text ('' when passed)."""
+    plan = ctx.plan
+    listed = _listed(ctx)
+    try:
+        record = build_headcount_record(
+            repo=plan.repo, base_commit=plan.base_commit, spec_file=plan.spec_folder,
+            spec_hash=plan.requirements_sha256, listed=listed, ledger=ctx.ledger,
+            criteria=list(plan.promises), remote_snapshot=remotes, repo_files_sha256=files_sha,
+            started_at=started, ended_at=_now(),
+        )
+        report = run_headcount(plan.repo, record)
+    except (HeadcountError, ValueError) as exc:
+        planted = ctx.ledger.planted_count
+        counted = len([r for r in listed if r.rabbit_id in ctx.ledger.planted_ids])
+        message = str(exc)[:MESSAGE_CHARS]
+        return pr.HeadcountFigures("failed", planted, counted, message), message
+    return pr.HeadcountFigures("passed", report.planted_count, report.counted_back_count, ""), ""
+
+
+@dataclass
+class _Assembly:
+    record: Any
+    outcome: PlantOutcome
+
+
+def _assemble(
+    ctx: RunContext, status: str, headcount: pr.HeadcountFigures, started: str, ended: str,
+) -> _Assembly:
+    """The Planter_Record and the files that go with it."""
+    plan = ctx.plan
+    outcome = PlantOutcome(status=status, started_at=started, ended_at=ended)
+    entries: list[pr.PromiseEntry] = []
+    partial = False
+    for position, promise in enumerate(plan.promises, start=1):
+        state, code, reason = promise_outcome(ctx, promise.id)
+        w = ctx.witnesses.get(promise.id)
+        p = ctx.planters.get(promise.id)
+        wentry = None
+        if w is not None:
+            wentry, files = _witness_files(ctx, w)
+            outcome.witnesses.update(files)
+        rabbits = tuple(_rabbit_entry(ctx, c) for c in p.rabbits) if p is not None else ()
+        if state != pr.STATE_VALID:
+            rabbits = ()
+        for r in rabbits:
+            partial = partial or r.proof.isolation.result == "partial"
+        rejected = tuple(
+            _rejected_entry(ctx, c) for c in (p.candidates if p is not None else [])
+            if c.kind in ("refused", "collateral", "did_not_run")
+        )
+        if p is not None:
+            outcome.rejected_diffs.update(p.rejected_diffs)
+            outcome.rejected_files.update(p.rejected_files)
+        for r in rabbits:
+            outcome.rabbits.append(r)
+            outcome.rabbit_diffs[r.rabbit_id] = r.diff
+        entries.append(pr.PromiseEntry(
+            promise.id, position, promise.text, state, code, reason if state != pr.STATE_VALID else "",
+            wentry, rabbits, rejected,
+        ))
+    outcome.controls = list(ctx.controls)
+    outcome.control_diffs = dict(ctx.control_diffs)
+    outcome.rejected_diffs.update(ctx.control_rejected_diffs)
+    outcome.rejected_files.update(ctx.control_rejected_files)
+
+    by_role = {
+        "witness": [s.strip for s in ctx.sessions if s.role == "witness"],
+        "planter": [s.strip for s in ctx.sessions if s.role in ("planter", "control")],
+    }
+    info = pr.RunInfo(
+        status=status, spec_folder=plan.spec_folder, base_commit=plan.base_commit,
+        requirements_sha256=plan.requirements_sha256, per_promise=plan.per_promise,
+        promises=plan.promise_option, controls=plan.controls, kiro_cli=tuple(plan.kiro_cli),
+        started_at=started, ended_at=ended, python=sys.version.split()[0],
+        pytest=_version("pytest"), hypothesis=_version("hypothesis"), git=_git_version(plan.repo),
+        test_path_rule=rulemod.rule_text()["test_path_rule"], source_rule=rulemod.rule_text()["source_rule"],
+        isolation="partial" if partial else "full", isolation_notes=pr.ISOLATION_NOTES,
+        notes=(pr.BUG_SHAPE_NOTE,),
+    )
+    record = pr.PlanterRecord(
+        run=info,
+        strip=pr.StripInfo(_strip_entry(by_role["witness"]), _strip_entry(by_role["planter"]), None, None),
+        promises=tuple(entries),
+        controls=tuple(c.to_entry() for c in ctx.controls) if plan.controls else None,
+        sessions=tuple(_session_entry(s) for s in ctx.sessions),
+        cost=_cost(ctx),
+        headcount=headcount,
+    )
+    outcome.record = record
+    return _Assembly(record, outcome)
+
+
+# ------------------------------------------------------------------ the run
+
+def _check_escapes(ctx: RunContext, baseline: int) -> None:
+    """A process that escaped a contained run stops the run, whoever started it."""
+    pending = procguard.escapes_pending()
+    if len(pending) > baseline and not ctx.stop:
+        ctx.stop = _cut(f"a process escaped a contained session: {pending[baseline]}")
+
+
+def _stages(ctx: RunContext, baseline: int) -> None:
+    plan = ctx.plan
+    selected = [p for p in plan.promises if p.id in plan.selected_ids]
+    for p in selected:
+        stage_witness(ctx, p)
+        _check_escapes(ctx, baseline)
+    if not ctx.stop and any(w.valid for w in ctx.witnesses.values()):
+        stage_combined(ctx)
+        _check_escapes(ctx, baseline)
+    if ctx.stop_reason == "base red":
+        return
+    for p in selected:
+        stage_planter(ctx, p)
+        _check_escapes(ctx, baseline)
+    if plan.controls:
+        stage_controls(ctx)
+        _check_escapes(ctx, baseline)
+
+
+def _final_status(ctx: RunContext, removal_failed: bool, headcount_failed: bool) -> str:
+    if removal_failed:
+        return "removal failed"
+    if headcount_failed:
+        return "headcount failed"
+    if ctx.stop_reason == "base red":
+        return "base red"
+    return "completed"
+
+
+def run(plan: PlantPlan, limits: Limits | None = None) -> PlantOutcome:
+    """Run the whole plant pipeline and write the Out_Folder. Returns the outcome (``exit_code`` set)."""
+    limits = limits if limits is not None else Limits()
+    started = _now()
+    store = Path(tempfile.mkdtemp(prefix="redrabbit-plant-"))
+    ctx = RunContext(plan, DrillLedger(), store, limits)
+    baseline = len(procguard.escapes_pending())
+    remotes: dict = {}
+    files_sha = ""
+    contained = False
+    containment_error: containment.ContainmentError | None = None
+    failure: BaseException | None = None
+    outcome = PlantOutcome(started_at=started)
+    try:
+        try:
+            containment.verify(plan.repo)
+            remotes = containment.snapshot_remotes(plan.repo)
+            files_sha = guardscratch.snapshot_sha256(guardscratch.repo_files_snapshot(plan.repo, []))
+            contained = True
+        except containment.ContainmentError as exc:
+            containment_error = exc
+        if contained:
+            try:
+                ctx.usage_before = usagemod.read_usage(plan.repo, plan.kiro_cli, limits.usage)
+                _stages(ctx, baseline)
+                if ctx.sessions_started:
+                    ctx.usage_after = usagemod.read_usage(plan.repo, plan.kiro_cli, limits.usage)
+            except BaseException as exc:  # noqa: BLE001 - cleaned up below, re-raised when not an Exception
+                failure = exc
+    finally:
+        try:
+            outcome = _finish(ctx, started, remotes, files_sha, contained, containment_error, failure)
+        finally:
+            shutil.rmtree(store, ignore_errors=True)
+    if failure is not None and not isinstance(failure, Exception):
+        raise failure
+    return outcome
+
+
+def _finish(
+    ctx: RunContext, started: str, remotes: dict, files_sha: str, contained: bool,
+    containment_error: containment.ContainmentError | None, failure: BaseException | None,
+) -> PlantOutcome:
+    """Clean up, count back, assemble the record and write. Never raises for an ordinary fault."""
+    plan = ctx.plan
+    cleanup = drillcmd.cleanup_captured(ctx.ledger, plan.repo)
+    errors: list[str] = []
+    if containment_error is not None:
+        ctx.stop = ctx.stop or _cut(f"containment check failed: {containment_error}")
+        errors.append(str(containment_error))
+        status = "containment"
+        headcount = pr.HeadcountFigures("not run", 0, 0, "")
+    else:
+        if failure is not None:
+            ctx.stop = ctx.stop or _cut(f"the run crashed: {type(failure).__name__}: {failure}")
+            errors.append(f"{type(failure).__name__}: {failure}")
+        for e in cleanup:
+            errors.append(f"could not remove {e.path}: {e.message}")
+        if ctx.removal_error and not cleanup:
+            errors.append(f"a worktree could not be removed: {ctx.removal_error}")
+        headcount, hc_error = _headcount(ctx, remotes, files_sha, started) if contained else (
+            pr.HeadcountFigures("not run", 0, 0, ""), "")
+        if hc_error:
+            errors.append(hc_error)
+        removal_failed = bool(cleanup or ctx.removal_error)
+        status = "crashed" if failure is not None else _final_status(ctx, removal_failed, headcount.result == "failed")
+        if status == "base red":
+            errors.append(BASE_RED_REASON + "; no planter session was started")
+    ended = _now()
+    outcome = PlantOutcome(status=status, exit_code=0 if status == "completed" else 1, started_at=started)
+    try:
+        built = _assemble(ctx, status, headcount, started, ended)
+    except Exception as exc:  # noqa: BLE001 - reported, the run is over
+        drillcmd._err(f"the planter record could not be built: {type(exc).__name__}: {exc}")
+        for message in errors:
+            drillcmd._err(message)
+        outcome.exit_code = 1
+        outcome.status = "crashed"
+        return outcome
+    built.outcome.exit_code = outcome.exit_code
+    outcome = built.outcome
+    outcome.cleanup_errors = [f"{e.path}: {e.message}" for e in cleanup]
+    outcome.headcount = headcount
+    try:
+        if status == "completed":
+            outmod.write_out_folder(plan.out, outcome)
+        else:
+            path = outmod.write_record_only(plan.out, outcome.record)
+            for message in errors:
+                drillcmd._err(message)
+            print(f"planter record: {path}")
+    except (OSError, ValueError) as exc:
+        drillcmd._err(f"could not write the out folder '{plan.out}': {exc}")
+        outcome.exit_code = 1
+        return outcome
+    if status == "completed":
+        _print_result(plan, outcome)
+    return outcome
+
+
+def _print_result(plan: PlantPlan, outcome: PlantOutcome) -> None:
+    from redrabbit.planter import cli as plantcli
+
+    record = outcome.record
+    drillcmd._print_console(plantcli.promise_table(record))
+    rabbits = len(outcome.rabbits)
+    sessions = record.cost.sessions_started.total
+    drillcmd._print_console(
+        f"plant: wrote {plan.out}: {rabbits} rabbits, {sessions} Kiro sessions started\n"
+    )
+    if rabbits == 0:
+        drillcmd._print_console(
+            "no rabbit was planted: the drill cannot run on this folder (rabbits.json is empty).\n"
+        )

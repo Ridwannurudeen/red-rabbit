@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -53,6 +53,7 @@ class ProofVerdict:
     reason: str
     checks: dict[str, str]
     collateral: tuple[OtherOutcome, ...] = ()
+    own: WitnessRun | None = field(default=None, compare=False)  # the own witness run, when it was judged
 
 
 _CHECKS = ("applies", "own_witness_fails", "isolation", "base_is_green")
@@ -98,7 +99,7 @@ def judge_proof(p: ProofInputs) -> ProofVerdict:
         names = ", ".join(o.promise_id for o in tripped)
         return ProofVerdict(
             "collateral", "isolation", f"also fails the witness of: {names}",
-            _checks(applies="pass", own_witness_fails="pass", isolation="fail"), tripped,
+            _checks(applies="pass", own_witness_fails="pass", isolation="fail"), tripped, own,
         )
     isolation = "partial" if p.uncovered else "pass"
     if not p.base_green:
@@ -109,6 +110,7 @@ def judge_proof(p: ProofInputs) -> ProofVerdict:
     return ProofVerdict(
         "rabbit", "", "",
         _checks(applies="pass", own_witness_fails="pass", isolation=isolation, base_is_green="pass"),
+        (), own,
     )
 
 

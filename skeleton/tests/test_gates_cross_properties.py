@@ -21,6 +21,7 @@ from hypothesis import example, given, settings, strategies as st
 from _gitutil import (
     find_sh,
     git,
+    git_bare,
     install_containment,
     make_bare_remote,
     make_repo,
@@ -352,7 +353,7 @@ def _snapshot(root: Path, skip_git: bool = False) -> tuple[set[str], dict[str, b
 
 
 def _remote_refs(bare: Path) -> str:
-    return git(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout
+    return git_bare(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout
 
 
 def _write_workspace(guard: Path, files: dict) -> list[str]:
