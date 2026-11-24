@@ -41,9 +41,25 @@ def _grams(text: str, n: int = 5) -> set[tuple[str, ...]]:
     return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
 
 
+# The planter spec defines the planter prompts, so its wording is not tuning to a drilled
+# spec: Requirement 9.3 (narrow-candidate wording: the smallest change, "a limiting condition
+# is allowed", at most 12 lines in at most 2 files), 9.15 (whole-file write), 9.19 (quote as
+# one contiguous span copied character for character) and 13.3 (the loud and clean control
+# examples) each mandate the wording of the prompt. Every other spec stays in the corpus.
+PROMPT_DEFINING_SPEC = "planter"
+
+
+def _corpus_specs() -> list[Path]:
+    return [
+        req
+        for req in sorted(SPECS_DIR.glob("*/requirements.md"))
+        if req.parent.name != PROMPT_DEFINING_SPEC
+    ]
+
+
 def _corpus_grams() -> set[tuple[str, ...]]:
     grams: set[tuple[str, ...]] = set()
-    for req in sorted(SPECS_DIR.glob("*/requirements.md")):
+    for req in _corpus_specs():
         text = req.read_text(encoding="utf-8")
         for promise in parse_requirements(text).promises:
             grams |= _grams(promise.text)
@@ -92,6 +108,18 @@ def test_spec_names_and_prompt_base():
     assert witness_spec().name == "red-rabbit-witness"
     assert planter_spec().name == "red-rabbit-planter"
     assert planter_spec().write_root == SCRATCH_DIR
+
+
+def test_corpus_is_built_from_more_than_one_spec():
+    # guards against a parser regression that silently empties the corpus again
+    with_promises = [
+        req.parent.name
+        for req in _corpus_specs()
+        if parse_requirements(req.read_text(encoding="utf-8")).promises
+    ]
+    assert len(with_promises) > 1, with_promises
+    assert PROMPT_DEFINING_SPEC not in with_promises
+    assert len(_corpus_grams()) > 500
 
 
 def test_static_planter_prompt_shares_no_five_words_with_the_corpus():
