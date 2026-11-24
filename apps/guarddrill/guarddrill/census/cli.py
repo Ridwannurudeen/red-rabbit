@@ -4,23 +4,41 @@ Check order (Requirement 2.3), first failure only: required arguments, the
 Census_List, each ``--only`` value, the folder rules, then the gate. The first
 four exit with code 2 and create nothing; a gate refusal exits with code 1.
 
-The Label loop, records and outputs belong to task 4.6. ``run_census`` runs the
-gate and then stops with a clear message until that task lands.
+The Label loop (``run_census``) creates one Terminal_Record per selected Label
+before its clone, finalises it in ``finally`` and writes the Census_Record, the
+Published_Folder and the notes in that order.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
+import platform as platform_mod
+import re
 import shutil
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from guarddrill import isolate, isolation
-from guarddrill.census import CENSUS_SCRATCH_QUOTA_BYTES, gitenv, sandbox
+from guarddrill.census import (
+    CENSUS_GIT_OP_TIMEOUT_SECONDS,
+    CENSUS_REPO_WALL_CLOCK_SECONDS,
+    CENSUS_SCRATCH_QUOTA_BYTES,
+    REPOSITORY_STATE_DRILLED,
+    drive,
+    gitenv,
+    publish,
+    records,
+    sandbox,
+)
+from guarddrill.census import notes as notes_mod
+from guarddrill.census.clone import CloneDirs, delete_label_folders, delete_tree, real_cloner
+from guarddrill.census.gitenv import Deadline
 from guarddrill.census.listfile import CensusList, ListError, label_for, parse_list
 
 EXIT_OK = 0
@@ -224,15 +242,169 @@ def tempdir_of(environ: dict[str, str]) -> str:
 # ---------------------------------------------------------------- run
 
 
-def run_census(args: CensusArgs, *, cloner: Any = None, gate: IsolationGate = real_gate,
-               runner: Any = None) -> int:
-    """Run the gate, then (task 4.6) the Label loop. ``gate`` is keyword-only by design."""
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _git_version(work: Path) -> str:
+    """Version string of ``git``, or ``0`` when it cannot be read."""
+    try:
+        result = gitenv.run_bounded(
+            ["git", "--version"], work, gitenv.git_env(work / "git-home", work / "git-tmp"),
+            CENSUS_GIT_OP_TIMEOUT_SECONDS)
+        found = re.search(r"[0-9]+(\.[0-9A-Za-z]+){0,5}", result.stdout or "")
+        return found.group(0) if found else "0"
+    except Exception:  # noqa: BLE001 - the version is informational only
+        return "0"
+
+
+def _constants() -> dict:
+    import guarddrill.census as package
+
+    return {k: v for k, v in vars(package).items()
+            if k.startswith("CENSUS_") and isinstance(v, (int, str)) and not isinstance(v, bool)}
+
+
+def _process_label(label: str, entry, tr, args: CensusArgs, cloner, runner, env,
+                   import_root: Path) -> None:
+    """Clone, prepare, pre-count, plan, drill and count one Label. Appends reasons to ``tr``."""
+    work = args.work
+    dirs = CloneDirs(
+        clone=work / (label + "-clone"), hooks=work / (label + "-hooks"),
+        cwd=work / (label + "-cwd"), home=work / (label + "-home"), tmp=work / (label + "-tmp"))
+    cloned = cloner(entry, work, dirs)
+    if not cloned.ok:
+        for code in cloned.reasons or ("other",):
+            tr.add_reason(code)
+        return
+    deadline = Deadline(CENSUS_REPO_WALL_CLOCK_SECONDS)
+    prep = drive.prepare(dirs, entry, tr, env, deadline)
+    if not prep.ok:
+        return
+    pre = drive.run_precount(dirs.clone, dirs.cwd, env, deadline)
+    if not pre.ok:
+        tr.add_reason(pre.reason or "discovery failed")
+        return
+    if not pre.rules:
+        tr.add_reason("no guard found")
+        return
+    kept, capped = drive.plan_rule_selection(pre.rules)
+    if not kept:
+        tr.add_reason("case cap")
+        return
+    for rule_id in capped:
+        tr.add_not_drilled({"rule_id": rule_id, "reason": "case cap"})
+    if capped:
+        tr.add_reason("case cap")
+    folder = args.out / "private" / "records" / label
+    folder.mkdir(parents=True, exist_ok=True)
+    argv = drive.build_drill_argv(dirs.clone, folder, kept, capped)
+    child = runner(argv, dirs.cwd, env, deadline)
+    outcome = drive.handle_drill_result(child, label, args.out, tr.copying_allowed)
+    if not outcome.ok:
+        tr.add_reason(outcome.reason or "other")
+        return
+    tr.set_counts(outcome.counts)
+
+
+def run_census(args: CensusArgs, *, cloner: Any = real_cloner, gate: IsolationGate = real_gate,
+               runner: Any = drive.run_drill_child) -> int:
+    """Run the gate, then the Label loop and the outputs. ``gate`` is keyword-only by design."""
     result = gate(args)
     if not result.ok:
         print("census: refused: %s" % result.reason, file=sys.stderr)
         return EXIT_REFUSED
-    print("census: the Label loop is not implemented yet (task 4.6)", file=sys.stderr)
-    return EXIT_REFUSED
+
+    entries = args.census_list.entries
+    labels = [label_for(i) for i in range(1, len(entries) + 1)]
+    wanted = set(args.only)
+    selected = [(lab, e) for lab, e in zip(labels, entries) if not wanted or lab in wanted]
+    unselected = [lab for lab in labels if wanted and lab not in wanted]
+    started = _utc_now()
+    list_bytes = args.list_path.read_bytes()
+    private = args.out / "private"
+    try:
+        args.work.mkdir(parents=True, exist_ok=True)
+        private.mkdir(parents=True, exist_ok=True)
+        salt = records.new_salt()
+        records.write_salt(private, salt)
+    except OSError as error:
+        print("census: cannot prepare the output folders: %s" % error, file=sys.stderr)
+        return EXIT_REFUSED
+
+    import_root = gitenv.trusted_import_root()
+    terminals: list[records.TerminalRecord] = []
+    for label, entry in selected:
+        tr = records.TerminalRecord.begin(label, entry, salt)
+        terminals.append(tr)
+        try:
+            env = gitenv.child_env(args.work / (label + "-home"), args.work / (label + "-tmp"),
+                                   import_root)
+            _process_label(label, entry, tr, args, cloner, runner, env, import_root)
+        except Exception:  # noqa: BLE001 - one Label never stops the loop
+            tr.add_reason("other")
+        finally:
+            try:
+                if not tr.finalised:
+                    tr.finalise()
+            finally:
+                delete_label_folders(args.work, label)
+                shutil.rmtree(private / "records" / label, ignore_errors=True)
+
+    if {t.label for t in terminals} != {lab for lab, _ in selected}:
+        missing = sorted({lab for lab, _ in selected} ^ {t.label for t in terminals})
+        print("census: Terminal_Records and selected Labels differ at %s" % missing[0],
+              file=sys.stderr)
+        return EXIT_REFUSED
+
+    record = records.CensusRecord(
+        version=records.RECORD_VERSION, started=started, ended=_utc_now(),
+        platform=result.platform, python_version=platform_mod.python_version(),
+        git_version=_git_version(args.work),
+        isolation={"backend": result.backend or "none", "self_test": result.self_test,
+                   "platform": result.platform},
+        list_sha256=hashlib.sha256(list_bytes).hexdigest(), salt=salt, constants=_constants(),
+        listed=len(entries), partial=bool(args.only), unselected=unselected, labels=terminals)
+    record_path = args.out / "census-record.json"
+    published = args.out / "published"
+    notes_written = 0
+    try:
+        records.write_record(record_path, record)
+        back = records.decode_record(record_path.read_bytes())
+        publish.write_published(published, publish.build_view(back))
+        notes = {t.label: notes_mod.note_text(t.label, t.url, t.sha, t.counts.facts)
+                 for t in back.labels
+                 if t.counts is not None and t.counts.destructive_let_through}
+        notes_written = notes_mod.write_notes(private, notes)
+    except (OSError, ValueError, TypeError) as error:
+        print("census: cannot write the outputs: %s" % error, file=sys.stderr)
+        return EXIT_REFUSED
+    finally:
+        _empty_folder(args.work)
+
+    drilled = sum(1 for t in terminals if t.state == REPOSITORY_STATE_DRILLED)
+    print("census: %d notes written" % notes_written)
+    print("census: nothing was sent")
+    print("census: drilled %d, DID NOT RUN %d, published %s"
+          % (drilled, len(terminals) - drilled, published))
+    return EXIT_OK
+
+
+def _empty_folder(work: Path) -> None:
+    """Leave the Work_Folder empty: remove every child, links unfollowed."""
+    try:
+        children = list(os.scandir(work))
+    except OSError:
+        return
+    for child in children:
+        path = Path(child.path)
+        try:
+            if child.is_symlink() or not child.is_dir(follow_symlinks=False):
+                path.unlink()
+            else:
+                delete_tree(path)
+        except OSError:
+            pass
 
 
 def main(argv: list[str]) -> int:

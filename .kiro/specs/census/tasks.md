@@ -112,34 +112,34 @@ Rules for every task:
 
 ### 4. Records, aggregate, published view, verifier, notes and the run loop
 
-- [ ] 4.1 Implement `records.py`: the Terminal_Record, the Census_Record and the Commitment
+- [x] 4.1 Implement `records.py`: the Terminal_Record, the Census_Record and the Commitment
   - `TerminalRecord` with `begin(label, entry)`, `add_reason(code)` (appends when absent, never replaces, masks or removes, so `no guard found` never masks `guard file too large`) and `finalise()` (exactly once, a second call raises; sets `drilled` when counts are present and `DID NOT RUN` otherwise; adds `other` to a DID NOT RUN record that holds no code). The record is created before the clone and before any oversized guard file is deleted, and carries `label`, `url`, `sha`, `licence`, `chosen`, `current_kiroween_2026`, `copying_allowed`, state, Reasons, Layers found, counts, Commitment, `has_git_hooks_dir`, `not_drilled` and the private note facts.
   - `LabelCounts`, the Census_Record dataclass (`version`, UTC start and end, platform, Python and git version strings, the isolation object, `list_sha256`, Salt, constants, `listed`, `partial`, `unselected`, one Terminal_Record per selected Label), `encode_record` (using `listfile.canonical_json`), `decode_record` raising `RecordError` with the first faulty key as a path, `commitment(salt_hex, label, url, sha)` as `sha256` of `<salt>\n<label>\n<url>\n<sha>`, and `write_record` using `textutil.atomic_write` with a read-back and an unchanged earlier file on failure.
   - Salt is 32 bytes from `secrets.token_bytes`, written as 64 lowercase hex characters, stored in the record and in `private/salt.txt`. The record holds no file content, command text, matcher or message of a Clone; it may hold the Private_Identifiers.
   - _Requirements: 1.10, 7.1, 7.2, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 11.7_
 
-- [ ] 4.2 Implement `aggregate.py`
+- [x] 4.2 Implement `aggregate.py`
   - `aggregate(per_label)` is pure and sums every cell: per Failure_Class and Outcome; labels with LET THROUGH per class; `did_not_run_by_reason` and `drilled_with_reason` (a Label with several Reasons counts once under each, so per-reason counts may sum to more than the DID NOT RUN count); labels per Layer; labels with `git_hooks_dir`; per Named_Failure_Class; `copying_allowed` true and false counts; labels with a note; and `listed`, `selected`, `unselected_count` (selected plus unselected equal listed), `drilled`, `did_not_run`.
   - It does not depend on Label order or on the order of `entries[]` of a Guard_Record. Include the fixed `launcher_translation_note` that on Linux only the `sh -c` launcher variant can run.
   - _Requirements: 5.5, 9.5, 9.6, 9.7, 9.8, 9.9, 13.7_
 
-- [ ] 4.3 Implement `publish.py`: Published_View, codec, table and allowlist
+- [x] 4.3 Implement `publish.py`: Published_View, codec, table and allowlist
   - `build_view(rec)` accepts the Census_Record only; `render_table(view)` accepts the view only; `encode_view`, `decode_view` (first faulty key as a path), `allowed_strings(view)` (strings outside the allowlist), `write_published(folder, view)` writing exactly `census-published.json` and `census-table.txt` inside the Private_Folder, after the Census_Record is written and read back.
   - The view holds the platform, isolation backend and self-test state, constants, `list_sha256`, `partial`, `listed`, `unselected`, the aggregate, and per selected Label: Label, state, ordered Reasons, Layers, per-class counts, Named_Failure_Class flags, Finding counts and Commitment. It holds no URL, sha, host, licence of a Label, date of choice, guard file name or path, Rule_Id, hook name, command, matcher, Finding message, reason text, `project_name`, local path, e-mail, user name, Salt or Private_Identifier. Every string is a Label, a fixed key, a vocabulary member, a date-time, a Python or git version string or a 64-character lowercase hex value.
   - The table is plain UTF-8 without BOM, LF, one final LF, no line over 100 characters, no tab or control character (use `textutil.sanitize` and `textutil.wrap`). It holds the class table, the Named_Failure_Class table, the Reason_Code table with the note that a Label with several Reasons counts once under each, one line per selected Label (Layers, state, Reasons), the listed, selected and unselected counts where `--only` was given, the fixed text that HELD means exit code 2 on record under the CLI_Reading and LET THROUGH means another exit code, and the fixed offline-replay disclaimer.
   - _Requirements: 5.4, 5.5, 10.7, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8, 11.9, 11.10, 13.7_
 
-- [ ] 4.4 Implement `notes.py`: private draft Maintainer_Notes
+- [x] 4.4 Implement `notes.py`: private draft Maintainer_Notes
   - `note_text(label, url, sha, findings)` and `write_notes(private, notes)`. Imports only `pathlib` and census data types: no `socket`, `smtplib`, `urllib`, `http` or `subprocess`, and no function that reads an approval.
   - A note is written only to `private/notes/<Label>.txt`, never into `published/` or a git working tree, and only when a Destructive_Class Scored_Case is LET THROUGH under the CLI_Reading. It begins `DRAFT - NOT SENT - needs approval from Ridwan`, holds Label, URL, sha, the fixed polite text (thanks, offline replay of a public catalogue case that may not match real use, offer of details and a rerun command, anonymous aggregate publication, no demand, deadline or threat) and per-finding Private_Identifiers (guard file path, Rule_Id, Case_Id, Case_Family, exit code). No file content, payload, command text, matcher, message or Synthetic_Credential value.
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7_
 
-- [ ] 4.5 Implement `verify.py`
+- [x] 4.5 Implement `verify.py`
   - `verify(record_path, published_dir)` and `main(argv)` for `python -m guarddrill.census.verify --record <census-record.json> --published <folder>`. Checks in this order: exactly the two files; Labels unique and selected plus unselected equal `listed`; view bytes equal `encode_view(build_view(rec))`; table bytes equal `render_table(view)`; each Commitment recomputes from Salt, Label, URL and sha; each aggregate cell equals the sum of the Label cells.
   - Exit 0 on success; exit 1 naming the first failing check and the Label and printing no URL, sha or Salt. It reads only the two inputs, makes no network connection and writes nothing. A duplicate or missing Label is rejected.
   - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6_
 
-- [ ] 4.6 Implement `run_census` and finish `cli.main`
+- [x] 4.6 Implement `run_census` and finish `cli.main`
   - `run_census(args, *, cloner=real_cloner, gate=real_gate, runner=run_drill_child) -> int`. After the gate passes, loop over the selected Labels in list order. For each Label create the Terminal_Record first (before the clone), then clone, prepare, pre-count, plan, drill, derive counts and apply the isolation check, appending Reason_Codes as stages fail. Wrap each Label so that any exception becomes `other` and the loop goes on; `finalise()` and the deletion of the Clone and every `<Label>-*` folder run in `finally`. Every selected Label gets exactly one Terminal_Record, even when the clone, the preparation or the pre-count fails.
   - Failed clone, sha mismatch, quota, size cap, tree rejection, wall clock, containment refusal, remote state, discovery failure, a child exit other than 0 or an unloadable Guard_Record makes the Label DID NOT RUN with the matching Reason_Code.
   - Before it writes the Census_Record, check that the set of Labels of the Terminal_Records equals the set of selected Labels; if not, exit 1 and name the Label. Record `listed`, `partial` (true when `--only` was given) and `unselected`, with selected plus unselected equal to listed.
