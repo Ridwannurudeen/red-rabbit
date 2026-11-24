@@ -5,12 +5,9 @@ Every external effect is an injected fake. No bwrap, no git and no kiro-cli star
 
 from __future__ import annotations
 
-import contextlib
 import inspect
 import json
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +16,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from guarddrill.census import cli
+
+from _census_support import home_folder
 
 SHA = "a" * 40
 ENTRY = {"url": "https://example.com/o/r", "sha": SHA, "licence": "MIT",
@@ -106,20 +105,6 @@ def test_usage_errors_start_no_gate(tmp_path, monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------- the gate
-
-
-@contextlib.contextmanager
-def home_folder():
-    """A work base folder under the user's home, outside /tmp, removed afterwards.
-
-    The Isolation_Gate refuses any bind below /tmp, so a gate test cannot use pytest's
-    tmp_path on Linux.
-    """
-    folder = Path(tempfile.mkdtemp(prefix=".rr-census-test-", dir=str(Path.home())))
-    try:
-        yield folder
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture

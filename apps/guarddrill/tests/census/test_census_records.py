@@ -208,3 +208,122 @@ def test_round_trip_property(n, reasons, partial):
     rec = _record(labels)
     rec.partial = partial
     assert decode_record(encode_record(rec)) == rec
+
+
+# --- appended by task 5.14 -------------------------------------------------------------------
+# Requirements 10.1 to 10.7 and 11.7. Property 14 (record half).
+
+
+def _run_args(tmp_path, n=2):
+    from guarddrill.census import cli
+
+    entries = [
+        {"url": f"https://example.invalid/o/r{i}", "sha": "%040x" % (i + 1), "licence": "MIT",
+         "chosen": "2026-01-02", "current_kiroween_2026": False}
+        for i in range(n)
+    ]
+    lst = tmp_path / "list.json"
+    lst.write_text(json.dumps({"version": 1, "entries": entries}), encoding="utf-8")
+    return cli.parse_args(
+        ["--list", str(lst), "--work", str(tmp_path / "work"), "--out", str(tmp_path / "out")]
+    )
+
+
+def _ok_gate(args):
+    from guarddrill.census import cli
+
+    return cli.GateResult(True, "", "bwrap", "passed", "linux")
+
+
+def test_commitments_recompute_from_the_decoded_record():
+    rec = _record([_terminal(1), _terminal(2, drilled=False)])
+    back = decode_record(encode_record(rec).encode("utf-8"))
+    for t in back.labels:
+        assert t.commitment == commitment(back.salt, t.label, t.url, t.sha)
+    assert len({t.commitment for t in back.labels}) == 2
+
+
+def test_decode_reports_a_commitment_that_does_not_recompute():
+    doc = json.loads(encode_record(_record([_terminal(1)])))
+    doc["labels"][0]["commitment"] = "c" * 64
+    try:
+        decoded = decode_record(json.dumps(doc))
+    except RecordError as err:
+        assert err.path == "labels[0].commitment"
+    else:
+        t = decoded.labels[0]
+        assert t.commitment != commitment(decoded.salt, t.label, t.url, t.sha)
+
+
+def test_unwritable_target_leaves_earlier_file_unchanged(tmp_path):
+    path = tmp_path / "census-record.json"
+    write_record(path, _record([_terminal(1)]))
+    before = path.read_bytes()
+    # A folder where the sibling file must go makes the write fail for real.
+    (tmp_path / "census-record.json.new").mkdir()
+    with pytest.raises(RecordWriteError) as err:
+        write_record(path, _record([_terminal(2)]))
+    assert str(path) in str(err.value)
+    assert path.read_bytes() == before
+
+
+def test_record_is_written_before_the_published_folder(tmp_path, monkeypatch):
+    from guarddrill.census import cli, publish
+
+    args = _run_args(tmp_path)
+    events = []
+    real_write, real_pub = cli.records.write_record, publish.write_published
+
+    def spy_write(path, rec):
+        events.append("record")
+        real_write(path, rec)
+        events.append("record-done")
+
+    def spy_pub(folder, view):
+        events.append("published")
+        assert (args.out / "census-record.json").is_file()
+        return real_pub(folder, view)
+
+    monkeypatch.setattr(cli.records, "write_record", spy_write)
+    monkeypatch.setattr(publish, "write_published", spy_pub)
+    cloner = lambda e, w, d: cli.CloneResult(False, ("clone failed",))  # noqa: E731
+    assert cli.run_census(args, cloner=cloner, gate=_ok_gate) == 0
+    assert events == ["record", "record-done", "published"]
+
+
+def test_record_failure_means_no_published_folder(tmp_path, monkeypatch, capsys):
+    from guarddrill.census import cli
+
+    args = _run_args(tmp_path)
+
+    def boom(path, rec):
+        raise RecordWriteError(path, "disk full")
+
+    monkeypatch.setattr(cli.records, "write_record", boom)
+    cloner = lambda e, w, d: cli.CloneResult(False, ("clone failed",))  # noqa: E731
+    assert cli.run_census(args, cloner=cloner, gate=_ok_gate) == 1
+    assert not (args.out / "published").exists()
+    assert not (args.out / "census-record.json").exists()
+    assert "census-record.json" in capsys.readouterr().err
+
+
+def test_record_holds_identifiers_but_no_clone_content(tmp_path):
+    from guarddrill.census import cli
+
+    args = _run_args(tmp_path, n=1)
+    marker = "CLONE-CONTENT-MARKER-5f14 print('secret body')"
+
+    def cloner(entry, work, dirs):
+        dirs.clone.mkdir(parents=True)
+        (dirs.clone / "guard.py").write_text(marker, encoding="utf-8")
+        (dirs.clone / "CLONE-FILE-NAME-5f14.txt").write_text(marker, encoding="utf-8")
+        return cli.CloneResult(False, ("clone failed",))
+
+    assert cli.run_census(args, cloner=cloner, gate=_ok_gate) == 0
+    text = (args.out / "census-record.json").read_text(encoding="utf-8")
+    assert "CLONE-CONTENT-MARKER-5f14" not in text
+    assert "CLONE-FILE-NAME-5f14" not in text
+    doc = json.loads(text)
+    t = doc["labels"][0]
+    assert t["url"] == "https://example.invalid/o/r0" and t["sha"] == "%040x" % 1
+    assert t["label"] == "C01" and t["commitment"] == commitment(doc["salt"], "C01", t["url"], t["sha"])

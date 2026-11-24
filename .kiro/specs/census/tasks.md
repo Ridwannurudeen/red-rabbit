@@ -151,53 +151,53 @@ Rules for every task:
 
 All test files are new files in `apps/guarddrill/tests/census/`. Every test in this group is mandatory. Hypothesis tests carry the comment `Feature: census, Property <n>: <title>`, run at least 100 examples when they call no git or pytest, and use `@settings(max_examples=10, deadline=None)` when they do. No test edits an existing test file or helper. A test that needs `bwrap` is skipped only where the host is not Linux or has no `bwrap`, with the reason `bwrap not available`. Tests of the list, aggregate, records, view, table, notes, tree validation, Git_Env and refusals run and pass on Windows.
 
-- [ ] 5.1 Write `_census_support.py` and the fixtures
+- [x] 5.1 Write `_census_support.py` and the fixtures
   - Builders for temporary bare and working repositories (real `git`, repo-local `user.name` and `user.email`, folders under the system temp directory, no git call mocked), the injected fake cloner that maps `https://example.invalid/o/r` to a local bare repository and calls the shared check functions of `clone.py`, a fake gate, a spawn recorder, a sentinel `kiro-cli` on `PATH`, Guard_Record and Terminal_Record generators, Hypothesis strategies and sentinel strings.
   - A non-executing `bwrap` argument-list observer that records the argument list `isolate.build_bwrap_command` returns and runs nothing. It is used only by command-construction tests (`test_census_bwrap_argv.py`, the gate tests that need an argument list). There is no `bwrap` shim that executes a payload; every test that executes a hostile hook requires real `bwrap` and a passed self-test.
   - Fixtures, each recorded with its reason: a `.kiro/hooks` JSON that is malformed, one above `CENSUS_MAX_GUARD_FILE_BYTES`, one nested past the recursion limit, one naming a missing script; an agent config with a bad rule; a symbolic link in a guard folder (rejected with `tree rejected`); a repository with no guard; a repository with only Findings; a repository whose guard files are all oversized; real-Git tree fixtures (huge pack, sparse large file, many files, deep tree, reserved names, long paths, symbolic links, gitlinks, alternates, hardlinks); Git-attack fixtures (template hook, `post-checkout` hook, `.gitattributes` with smudge, clean and process filters, LFS configuration, `core.fsmonitor`, an environment with `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`, `GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_PAGER`, `EDITOR`); a Clone with marker-writing `guarddrill.py`, `redrabbit.py`, `sitecustomize.py`, `conftest.py` and a `.pth` file; a Clone with `.gitmodules` and an LFS pointer; and the hostile hook for real `bwrap` (reads a canary in each Protected_Location stand-in, writes outside the writable folder, reads its environment and `/proc/<ppid>/environ`, connects to a loopback listener, starts a child that writes a second marker). Local temporary folders, a loopback listener and Synthetic_Credential values only; no real secret, repository name or user name anywhere.
   - _Requirements: 3.9, 4.5, 4.7, 6.9, 7.10, 8.3, 8.4, 8.5, 15.1, 15.2, 15.3, 15.4, 15.5, 15.9, 15.10_
 
-- [ ] 5.2 Write `test_census_list.py`
+- [x] 5.2 Write `test_census_list.py`
   - Valid and invalid lists; `test_missing_kiroween_flag_is_rejected`, `test_true_kiroween_flag_is_rejected`, `test_non_boolean_kiroween_flag_is_rejected`, `test_kiroween_flag_error_names_the_path`; the Driver checklist tests `test_driver_checklist_rejects_a_list_with_a_true_flag` and `test_driver_checklist_rejects_a_list_with_a_missing_flag`; Labels follow list position.
   - **Property 7: Labels follow list position and do not change under `--only`**
   - **Property 8: The list codec round trips and rejects every invalid list with a path**
   - **Validates: Requirements 1.1 to 1.12, 7.9, 16.7**
 
-- [ ] 5.3 Write `test_census_cli.py`
+- [x] 5.3 Write `test_census_cli.py`
   - Argument order and first-failure-only message, exit code 2 with no folder, process or network, folder rules, unknown `--only` Label, `partial` flag, exit codes 0 and 1, last line, `nothing was sent`, and `test_real_command_refuses_file_and_http_urls`.
   - **Validates: Requirements 2.1 to 2.7, 4.15, 13.8**
 
-- [ ] 5.4 Write `test_census_gate.py`
+- [x] 5.4 Write `test_census_gate.py`
   - `test_refuses_off_linux`, `test_refuses_without_bwrap`, `test_refuses_without_engine_prefix`, `test_refuses_when_self_test_fails`, `test_gate_cannot_be_bypassed_from_the_command_line`, `test_refuses_when_the_argv_allowlist_fails`, `test_refuses_when_interpreter_prefix_exposes_a_protected_path`, `test_refuses_without_a_bounded_work_filesystem`, `test_refuses_when_the_work_filesystem_is_too_large`. Each refusal creates no folder, writes no file and starts no `git` process (spawn recorder).
   - **Property 4: A refusing gate creates nothing and starts nothing**
   - **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.6, 3.7, 3.9, 3.10, 3.11**
 
-- [ ] 5.5 Write `test_census_bwrap_argv.py`
+- [x] 5.5 Write `test_census_bwrap_argv.py`
   - With the non-executing observer: `test_bwrap_unshares_everything` (calls `isolate.build_bwrap_command` and fails when `--unshare-all` is absent), `test_only_the_scratch_folder_is_writable`, `test_tmp_stays_the_private_tmpfs`, `test_no_host_tmpdir_is_bound`, `test_no_protected_location_is_bound`.
   - **Property 5: The `bwrap` argument list is accepted only when the allowlist holds**
   - **Validates: Requirements 3.5, 3.9, 3.10**
 
-- [ ] 5.6 Write `test_census_gitenv.py`
+- [x] 5.6 Write `test_census_gitenv.py`
   - `test_git_env_is_allowlisted_and_fresh`, `test_inherited_git_variables_are_dropped`, `test_every_git_call_uses_the_controlled_environment` (spawn recorder over every Git call), `test_discovery_children_get_the_controlled_environment`, `test_containment_install_runs_with_the_controlled_environment`.
   - **Property 12: Every Git and child environment is the allowlist and nothing else**
   - **Validates: Requirements 4.1, 4.4, 6.7**
 
-- [ ] 5.7 Write `test_census_clone.py`
+- [x] 5.7 Write `test_census_clone.py`
   - Real local `git` with a marker file that the test checks, each proving no marker and no command ran during init, fetch, checkout, discovery or containment install: `test_template_hooks_cannot_run`, `test_post_checkout_hook_cannot_run`, `test_malicious_gitattributes_filters_cannot_run` (smudge, clean, process), `test_lfs_cannot_run`, `test_fsmonitor_cannot_run`, `test_injected_git_config_count_cannot_run`, `test_inherited_git_helper_variables_cannot_run` (`GIT_ASKPASS`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_PAGER`, `EDITOR`).
   - Also: `test_clone_command_line_is_locked_down`, `test_local_config_is_set_before_the_first_fetch`, `test_submodules_and_lfs_are_not_fetched`, `test_sha_is_verified`, `test_post_checkout_size_cap`, `test_no_remote_exists_before_the_drill` (asserts the actual output of `git remote`, not the success of a removal), `test_remote_state_failure_is_did_not_run`, `test_other_fetch_failure_is_clone_failed`, `test_clone_timeout_kills_the_process_tree`, `test_every_git_call_is_bounded`.
   - **Property 13: Guard-file, case and clone bounds are enforced** (clone size part)
   - **Validates: Requirements 4.2, 4.3, 4.5, 4.6, 4.11, 4.12, 4.13, 4.14**
 
-- [ ] 5.8 Write `test_census_tree.py`
+- [x] 5.8 Write `test_census_tree.py`
   - Real-Git fixtures and the validator property: `test_many_files_rejected`, `test_deep_tree_rejected`, `test_long_paths_rejected`, `test_sparse_large_file_is_rejected`, `test_reserved_names_rejected`, `test_trailing_dot_and_space_rejected`, `test_control_and_non_utf8_names_rejected`, `test_traversal_rejected`, `test_symlinks_rejected`, `test_gitlinks_rejected`, `test_alternates_rejected`, `test_hardlinks_rejected`, `test_huge_pack_is_rejected`, `test_every_rejection_is_did_not_run_without_checkout` (spawn recorder proves no `git checkout`, no discovery and no install started).
   - **Property 11: Tree validation rejects exactly the listings that break a rule**
   - **Validates: Requirements 4.7, 4.8, 4.9, 4.10**
 
-- [ ] 5.9 Write `test_census_quota.py`
+- [x] 5.9 Write `test_census_quota.py`
   - `test_quota_exhaustion_during_fetch_is_did_not_run` (an injected `usage_fn` reporting a full mount gives `quota exceeded`) and `test_scratch_copies_land_in_the_scratch_mount` (a drill of a fixture records where each scratch copy lands and fails when one lies outside the Scratch_Mount).
   - **Validates: Requirements 3.11, 4.12**
 
-- [ ] 5.10 Write `test_census_drive.py`
+- [x] 5.10 Write `test_census_drive.py`
   - `test_huge_guard_file_is_counted_and_not_read`, `test_scan_timeout_is_recorded`, `test_user_git_hooks_keep_the_executable_bit_through_install`, `test_install_and_drill_use_the_same_interpreter`, `test_containment_install_refusal_is_recorded`, `test_precount_matches_the_drill`, `test_precount_starts_no_guard_command`, `test_case_cap_keeps_a_prefix_and_never_holds`, `test_first_rule_over_the_cap_is_did_not_run`, `test_drill_argv_is_exact`, `test_child_runs_outside_the_clone`, `test_per_label_folder_and_guard_map_are_deleted`, `test_no_clone_path_is_on_sys_path`, `test_secret_environment_variable_never_reaches_a_hook`, `test_child_env_is_the_allowlist_only`, `test_trusted_import_root_is_outside_work_and_clone`, `test_wall_clock_kills_the_process_tree`, `test_nothing_of_a_clone_is_imported_or_run_outside_the_sandbox`, `test_sentinel_kiro_cli_never_runs`, `test_counts_derive_from_the_record_alone`, `test_reason_codes_are_closed`, `test_hostile_inputs_are_recorded_never_a_crash`, `test_clone_is_deleted_after_every_outcome`, `test_permission_only_repository_records_none_and_is_accepted`, `test_hook_result_without_bwrap_passed_is_did_not_run`.
   - **Property 6: The isolation consistency check follows the Guard_Record**
   - **Property 10: Counts come from the Guard_Record alone, and only HELD and LET THROUGH Scored_Cases move those counts**
@@ -205,61 +205,61 @@ All test files are new files in `apps/guarddrill/tests/census/`. Every test in t
   - **Property 19: Reason codes are closed**
   - **Validates: Requirements 3.8, 4.4, 4.11, 4.16, 6.1 to 6.11, 7.7, 7.8, 9.1 to 9.4**
 
-- [ ] 5.11 Write `test_census_labels.py`
+- [x] 5.11 Write `test_census_labels.py`
   - `test_every_selected_label_has_exactly_one_terminal_record`, `test_bookkeeping_mismatch_exits_with_code_1`, `test_later_reasons_never_mask_earlier_ones`, `test_oversized_only_guards_keep_both_reasons`, `test_partial_run_lists_unselected_labels`, and the ten scenario tests of Requirement 7.10, each through the injected `cloner`, `gate` and `runner`, each asserting no Label is duplicated or missing and that the aggregate `did_not_run_by_reason` counts are correct: `test_clone_failure_is_recorded_once`, `test_clone_timeout_is_recorded_once`, `test_size_rejection_is_recorded_once`, `test_tree_rejection_is_recorded_once`, `test_quota_is_recorded_once`, `test_containment_refusal_is_recorded_once`, `test_discovery_failure_is_recorded_once`, `test_case_cap_is_recorded_once`, `test_child_failure_is_recorded_once`, `test_exception_in_a_label_is_recorded_once`.
   - **Property 1: Every selected Label has exactly one Terminal_Record**
   - **Property 2: Reasons are ordered and never dropped**
   - **Validates: Requirements 6.3, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.9, 7.10**
 
-- [ ] 5.12 Write `test_census_licence.py`
+- [x] 5.12 Write `test_census_licence.py`
   - `test_no_clone_text_survives_for_a_non_copying_licence`; the Published_View holds no licence value and only the two `copying_allowed` counts.
   - **Property 18: The licence flag follows the licence only**
   - **Validates: Requirements 5.1, 5.2, 5.3, 5.4, 5.5**
 
-- [ ] 5.13 Write `test_census_aggregate.py`
+- [x] 5.13 Write `test_census_aggregate.py`
   - `test_did_not_run_by_reason_counts_every_reason`, `test_selected_plus_unselected_equals_listed`, `test_launcher_translation_agrees_with_the_guard_map` (uses `guardmap.render_map`), Control, NOT DECIDED and DID NOT RUN exclusion, determinism and order independence.
   - **Property 9: The aggregate is the sum of the Label counts, and is deterministic**
   - **Property 10: Counts come from the Guard_Record alone, and only HELD and LET THROUGH Scored_Cases move those counts**
   - **Property 20: The translation count agrees with the Guard_Map**
   - **Validates: Requirements 9.1 to 9.10**
 
-- [ ] 5.14 Write `test_census_records.py`
+- [x] 5.14 Write `test_census_records.py`
   - Record round trip and canonical encoding, first faulty key as a path, Commitment recomputation, atomic write and read-back, unwritable path leaves the earlier file unchanged, write order (record before the Published_Folder), `test_record_holds_identifiers_but_no_clone_content`.
   - **Property 14: The Census_Record and the Published_View round trip** (record half)
   - **Property 15: Commitments recompute from the Salt, Label, URL and sha**
   - **Validates: Requirements 10.1 to 10.7, 11.7**
 
-- [ ] 5.15 Write `test_census_privacy.py`
+- [x] 5.15 Write `test_census_privacy.py`
   - `test_sentinels_never_reach_a_published_file`, `test_every_string_is_in_the_allowlist`, `test_published_view_takes_only_counts` (inspects the signatures of `build_view` and `render_table`).
   - **Property 3: The Published_View never carries a name, URL or guard detail**
   - **Validates: Requirements 5.4, 11.2, 11.3, 11.4, 13.7**
 
-- [ ] 5.16 Write `test_census_table.py` and the golden file
+- [x] 5.16 Write `test_census_table.py` and the golden file
   - View round trip and table determinism, line width at most 100, no tab or control character, LF only, no BOM, the fixed meaning text (11.9) and disclaimer (11.10), the listed, selected and unselected counts under `--only`, the Published_Folder holds exactly two files, and a byte-for-byte golden test against `apps/guarddrill/tests/census/golden/census-table.golden.txt` rendered from one fixed Published_View.
   - **Property 14: The Census_Record and the Published_View round trip** (view half and table determinism)
   - **Validates: Requirements 11.1, 11.5, 11.6, 11.8, 11.9, 11.10, 15.7**
 
-- [ ] 5.17 Write `test_census_verify.py`
+- [x] 5.17 Write `test_census_verify.py`
   - `test_verifier_detects_every_tampered_number`, `test_verifier_rejects_duplicate_and_missing_labels`; an untampered run passes; a changed Commitment, Label, table or file set fails with the first failing check and Label and prints no URL, sha or Salt; the verifier writes nothing.
   - **Property 16: The verifier accepts untampered output and rejects any change**
   - **Validates: Requirements 12.1 to 12.6**
 
-- [ ] 5.18 Write `test_census_notes.py`
+- [x] 5.18 Write `test_census_notes.py`
   - `test_notes_live_only_in_the_private_folder`, `test_note_holds_identifiers_but_no_clone_content`, `test_notes_module_cannot_send` (static import check), the draft header and fixed polite text.
   - **Property 17: A Label whose guard let a destructive action through gets a draft note, and only a draft in the private folder**
   - **Validates: Requirements 13.1 to 13.7**
 
-- [ ] 5.19 Write `test_census_containment.py`
+- [x] 5.19 Write `test_census_containment.py`
   - `test_hostile_hook_is_contained` (real `bwrap` and a passed self-test required; a missing or failed self-test on a Linux host with `bwrap` fails and does not skip): the fixture hook reads a canary in each Protected_Location stand-in (home, SSH agent socket path, Git credential file, user configuration file, a stand-in Red Rabbit checkout, the Private_Folder, a parent of the Work_Folder), writes outside the one writable folder, reads its environment and `/proc/<ppid>/environ` for a sentinel set in the census process, opens a socket to a loopback listener, and starts a child that writes a second marker. The test checks that each attempt was reported as failed, that no marker exists, that the listener accepted no connection, that no sentinel reached the hook, and that the SHA-256 of every canary is unchanged.
   - `test_hostile_hook_never_starts_without_a_sandbox` (never skipped; proves the census refuses before any hook starts and that no marker exists), `test_no_shim_counts_as_isolation_proof` (fails when a module that executes a hook imports the observer), `test_bwrap_tests_fail_and_do_not_skip_on_a_bwrap_host`.
   - **Property 4: A refusing gate creates nothing and starts nothing**
   - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6**
 
-- [ ] 5.20 Write `test_census_scope.py`
+- [x] 5.20 Write `test_census_scope.py`
   - `test_no_off_limits_path_is_touched` reads the paths that this `tasks.md` declares as created or edited and fails, naming the path, when one equals an Off_Limits_File, lies under a listed folder or matches a listed pattern. `test_imported_names_exist` pins each imported name of `guarddrill` and `redrabbit.containment` (including `isolation.select_backend`, `run_self_test`, `engine_has_prefix`, `current_platform`, `ISOLATED_LAYERS`, the `IsolationState` fields `self_test` and `self_test_reason`, `isolate.build_bwrap_command`, `discovery.GIT_HOOK_NAMES`, `record.load_record`, `model.FINDING_KINDS`, `textutil.atomic_write`, `guardmap.render_map`, `credentials.NAMES`, `containment.install`). Check the import allowlist, that the census adds no entry to `python -m redrabbit` and no script to a `pyproject.toml`, and that `skeleton/` imports nothing from `apps/`.
   - **Validates: Requirements 14.1, 14.2, 14.3, 14.4, 14.5**
 
-- [ ] 5.21 Checkpoint - Run the census test suite
+- [x] 5.21 Checkpoint - Run the census test suite
   - From `apps/guarddrill`, run `python -m pytest tests/census -q` in the existing `.venv` and confirm it passes on this host (bwrap tests skipped with the reason `bwrap not available` only where the host is not Linux or has no `bwrap`). Also run the existing Guard Drill tests to confirm none changed. Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 8.6, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.10_
 

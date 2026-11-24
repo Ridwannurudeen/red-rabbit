@@ -150,3 +150,111 @@ def test_extra_or_missing_file_fails(tmp_path):
     (pub / "extra.txt").unlink()
     (pub / TABLE_TXT).unlink()
     assert verify(path, pub).check == "files"
+
+
+# ---------------------------------------------------------------- task 5.17 additions
+
+from hypothesis import given, settings  # noqa: E402
+
+from _census_support import (  # noqa: E402
+    TempRoot,
+    census_records_st,
+    did_not_run_terminal,
+    drilled_terminal,
+    census_record as _census_record,
+)
+
+
+def _snapshot(*folders):
+    state = {}
+    for folder in folders:
+        for p in sorted(folder.rglob("*")):
+            state[str(p)] = p.read_bytes() if p.is_file() else None
+    return state
+
+
+def _flip(data: bytes, index: int) -> bytes:
+    """Replace one ASCII byte by a different ASCII byte (bytes stay valid UTF-8)."""
+    pos = index % len(data)
+    for step in range(len(data)):
+        i = (pos + step) % len(data)
+        if data[i] < 0x80 and data[i] not in (0x0A,):
+            new = ord("x") if data[i] != ord("x") else ord("y")
+            return data[:i] + bytes([new]) + data[i + 1:]
+    raise AssertionError("no ASCII byte")
+
+
+def _check_clean(failure, rec):
+    text = str(failure)
+    assert "https://" not in text
+    assert rec.salt not in text
+    for t in rec.labels:
+        assert t.url not in text and t.sha not in text
+
+
+@settings(max_examples=10, deadline=None)
+@given(rec=census_records_st(), idx=__import__("hypothesis").strategies.integers(0, 10**6))
+def test_property_16_untampered_passes_and_any_change_fails(rec, idx):
+    """**Validates: Requirements 12.1, 12.2, 12.3, 12.4, 12.5, 12.6**"""
+    with TempRoot() as root:
+        path, pub = _write(root, rec)
+        assert verify(path, pub) is None
+
+        before = _snapshot(root)
+        assert verify(path, pub) is None
+        assert _snapshot(root) == before  # the verifier writes nothing
+
+        view_bytes = (pub / PUBLISHED_JSON).read_bytes()
+        table_bytes = (pub / TABLE_TXT).read_bytes()
+
+        (pub / PUBLISHED_JSON).write_bytes(_flip(view_bytes, idx))
+        failure = verify(path, pub)
+        assert failure is not None and failure.check == "view"
+        _check_clean(failure, rec)
+        (pub / PUBLISHED_JSON).write_bytes(view_bytes)
+
+        (pub / TABLE_TXT).write_bytes(_flip(table_bytes, idx))
+        failure = verify(path, pub)
+        assert failure is not None and failure.check == "table"
+        _check_clean(failure, rec)
+        (pub / TABLE_TXT).write_bytes(table_bytes)
+
+        assert verify(path, pub) is None
+
+
+@settings(max_examples=10, deadline=None)
+@given(rec=census_records_st())
+def test_property_16_changed_commitment_names_label(rec):
+    """**Validates: Requirements 12.4, 12.5**"""
+    with TempRoot() as root:
+        victim = rec.labels[-1]
+        victim.commitment = commitment("1" * 64, victim.label, victim.url, victim.sha)
+        path, pub = _write(root, rec)
+        failure = verify(path, pub)
+        assert failure is not None
+        assert failure.check == "commitment" and failure.label == victim.label
+        _check_clean(failure, rec)
+
+
+def test_changed_label_in_view_names_the_label(tmp_path):
+    rec = _census_record([drilled_terminal(1), drilled_terminal(2), did_not_run_terminal(3)])
+    path, pub = _write(tmp_path, rec)
+    doc = json.loads((pub / PUBLISHED_JSON).read_bytes())
+    doc["labels"][1]["reasons"] = ["other"]
+    (pub / PUBLISHED_JSON).write_bytes(canonical_json(doc).encode("utf-8"))
+    failure = verify(path, pub)
+    assert failure.check == "view" and failure.label == "C02"
+
+
+def test_failure_output_and_files_untouched_by_cli(tmp_path, capsys):
+    rec = _census_record([drilled_terminal(1), did_not_run_terminal(2)])
+    path, pub = _write(tmp_path, rec)
+    (pub / TABLE_TXT).write_bytes(b"tampered\n")
+    before = _snapshot(tmp_path)
+    assert main(["--record", str(path), "--published", str(pub)]) == 1
+    out = capsys.readouterr().out
+    assert "table" in out
+    for t in rec.labels:
+        assert t.url not in out and t.sha not in out
+    assert rec.salt not in out
+    assert _snapshot(tmp_path) == before
