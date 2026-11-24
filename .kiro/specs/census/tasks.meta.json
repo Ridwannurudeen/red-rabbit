@@ -96,6 +96,54 @@
         "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
         "timestamp": 1795455020761
       }
+    ],
+    "3.1 Implement `sandbox.py`: the real `bwrap` boundary": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455572600
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455728668
+      }
+    ],
+    "3.2 Implement the Isolation_Gate and the argument parsing in the census `cli.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455739173
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455889183
+      }
+    ],
+    "3.3 Implement the pre-count, the drill child and the rule plan in `drive.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455889340
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456024745
+      }
+    ],
+    "3.4 Implement `isolation_consistent`, `derive_counts` and the record handling in `drive.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456024809
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456204097
+      }
     ]
   }
 }
