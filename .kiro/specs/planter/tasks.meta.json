@@ -393,6 +393,18 @@
         "chatSessionId": "sess_fdf32500-3f55-408d-b3ae-296e6750a836",
         "timestamp": 1795455648690
       }
+    ],
+    "6.1 Build the acceptance folder and its check script": [
+      {
+        "executionId": "2f6cf050-6489-44da-b585-b52eafec3188",
+        "chatSessionId": "sess_e5a52e4a-ecd7-4a89-b400-610196f0e27b",
+        "timestamp": 1795506908806
+      },
+      {
+        "executionId": "2f6cf050-6489-44da-b585-b52eafec3188",
+        "chatSessionId": "sess_e5a52e4a-ecd7-4a89-b400-610196f0e27b",
+        "timestamp": 1795507061286
+      }
     ]
   }
 }
