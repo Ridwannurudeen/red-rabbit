@@ -140,7 +140,7 @@ Red Rabbit uses its own product on itself. `/.kiro` holds:
 - `specs/`: the specs the code was built from (`skeleton-core`, `containment`, `gates`, `slice`, `guard-drill`), each with requirements, design and tasks.
 - `steering/`: the product, structure and technology rules.
 - `agents/red-rabbit-reviewer.json`: the built-in reviewer agent, written by `agents.write_config` from the engine's `REVIEWER()` spec.
-- `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every tool call. While a drill has a live entry, it allows only `read_file`, `fs_write` and `str_replace`, and refuses everything else, including `execute_pwsh`.
+- `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every tool call. While a drill has a live entry, it allows only `read_file`, `fs_write` and `str_replace`, and refuses everything else, including `execute_pwsh`. The file is not shipped in the repository and is written by `python -m redrabbit containment install . --portable-hook`, so a fresh clone opens in Kiro with no guard until containment is installed.
 
 Containment is installed in this repository too, with the portable hook:
 
