@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from redrabbit.mapview import MapView, build_map_view
+from redrabbit.mapview import BLOCKED_ELSEWHERE, MapView, build_map_view, verdict_text
 from redrabbit.records import DrillRecord
 
 WIDTH = 100
@@ -50,6 +50,31 @@ def wrap_cell(text: str, width: int) -> list[str]:
 def _hanging(first: str, rest: str, text: str) -> list[str]:
     width = WIDTH - len(first)
     lines = wrap_cell(text, width)
+    return [(first if i == 0 else rest) + line for i, line in enumerate(lines)]
+
+
+def _wrap_whole(first: str, rest: str, text: str) -> list[str]:
+    """Like ``_hanging`` but lossless: a word longer than the line is split, never cut."""
+    width = max(1, WIDTH - len(first))
+    lines: list[str] = []
+    current = ""
+    for word in _clean(text).split(" "):
+        if not word:
+            continue
+        while len(word) > width:
+            if current:
+                lines.append(current)
+                current = ""
+            lines.append(word[:width])
+            word = word[width:]
+        if not current:
+            current = word
+        elif len(current) + 1 + len(word) <= width:
+            current += " " + word
+        else:
+            lines.append(current)
+            current = word
+    lines.append(current)
     return [(first if i == 0 else rest) + line for i, line in enumerate(lines)]
 
 
@@ -121,17 +146,39 @@ def _table(view: MapView) -> list[str]:
 def _gate_lines(view: MapView) -> list[str]:
     out: list[str] = []
     for g in view.gate_lines:
+        blocked = (
+            f", {verdict_text(BLOCKED_ELSEWHERE)} {g.blocked_elsewhere}"
+            if g.blocked_elsewhere
+            else ""
+        )
         text = (
             f"{_clean(g.gate)}: {_clean(g.rating)} - caught {g.caught}, "
-            f"escaped {g.escaped} | did not run {g.did_not_run}"
+            f"escaped {g.escaped}{blocked} | did not run {g.did_not_run}"
         )
         out.extend(_hanging("", "  ", text))
+    return out
+
+
+def _blocked_lines(view: MapView) -> list[str]:
+    """One entry per BLOCKED ELSEWHERE answer, with the reviewer's path:line and reason."""
+    out: list[str] = []
+    for row in view.rows:
+        for gate, cell in zip(view.columns, row.cells):
+            for rabbit in cell.rabbits:
+                for a in rabbit.answers:
+                    if a.verdict == BLOCKED_ELSEWHERE:
+                        who = f"{_clean(row.criterion_id)} {_clean(gate)} {_clean(a.rabbit_id)}"
+                        first = f"{verdict_text(a.verdict)}: "
+                        out.extend(_wrap_whole(first, " " * len(first), f"{who}: {_clean(a.reason)}"))
     return out
 
 
 def render_text(record: DrillRecord) -> str:
     view = build_map_view(record)
     lines = _header(view) + [""] + _table(view)
+    blocked_lines = _blocked_lines(view)
+    if blocked_lines:
+        lines += [""] + blocked_lines
     gate_lines = _gate_lines(view)
     if gate_lines:
         lines += [""] + gate_lines

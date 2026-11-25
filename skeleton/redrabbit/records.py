@@ -14,11 +14,11 @@ _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _REVIEWER_KINDS = ("built-in", "user")
 
 RabbitStatus = Literal["planted", "witnessed", "failed"]
-Verdict = Literal["CAUGHT", "ESCAPED", "DID_NOT_RUN"]
+Verdict = Literal["CAUGHT", "ESCAPED", "DID_NOT_RUN", "BLOCKED_ELSEWHERE"]
 Arm = Literal["examples", "full"]
 
 _RABBIT_STATUSES = ("planted", "witnessed", "failed")
-_VERDICTS = ("CAUGHT", "ESCAPED", "DID_NOT_RUN")
+_VERDICTS = ("CAUGHT", "ESCAPED", "DID_NOT_RUN", "BLOCKED_ELSEWHERE")
 
 
 @dataclass

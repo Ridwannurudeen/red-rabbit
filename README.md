@@ -103,17 +103,18 @@ Hook and git hook processes start only inside an isolation backend that passed a
 
 ## What the answers mean
 
-Every gate gives one of three answers for each rabbit.
+Every gate gives one of four answers for each rabbit.
 
 | Answer | Meaning |
 | --- | --- |
 | `CAUGHT` | The gate stopped the rabbit: a test failed, the reviewer named the broken promise, or the guard exited 2. |
 | `ESCAPED` | The gate let the rabbit through. |
 | `DID_NOT_RUN` | The gate produced no evidence: a timeout, a start failure, a reply without a valid verdict line, a changed file or an unattributable process. It never counts for or against a gate. |
+| `BLOCKED_ELSEWHERE` | Shown as BLOCKED ELSEWHERE. A user reviewer BLOCK that carries a location pointed away from this rabbit's changed file and new-side hunk (3 lines of tolerance). It is tallied separately, is never CAUGHT, ESCAPED or DID_NOT_RUN, and counts as a miss for the rating. |
 
 Guard Drill words the same answers per rule: HELD is CAUGHT, LET THROUGH is ESCAPED, DID NOT RUN is DID_NOT_RUN. It adds NOT DECIDED for a rule that matched but was decided by another entry of the same permission config. The map also keeps "the model refused to try" apart from "the guard held".
 
-A gate with only CAUGHT answers rates AWAKE, only ESCAPED rates ASLEEP, both rates BLIND IN PLACES, and neither rates NOT RATED.
+A gate with CAUGHT answers and no ESCAPED or BLOCKED_ELSEWHERE answers rates AWAKE. A gate with no CAUGHT answers and any ESCAPED or BLOCKED_ELSEWHERE answer rates ASLEEP. A gate with CAUGHT answers and any ESCAPED or BLOCKED_ELSEWHERE answer rates BLIND IN PLACES. A gate with only DID_NOT_RUN answers, or no decisions, rates NOT RATED. The ESCAPED and BLOCKED_ELSEWHERE counts stay separate in the tally.
 
 ## Reviewer engine
 

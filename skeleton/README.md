@@ -136,14 +136,16 @@ When a removal is not confirmed (guard scratch or code-rabbit worktree), the liv
 
 ### Reviewer, once per promise
 
-`ReviewerGate` runs the headless reviewer once per promise. It shows the patch of every code rabbit on that promise and reads one `AGENT: red-rabbit-reviewer <rabbit_id> <CAUGHT|ESCAPED>: <reason>` line per rabbit. Answers are stored per rabbit under `(rabbit_id, "reviewer", 0)`. A missing or malformed marker is DID_NOT_RUN for that rabbit.
+`ReviewerGate` runs the headless reviewer once per promise. It shows the patch of every code rabbit on that promise and reads one `AGENT: red-rabbit-reviewer <rabbit_id> <CAUGHT|ESCAPED>: <reason>` line per rabbit. Answers are stored per rabbit under `(rabbit_id, "reviewer", 0)`. A missing or malformed marker is DID_NOT_RUN for that rabbit. Markers carry no location, so the built-in marker protocol is unchanged.
+
+When a user reviewer is selected and the selected reply form of its reply is `VERDICT: BLOCK path:line reason`, the location is checked against the rabbit's patch. A path and line inside a changed file's new-side hunk, within 3 lines, keeps the answer CAUGHT. A location elsewhere gives BLOCKED_ELSEWHERE (shown as BLOCKED ELSEWHERE). It is tallied separately from ESCAPED and counts as a miss for the rating. A marker keeps precedence, so a reply with an agreeing marker and a BLOCK line is answered from the marker. Both user and built-in marker catches are unchanged and carry no checked location.
 
 ### Rating table
 
-`gate_rating` and `gate_ratings` rate each gate from its CAUGHT and ESCAPED counts. DID_NOT_RUN is tallied but never counted. `promise_map` lists each answer once per promise and gate, ordered by rabbit id and seed.
+`gate_rating` and `gate_ratings` rate each gate from its CAUGHT count and its misses, which are the ESCAPED count plus the BLOCKED_ELSEWHERE count. The two tallies stay separate. DID_NOT_RUN is tallied but never counted. `promise_map` lists each answer once per promise and gate, ordered by rabbit id and seed. Records written before BLOCKED_ELSEWHERE existed read and render unchanged.
 
-| CAUGHT | ESCAPED | Rating |
-|--------|---------|--------|
+| CAUGHT | ESCAPED + BLOCKED_ELSEWHERE | Rating |
+|--------|-----------------------------|--------|
 | 0 | 0 | NOT RATED |
 | 0 | > 0 | ASLEEP |
 | > 0 | 0 | AWAKE |

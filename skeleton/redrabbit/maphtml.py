@@ -10,7 +10,15 @@ import html
 import unicodedata
 from dataclasses import dataclass
 
-from redrabbit.mapview import AnswerView, CellView, MapView, RabbitView, build_map_view
+from redrabbit.mapview import (
+    BLOCKED_ELSEWHERE,
+    AnswerView,
+    CellView,
+    MapView,
+    RabbitView,
+    build_map_view,
+    verdict_text,
+)
 from redrabbit.records import DrillRecord
 
 
@@ -50,13 +58,21 @@ def esc(value: str) -> str:
     return html.escape(text, quote=True)
 
 
-def _css() -> str:
+def _css(wrap_cells: bool = False) -> str:
+    # BLOCKED ELSEWHERE is a long unbreakable word; let cells wrap so a narrow page fits.
+    wrap = (
+        "td { overflow-wrap: anywhere; }\n"
+        "@media (max-width: 22em) { th { overflow-wrap: anywhere; } }\n"
+        if wrap_cells
+        else ""
+    )
     return (
         f"body {{ color: {PALETTE_LIGHT.fg}; background: {PALETTE_LIGHT.bg}; "
         "font-family: sans-serif; margin: 1em; }\n"
         "table { border-collapse: collapse; }\n"
         "th, td { border: 1px solid currentColor; padding: 0.3em 0.6em; "
         "text-align: left; vertical-align: top; }\n"
+        f"{wrap}"
         "pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.3em 0; }\n"
         "summary { cursor: pointer; }\n"
         "@media (prefers-color-scheme: dark) {\n"
@@ -69,7 +85,7 @@ def _answer(a: AnswerView) -> list[str]:
     seed = "none" if a.seed is None else str(a.seed)
     out = [
         '<div class="answer">',
-        f"<p>seed: {esc(seed)}; verdict: {esc(a.verdict)}</p>",
+        f"<p>seed: {esc(seed)}; verdict: {esc(verdict_text(a.verdict))}</p>",
         f"<p>reason: {esc(a.reason)}</p>",
     ]
     if a.reply_form is not None:
@@ -135,7 +151,7 @@ def render_html(record: DrillRecord) -> str:
         "content=\"default-src 'none'; style-src 'unsafe-inline'\">",
         "<title>Red Rabbit promise map</title>",
         "<style>",
-        _css(),
+        _css(any(c.blocked_elsewhere for row in view.rows for c in row.cells)),
         "</style>",
         "</head>",
         "<body>",
@@ -155,9 +171,14 @@ def render_html(record: DrillRecord) -> str:
     lines.append("</table>")
     lines.append('<ul class="gates">')
     for g in view.gate_lines:
+        blocked = (
+            f", {verdict_text(BLOCKED_ELSEWHERE)} {g.blocked_elsewhere}"
+            if g.blocked_elsewhere
+            else ""
+        )
         lines.append(
             f"<li>{esc(g.gate)}: {esc(g.rating)} - caught {g.caught}, "
-            f"escaped {g.escaped} | did not run {g.did_not_run}</li>"
+            f"escaped {g.escaped}{blocked} | did not run {g.did_not_run}</li>"
         )
     lines.append("</ul>")
     lines.append("</body>")

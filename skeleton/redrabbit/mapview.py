@@ -43,6 +43,7 @@ class CellView:
     did_not_run: int
     rabbits: tuple[RabbitView, ...]
     note: str = ""
+    blocked_elsewhere: int = 0
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class GateLineView:
     caught: int
     escaped: int
     did_not_run: int
+    blocked_elsewhere: int = 0
 
 
 @dataclass(frozen=True)
@@ -73,8 +75,17 @@ class MapView:
     gate_lines: tuple[GateLineView, ...]
 
 
-def cell_label(caught: int, escaped: int, did_not_run: int) -> str:
-    total = caught + escaped + did_not_run
+BLOCKED_ELSEWHERE = "BLOCKED_ELSEWHERE"
+BLOCKED_ELSEWHERE_TEXT = "BLOCKED ELSEWHERE"
+
+
+def verdict_text(verdict: str) -> str:
+    """The user-facing spelling of a verdict: BLOCKED ELSEWHERE for BLOCKED_ELSEWHERE."""
+    return BLOCKED_ELSEWHERE_TEXT if verdict == BLOCKED_ELSEWHERE else verdict
+
+
+def cell_label(caught: int, escaped: int, did_not_run: int, blocked_elsewhere: int = 0) -> str:
+    total = caught + escaped + did_not_run + blocked_elsewhere
     if total == 0:
         return "no rabbit"
     if total == 1:
@@ -82,12 +93,16 @@ def cell_label(caught: int, escaped: int, did_not_run: int) -> str:
             return "caught"
         if escaped:
             return "escaped"
+        if blocked_elsewhere:
+            return BLOCKED_ELSEWHERE_TEXT
         return "did not run"
     parts = []
     if caught:
         parts.append(f"caught {caught}")
     if escaped:
         parts.append(f"escaped {escaped}")
+    if blocked_elsewhere:
+        parts.append(f"{BLOCKED_ELSEWHERE_TEXT} {blocked_elsewhere}")
     if did_not_run:
         parts.append(f"did not run {did_not_run}")
     return ", ".join(parts)
@@ -107,7 +122,7 @@ def _answer_view(rabbit_id: str, seed: int, gate: str, a: GateAnswer) -> AnswerV
         if "reply_form" in detail:
             form = detail["reply_form"]
             line = detail.get("reply_line")
-        elif a.verdict in ("CAUGHT", "ESCAPED"):
+        elif a.verdict in ("CAUGHT", "ESCAPED", BLOCKED_ELSEWHERE):
             form = "marker"
             line = detail.get("agent_line")
     return AnswerView(
@@ -201,7 +216,7 @@ def build_map_view(record: DrillRecord) -> MapView:
                     _answer_view(e.rabbit_id, e.seed, gate, e.answer)
                 )
             rviews = []
-            counts = {"CAUGHT": 0, "ESCAPED": 0, "DID_NOT_RUN": 0}
+            counts = {"CAUGHT": 0, "ESCAPED": 0, "DID_NOT_RUN": 0, BLOCKED_ELSEWHERE: 0}
             for r in rabbits:
                 answers = by_rabbit.get(r.rabbit_id) or [_synthetic(r.rabbit_id)]
                 for a in answers:
@@ -215,7 +230,10 @@ def build_map_view(record: DrillRecord) -> MapView:
                     )
                 )
             c, e_, d = counts["CAUGHT"], counts["ESCAPED"], counts["DID_NOT_RUN"]
-            cells.append(CellView(cell_label(c, e_, d), c, e_, d, tuple(rviews)))
+            b = counts[BLOCKED_ELSEWHERE]
+            cells.append(
+                CellView(cell_label(c, e_, d, b), c, e_, d, tuple(rviews), blocked_elsewhere=b)
+            )
         rows.append(RowView(row_id if key != NOT_IN_SPEC else NOT_IN_SPEC, text, tuple(cells),
                             not_tested=reason))
 
@@ -229,6 +247,7 @@ def build_map_view(record: DrillRecord) -> MapView:
                 caught=gr.tally.caught,
                 escaped=gr.tally.escaped,
                 did_not_run=gr.tally.did_not_run,
+                blocked_elsewhere=gr.tally.blocked_elsewhere,
             )
         )
 

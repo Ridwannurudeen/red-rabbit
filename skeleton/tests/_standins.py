@@ -309,7 +309,7 @@ with open(out, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(record) + "\n")
 
 PASS = "VERDICT: PASS"
-BLOCK = "VERDICT: BLOCK pkg/mod.py:1 the diff changes behaviour"
+BLOCK = os.environ.get("RR_STANDIN_BLOCK") or "VERDICT: BLOCK pkg/mod.py:1 the diff changes behaviour"
 lines = []
 if mode in ("pass", "no-hook"):
     lines = [PASS]

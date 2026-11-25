@@ -58,7 +58,11 @@ def _rabbit(n: int) -> CodeRabbit:
     return CodeRabbit(
         rabbit_id=f"r{n}",
         promise_id="p1",
-        patch=f"--- PATCH-{n} ---",
+        # The stand-in blocks pkg/mod.py:1, so the rabbit changes that line.
+        patch=(
+            "diff --git a/pkg/mod.py b/pkg/mod.py\n--- a/pkg/mod.py\n+++ b/pkg/mod.py\n"
+            f"@@ -1 +1 @@\n-VALUE = 1\n+VALUE = {n + 2}\n"
+        ),
         patch_id=f"PATCHID-{n}",
         claim=f"CLAIM-{n}",
         situation=f"SITUATION-{n}",

@@ -185,9 +185,9 @@ def run_plant_cli(
     """``python -m redrabbit plant`` through ``replay.main`` with the stand-in as ``--kiro-cli``.
 
     The environment is patched for the call only, so this works inside a Hypothesis test.
+    Only the three keys are set and restored: a full-environment snapshot restore would drop
+    a natively inherited empty Git config value on Windows.
     """
-    from unittest import mock
-
     from redrabbit.replay import main
 
     out = Path(out) if out is not None else w.scratch / "out"
@@ -205,7 +205,9 @@ def run_plant_cli(
         "RR_PLANT_SCRIPT": json.dumps(script),
         "PATH": _path_without_kiro(),
     }
-    with mock.patch.dict(os.environ, env):
+    with pytest.MonkeyPatch.context() as mp:
+        for key, value in env.items():
+            mp.setenv(key, value)
         assert shutil.which("kiro-cli") is None
         return main(argv), out
 
