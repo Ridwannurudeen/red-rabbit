@@ -1,0 +1,668 @@
+# Design Document
+
+## Overview
+
+The report turns stored records into a static site. One run of `python -m redrabbit.report` (or, with Guard Drill pages, `python -m guarddrill.report`) reads the records that the arguments name and writes a folder of HTML Pages, one Stylesheet and a manifest. The folder opens from `file://` and from GitHub Pages under a sub-path. It makes no request, runs no script that a reader needs, and holds no number that a record does not hold.
+
+Almost everything exists. The design adds a page builder and a site shell. It does not add a gate, a verdict, a rating, a count or an escaping rule. A drill record becomes cells through `mapview.build_map_view`. Text becomes HTML through `maphtml.esc`. Contrast is measured with `maphtml.contrast_ratio`. A Guard_Record becomes counts through `guarddrill.guardmap`. Ratings come from `MapView.gate_lines` (drill) and `promisemap.gate_rating` (guard layers).
+
+New pieces:
+
+- `skeleton/redrabbit/report/`: the shell (tokens, layout, page frame, redaction, scan, output folder, manifest), the drill pages (index, map, evidence), the hardener reader and page, the spot page, the how page, and the command line.
+- `apps/guarddrill/guarddrill/report/`: the Guard_View, the guard Page, a provider that plugs into the shell, and the Guard_Report_Command.
+- Tests, goldens and one folder README for each new folder.
+
+The site folder is `docs/` at the repository root. The Driver's last task builds it from the real records and commits it on a branch. Enabling Pages is a separate step.
+
+### Research summary
+
+Facts read from the code and the other specs on this branch. Nothing here is new research.
+
+| Finding | Source | Effect on the design |
+|---|---|---|
+| `maphtml.render_html` builds a whole page: a `<table>` with rows `row-<r>`, cells `cell-<r>-<c>` and a `<details>` per cell with rabbit, diff and answers. It has a CSP meta tag, no script and no link. It owns `esc`, `contrast_ratio` and the palettes. | `skeleton/redrabbit/maphtml.py` | The site reuses `esc` and `contrast_ratio` by import, copies the id scheme and the evidence order, and does not call `render_html` (it returns a whole document with its own styles and title). |
+| `mapview.build_map_view(record)` holds the header, the columns, the rows, the cells (`label`, `caught`, `escaped`, `did_not_run`, `rabbits`) and the gate lines (`rating`, counts). `CellView.label` is lower case (`caught`, `escaped`, `did not run`, `no rabbit`). | `mapview.py` | Cell_Words are taken verbatim from `label`. The accent class is chosen by `cell.escaped > 0`, a number the Map_View already holds. The header's reviewer lines (agent name, config path, model, trusted tools, built from `ReviewerSettings` at `mapview.py` lines 136-153) are private and are never rendered. |
+| The planter adds `CellView.note` and `RowView.not_tested` (default `""`) and the label `NOT TESTED`. | planter design, "Engine edits" | The site reads both fields with `getattr(..., "")`, so it builds before and after the planter merges. A pin test proves that the site shows the text when the fields exist. |
+| `guardmap.render_map` is text only. It counts per Rule and family with `_contributions`, `COLUMNS`, `_CELL_LETTERS` and `_CTL_LETTERS`. | `apps/guarddrill/guarddrill/guardmap.py` | The Guard_View imports those names (pinned by a test) and checks its counts against the table of `render_map`. It never recounts from raw verdicts. |
+| A Guard_Record entry holds `cli`, `ide`, `deciding_step`, `reason`, `source`; the engine rabbit holds `claim` and a runnable `payload`. `record.project_name` is the folder name of the drilled project. Rule `guard_file`, `rule_id`, `command` and `matcher` come from the team's own guard files. | `apps/guarddrill/guarddrill/record.py`, `model.py` | The guard Page shows the claim and never the payload. It shows a label in place of `project_name`, and none of the guard's own text, `reason` or `deciding_step` (D11). |
+| `harden-record.json` version 1 holds `state`, `failing_proof`, `reason`, `proofs`, `diff_path`, `diff{sha256,bytes,files}`, `fresh_rabbits[]` with `runs`, and also `repo`, `planter_out`, `record_file`, `usage`, `session.prompt_text`. | hardener design, "Data Models" | The reader checks the keys the page uses and ignores the rest. The private keys are never read into the page model. |
+| The record `apps/line/acceptance-sample-b/drill-record.json` holds `C:\Users\<name>\...` in `commands`, `worktree_paths`, and stdout excerpts. | the file | Redaction is a requirement, not a nicety (D5). The real-record privacy test uses this file. |
+| `__main__._dispatch` already routes `live`, `containment`; the hardener design changes it to route `harden`; the planter changes `replay.py`. | `__main__.py`, hardener design H1 | This spec edits neither file (D1). |
+| GitHub Pages "deploy from a branch" offers `/` and `/docs`. `.nojekyll` turns Jekyll off. | GitHub Pages documentation | The Site_Folder is `docs/` (D3). |
+| Chrome treats a `file://` page as an opaque origin, so `style-src 'self'` alone may block a linked stylesheet there. CSP allows a `file:` scheme source. | CSP Level 3 | The CSP is `style-src 'self' file:` and the Driver opens the site from disk to confirm (D7). |
+
+### Design decisions
+
+| # | Point | Decision | Reason |
+|---|---|---|---|
+| D1 | The `report` entry point (Requirement 1.4) | **`python -m redrabbit.report`** is the command. It is a new package with its own `__main__.py`. The word `report` in `python -m redrabbit report` is optional and is registered by a one-line join step that this spec does not build. | `__main__.py` is edited by the hardener lane (routes `harden`) and `replay.py` by the planter lane. A module run needs no edit to either. The join step is one `if argv and argv[0] == "report"` line in `_dispatch` that the owner adds after the hardener merges, and a test (conditional, skipped until then) checks that both entry points agree. |
+| D2 | Who builds the guard pages (Requirement 1.3, 1.5) | **`python -m guarddrill.report`** builds the whole site, including the guard pages. `python -m redrabbit.report` refuses `--guard` with a message that names it. The shell in the skeleton takes a `Provider` list. The Guard_Site_Builder parses its guard arguments once, builds typed providers (one per Guard_Record) and hands them to the skeleton through a closure that owns the parsed sources (D20). | The skeleton never imports from `apps/`, and the two apps stay in two folders. A runtime lookup of `guarddrill` from the skeleton (an import by name, an entry point, a subprocess) would be the skeleton depending on an app. A provider that is passed in keeps the dependency pointing up. Entry-point registration would also need an edit to `apps/guarddrill/pyproject.toml`, which the wiring lane edits. One command still builds the whole site: `python -m guarddrill.report` takes every flag of the other command. |
+| D3 | The Site_Folder (Requirement 3) | **`docs/` at the repository root.** The commands accept an Out_Folder inside a git working tree only when it is that folder. | Pages "deploy from a branch" offers the root and `/docs` only. The root holds the repository. A `site/` folder would need a GitHub Actions workflow, which is one more file to trust and to keep right. Refusing every other folder in a working tree stops a mistyped `--out` from writing into source. A temp folder outside any working tree is always allowed, which is where the tests build. |
+| D4 | One shared way to render a cell | `cells.py` builds each map cell and its Evidence_Block from `RowView`, `CellView`, `RabbitView` and `AnswerView`, with the same ids and the same order of parts as `maphtml`. The guard Page uses the same shell and the same CSS classes for its cells. | One place decides how a cell looks, so a change to the cell design changes every page. |
+| D5 | Private_Text (Requirement 15) | **Redaction by pattern, before escaping, on every record string.** Absolute local paths become `<path>`, e-mail addresses `<email>`, credit figures `<credits>`. The scheme part of a URL and `javascript:` are defused with U+200B. Fields that are private by nature (`worktree_paths`, `repo`, `planter_out`, `record_file`, usage, prompts, `remote_snapshot`) are not read into any page model. The output is scanned for what the patterns catch, and the build refuses to write when the scan finds one. | The sample B record holds a Windows user name in about forty strings. A field list alone cannot catch a path inside a pytest traceback. A pattern list alone cannot catch a field nobody thought of. Both together, with a scan that fails closed, cover each. There is no allowlist of system paths: `/usr/bin/env` and `/opt/alice/project` are redacted like `/home/alice`. A diff that mentions a path loses the path, which is the price of a site that never publishes a local path. |
+| D6 | Links and `--base-url` (Requirement 4) | **Flat folder, links by file name.** Without `--base-url` every link is `name.html`. With it every link is `<Base_Url>name.html`. | A flat folder with relative names works from `file://`, from `https://host/` and from `https://host/repo/` with no `<base>` tag. `--base-url` exists for a host that rewrites paths. It is validated as a path so that it cannot carry a scheme or a script. |
+| D7 | Content-Security-Policy | A meta tag on every Page: `default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'`, plus `script-src 'sha256-<hash>'` on the spot Page. | Defence in depth next to escaping. The hash is computed from the one script constant at build time, so it is deterministic. The `file:` source keeps the stylesheet working when a browser treats `file://` as opaque. If the Driver finds a browser that still blocks it, the fix is one string in `shell.py`. |
+| D8 | "Spot the rabbit" (Requirement 11) | Each round shows two code blocks **as the file reads** (the hunk after the patch, and an unchanged hunk of the same file) and reveals the diff and the verdicts on click. The decoy comes from `git show <base>:<path>` with `--repo`. | A block with `+` and `-` marks gives the answer away, so the marks are in the reveal. The answer is not rendered until the reader opens the `<details>`; the static markup holds it, so source inspection can read it, and the page claims no more than that (D21). The record holds the patch but not the file, so the decoy needs the file. `git show` of a commit reads the object database and writes nothing. The flag is an addition to the scope's list, named in Requirement 1.2. |
+| D9 | The Harden_Record reader | The site has **its own reader** of the keys it uses. It imports nothing from `redrabbit.hardener`. | The hardener builds in parallel and may not be merged. Reading JSON needs no code of theirs. A conditional test checks that the site accepts what their loader accepts once it exists. |
+| D10 | Card fields for a drill (Requirement 5.4) | The drill record holds no project name and no run id. The card shows the **spec folder** and the **base commit** in place of "project", and a **Run_Id** that is the first 12 hex characters of the sha256 of the record file. | A name that is not in the record would be typed by hand. The sha256 is checkable by anyone with the file. |
+| D11 | What the guard Page leaves out (Requirement 10) | Label instead of `project_name`; row labels `R01..`; layer and event, capability or hook name per Rule; **no** `guard_file`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, Finding message, note, engine command or payload. The label is generated as `Guard <n>`; no flag sets it. The forbidden action is the engine rabbit's `claim`, worded by the catalogue. | Guard Drill's own rule is that its outputs may name a team's guard. The catalogue claims name actions ("force push"), not guards. Everything that the team wrote stays off the page. |
+| D12 | Committing a Guard_Record (Requirement 22.5) | The Driver commits a Guard_Record only after a person has read it and confirmed that it names no guard. Without that, the record stays outside the repository and the how Page says `held outside the repository` with the sha256. | The existing Guard Drill rule says that the repository never holds a guard name or path, and the pass-mark records come from two public guards. The sha256 still lets the Driver prove the page against the file. |
+| D13 | The Output_Scan runs in the command | `scan.violations(files)` runs before the write and fails closed (exit 1). The tests run the same function. | The properties prove that the builder cannot emit a violation. The runtime scan proves it for the one real build that matters. |
+| D14 | "No hand-typed number" | A **NumberLedger** passes every number the builder computes (counts, positions, lengths) through `ledger.count(n, source)`. A test checks the visible digits of each Page against the digits of the Source_Record and the ledger. Template text holds no digit; the spot's ten seconds is the word `ten` in text and the constant `10` in the script. | A rule that cannot be tested is a wish. The ledger is small and the test is mechanical. |
+| D15 | Tokens and layout in two modules | `tokens.py` holds every value (colours for both schemes, spacing steps, type sizes) and the list of text and background pairs. `layout.py` holds the rules and refers to `var(--rr-...)` only. | The Sat 28 design pass edits those two files and nothing else. A test forbids a colour literal outside `tokens.py`. |
+| D16 | Stacked tables on a phone | Each table cell starts with a `<span class="rr-label">` text node that holds the escaped gate or family name. The label is visually hidden on a wide viewport (the column header says it) and shown as a block above the cell content below 40em, where the table becomes stacked blocks. | A map with three gate columns fits a phone, and a guard table with eleven families does not. One rule serves both. The label is an escaped text node, so no cell carries `data-label`, `attr()` or any attribute for it, and every attribute of every Page has a fixed name and a fixed or positional value. |
+| D17 | The README link (Requirement 12.5) | `--repo-url` is the one absolute URL. Without it the how Page names `README.md` as text. | The Site root is `docs/`, so the repository README is not served by Pages. A relative link would be dead. The URL is validated by pattern. |
+| D18 | `--check` | The command can rebuild in memory and compare with the Out_Folder, file list included: a file that the new Site does not hold is reported as extra, whatever its name or content. | It turns "the published site is the one the records make" into a command that exits 0 or 1, for the Driver and for a judge. |
+| D19 | Verdict words | Words are shown as the record or the Map_View holds them: `caught`, `escaped`, `did not run`, `NOT TESTED` on the map; `HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN` on the guard Page; `ASLEEP`, `BLIND IN PLACES`, `AWAKE`, `NOT RATED` for ratings. A word the site does not know is shown unchanged. | Changing case or wording would be a second source of how a verdict reads. |
+| D20 | How the guard providers reach the shell (Requirement 1.13) | `guarddrill.report.cli` parses `--guard` **once**, builds one `GuardProvider` per Guard_Record with the generated label `Guard <n>`, and passes `main(rest, providers=load)` where `load` is a closure that owns the parsed guard paths. The skeleton calls `load()` at step 3 of the check order, after the `--drill` and `--harden` files, and gets typed providers back. The skeleton never re-parses a namespace and never sees a `--guard` string. | A factory over a re-parsed namespace can lose a `--guard` value between the two commands. A closure over already-parsed sources cannot. |
+| D21 | The reveal of the spot page (Requirement 11.3, 11.9) | The answer sits inside a closed `<details>`. Rendered, it is hidden until the reader opens it. In the static markup it is present, so a reader who views the source can find it. Ids, option order, file names and every visible text before the reveal are the same for a round whichever option is the rabbit. | A page with no script cannot hide text from the source. The honest claim is about the rendered state, and the tests check the rendered state. |
+| D22 | The inline script (Requirement 14.8) | The renderer writes `<script>` + `SPOT_SCRIPT` + `</script>` by string concatenation, with no template newline or indentation, and computes the `sha256-` source from `SPOT_SCRIPT.encode("utf-8")`. | The CSP hash covers the exact bytes between the tags. One added newline would break it. |
+| D23 | Private fields stay out of every view | No page model has a field for a reviewer agent, config path, model or trusted tool, for `reason` or `deciding_step` of a guard entry, for a record's `commands`, `kiro_cli_prefix` or an engine command, or for `remote_snapshot`. The how Page shows a fixed, non-runnable summary for each kind of record and the one fixed rebuild command. | A field that is never read cannot leak. A sentinel test per field proves it (Requirement 21.10). |
+| D24 | Markdown in a criterion text (Requirement 6.10) | **Two spans only**: `**strong**` and inline code, read by a small parser in `text.criterion` after the whole text is redacted, each fragment escaped by `h`. No Markdown library, no other construct. When the visible text or a fragment would change under redaction, the text is shown plain. | Real criteria hold `**[AC-1] Success path**` and `` `retry_call` ``, and the map showed the marks raw. Two spans cover what the specs use; a full Markdown renderer would bring links, images and raw HTML that the site must never emit. Redacting the whole text first catches a path that a span boundary would cut; the visible-text check catches a path that a delimiter splits (`**C:**\Users\x`). |
+| D25 | The rebuild command (Requirement 12.6) | **One PowerShell command line**, values in single quotes with every quote doubled, the effective options included, and a fixed positional placeholder for each value that the page cannot show exactly. Such a command is labelled a template. | PowerShell is the primary platform. A single-quoted string expands nothing, so a file name with `$`, `;` or a backtick cannot run when copied. A redacted or outside value cannot appear on the page, and an encoded copy of it would leak it; a labelled placeholder says what the reader must supply. |
+| D26 | What the run owns at each target (Requirement 3.14 to 3.17) | `check_out_folder` pins the `(st_dev, st_ino)` of the Out_Folder or of its nearest existing parent and reads the manifest once, through a no-follow handle. `preflight` returns the prepared state: for every file that the run may write or delete and for `rr-site.json` it holds one `Seen` (absent, or identity, size and sha256 of a regular file read without following a link), and the manifest must still be the one that the check read. `write_site` accepts only that state and checks, before every overwrite, stale delete, manifest replacement, rollback delete and retry, the folder and the target against it; it writes through its own staging file and makes the final replace itself. A failed run takes back the files it created and still verifiably owns. | A manifest lists names, and a name is a claim of ownership at the start, not a licence to overwrite whatever stands there later. The observation of an object (not only of a name or of its bytes) tells a swapped inode and an edit in place from the file that was seen; absence is observed too, so a file that was absent can be created only while it is absent. `outfiles.write_text_file` writes its bytes before its own `os.replace`, so a check made before that call proves nothing about the replace; using it only to prepare a staging file puts the last check right before a replace that this module makes. Portable Python has no replace or delete relative to a folder handle on Windows and no compare-and-replace anywhere, so the one system call after the last check stays a stated limit. |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[argv] --> C1[cli.main]
+    G[guarddrill.report.cli.main] -->|"same flags; typed providers passed in"| C1
+    G --> GP[GuardProvider per Guard_Record]
+    C1 --> R1[read Source_Records<br/>drill, harden, guard]
+    R1 --> MV[mapview.build_map_view]
+    R1 --> HR[hardenread.load]
+    GP --> GV[guardview.build_guard_view<br/>uses guardmap counts]
+    C1 --> SP[spot inputs: Rabbit_Folder, git show]
+    MV --> B[build.build_site]
+    HR --> B
+    GV --> B
+    SP --> B
+    B --> SH[shell.page + cells + tokens + layout]
+    SH --> F[(files in memory: name to text)]
+    F --> SC[scan.violations]
+    SC -->|none| W[outdir.write_site<br/>atomic, manifest last]
+    SC -->|violation| X[exit 1, nothing written]
+    F --> CK[--check: compare with Out_Folder]
+```
+
+The build is a pure function of the plan. Every read happens before it and every write after it.
+
+```
+build_site(plan: SitePlan) -> SiteFiles          # pure: no I/O, no clock, no environment
+```
+
+### Module layout
+
+```
+skeleton/redrabbit/report/                 # NEW package. Never imports from apps/.
+  __init__.py       # docstring only
+  __main__.py       # python -m redrabbit.report -> cli.main()
+  README.md         # NEW: what the package does, the two entry points, the privacy rule
+  cli.py            # argument parsing, the fixed check order, exit codes; main(argv, providers=None)
+  sources.py        # SourceFile, read_source, run_id, work_tree_root, repo_relative
+  plan.py           # SitePlan, DrillSource, HardenSource, SpotInput, Card, SourceInfo, Provider, SiteFiles
+  redact.py         # redact(text) -> text, the patterns, defuse of urls
+  text.py           # h(text), pre(text), NumberLedger; the only module that calls maphtml.esc
+  tokens.py         # every colour, spacing step, type size; PAIRS; css_variables()
+  layout.py         # the rules; stylesheet() -> str
+  shell.py          # page(), nav, header, footer, links, CSP, class names
+  cells.py          # map cell, evidence block, answer, legend
+  drillpage.py      # map page
+  index.py          # index page and cards
+  hardenread.py     # HardenView, load_harden, HardenError
+  hardenpage.py     # hardener page
+  gitblob.py        # read_blob(repo, base, path) -> str | None
+  spot.py           # parse_hunks, build_rounds (pure, blob reader injected)
+  spotpage.py       # spot page, SPOT_SCRIPT, script_hash
+  howpage.py        # how page
+  build.py          # build_site, manifest
+  scan.py           # violations(files) -> list[Violation]
+  outdir.py         # check_out_folder, write_site, compare_site
+apps/guarddrill/guarddrill/report/         # NEW package.
+  __init__.py       # docstring only
+  __main__.py       # python -m guarddrill.report -> cli.main()
+  README.md         # NEW
+  cli.py            # parses --guard once, builds the GuardProviders, calls redrabbit.report.cli.main(providers=closure)
+  guardview.py      # GuardView and build_guard_view (pure)
+  guardpage.py      # guard page from a GuardView
+  provider.py       # GuardProvider
+skeleton/tests/
+  test_report_redact.py  test_report_tokens.py  test_report_shell.py  test_report_cells.py
+  test_report_hardenread.py  test_report_spot.py  test_report_outdir.py  test_report_cli.py
+  test_report_scan.py  test_report_golden.py  test_report_a11y.py  test_report_privacy.py  test_report_sentinels.py
+  test_report_scope.py  test_report_props.py
+  _report_support.py  _report_strategies.py
+  golden_report/                         # the stored pages (index, map, harden, spot, how, css, manifest)
+apps/guarddrill/tests/
+  test_report_guard.py  test_report_guard_props.py  test_report_guard_cli.py
+  golden/report-guard.golden.html
+```
+
+Every new folder has a README, except the Site_Folder `docs/`, which holds only the files of the Site (Requirement 4.2). The design creates no `docs/README.md` and no other file in `docs/` besides the Site files and `rr-site.json`; the description of the Site lives in `skeleton/redrabbit/report/README.md`. `skeleton/tests/golden_report/` has a README that says the files are stored output of `test_report_golden.py` and how to regenerate them by hand.
+
+### Off-limits files
+
+This spec creates, edits, renames and deletes none of the files below. It imports from some of them and runs no command of theirs. The list is taken from the planter design ("Engine edits"), the wiring design ("Off-limits files", "Edited files outside the new modules") and the hardener design ("Off_Limits_Files table", "Engine-file change table"). A static planning test holds it as the literal tuple `OFF_LIMITS`.
+
+| Path | Owner | Change |
+|---|---|---|
+| `skeleton/redrabbit/__main__.py` | hardener | routes `harden`; the optional `report` join step would be a third line here (D1) |
+| `skeleton/redrabbit/gate.py` | hardener | `isolation` argument of `SeededPytestGate` |
+| `skeleton/redrabbit/hardener/` (whole folder) | hardener | created |
+| `skeleton/tests/test_harden_*.py`, `skeleton/tests/_harden_*.py` | hardener | created |
+| `apps/line/acceptance-hardener-sample-b/`, `apps/line/tests/test_check_acceptance_hardener.py` | hardener | created |
+| `skeleton/redrabbit/replay.py` | planter | registers `plant` |
+| `skeleton/redrabbit/drill.py`, `procguard.py`, `agents.py`, `kirohook.py`, `_guard.py` | planter | aliases, `launched`, `read_root` |
+| `skeleton/redrabbit/records.py` | planter | `DrillRecord.not_tested` |
+| `skeleton/redrabbit/drillcmd.py` | planter | reads `planter-record.json` |
+| `skeleton/redrabbit/mapview.py`, `maptext.py`, `maphtml.py` | planter | the `NOT TESTED` cell |
+| `skeleton/redrabbit/outfiles.py` | planter | `write_bytes_file` |
+| `skeleton/redrabbit/launchfail.py` | planter | created |
+| `skeleton/redrabbit/planter/` (whole folder) | planter | created |
+| `skeleton/tests/test_plant_*.py`, `skeleton/tests/_plant_*.py` | planter | created |
+| `skeleton/README.md`, `apps/line/README.md` | planter | document `plant` |
+| `apps/line/acceptance-planter-sample-b/`, `apps/line/tests/test_check_acceptance.py` | planter | created |
+| `skeleton/redrabbit/mcpserver/` (whole folder) | wiring | created |
+| `skeleton/pyproject.toml` | wiring | adds the `redrabbit-mcp` script |
+| `skeleton/tests/test_mcp_*.py`, `skeleton/tests/_mcp_*.py` | wiring | created |
+| `apps/guarddrill/guarddrill/mcpserver.py`, `apps/guarddrill/guarddrill/isolate.py` | wiring | created, edited |
+| `apps/guarddrill/pyproject.toml`, `apps/guarddrill/README.md` | wiring | build system, script, one section |
+| `apps/guarddrill/power/`, `apps/line/power/`, `apps/line/docs/` (whole folders) | wiring | created |
+| `apps/guarddrill/tests/test_mcpserver.py`, `_support.py`, `test_isolation_unit.py`, `test_prop_catalogue_roundtrip.py` | wiring | created or edited |
+| `README.md` (repository root) | wiring | Kiro_Feature_Table and Status lines |
+| `.kiro/specs/planter/`, `.kiro/specs/wiring/`, `.kiro/specs/hardener/` | other lanes | the specs themselves |
+
+Consequences:
+
+- **No registration edit.** `python -m redrabbit.report` and `python -m guarddrill.report` are modules with their own `__main__.py`. `python -m redrabbit report` is the optional join step of D1.
+- **No README edit.** The root README still says "The hosted report ... does not exist". Its owner updates that line after this spec merges. This spec documents the command in its own folder READMEs and on the site.
+- **No change to `guarddrill/cli.py` or `guardmap.py`.** They are Guard Drill's own files, not another lane's, but the existing tests pin their text. The new package imports from them.
+- **No packaging edit.** `skeleton/pyproject.toml` already finds `redrabbit*`, so the new package ships. The Site needs no package data, because the Stylesheet is generated from `tokens.py` and `layout.py`.
+- **Imported names** (the pin test of Requirement 20.6 holds this list): from `redrabbit.maphtml`: `esc`, `contrast_ratio`. From `redrabbit.mapview`: `build_map_view`, `MapView`, `RowView`, `CellView`, `RabbitView`, `AnswerView`, `GateLineView`. From `redrabbit.records`: `DrillRecord`, `CodeRabbit`, `GuardRabbit`, `drill_record_from_dict`. From `redrabbit.promisemap`: `gate_rating` (guard layers only; the design never calls `gate_ratings`). From `redrabbit.manifest`: `parse_manifest`, `MANIFEST_NAME`. From `redrabbit.inputs`: `InputError`. From `redrabbit.outfiles`: `write_text_file`. From `guarddrill.guardmap`: `COLUMNS`, `LAYERS`, `_contributions`, `_CELL_LETTERS`, `_CTL_LETTERS`, `render_map`. From `guarddrill.record`: `load_record`, `GuardRecord`, `RabbitEntry`, `RecordError`. From `guarddrill.readings`: the six Outcome constants.
+
+## Components and Interfaces
+
+### The command line (`cli.py`)
+
+```python
+EXIT_OK, EXIT_FAILURE, EXIT_USAGE = 0, 1, 2
+
+def build_parser(guard: bool = False) -> argparse.ArgumentParser
+def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = None) -> int
+```
+
+`ProviderLoader` is `Callable[[], Sequence[Provider]]`. The Report_Command passes `None`. The Guard_Report_Command parses its `--guard` values once, keeps the parsed paths in a closure, and passes that closure; calling it reads and decodes each Guard_Record and returns the typed providers (it raises `InputError` that names `--guard` and the file). The skeleton `main` never receives a `--guard` string. `build_parser(guard=False)` has no `--guard`, and a parse of `--guard` gives the message of Requirement 1.5. Both parsers register a hidden `--guard-label` option only to refuse it with the message that labels are generated as `Guard <n>` (Requirement 1.8); no flag sets a label.
+
+Check order (Requirement 1.10), the first failure exits with code 2 and writes nothing:
+
+1. argparse, the `--guard` refusal, the `--guard-label` refusal, at least one record (a `--drill`, a `--harden` or a provider loader), `--spot` with `--rabbits` and `--repo`.
+2. `--title` (non-empty after strip, at most 120 characters, no control character), `--base-url`, `--repo-url`.
+3. Each Source_Record is read as bytes. A drill file goes through `json.loads` and `records.drill_record_from_dict`. A harden file goes through `hardenread.load_harden`. A Guard_Record is read and decoded by the loader closure of the Guard_Report_Command (`guarddrill.record.load_record`), which the skeleton calls here, after the `--harden` files, so the order of Requirement 1.10 holds. Errors name the argument and the file.
+4. Links: each `HardenSource` gets the index of the `--drill` whose sha256 equals its `record_sha256`, or `None`. `--spot` must equal the bytes of one `--drill`. A CLOSED promise with a proof that is not `passed` refuses here (Requirement 8.9).
+5. Spot inputs: the Rabbit_Folder is read with `manifest.parse_manifest` (a pure function) and compared with the Drill_Record, then the rounds are built (the blob reader is `gitblob.read_blob`).
+6. The Out_Folder (`outdir.check_out_folder`).
+7. `build.build_site(plan)`.
+8. `scan.violations`. With `--check`: `outdir.compare_site`.
+9. `outdir.write_site`.
+
+### Sources (`sources.py`)
+
+```python
+@dataclass(frozen=True)
+class SourceFile:
+    kind: str                 # "drill" | "harden" | "guard"
+    data: bytes
+    sha256: str               # of data
+    run_id: str               # sha256[:12]
+    location: str             # repo-relative path with "/", or "held outside the repository"
+    name: str                 # file name only
+
+def work_tree_root(path: Path) -> Path | None     # walk parents for a ".git" entry; no subprocess
+def repo_relative(path: Path) -> str | None       # "/"-joined path under the root, or None
+```
+
+`location` never holds an absolute path. A file inside a working tree gets its relative path. A file outside gets the fixed words of Requirement 12.2.
+
+### Redaction (`redact.py`)
+
+```python
+def redact(text: str) -> str
+```
+
+Patterns, applied in this order, each replaced by a fixed token. All are compiled once and held in a tuple `PATTERNS` that `scan.py` also reads. The credit patterns match case-insensitively and with any run of whitespace (`CREDITS  (1 OF 2)` and `3 Credits Used` are redacted). `file_url` runs before `win_drive` so that `file:///C:/x` becomes one `<path>`. `posix_abs` excludes U+200B from the first segment so that a defused `https:/\u200b/host` is not read as a path. `posix_abs` also reads one segment after a `:` (Requirement 15.1), so `cwd:/tmp` and `xa:/b` become `cwd:<path>` and `xa:<path>`. A `/` also opens a path after a backtick, a typographic quote (`‘ ’ ‚ ‛ “ ” „ ‟ ‹ › « »`) and any bracket, closing and angle brackets included, so `<b>/opt/x`, `` `/opt/x` `` and `f(a)/home/x` lose the path; after `<` it does not when it opens a closing HTML tag (`</b>`, `</ns:tag >`), so markup-like record text keeps its tags. The `win_drive` negative lookbehind keeps `xa:/b` from being read as a drive; that is a property of the `win_drive` pattern alone, and the full redaction still replaces the path through `posix_abs`. `credits_plan` needs the numeric `<number> of <number>` prefix, so `Credits (Acknowledgements)` stays text. `redact` repeats the pattern run until the text no longer changes, with no pass limit: each private replacement removes a slash, a backslash, an `@` or a digit that the fixed tokens lack, and each defusing breaks one raw scheme. A token can open a new boundary (`a@b.co/x` gives `<email>/x`, then `<email><path>`); the repeat makes that a fixed point too.
+
+| Name | Pattern (Python `re`) | Token |
+|---|---|---|
+| `file_url` | `` (?i)file:/{2,3}[^\s"'`<>\|]* `` | `<path>` |
+| `win_drive` | `` (?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'`<>\|*?]* `` | `<path>` |
+| `unc` | `` \\\\[^\s\\/"'`<>\|]+\\[^\s"'`<>\|]* `` | `<path>` |
+| `posix_abs` | `` (?m)(?:^\|(?<=[\s"'`()\[\]{}>=:‘’‚‛“”„‟‹›«»])\|(?<=<)(?!/[A-Za-z][A-Za-z0-9:._-]*\s*>))/[^\s/"'`<>\|\u200b‘‚‛’“”„‟«»‹›][^\s/"'`<>\|\u200b]*(?:/[^\s"'`<>\|]*)? `` | `<path>` |
+| `tilde` | `` (?<![\w])~[A-Za-z0-9._-]*[\\/][^\s"'`<>\|]* `` | `<path>` |
+| `email` | `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}` | `<email>` |
+| `credits_plan` | `(?i)credits\s*\(\s*\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?[^)]*\)` | `<credits>` |
+| `credits_ratio_used` | `(?i)\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s+credits?\s+used` | `<credits>` |
+| `credits_used` | `(?i)\d+(?:\.\d+)?\s+credits?\s+used` | `<credits>` |
+| `credits_of` | `(?i)\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\s+credits?` | `<credits>` |
+| `credits_colon` | `(?i)credits?\s*:\s*\d+(?:\.\d+)?` | `<credits>` |
+| `url` | `(?i)(https?:)//` | `\1/` + U+200B + `/` |
+| `js` | `(?i)javascript:` | `javascript` + U+200B + `:` |
+
+The table shows the base form of each pattern. In `redact.py` each of the path patterns (`file_url`, `win_drive`, `unc`, `posix_abs`, `tilde`) also has a first alternative for a path inside a matching pair of quotation marks, so that a path with spaces is redacted whole (`"C:\Users\Jane Person\notes.txt"`, `'/home/Jane Person/x y'`, `` `C:\Program Files\x` ``, `“/home/Jane Person/private.txt”`, `‘C:\Users\Jane Person\private.txt’`). The pairs are explicit (`_QUOTE_FORMS`): `"…"`, `'…'`, `` `…` ``, the double marks `“…”`, `„…“`, `„…”`, `”…”` and `‟…”`, the single marks `‘…’`, `‚…‘`, `‚…’`, `’…’` and `‛…’`, and the guillemets `«…»`, `»…«`, `»…»`, `‹…›` and `›…‹`. The alternative starts at the path start that the base form uses, right after the opening mark, runs to the closing mark and leaves both outside the match, so the marks stay in the text and the path becomes one `<path>`. The double-quote, backtick and typographic double-mark forms end at the first mark of their kind (for the typographic forms: the first of `“ ” „ ‟`, which must be the closing mark of the pair), so a neighbouring quoted span is never taken in. The straight single quote and the forms closed by `’` end at the first closing mark that no word character, `\` or `/` follows, so an apostrophe inside a name (`O’Brien`, `O'Brien`) does not close them, and their body stops at a new opening `‘`, `‚` or `‛`. The `‚…‘` form ends at the first `‘`. A guillemet form ends at the first guillemet of its kind (`«»` or `‹›`) and may hold one space, no-break space or narrow no-break space inside each mark (`« C:\Users\Jean Dupont\notes.txt »`), which stays outside the match. A path that is not inside a matching pair ends at the first white space, straight quote or backtick, as the base form says; a typographic mark does not end it, so a name that holds one stays inside the token. The first segment of `posix_abs` does not start with a typographic mark, so `“/”` and `‘/’` stay prose, as `"/"` does. The base form of `posix_abs` also leaves out a `/` that is the denominator of a credit ratio: a `/` followed by a number, white space and `credit` or `credits` and `used` (the `/4000 credits used` of `0.49/4000 credits used`) does not start a path, so `credits_ratio_used` redacts the whole figure.
+
+Idempotence: no token (`<path>`, `<email>`, `<credits>`) matches any pattern, and the two defusing replacements break the pattern that they match. Redaction runs on text, not on a path object, and has no state.
+
+### Text and the number ledger (`text.py`)
+
+```python
+def h(value: str) -> str                      # esc(redact(value)); the only caller of maphtml.esc
+def pre(value: str, cls: str = "rr-pre") -> str     # '<pre class="...">' + h(value) + '</pre>'
+def criterion(value: str) -> str              # a criterion text: **strong** and `code` as markup, each fragment through h
+class NumberLedger:
+    def count(self, n: int, source: str) -> str       # returns str(n) and records (n, source)
+    def entries(self) -> tuple[tuple[int, str], ...]
+```
+
+`h`, `pre` and `criterion` are the only functions that put a record string into markup. `cells.py`, the page modules and the providers call them, and call nothing else on a string. A scan test (`test_report_imports.py`) greps the package for `esc(` and `html.escape` and fails on any use outside `text.py`.
+
+`criterion(value)` (Requirement 6.10, D24) runs in four steps. (1) `redact` runs on the whole text. (2) Code spans are read first, as CommonMark does: a run of n backticks opens a span that the next run of exactly n backticks closes; a run with no partner is text; inside a span a line break reads as a space, one leading and one trailing space are dropped when both are there and the span is not only spaces, and nothing is read as Markdown (`` `2**(k-1)` `` keeps its stars). (3) Outside code spans each `**` is a delimiter: it opens strong text when the character after it is not white space, and it closes the nearest open one when the character before it is not white space and the strong text is not empty; a code span counts as a character that is not white space, so `` **`fn`** `` is strong code. A delimiter that does neither, and an opener that is never closed, is text, so `**unclosed`, `a ** b` and `****` stay as they are; nested strong text is kept. A single `*`, `_`, a link, an image, a heading, a list and raw HTML are text. (4) The fragments (the text runs and the code contents) are the visible text. When that visible text, or one fragment, would change under `redact`, a delimiter has split private text out of step 1 (`**C:**\Users\x`, `a**@**b.co`), and the result is `h(visible text)` with no markup. Otherwise the result is `h(fragment)` for each text run, `<code>` + `h(content)` + `</code>` for each span and fixed `<strong>` and `</strong>` tags; the tags carry no attribute. A text with no `*` and no backtick gives exactly `h(value)`.
+
+### Tokens and layout (`tokens.py`, `layout.py`)
+
+`tokens.py` is the one place for values. The concrete values below meet the contrast rule (ratios from `maphtml.contrast_ratio`) and are the starting point of the Sat 28 pass.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--rr-bg` | `#ffffff` | `#161616` | page background |
+| `--rr-fg` | `#1a1a1a` | `#ececec` | body text (17.4 light, 15.3 dark on bg) |
+| `--rr-muted` | `#4a4a4a` | `#b4b4b4` | secondary text (8.9, 8.7) |
+| `--rr-surface` | `#f4f4f4` | `#232323` | neutral cell, code block |
+| `--rr-border` | `#767676` | `#8a8a8a` | borders (4.5, 5.2 on bg) |
+| `--rr-accent` | `#b42318` | `#ff8a7a` | ESCAPED text and left border (6.6, 7.9 on bg; 6.0, 6.9 on surface) |
+| `--rr-accent-bg` | `#fde8e4` | `#3d1814` | ESCAPED cell background |
+| `--rr-accent-fg` | `#6b0f08` | `#ffd9d3` | text on the ESCAPED cell (10.5, 12.0) |
+| `--rr-link` | `#0b5cad` | `#8ab4f8` | links (6.7, 8.6) |
+| `--rr-space-1` to `--rr-space-5` | `0.25rem` `0.5rem` `1rem` `1.5rem` `2.5rem` | same | spacing steps |
+| `--rr-text-0` to `--rr-text-4` | `0.875rem` `1rem` `1.25rem` `1.625rem` `2.125rem` | same | type scale |
+| `--rr-measure` | `46rem` | same | text column width |
+| `--rr-font` | system stack | same | `system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif` |
+| `--rr-mono` | system stack | same | `ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace` |
+
+```python
+PAIRS: tuple[tuple[str, str, float], ...]     # (text token, background token, minimum ratio)
+def css_variables() -> str                    # ":root{...} @media (prefers-color-scheme: dark){:root{...}}"
+def resolve(scheme: str, token: str) -> str   # for the contrast test
+```
+
+`PAIRS` lists `fg/bg`, `muted/bg`, `fg/surface`, `fg/accent-bg` (the colour `.rr-evidence` inherits inside `.rr-cell--escaped`), `muted/surface`, `accent/bg`, `accent/surface`, `accent-fg/accent-bg`, `link/bg`, `link/surface` at 4.5, and `border/bg` at 3.0.
+
+`layout.py` holds `stylesheet()`, the concatenation of `css_variables()` and the rules. The rules use `var(--rr-...)` for every colour, size and space. They hold the classes `rr-table`, `rr-cell`, `rr-cell--escaped`, `rr-cell--neutral`, `rr-label`, `rr-pre`, `rr-evidence`, `rr-card`, `rr-nav`, the focus outline, `.rr-label` (visually hidden on a wide viewport, a block above the cell content below `40em`), the stacked table below `40em`, `.rr-pre { overflow-x: auto }`, and `code { font-family: var(--rr-mono) }` for the code spans of a criterion. No rule uses `attr()`. There is no `@font-face`, no `@import`, no `url(`, no animation.
+
+### The shell (`shell.py`)
+
+```python
+@dataclass(frozen=True)
+class Page:
+    name: str                 # file name, e.g. "map-1.html"
+    title: str                # already h()-escaped text
+    body: str                 # markup built by the page modules
+    script: str | None = None # the one inline script, spot page only
+
+def link(base_url: str, name: str, fragment: str = "") -> str
+def render(page: Page, nav: Sequence[NavItem], base_url: str) -> str
+```
+
+`render` writes: doctype, `<html lang="en">`, `<head>` with `<meta charset>`, `<meta name="color-scheme" content="light dark">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, the CSP, `<title>`, and `<link rel="stylesheet" href="...rr.css">`. The body is `<header>` (site title as text, `<nav>` with the links to every Page), `<main>` with the Page body, and `<footer>` with the line that says the page is built from records and links to `how.html`. Exactly one `<h1>` comes from the page body, never from the shell. Heading levels run `h1`, `h2`, `h3`.
+
+The CSP string is built in one function. Without a script the page has no `script-src`, so `default-src 'none'` blocks every script. On the spot Page the renderer writes `<script>`, then `SPOT_SCRIPT`, then `</script>` by concatenation, with no newline or indentation added, and takes the `sha256-` source from `SPOT_SCRIPT.encode("utf-8")` (D22). `SPOT_SCRIPT` holds no `</script` sequence.
+
+### Drill pages (`cells.py`, `drillpage.py`, `index.py`)
+
+`drillpage.build(view: MapView, record: DrillRecord, n: int, ledger) -> Page` writes:
+
+1. `<h1>` Promise map, then a definition list with the header fields of the Map_View (spec folder, commit, started). The reviewer lines of the Map_View (agent name, config path, model, trusted tools) are never read; the list holds the fixed text `reviewer settings are not published` in their place.
+2. The legend: one line for each Cell_Word that the Map_View uses on this page.
+3. `<table class="rr-table">`. The head row holds `ID`, `Criterion` and one `<th>` per gate. Each row is `<tr id="row-r">` with `<th scope="row">` (criterion id) and a text cell (criterion text through `text.criterion`; the row's `not_tested` text when present), and one `<td id="cell-r-c" class="rr-cell rr-cell--escaped|neutral">` that starts with `<span class="rr-label">gate</span>`, an escaped text node (no `data-label`) per gate.
+4. A cell with no rabbit holds the Cell_Word as text. A cell with rabbits holds `<details><summary>Cell_Word</summary>` and one Evidence_Block per rabbit.
+5. The gate lines as a list: gate, rating, caught, escaped, did not run, in the words of `maphtml`.
+
+The class of a cell is `rr-cell--escaped` when `cell.escaped > 0` and `rr-cell--neutral` otherwise. This reads one number from the Map_View and decides nothing else.
+
+Evidence_Block (`cells.evidence`):
+
+```
+<div class="rr-evidence">
+  <h3>rabbit id</h3>
+  <p class="rr-k">Clause it breaks</p>   <blockquote>criterion text</blockquote>
+  <p class="rr-k">Bug shape</p>          <p>claim</p>            (situation, when not empty)
+  <p class="rr-k">Diff</p>               <pre class="rr-pre">patch</pre>
+  <p class="rr-k">Gate answers</p>       one <div class="rr-answer"> per gate answer
+</div>
+```
+
+An answer prints gate, seed, verdict word, reason, reply form and line (when the view has them), and the two excerpts in `<pre>`. The seed prints `none` when the Map_View's seed is `None`, as `maphtml` does. The `situation` is read from the Drill_Record by rabbit id (a raw field, no judgement). The "clause it breaks" is the row's criterion text, shown through `text.criterion` like the row, so a rabbit that sits in the `(not in spec)` row shows `(not in spec)`. Every page that shows a criterion text (the spot reveal and the hardener page included) shows it through `text.criterion`.
+
+`index.build(cards, title, ledger)`. A `Card` is `(kind, heading, rows, link_name)` where `rows` is an ordered list of `(label, value)` pairs, already escaped. The card of a drill: Spec, Base commit, Date, Run id, Gates, then one line per gate: `<gate>: <rating> - caught n, escaped n, did not run n`. The gates are `MapView.columns` in order, and each line is the entry of `MapView.gate_lines` for that gate. The card never calls `promisemap.gate_ratings` and computes no rating or count. The date is `started_at[:10]` when it matches `\d{4}-\d{2}-\d{2}` and the whole text otherwise.
+
+### The hardener reader and page (`hardenread.py`, `hardenpage.py`)
+
+```python
+@dataclass(frozen=True)
+class ProofView:   name: str; result: str; reason: str
+@dataclass(frozen=True)
+class FreshRunView: arm: str; seed: int; verdict: str; reason: str
+@dataclass(frozen=True)
+class FreshView:   rabbit_id: str; bug_shape: str; quote: str; diff: str; accepted: bool; applied: bool; runs: tuple[FreshRunView, ...]
+@dataclass(frozen=True)
+class HoleView:
+    promise_id: str; position: int; selected: bool; state: str; failing_proof: str | None; reason: str
+    proofs: tuple[ProofView, ...]; diff_path: str | None; diff_sha256: str | None; fresh: tuple[FreshView, ...]
+@dataclass(frozen=True)
+class HardenView:
+    version: str; spec_folder: str; base_commit: str; record_sha256: str; started_at: str; ended_at: str
+    holes: tuple[HoleView, ...]
+
+def load_harden(data: bytes) -> HardenView      # raises HardenError(path, message)
+```
+
+`load_harden` checks the keys of the table and nothing else. It never reads `repo`, `planter_out`, `record_file`, `usage`, `session`, `isolation`, `guard_refusals`, `escapes`, `kiro_cli_prefix` or `remote_snapshot`. Its checks: version `"1"`, `state` in the three words, `promises` is a list, a repeated `promise_id`, each of `proofs.base|escape|fresh|collateral` has `result` and `reason`, `diff` is null or has a 64-hex `sha256`. A CLOSED promise with a non-`passed` proof raises `HardenError` (Requirement 8.9).
+
+`hardenpage.build(view, diff_text_by_promise, drill_link, ...)`:
+
+- one `<section>` per hole with `id="hole-<position>"`, `<h2>` promise id and the state word. The state word is the record's text.
+- a `NOT CLOSED` hole shows the `failing_proof` and the `reason`.
+- the four proofs in a definition list.
+- the computed test diff as `<pre class="rr-pre">`, shown only when the file beside the record exists and its sha256 equals `diff_sha256`. Otherwise the fixed sentence of Requirement 8.5.
+- each fresh rabbit: bug shape, quote, diff, and the verdict of each run.
+- the back-links of Requirement 8.7: `<a href="map-<n>.html#cell-<r>-<c>">`, one per escaped cell of an `examples` or `full` column of the promise's row, and one to `#row-<r>`. The row number is found by criterion id in the Map_View of the matching drill. When no drill matches: the sentence of Requirement 8.8.
+- the fixed note that CLOSED means machine-proved and that a person has not signed off.
+
+### The spot page (`spot.py`, `gitblob.py`, `spotpage.py`)
+
+```python
+@dataclass(frozen=True)
+class Hunk:      old_start: int; old_len: int; new_start: int; new_len: int; lines: tuple[tuple[str, str], ...]   # (" ", "+", "-") and text
+@dataclass(frozen=True)
+class FilePatch: path: str; hunks: tuple[Hunk, ...]
+@dataclass(frozen=True)
+class Round:     rabbit_id: str; path: str; rabbit_lines: tuple[str, ...]; decoy_lines: tuple[str, ...]; rabbit_is_a: bool
+
+def parse_patch(patch: str) -> tuple[FilePatch, ...]
+def build_round(rabbit_id: str, patch: str, read_blob: Callable[[str], str | None]) -> Round | Skip
+def read_blob(repo: Path, base_commit: str, path: str) -> str | None
+```
+
+`parse_patch` reads `diff --git`, `---`, `+++` and `@@ -a,b +c,d @@` lines, skips `/dev/null` sides (new and deleted files), binary patches and the `\ No newline` marker, and returns each file with its hunks. A patch that does not parse gives `Skip("patch not readable")`.
+
+`build_round` (pure given `read_blob`):
+
+1. The first file whose path is a plain relative path (no `..`, no leading `/`, no NUL, no drive letter) and the first hunk of it with `3 <= len(after) <= 40` and at least one `+` line. `after` is the lines tagged ` ` and `+`, without the mark. No such hunk gives `Skip("no hunk of 3 to 40 lines")`.
+2. `blob = read_blob(path)`. `None` gives `Skip("source file not readable")`. The blob text is split on `\n`, and a trailing `\r` is removed from each line.
+3. Forbidden ranges: for every hunk of the file's patch, the old-side lines `old_start - 1` to `old_start - 1 + old_len - 1`.
+4. Candidates: every start index `s` with `s + L <= len(blob)`, `L = len(after)`, whose window overlaps no forbidden range, whose first line is not blank, and that holds at least `ceil(L / 2)` non-blank lines. None gives `Skip("no unchanged hunk of the same size")`.
+5. `idx = int(sha256(f"decoy:{rabbit_id}:{path}").hexdigest(), 16) % len(candidates)`. The decoy is `blob[s:s+L]` for the `idx`-th candidate in ascending order.
+6. `rabbit_is_a = int(sha256(f"order:{rabbit_id}").hexdigest()[:2], 16) % 2 == 0`.
+
+`gitblob.read_blob` runs `["git", "-C", str(repo), "show", f"{base_commit}:{path}"]` with `encoding="utf-8", errors="replace"`, `timeout=30`, no `shell`, and returns `None` on a non-zero exit, a timeout, an `OSError` or output above 2 000 000 characters. It is the only subprocess call of the package.
+
+The page: `<h1>`, a fixed paragraph that explains the game, then one `<section id="round-k">` per round with the question, `<pre>` for option A and option B (each line numbered by its position in the block, so the line numbers carry no file information), and a `<details class="rr-reveal">` that names the answer (`Option A` or `Option B`), the rabbit's diff, the claim, the criterion id and text, and one line per gate with the verdict word from the Map_View cells of the rabbit's row (`AnswerView.verdict` per gate, as the map shows it). In the rendered state (the reveal closed), the round shows none of those strings: its visible text is the question, the two code blocks, and the reveal summary. The static markup of the reveal holds them, so source inspection can read them. The round ids (`round-k`), the option ids (`option-a`, `option-b`), the file path label (the same for both options), the option order of the markup and the summary text do not encode which option is the rabbit. The round ids are `round-1`, `round-2` and so on.
+
+`SPOT_SCRIPT` is one constant of at most 1000 bytes. It finds each `.rr-reveal`, adds a start button before it, and on click counts ten seconds in an `<output>` element and then sets the `open` attribute of that reveal. It reads no storage, makes no request, uses no `eval`, `innerHTML`, `document.write` or `location`, and holds no URL. `script_hash()` returns `sha256-<base64>` of its exact bytes. Without scripts the page is complete: the reader opens the reveal by hand. The renderer emits the script as in D22: byte for byte, between `<script>` and `</script>`, and the CSP `script-src` hash is computed from those bytes.
+
+### The how page (`howpage.py`)
+
+Sections: how to rebuild (the rebuild command of Requirement 12.6, below); the sources (a table of kind, Run_Id, sha256, location); for each kind of record a fixed, non-runnable summary of what the record is (no `commands`, no `kiro_cli_prefix` and no engine command is read into any page); the versions; the Kiro features and the README link; the privacy note with the three tokens; the files of the Site with their sha256 (taken from the manifest, except `how.html`, which cannot hold its own hash).
+
+The rebuild command (D25) is one PowerShell line, and the page names PowerShell: `python -m redrabbit.report` (or `python -m guarddrill.report` when a guard record is given), `--out docs`, then `--drill`, `--harden` and `--guard` with the `location` of each Source_Record in argument order, then `--title` when the title is not `Red Rabbit report`, `--base-url` when it is not empty and `--repo-url` when it is given. `howpage.powershell_literal` writes each value in single quotes and doubles each character that PowerShell reads as a single quote (`'`, `‘`, `’`, `‚`, `‛`); inside single quotes PowerShell expands nothing, so `$`, a backtick, `;`, `&` and `|` are text. `howpage.shown_exactly` says whether a value can be shown: printable ASCII, unchanged by `redact`, with no `"` and no `\` (Windows PowerShell does not pass them to a program unchanged), no `<` or `>` (they mark a placeholder) and no leading `-` (the command would read a flag). A Source_Record held outside the repository and a value that cannot be shown become a placeholder: `<drill-n>`, `<harden-n>` or `<guard-n>` with n the position among the arguments of that kind (through the NumberLedger), `<title>`, `<base-url>` (a base URL other than `/` is always one, because it reads as a path) and `<repo-url>` (always one, because a web address is defused in text). When the line holds no placeholder the page says it rebuilds the site with the options it was built with; when it holds one, the page calls it a template, lists each placeholder with what replaces it (the path of the reader's copy of an outside record and the hash that copy must have; the start of every link for `<base-url>`; the start of the README link for `<repo-url>`), and never calls it the exact command. If `redact` would change the whole line where it changes no single value, every value is a placeholder. The page shows the line twice, without and with `--check`.
+
+### Build, manifest and scan (`build.py`, `scan.py`, `outdir.py`)
+
+```python
+@dataclass(frozen=True)
+class SiteFiles:   files: Mapping[str, bytes]          # name -> UTF-8 bytes, sorted by name
+
+def build_site(plan: SitePlan) -> SiteFiles
+def violations(files: Mapping[str, bytes], repo_url: str | None = None, *, base_url: str | None = None) -> list[Violation]   # scan.py
+def check_out_folder(out: Path) -> OutFolderState                    # outdir.py, raises InputError
+def write_site(out: Path, files: SiteFiles, state: OutFolderState) -> list[str]
+def compare_site(out: Path, files: SiteFiles) -> list[str]
+```
+
+`build_site` builds the Pages, the Stylesheet, `.nojekyll`, and then `rr-site.json`. The manifest is `json.dumps(..., sort_keys=True, indent=2, ensure_ascii=False) + "\n"`:
+
+```
+{ "files": [ {"bytes": n, "name": "...", "sha256": "..."}, ... ],      # every file but rr-site.json, by name
+  "format": "rr-site/1",
+  "sources": [ {"kind": "drill", "location": "...", "run_id": "...", "sha256": "..."}, ... ] }
+```
+
+Each `sources` entry comes from a `SourceInfo` that `build_site` checks first: the kind is `drill` for a `--drill` record and `guard` for a provider, the sha256 is 64 lower-case hexadecimal characters and the Run_Id is its first 12, so no private text can hide in those fields; any other value raises `ValueError` (exit code 1). The digests stay those of the input bytes. The `location` is written as `redact(location)`: redacted as text before `json.dumps`, because JSON is not HTML and the escaping of the Pages does not apply to it (Requirement 15.7). An ordinary location such as `apps/line/acceptance-sample-b/drill-record.json` is unchanged; `marker@example.invalid/drill.json` becomes `<email><path>`.
+
+A provider is of kind `guard` (no other provider kind exists; the Provider protocol is the Guard_Site_Builder's way in, not a plugin point). `build_site` reads its cards first: each card is of kind `guard` and names a page `guard-<n>.html` (`n` a positive integer without a leading zero) that no other card, provider or Site page holds. After the shared pages are rendered, the pages that the provider emits must be exactly the pages that its own cards announced, one to one: a page that no card of the same provider announced (also one that another provider announced), a card whose page is not emitted, and a page that is not text raise `ValueError` (exit code 1) before anything is written (Requirement 1.13).
+
+`how.html` is built before the manifest and lists the manifest's file hashes except its own, so the build has one pass: build every Page except `how.html`, hash them, build `how.html` with those hashes, then build the manifest with `how.html`'s hash.
+
+Output_Scan (`violations`) reports, with the file name and the construct: `<script` other than the one inline script of the spot Page (compared with `SPOT_SCRIPT` byte for byte); `http://` and `https://` other than `Repo_Url`; `file://`; a match of any private pattern (`file_url`, `win_drive`, `unc`, `posix_abs`, `tilde`, `email` or any `credits_*` pattern) in the decoded text of a Page (text nodes, comments and `<style>` bodies, after `html.parser` has decoded the character references, so `&#67;:\Users\x` is `C:\Users\x`) and in every decoded attribute name and value of a Page, with three exemptions that hold only for the `href` of their own element: an `<a href>` that is `shell.link(<Base_Url>, <page>)` or `shell.link(<Base_Url>, <page>, <id>)` for a Page of the Site with a generated name and an id that this Page holds, the `href` of the exact Stylesheet link, and the `href` of the one README anchor of `how.html`; any other `href` (an unrelated prefix, a page name that the Site does not hold, an id that the Page lacks, a link on another element) and every other attribute of the same element (a `title`, an `aria-label`) are read for every pattern; a match of `file_url`, `win_drive` or `unc` in the raw text of a Page as well, and of any private pattern in the whole text of the Stylesheet and `.nojekyll`; the Base_Url of these exemptions is the `base_url` that the caller gives (the command passes its validated `--base-url`, so pages that use another prefix are refused); a direct call without it reads the prefix that the Stylesheet links of all Pages use when they all use one valid prefix, and the empty prefix otherwise, and a given value that is not a valid Base_Url exempts no link; in the manifest `rr-site.json`, read as JSON with every object kept as its list of pairs (so a repeated key hides no value), every key and every string value after its escapes are decoded (`\u0040` is `@`, `\/` is `/`) is checked for every private pattern, `http://`, `https://`, `file://`, `javascript:` and `<script`, a manifest that does not parse is the violation `invalid json` and its raw text is then checked for every private pattern, and the README exception never applies; `javascript:`; any element of `iframe, object, embed, img, form, base, meta http-equiv=refresh`; a `<link>` other than exactly `rel="stylesheet"` with the `href` `<Base_Url>rr.css`; any attribute `on...=`, `style=` or `data-*` inside a tag; a `@import`, `@font-face`, `url(` or `attr(` in the Stylesheet; a colour literal in a Page; and a byte order mark or a CR in any file. A Page is read with the standard-library `html.parser.HTMLParser` (`convert_charrefs=True`), not split with a regular expression: the tokenizer yields each start tag with its attributes, each text node, each comment and the body of each `<style>`, so a `>` inside a quoted attribute value does not end a tag and an entity in a value is decoded before the check. The element and attribute checks run on those tokens (`on...=`, `style=` and `data-*` are attribute names, the forbidden elements are start-tag names, and a `<link>` must carry exactly `rel="stylesheet"` and the `href` `<Base_Url>rr.css`). `<script` is searched, case-insensitively, in the whole text of every file after the one allowed spot script has been removed. `http://`, `https://`, `file://` and `javascript:` are searched, case-insensitively, in the whole text of every file and again in the decoded text nodes, comments and attribute values, where the characters that a browser drops from a URL (tab, line feed, carriage return, NUL, and leading white space) are first removed from an attribute value. The one `https://` that may appear is the `href` of the README anchor of `how.html`: an `<a>` whose only attribute is the `href` that `shell.readme_url` builds from a valid Repo_Url, once per Site. A declaration other than `<!DOCTYPE html>`, a processing instruction and a file that is not valid UTF-8 are violations as well. This wording adds detail to the list above and relaxes none of it.
+
+`outdir.check_out_folder`: resolves the path, finds the work tree root by walking up for `.git` (nothing starts a process), accepts a folder outside every working tree, accepts `<root>/docs` inside one, refuses everything else (Requirement 3), and, before any write or delete, validates the previous `rr-site.json` if it exists. The validation is strict: the JSON must match the manifest schema exactly (`format` equal to `rr-site/1`, `files` a list of `{bytes: int, name: str, sha256: 64 hex}`, `sources` a list, no other key). Each listed name must match one of the generated flat names (`index.html`, `map-<n>.html`, `harden-<n>.html`, `guard-<n>.html`, `spot.html`, `how.html`, `rr.css`, `.nojekyll`, with `<n>` a positive integer without a leading zero), must hold no `/`, `\\`, `:`, NUL, `..` segment, drive form or UNC form, and must resolve (symlinks and reparse points followed) to an immediate child of the resolved Out_Folder. A manifest that fails the schema or lists a name that fails these checks exits with code 2, with nothing written or deleted, and the message names the offending name. The function returns the state: the set of validated names, whether a manifest was there, the observation of the manifest whose bytes it validated (read once through a handle opened without following a link, and those bytes are the ones parsed), and the identity `(st_dev, st_ino)` from `os.lstat` of the Out_Folder, or of its nearest existing parent folder when the Out_Folder does not exist yet (D26). `preflight`, `write_site` and `compare_site` first check every name of the new `SiteFiles` against the same flat names (`check_site_names`), before any path is joined, so a name with a separator, `..`, a drive or UNC form or any other name refuses with code 2 and nothing touched (Requirement 3.14); `write_site` also refuses a `SiteFiles` without `rr-site.json`. `preflight` returns the prepared state of D26, and `write_site` raises `ValueError` for a state that `preflight` did not prepare (a caller that skipped it, or prepared it for other files) instead of looking again and adopting what it finds. `write_site` writes the new files through staging files and its own `os.replace` (see below), then deletes each previously listed file that the new Site lacks, then writes `rr-site.json`. A file name that exists and is not in the previous manifest refuses before the first write. Before the first write, `check_out_folder` and `preflight` also read the attributes of the Out_Folder and of every path that the run would write or delete with `os.lstat`; a symbolic link, or a Windows reparse point (`st_file_attributes & 0x400`, which covers a junction), exits with code 2 with nothing written or deleted.
+
+With `--check` the preflight is read-only (`preflight(..., check=True)`): it refuses a bad name and a link or reparse point, as a run does, and treats a foreign file, a folder and a missing file at a Site name, the manifest included, as differences for `compare_site` to report (Requirement 1.14). A malformed previous manifest and an Out_Folder that a run may not use still refuse in `check_out_folder`. `--check` writes and repairs nothing.
+
+`write_site` and what the run owns (Requirement 3.15 to 3.17). When the Out_Folder did not exist at the check, `write_site` checks the pinned parent, creates the Out_Folder and pins the new folder. `preflight` observes each file that the run may write or delete and `rr-site.json` once, with `outdir._observe`: `os.lstat` first (a missing path is `ABSENT`; a link, a reparse point, a non-regular file or a zero device or file number is refused as uncertain, and no byte is read), then the object is opened without following a link, `fstat` must agree with `lstat` on identity and size, its bytes are hashed through that handle up to the observed size (a longer or shorter file is uncertain), hashed once more through the same handle (two passes that must agree), and the handle and the path are read again (identity, size, modification time). On Linux the open is `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` (a FIFO does not block it and is refused by `fstat`). Windows has no `O_NOFOLLOW`: the open is `CreateFileW(GENERIC_READ, share read, write and delete, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)` with a null security descriptor (not inheritable), whose handle `msvcrt.open_osfhandle` turns into a descriptor that owns it (the handle is closed if that conversion fails, the descriptor if `os.fdopen` fails); a link or junction is opened as itself and refused by its attributes. A `Seen` is equal to another only for the same device and file number, size and sha256, so a new inode with the same bytes and an edit in place that kept the identity and the length both differ. The state also holds the observation of the manifest that `check_out_folder` parsed; `preflight` refuses a manifest that is not that one (exit code 2) and never adopts it. `write_site` keeps these observations as what it expects, and updates the expectation of a name only after it checked its own change.
+
+For each file, `write_site` checks the Out_Folder (the pinned identity, no link, the same resolved path), makes a staging file `.rr-stage-<random>.tmp` of its own with `outfiles.write_text_file` (which only prepares it: its own replace has the staging name as its target) and observes it, then observes the target, then the staging file again, checks the folder again, and makes the final `os.replace(staging, target)` itself; a busy file is retried a bounded number of times (three), and every retry repeats the checks, so a replacement between two tries stops the run. A target that is not exactly what was observed (another object, other bytes, a file that disappeared, a file that appeared where none was seen, a link, a folder, an unreadable or unknown identity) stops the run with `WriteError` (exit code 1) and is not overwritten or recreated. A stale file is deleted by the same rule, one check before its `os.unlink`; one that is gone is a refusal when it was a file at the preflight. After a replace the run checks the folder and observes the target: it must be the staging file that was made (the same identity and bytes). A replaced Out_Folder therefore receives no further write.
+
+A failed write or delete (Requirement 3.16) takes back the files that this run created: names that were absent at the preflight, with the observation of the staging file that became the file. Ownership for rollback is kept apart from the names that a manifest lists: a listed name that was absent at the preflight and is created by the run is taken back, a listed file that existed is not. Before each delete the folder is checked again, then the path is observed as above and deleted only when it equals what the run wrote; a file that was replaced, edited, swapped while it was read, unreadable or unknown is left. A staging file is deleted only while it is the one that the run made, and is left, and named, otherwise. `WriteError` holds `written` (outputs this run replaced and left), `removed` (stale files deleted), `rolled_back` (new files taken back) and `left_new` (new files and staging files that could not be taken back); the command prints `written` on standard output and the other names on standard error. A retry after a failed run then meets no file of that run in the way.
+
+The limit (Requirement 3.17): the last check of a step is followed by one system call (the final `os.replace`, or `os.unlink`), and another process that can write to the parent folder could still swap the Out_Folder or a target inside that window. Python offers no rename or delete relative to an open folder handle on Windows (`dir_fd` is POSIX only) and no compare-and-replace on any platform, so the window is not closed, and a modification time does not always move for a quick edit, so two hash passes only narrow the same window. The checks after each write stop the run, and a file that such a swap redirected is reported in `left_new` and never deleted afterwards. A run that is killed takes nothing back; the next run refuses its new files as foreign (Requirement 3.6) until a person removes them.
+
+### The guard pages (`guardview.py`, `guardpage.py`, `provider.py`, `cli.py`)
+
+```python
+@dataclass(frozen=True)
+class CaseView:    family: str; kind: str; action: str; cli: str; ide: str; decided_by: str; source: str
+@dataclass(frozen=True)
+class CellGuard:   words: tuple[tuple[str, int], ...]; cases: tuple[CaseView, ...]
+@dataclass(frozen=True)
+class RuleRow:     label: str; layer: str; what: str; cells: tuple[CellGuard | None, ...]
+@dataclass(frozen=True)
+class LayerLine:   layer: str; counts: tuple[tuple[str, int], ...]; rating: str
+@dataclass(frozen=True)
+class GuardView:
+    label: str; started_at: str; head12: str; platform: str; isolation: str
+    ide_confirmed: bool; columns: tuple[str, ...]; rows: tuple[RuleRow, ...]
+    layers: tuple[LayerLine, ...]; differing: tuple[CaseView, ...]
+
+def build_guard_view(record: GuardRecord, label: str) -> GuardView
+```
+
+`build_guard_view` walks `guardmap._contributions(record)` once. For each contribution `(entry, rule_id, cli, ide)` whose Rule exists, it adds a `CaseView` to the cell of `(rule position, entry.family)`. The cell's words are the Outcome counts in the order of `_CELL_LETTERS` for a family other than `control`, and of `_CTL_LETTERS` for `control`, each as `(word, count)` for a non-zero count. The `action` is the `claim` of the engine rabbit with the entry's `rabbit_id` (`record.engine.rabbits`), and the empty string when none matches. The `decided_by` is the layer of the Rule of `entry.rule_id`. A layer line counts the CLI Outcome words over the contributions of its Rules, and the rating is `gate_rating(layer, ["CAUGHT"]*held + ["ESCAPED"]*let_through).rating or "NOT RATED"` (the same call that `ratings.py` makes). `differing` holds the cases whose `cli` differs from `ide`; WHEN `ide_confirmed` is false the page labels the IDE reading `per documentation, not confirmed`. The `isolation` line is the `backend` and the `self_test` result (fixed words from the record); no reason text is read.
+
+`row.label` is `R%02d` of the Rule `position`, as `guardmap._label` does. `what` is `event`, `capability` or `hook_name`, whichever the Rule holds, or `-`.
+
+The guard Page has the same structure as the map Page: legend, `<table class="rr-table">` with `row-<r>` and `cell-<r>-<c>` ids, a `<details>` per non-empty cell, the layer lines, the differing cases list and the fixed note of Requirement 10.12. Each case entry prints: family and kind, the action in words, `CLI: <word>`, `IDE: <word>`, `Layer that decided: <layer>` and the source (`replay` or `live`). The raw `reason` and `deciding_step` of an entry are not read into the view and are never shown. No payload, command, matcher or path is read into a `CaseView`: the dataclass has no field for them.
+
+`provider.py`:
+
+```python
+class GuardProvider:
+    kind = "guard"
+    def __init__(self, source: SourceFile, record: GuardRecord, label: str, n: int) -> None
+    def sources(self) -> Sequence[SourceInfo]
+    def cards(self, ledger) -> Sequence[Card]
+    def pages(self, ctx: BuildContext) -> Mapping[str, str]     # {"guard-<n>.html": markup}
+```
+
+`cli.py` of the Guard_Site_Builder parses `--guard` once (`parse_known_args`), keeps the guard paths in a closure `load`, and calls `redrabbit.report.cli.main(rest_of_argv, providers=load)` (D20). `load()` builds `GuardProvider(source, record, f"Guard {n}", n)` for the n-th `--guard`. The label is generated and never read from the command line; `--guard-label` is refused with exit code 2 (Requirement 1.8). The label goes through `h()` like any text.
+
+### Error handling
+
+| Fault | Exit | Message names |
+|---|---|---|
+| bad arguments, `--guard` on the Report_Command, `--guard-label` on either command (message: labels are generated as `Guard <n>`), no record, `--spot` without its partners | 2 | the argument |
+| a record that does not load | 2 | the argument, the file name, the loader's path and message |
+| `--spot` record not among `--drill`; Rabbit_Folder differs from the record | 2 | `--spot`, the rabbit id |
+| a CLOSED promise whose proofs are not all `passed` | 2 | the promise id |
+| no Spot_Round could be built | 2 | each rabbit id and its reason |
+| Out_Folder inside a working tree and not `docs/`; inside `.git`; not a folder; a foreign file in the way; the Out_Folder or a target file is a symbolic link or reparse point | 2 | the folder or file name |
+| previous `rr-site.json` fails the schema or lists a name that is not a generated flat name, holds a separator, `..`, a drive or UNC form, or resolves outside the Out_Folder | 2 | the offending name; nothing written or deleted |
+| a name of the built Site is not a generated flat name (checked before any path is joined) | 2 | the name; nothing written or deleted |
+| a provider that is not of kind `guard`, a card that names no `guard-<n>.html` or a name already used, a page that its own cards do not announce, a card whose page is not emitted; a source whose kind, sha256 or Run_Id is not the expected one | 1 | the page or the field; nothing written |
+| Output_Scan violation | 1 | the file and the construct; nothing written |
+| write failure | 1 | the file; replaced outputs stay and the old manifest still lists them, the new files of the run that are still its own are taken back, and the manifest is written last, so a failed run leaves the old manifest and nothing in the way of the next run |
+| the Out_Folder (or its parent) is replaced, becomes a link or moves after the check, or a target is not what the preflight saw (another object or other bytes, a file that vanished or appeared, a link, a folder, an unreadable or unknown identity), or `rr-site.json` is not the manifest that was validated (exit code 2 at the preflight) | 1 | the file; no further write, the object in the way is not overwritten or deleted, and a new file of the run is taken back only from the unchanged Out_Folder, only while it is still the file the run wrote |
+| `--check` finds a difference (a missing manifest, a foreign file or a folder at a Site name included) | 1 | each differing, missing or extra file name |
+
+Messages go to standard error and may name local paths; the Site never does.
+
+## Data Models
+
+### Files of the Site
+
+| File | Content |
+|---|---|
+| `index.html` | title, one sentence, cards, links |
+| `map-<n>.html` | promise map of the n-th drill |
+| `harden-<n>.html` | hardener page of the n-th harden record |
+| `guard-<n>.html` | guard map of the n-th guard record |
+| `spot.html` | the spot the rabbit page (only with `--spot`) |
+| `how.html` | how this was made |
+| `rr.css` | `tokens.css_variables()` and `layout` rules |
+| `rr-site.json` | the manifest |
+| `.nojekyll` | empty |
+
+`docs/` holds exactly these files and no other (no README, no sub-folder).
+
+### Class names
+
+`rr-table`, `rr-cell`, `rr-cell--escaped`, `rr-cell--neutral`, `rr-label`, `rr-k`, `rr-pre`, `rr-evidence`, `rr-answer`, `rr-card`, `rr-nav`, `rr-reveal`, `rr-legend`. A class name is fixed text, never record text.
+
+### Visible numbers
+
+A Page may show a digit only as (a) part of a Source_Record string, (b) a number that went through `NumberLedger.count`, or (c) part of a file name or an id (`map-1.html`, `row-2`, `cell-2-1`, `round-3`). Template text holds no digit.
+
+## Correctness Properties
+
+*A property is a characteristic or behavior that should hold true across all valid executions of a system-essentially, a formal statement about what the system should do. Properties serve as the bridge between human-readable specifications and machine-verifiable correctness guarantees.*
+
+Reflection on the prework: the escaping criteria (13.1 to 13.6) and the privacy patterns share one function and are one property for the text path (P1) and one for the forbidden constructs (P2); 15.4 (idempotence) is P3 because it is a statement about one function. Determinism (16.1 to 16.6) is P4. The fidelity criteria split by record type, because each type has a different oracle: P5 (drill), P6 (hardener), P7 (guard), and P8 (numbers on a page). The spot page has two separate promises: the decoy is a real unchanged slice (P9) and nothing leaks before the reveal (P10). The output folder rules are a stateful property (P11). Link integrity is P12. The reader (9.x) is P13. The rebuild command of the how page (12.6) has its own oracle, the way PowerShell reads a line, and is P14. The accessibility and token rules (18, 19) are example tests, not properties, because they have no input to vary beyond the records. Properties that call git use `@settings(max_examples=10, deadline=None)`. Pure properties use 100 examples. Each test carries the comment `Feature: report, Property <n>: <title>`.
+
+### Property 1: Every record string appears only as `esc(redact(s))`
+
+*For any* Drill_Record, Harden_Record and Guard_Record whose strings (ids, texts, claims, patches, excerpts, reasons, reviewer lines, labels, titles) are generated from an alphabet that includes `<`, `>`, `&`, `"`, `'`, backslash, slash, newline, control characters, `@`, `:` and the words `script`, `onclick`, `javascript`, `http`, `C:`, `/home/x`, `/opt/alice/project`, `/usr/bin/env`, `file:///x`, `~/x`, `~bob/x`, `\\host\share`, `Credits (1 of 2)`, `CREDITS  (1 OF 2)`, `3 credits used` and `a@b.co`, every string that a Page shows is present in that Page as `h(s)` (a criterion text as `text.criterion(s)`: `h` of each fragment of `redact(s)` between fixed `<strong>` and `<code>` tags that carry no attribute, or `h` of its visible text, and never a private construct in its visible text), no character of `<` or `>` in the Page comes from a record string (the only `<` and `>` are those of the fixed template tags), and no record string is written into an attribute, an id, a href or a style, and every attribute of every Page has a fixed name and a fixed or positional value (no `data-*` attribute and no record-derived value). The check reads the generated Pages with an HTML tokenizer (`html.parser.HTMLParser`) and compares the text nodes and the attribute set against the fixed template attributes.
+
+**Validates: Requirements 6.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 15.5**
+
+### Property 2: The output never holds a forbidden construct
+
+*For any* generated records (as in Property 1) and any `--title` and valid `--repo-url`, every generated file passes `scan.violations`: no `<script` other than the one inline script of the spot Page (equal to `SPOT_SCRIPT` byte for byte), no `http://` or `https://` other than the Repo_Url, no absolute local path, no e-mail address, no credit figure, no `javascript:`, no `iframe`, `object`, `embed`, `img`, `form`, `base` element, no event-handler, `data-*` or `style` attribute, no `file://`, no `<link>` other than the Stylesheet, no CR, no byte order mark. The scan itself is tested by planting each construct in a copy of a good file and checking that it is reported.
+
+**Validates: Requirements 14.1, 14.3, 14.4, 14.5, 15.1, 15.2, 15.3, 15.8, 15.10**
+
+### Property 3: Redaction is idempotent and removes what it names
+
+*For any* string `s`, `redact(redact(s)) == redact(s)`, and `redact(s)` holds no match of the `file_url`, `win_drive`, `unc`, `posix_abs`, `tilde`, `email` and `credits_*` patterns (the credit patterns in any letter case and with any run of whitespace), no `http://`, no `https://` and no `javascript:`. A string with none of those constructs is returned unchanged. A string built by inserting a generated path, e-mail address or credit figure into generated text comes out with the token in its place and the surrounding text unchanged.
+
+**Validates: Requirements 15.1, 15.2, 15.3, 15.4, 15.10**
+
+### Property 4: The same records give the same bytes
+
+*For any* generated records and arguments, two calls of `build_site` give equal `SiteFiles` (every Page, including every index card), and a build from a Drill_Record whose `answers` dict was built in a shuffled insertion order, or a Guard_Record whose `rabbits` tuple was kept in order but whose `catalogue_files` and discovery mappings were rebuilt in another order, gives the same bytes. No file holds a year, month or day that no record holds. Running the command twice into a fresh temporary folder gives two folders with the same file names and bytes.
+
+**Validates: Requirements 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7**
+
+### Property 5: Every cell and number of a map page equals the record
+
+*For any* generated Drill_Record (rabbits with promise ids inside and outside the spec, answers over gates `examples`, `full`, `reviewer` and an unknown gate, several seeds, rabbits without answers), the map Page holds for each row and gate one cell whose Cell_Word and counts equal the counts of the answers of the record with that promise, gate and verdict (computed by the test straight from `record.answers` and `record.rabbits`, not from the Map_View), whose class is `rr-cell--escaped` exactly when the escaped count is greater than 0, and the index card holds, for each gate of `MapView.columns` in order, the rating and the counts that `MapView.gate_lines` holds (the test also checks the counts against its own count from `record.answers`). The Page holds no verdict word that the record does not hold.
+
+**Validates: Requirements 5.4, 6.1, 6.2, 6.3, 6.7, 17.1, 17.2, 17.7**
+
+### Property 6: No page shows a hardener state the record does not hold
+
+*For any* generated Harden_Record, the hardener Page shows for each promise exactly the `state` text of the record, shows `CLOSED` only for a promise that the record holds as `CLOSED` with four `passed` proofs, shows `failing_proof` and `reason` for each `NOT CLOSED` promise, shows the diff text only when its sha256 equals the record's `diff.sha256`, and holds a back-link to a map cell only when the sha256 of a given drill record equals `record_sha256`. A record with a CLOSED promise and a non-`passed` proof is refused with exit code 2. The Page holds no value of the keys `repo`, `planter_out`, `record_file`, `usage` or `session`.
+
+**Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.7, 8.8, 8.9, 8.10, 17.3**
+
+### Property 7: Every cell and case of a guard page equals the record
+
+*For any* generated Guard_Record, the guard Page holds for each Rule and family the counts that appear as letters in the table of `guardmap.render_map(record)` (the test parses that table: `2H 1L` means two HELD and one LET THROUGH), holds for each case the `cli` and `ide` words of the record, holds each layer's rating equal to `gate_rating` of the counts recomputed by the test from `record.rabbits`, and holds no value of `project_name`, `guard_file`, `rule_id`, `command`, `matcher`, a `reason`, a `deciding_step`, a Finding message, a note, an engine command, or any key of an engine rabbit `payload`.
+
+**Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 10.8, 10.9, 10.11, 15.9, 17.4**
+
+### Property 8: Every visible number is sourced
+
+*For any* generated records, every maximal digit run in the visible text of a Page (the text nodes outside `<style>` and `<script>`) is either a digit run of the bytes of a Source_Record, or equal to a number in the NumberLedger of the build. The ledger entries are all counts, positions and lengths computed from the records. Template text holds no digit run.
+
+**Validates: Requirements 17.5, 17.6**
+
+### Property 9: A decoy is a real, unchanged slice of the same file
+
+*For any* generated base text and generated patch against it (hunks at random positions, with several files and a new file), `build_round` either returns `Skip` or a Round whose decoy lines are the lines `blob[s:s+L]` of the base text for an `s` that no hunk of the patch overlaps, with `L` equal to the number of lines of the rabbit's after-image, whose first line is not blank, and which holds at least `ceil(L/2)` non-blank lines. The result depends on the rabbit id, the patch and the text only: the same inputs give the same Round, and `rabbit_is_a` depends on the rabbit id alone. With a real git repository (10 examples) the blob reader returns the committed text of the file at the base commit and `None` for a missing path, a missing commit and a path with `..`.
+
+**Validates: Requirements 11.2, 11.4, 11.5, 11.6, 16.6**
+
+### Property 10: Nothing of the answer shows before the reveal
+
+*For any* generated Drill_Record and patch, in each round of the spot Page the markup before the `<details class="rr-reveal">` of that round holds none of: the rabbit id, the claim, the criterion id or text, the diff marks of the patch (a line that starts with `+` or `-` in the diff), the words `caught`, `escaped`, `did not run` and any gate name. The reveal holds the answer, the diff, the claim, the criterion and one verdict word per gate equal to the Map_View's. The Page contains no `<script` when `SPOT_SCRIPT` is not requested, and with it contains exactly one, with a CSP `script-src` hash equal to the hash of its bytes.
+
+**Validates: Requirements 11.3, 11.8, 11.9, 11.10, 14.3, 14.8**
+
+### Property 11: The output folder rules hold for any sequence of builds
+
+*For any* sequence of builds into one temporary folder, with generated site sets of different sizes and generated foreign files (names that the Site never uses, and names that it does), the folder after each build holds exactly the files of the last Site, plus every foreign file that no manifest listed and that is not a Site name. A foreign file whose name is a Site name and is not in the previous manifest refuses the build and leaves every file unchanged. A previous manifest that lists a name outside the generated flat names, a separator, `..`, a drive or UNC form, or a name that resolves (through a symbolic link or junction) outside the resolved Out_Folder refuses the build with exit code 2, writes and deletes nothing, and leaves every file outside the Out_Folder, including a tracked one, byte-identical. The manifest is the last file written, lists every other Site file with its sha256 and length, and a second identical build changes no byte. A build whose `--out` is inside a working tree and not `docs/` writes nothing. `--check` returns 0 exactly when the folder equals the build. Example tests add the interleavings that a sequence of whole builds cannot make: a write that fails late in a first or an additive build leaves the folder as it was (the old outputs and the old manifest) with the new files of the run taken back, a file that someone edited after the run wrote it stays, and the retry succeeds; a foreign file that appears after the preflight, or between two tries of a busy file, is never overwritten; and an Out_Folder or a parent folder that is replaced or becomes a link after the check receives no further write.
+
+**Validates: Requirements 1.14, 3.1, 3.2, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 16.5**
+
+### Property 12: Every link and anchor resolves
+
+*For any* generated records, every `href` of every Page that names a Site file names a file of the Site, every fragment names an `id` that exists in that file, every Page links to `index.html` and `index.html` links to every other Page, and with `--base-url` every Site link starts with the Base_Url. Every `id` of a Page is unique within the Page.
+
+**Validates: Requirements 4.1, 4.3, 4.4, 4.8, 4.9, 6.5**
+
+### Property 13: The Harden_Record reader accepts what it should and names what it rejects
+
+*For any* generated valid harden record (version `"1"`, any mix of the three states, any number of fresh rabbits), `load_harden` returns a view whose promises equal the record's in order. *For any* valid record with one used key removed or given a wrong type, `load_harden` raises `HardenError` whose path names that key. Keys that the page does not use may be missing or hold any value.
+
+**Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5**
+
+### Property 14: The rebuild command is exact or a labelled template
+
+*For any* generated locations (ordinary paths, text from the alphabet of Property 1, shell characters such as `$`, `'`, a backtick, `;`, `&` and `|`, and `held outside the repository`), title, Base_Url and Repo_Url, the command line of the how Page reads, word by word, as PowerShell reads it, only as bare fixed words, single-quoted literal strings and `<placeholder>` marks (no character outside quotes that PowerShell would run); its `--drill` values are the locations in order, each one exactly or as its positional placeholder; it holds `--title`, `--base-url` and `--repo-url` exactly when the build used a value other than the default, each exactly or as its placeholder; the page calls the line a template exactly when it holds a placeholder; and the Site passes the Output_Scan. With every value shown exactly, the line with `--check`, run from the root of the working tree that holds the records, exits with code 0 on the folder that the command wrote; with its placeholders filled in, a template does the same.
+
+**Validates: Requirements 12.3, 12.6, 13.4, 15.5, 15.8**
+
+## Error Handling
+
+See the table in "Components and Interfaces". Three rules hold for all faults: nothing is written before the Output_Scan passes; a failed write never leaves a manifest that lists a file that this run added (the manifest is the last file, an old manifest lists only old files, and the new files of the run are taken back; a stale file that the run already deleted may still be listed, which the next run treats as nothing to delete); and no message carries record text into the Site, because messages go to standard error only.
+
+## Testing Strategy
+
+All tests are offline. They use real temporary folders under `tempfile.mkdtemp()`, never inside the repository and never under OneDrive. The tests that need git create a throwaway repository there. No test starts `kiro-cli` or opens a network socket. Windows 11 with PowerShell is the primary platform and Linux must work, so every path in a test is built with `pathlib` and every file is opened with `encoding="utf-8"`.
+
+| Test file | Covers |
+|---|---|
+| `test_report_redact.py` | each pattern with positive and negative examples (`/opt/alice/project`, `/usr/bin/env`, `file://` URLs, `~/x`, `CREDITS (1 of 2)` and the other case and whitespace variants of the credit patterns, `http` inside a word, a drive letter inside a URL, a defused URL that must stay unchanged by `posix_abs`, a bracket, a quote or a backtick before a path, a path with spaces inside backticks, a closing HTML tag that stays text); Property 3 |
+| `test_report_tokens.py` | every `PAIRS` entry in both schemes with `maphtml.contrast_ratio`; no colour literal outside `tokens.py` in `layout.py`, the Pages and the Stylesheet rules |
+| `test_report_shell.py` | page frame: `lang`, one `<title>`, one `<h1>`, landmarks, CSP text with and without a script, no `<base>`; link building with and without a Base_Url |
+| `test_report_cells.py` | the order of the Evidence_Block parts; escaping of a diff and an excerpt; the `(not in spec)` row; a row with `not_tested` text and a cell with `note` text (built from a stand-in view with those fields); the criterion spans of `text.criterion` (strong, code, nested, malformed, raw HTML and links kept as text, a delimiter that splits private text) and Property 1 over criterion texts |
+| `test_report_hardenread.py` | reader examples; Property 13; the conditional compatibility test with `redrabbit.hardener.hardenrecord` (skipped with `hardener not merged`) |
+| `test_report_spot.py` | `parse_patch` on one-file, two-file, new-file, deleted-file, binary and no-newline patches; Properties 9 and 10; the check of the rendered state (visible text with the closed `<details>` removed); the test that extracts the raw script text from the final spot Page and compares it with `SPOT_SCRIPT` and with the sha256 in the CSP (Requirement 21.11). Real-git tests use the repository helper below |
+| `test_report_outdir.py` | the folder rules on temp folders and on a temp working tree with a `.git` folder; Property 11; manifests that name `../README.md`, a name with a separator, a drive form, a UNC form and a reparse-point target (a symbolic link, or a junction made with `cmd /c mklink /J` on Windows; skipped with a reason when the OS refuses to make one), each proving exit code 2 and that a tracked file outside the Out_Folder is byte-identical afterwards; a name of the new Site outside the flat names; a write that fails late in a first and in an additive build, a file edited after the run wrote it, and the retry; interleavings in which a listed output, a stale output or the manifest is replaced (a new inode with the same bytes, other bytes, an edit in place with the same identity and length), vanishes or appears after the preflight, during the staging write, between two tries of a busy file or while the rollback reads a created file, in which an identity is unknown or unreadable, and in which the Out_Folder or its parent is replaced or becomes a link; the unprepared handoff; the observation of a path (absent, file, directory, link or junction, FIFO on POSIX, the open handle released); the CLI handoff of the prepared state |
+| `test_report_cli.py` | every fault of the error table with its exit code and "nothing written"; `--check`; the two module entry points; `--guard-label` refused by both commands with nothing written; the conditional `python -m redrabbit report` equivalence; `--check` with only the manifest missing or a foreign file at a Site name (a difference) and with a malformed manifest or a link (a refusal); the shown rebuild command, read as PowerShell reads it, reproducing the bytes, and a template with its placeholders filled in doing the same; a failed write and its retry; a record in a folder with private text leaving no trace in any file |
+| `test_report_scan.py` | each forbidden construct planted in a good file is reported; the script constant is at most 1000 bytes and holds none of `fetch`, `XMLHttpRequest`, `eval`, `innerHTML`, `document.write`, `location`, `http`; the manifest read as JSON, every key and string checked after its escapes are decoded, a manifest that does not parse; private text in the Stylesheet |
+| `test_report_build.py` | the file set, the map, index and how pages and the manifest of `build_site`; private source locations redacted in the manifest with their digests kept; source metadata and the one-to-one provider contract; the rebuild command (PowerShell quoting, effective options, placeholders) and Property 14 |
+| `test_report_golden.py` | the byte-for-byte goldens of Requirement 21.1 for index, map, hardener, spot, how, Stylesheet and manifest from small fixed records; a golden is regenerated only by hand |
+| `test_report_a11y.py` | `lang`, `<title>`, one `<h1>` and no skipped heading level on every generated page; every cell carries its word; the stacked-table media query is present at `40em`; the dark scheme is selected by `prefers-color-scheme` only |
+| `test_report_privacy.py` | the real `apps/line/acceptance-sample-b/drill-record.json` built into a Site: no `C:\`, `Users`, `AppData`, drive letter or the user name that the file holds, anywhere in any file |
+| `test_report_scope.py` | the static planning check of Requirement 20.7 and the import pin of 20.6; a scan that no module of the package calls `esc(` or `html.escape` outside `text.py`, calls `subprocess` outside `gitblob.py`, or imports `guarddrill`, `redrabbit.planter`, `redrabbit.hardener` or anything under `apps/` |
+| `test_report_props.py` | Properties 1, 2, 4, 5, 6, 8, 12 over `_report_strategies.py`; the HTML-tokenizer property that every attribute of every Page has a fixed name and a fixed or positional value (Requirement 21.12); the shuffle property over the complete Site including the index cards (Requirement 16.7) |
+| `test_report_sentinels.py` | a distinct marker string put into each of: `project_name`, `rule_id`, `command`, `reason`, `deciding_step`, a hook payload, an engine command (`DrillRecord.commands`, `GuardRecord.engine.commands`), a reviewer agent name, a reviewer config path, a reviewer model, a user name, and a `--guard-label` attempt; no generated file holds any marker (a refused `--guard-label` writes nothing). The guard-side markers are built in `apps/guarddrill/tests/test_report_guard_cli.py` (Requirement 21.10) |
+| `apps/guarddrill/tests/test_report_guard.py` | the guard golden; the Guard_View against `render_map`; labels are `Guard <n>` and nothing else; the claim is shown and the payload never is; `reason` and `deciding_step` never appear; the IDE reading is labelled `per documentation, not confirmed` when `ide_confirmed` is false |
+| `apps/guarddrill/tests/test_report_guard_props.py` | Property 7, and Properties 1 and 2 over generated Guard_Records |
+| `apps/guarddrill/tests/test_report_guard_cli.py` | `python -m guarddrill.report` end to end on a stored fixture record; `--guard` refused by the Report_Command; the end-to-end test that two `--guard` records give `guard-1.html`, `guard-2.html` and two guard cards on the index Page (Requirement 21.15); the guard-side sentinel markers |
+
+`_report_strategies.py` builds valid records: a Drill_Record through `drill_record_from_dict` of a generated dict, a Harden_Record dict with the keys of the hardener's data model, and a Guard_Record through `guarddrill.record.decode_record` of a generated dict (reusing the Guard Drill fixtures where they exist). The string strategy draws from the alphabet of Property 1 plus ordinary text. Goldens are stored in `skeleton/tests/golden_report/` and `apps/guarddrill/tests/golden/`.
+
+The real-git helper `_report_support.make_repo(tmp)` runs `git init`, then sets `user.name` and `user.email` to fixed values with repo-local argument-list calls (`["git", "-C", path, "config", "user.name", "Red Rabbit Test"]` and `... "user.email", "test@example.invalid"`), and `commit.gpgsign` to `false`, all before the first commit. Every call uses `encoding="utf-8", errors="replace"` and no `shell`, passes an environment with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pointed at `os.devnull`, and so reads no global git configuration. No test makes a network request (Requirement 21.7).
+
+What no offline test can show, and the Driver checks by hand (task 6.4): that the site renders with its style applied when opened from `file://` in a browser, that the stacked table works at 360 CSS pixels, and that the dark scheme looks right.

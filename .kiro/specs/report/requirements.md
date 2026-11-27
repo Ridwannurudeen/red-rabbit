@@ -1,0 +1,423 @@
+# Requirements Document
+
+## Introduction
+
+This spec builds the hosted report: Red Rabbit's own output and the face of the entry. One command turns real stored records into a static site that a judge opens with no install and no account. The site shows the promise map of a drill, the holes that the hardener closed, the Guard Drill guard map, and a "spot the rabbit" page. It is published from the repository with GitHub Pages when the repository goes public (Mon 30). Every number on the site comes from a record file in the repository. The site never contains a hand-typed result number.
+
+The site is an inspection report, not a marketing site. The map is the hero. Each cell opens the evidence behind it. One accent colour marks ESCAPED, every other state is a quiet grey, and every state also carries its word.
+
+The spec adds new modules only. It reuses `mapview.build_map_view` as the single source of how a drill record becomes cells, `maphtml.esc` as the single escaping function, `maphtml.contrast_ratio` as the single contrast rule, and `guarddrill.guardmap` as the single source of how a Guard_Record becomes counts. It never derives a verdict of its own.
+
+### Background
+
+- `maphtml.render_html(record)` builds a whole page from `mapview.build_map_view(record)`. Its rows are promises, its columns are gates, and each cell is a `<details>` that opens the rabbit, its diff and each gate answer. Every record string passes through `maphtml.esc`. The page has no script, link, image or URL, and carries a Content-Security-Policy meta tag. `maphtml.contrast_ratio(fg, bg)` computes the WCAG contrast ratio of two `#rrggbb` colours.
+- `mapview.CellView.label` holds the words `no rabbit`, `caught`, `escaped`, `did not run`, or a count form such as `caught 1, escaped 1`. `promisemap.gate_ratings` gives the rating per gate: `ASLEEP`, `BLIND IN PLACES`, `AWAKE` or `NOT RATED`. The `planter` spec, built in another lane, adds the `NOT TESTED` cell through the additive fields `CellView.note` and `RowView.not_tested` (both default `""`) and edits `mapview.py`, `maptext.py` and `maphtml.py`.
+- `guarddrill.guardmap.render_map(record)` is a plain-text Guard_Map. It has no HTML renderer. Its table has Rules as rows and eleven case families as columns, and it counts each Outcome (`HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN`, `ALLOWED`, `BLOCKED`) per Rule and family.
+- A Guard_Record holds, per rabbit entry, the CLI and the IDE Outcome, the deciding layer and a reason. The engine rabbit of the entry (a `GuardRabbit` in `engine.rabbits`) holds the forbidden action as a `claim` and as a hook payload. The payload is a runnable action and is never shown.
+- `harden-record.json` (hardener spec, version 1) holds one object per hole with `state` (`CLOSED`, `NOT CLOSED` or `NOT RUN`), `failing_proof`, `reason`, the four proofs, the Proposed_Diff as `diff_path` and `diff`, and the fresh rabbits with their runs. It also holds absolute local paths (`repo`, `planter_out`, `record_file`), session prompts, usage readings and credit figures. None of those is shown.
+- The records in the repository already hold absolute local paths with a user name: `apps/line/acceptance-sample-b/drill-record.json` holds `C:\Users\<name>\AppData\Local\Temp\...` in `commands`, `worktree_paths` and the stdout excerpts. A site built from them without redaction would publish the name of the person who ran the drill.
+- GitHub Pages "deploy from a branch" offers two folders: the repository root and `/docs`. A `.nojekyll` file turns off Jekyll processing.
+- A page that opens from `file://` cannot rely on a `<base>` tag, root-relative links or a script. A page served under a sub-path (`/red-rabbit/`) breaks root-relative links.
+- The `guard-drill` spec states that Guard Drill outputs may name a team's guard and never enter the repository. The pass-mark run names its two guards only as `Guard_A` and `Guard_B`.
+- The skeleton never imports from `apps/`. Three other lanes build at the same time: the planter (on `main`), the wiring (branch `lane-b`) and the hardener (this branch). The design lists the files they create or change as OFF LIMITS.
+
+### Scope
+
+In scope: the Report_Command and the Guard_Report_Command; the shared site shell (layout, index, styles) in the skeleton; the pages for a drill, a hardener run, a Guard_Record, "spot the rabbit" and "How this was made"; the privacy rule; the output folder rule; the tokens; offline tests; the Driver's build of the site from the real sample B and pass-mark records.
+
+Out of scope: any change to a file of another lane; a new verdict, rating or state; a second escaping, contrast or counting rule; a script that is needed to read the site; any request to another host; enabling GitHub Pages (Ridwan's separate step on Mon 30); the final visual design pass (Sat 28), which changes tokens and layout only; a change to the root `README.md` or to any README that another lane edits.
+
+## Glossary
+
+- **Engine**: the `redrabbit` package in `skeleton/`.
+- **Site_Builder**: the Engine code that this spec adds in `skeleton/redrabbit/report/`. It owns the shell and the pages of a drill, a hardener run, "spot the rabbit" and "How this was made".
+- **Report_Command**: `python -m redrabbit.report`, the command line of the Site_Builder.
+- **Guard_Site_Builder**: the Guard Drill code that this spec adds in `apps/guarddrill/guarddrill/report/`. It owns the pages of a Guard_Record and calls the Site_Builder.
+- **Guard_Report_Command**: `python -m guarddrill.report`, the command line of the Guard_Site_Builder. It takes every flag of the Report_Command and also `--guard`. It has no flag that names a guard.
+- **Site**: the set of files that one run of a command writes to the Out_Folder.
+- **Out_Folder**: the folder named by `--out`.
+- **Site_Folder**: the folder `docs/` at the root of the repository. It is the only folder inside a repository that the commands may write to (Requirement 3).
+- **Site_Manifest**: the file `rr-site.json` in the Out_Folder. It lists every file of the Site with its sha256.
+- **Page**: one HTML file of the Site. **Stylesheet**: the one CSS file `rr.css`.
+- **Source_Record**: a Record_File given by `--drill`, `--harden` or `--guard`, as the bytes of the file.
+- **Drill_Record**: the `DrillRecord` that a `--drill` file holds, as `records.drill_record_from_dict` decodes it.
+- **Harden_Record**: the data of a `--harden` file, `harden-record.json` of the hardener spec.
+- **Guard_Record**: the `GuardRecord` that a `--guard` file holds, as `guarddrill.record.load_record` decodes it.
+- **Run_Id**: the first 12 lowercase hexadecimal characters of the sha256 of the bytes of a Source_Record.
+- **Map_View**: the `mapview.MapView` that `mapview.build_map_view` computes from a Drill_Record.
+- **Cell_Word**: the label text of one map cell, as the Map_View (or the Guard_View) holds it. Examples: `caught`, `escaped`, `did not run`, `no rabbit`, `NOT TESTED`, `HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN`.
+- **Guard_View**: the pure structure that the Guard_Site_Builder builds from a Guard_Record, with the Rules, the layers, the counts per Rule and family, and the entries behind each count. Its counts are those of `guarddrill.guardmap`.
+- **Evidence_Block**: the content that a cell opens: the clause that the rabbit breaks, the bug shape, the diff and each gate's answer.
+- **Spot_Round**: one question on the "spot the rabbit" page: two code blocks, one with a rabbit and one without, in an order that the rabbit id decides.
+- **Decoy_Hunk**: the real, unchanged hunk of the same file that stands next to a rabbit in a Spot_Round.
+- **Rabbit_Folder**: the folder named by `--rabbits`, with `rabbits.json` and the `*.diff` files that `manifest.parse_manifest` accepts.
+- **Repo_Url**: the value of `--repo-url`, the one absolute URL that the Site may hold.
+- **Base_Url**: the value of `--base-url`, a path prefix for the links of the Site.
+- **Private_Text**: text in a record that is not for a public page: an absolute local path, an e-mail address, a credit figure (Requirement 15).
+- **Redaction**: the pure function `redact` that replaces Private_Text by a fixed token. It runs before escaping.
+- **Escaping**: the function `maphtml.esc`. It is the only function that turns record text into HTML text.
+- **Token**: a CSS custom property that holds one colour, one spacing step or one type size. All Tokens are defined in one module (Requirement 19).
+- **Output_Scan**: the pure check that reads the generated files and reports a forbidden construct (Requirement 14.5).
+- **Driver**: the person who runs the last task by hand. **Ridwan**: the person who enables GitHub Pages.
+- **Sample_B**: the repository `red-rabbit-sample-b` with the spec `retry-backoff`. Its acceptance output lives in `apps/line/acceptance-*-sample-b/`.
+- **Off_Limits_Files**: every file that the planter, the wiring or the hardener spec creates or changes (the design lists them).
+
+## Requirements
+
+### Requirement 1: The report commands
+
+**User Story:** As a judge, I want one command that builds the whole site from stored records, so that I can rebuild it and compare it with the published one.
+
+#### Acceptance Criteria
+
+1. THE Report_Command SHALL accept `--out` as a required argument and the repeatable arguments `--drill <drill-record.json>` and `--harden <harden-record.json>`.
+2. THE Report_Command SHALL accept `--spot <drill-record.json>` together with `--rabbits <Rabbit_Folder>` and `--repo <git working tree>`, and the optional arguments `--title <text>`, `--base-url <path>`, `--repo-url <url>` and the flag `--check`.
+3. THE Guard_Report_Command SHALL accept every argument of the Report_Command, and the repeatable argument `--guard <Guard_Record>`.
+4. WHERE the dispatcher of `python -m redrabbit` routes the word `report` to the Report_Command, THE Engine SHALL treat `python -m redrabbit report <arguments>` as the Report_Command with the same arguments and the same exit codes.
+5. IF `--guard` is given to the Report_Command, THEN THE Report_Command SHALL exit with code 2, write nothing, and print a message that names `python -m guarddrill.report`.
+6. IF no `--drill`, `--harden` or `--guard` is given, THEN THE command SHALL exit with code 2, write nothing, and print a message that says that at least one record is needed.
+7. IF `--spot` is given without `--rabbits` or without `--repo`, or `--rabbits` or `--repo` is given without `--spot`, THEN THE command SHALL exit with code 2, write nothing, and print a message that names the missing argument.
+8. IF `--guard-label` is given to the Report_Command or to the Guard_Report_Command, THEN THE command SHALL exit with code 2, write nothing, and print a message that says that guard labels are generated as `Guard <n>`.
+9. IF the Source_Record of `--spot` is not byte-identical to one of the `--drill` Source_Records, THEN THE command SHALL exit with code 2, write nothing, and print a message that names `--spot`.
+10. THE command SHALL check its input in this order: arguments, `--title`, `--base-url` and `--repo-url`, the Source_Records in the order `--drill`, `--harden`, `--guard`, the links between them, the `--spot` inputs, the Out_Folder, the build in memory, the Output_Scan, and the write.
+11. THE command SHALL exit with code 0 WHEN the Site was written, with code 2 WHEN an input was refused and nothing was written, and with code 1 WHEN a write failed or the Output_Scan found a violation.
+12. WHEN the Site was written, THE command SHALL print one line per file written, as a path relative to the Out_Folder, and a final line with the number of Pages.
+13. THE Guard_Report_Command SHALL parse its guard arguments once, build the typed Guard providers from them, and hand those providers (or a closure that owns the parsed sources) to the Report_Command, so that no `--guard` value is lost between the two commands. WHEN two `--guard` Source_Records are given, THE Site SHALL hold `guard-1.html` and `guard-2.html` and two guard cards on the index Page. Each provider SHALL be of kind `guard`, SHALL announce each of its pages with one card that names a page `guard-<n>.html`, and SHALL emit exactly the pages that its own cards announce. IF a provider announces a page that it does not emit, emits a page that its own cards do not announce, or names a page that another card, another provider or the Site already uses, or any other name, THEN THE command SHALL exit with code 1 and write nothing.
+14. WHERE `--check` is given, THE command SHALL build the Site in memory, compare every file with the file of the same name in the Out_Folder and compare the file lists (a file that the Site does not hold is extra, whatever its name or content), write nothing, print the name of each file that differs, is missing or is extra, and exit with code 0 WHEN every file is byte-identical and with code 1 otherwise. With `--check`, a file at a Site name that the previous Site_Manifest does not list, a folder at a Site name and a missing Site_Manifest are differences, not refusals; THE command SHALL refuse with code 2 only what Requirement 3.1 to 3.4, 3.12 and 3.13 refuse, and SHALL repair nothing.
+
+### Requirement 2: What the commands read and start
+
+**User Story:** As a team lead, I want the report command to be free and safe to run, so that anyone can rebuild the site without a Kiro login.
+
+#### Acceptance Criteria
+
+1. THE command SHALL read only the Source_Records named by `--drill`, `--harden` and `--guard`, the files of the Rabbit_Folder, the Proposed_Diff file that a Harden_Record names beside itself, and, WHEN `--spot` is given, the blobs that Requirement 11.4 describes.
+2. THE command SHALL start no `kiro-cli`, run no test, and spend no credit.
+3. THE command SHALL make no network request and SHALL not read an environment variable for its output.
+4. THE command SHALL run no git command other than `git show <base_commit>:<path>` as an argument list with `shell` false, encoding `utf-8` and `errors="replace"`, and only WHEN `--spot` is given.
+5. THE command SHALL write nothing outside the Out_Folder, SHALL never write to a Source_Record, and SHALL never write to the `--repo` folder or to its `.git` folder.
+6. IF a read fails, THEN THE command SHALL exit with code 2 and print the argument name, the file name and the reason.
+
+### Requirement 3: The Out_Folder
+
+**User Story:** As a developer, I want the command to refuse to write into a folder of my repository by accident, so that a mistyped `--out` cannot overwrite my files.
+
+#### Acceptance Criteria
+
+1. WHEN the Out_Folder, or its nearest existing parent, lies inside a git working tree (a folder with a `.git` entry on its path to the root), THE command SHALL accept it only WHEN it equals the Site_Folder `docs/` of that working tree.
+2. IF the Out_Folder lies inside a git working tree and is not the Site_Folder, THEN THE command SHALL exit with code 2, write nothing, and print a message that names the Site_Folder and the working tree.
+3. IF the Out_Folder lies inside a `.git` folder, THEN THE command SHALL exit with code 2 and write nothing.
+4. IF the Out_Folder exists and is not a folder, THEN THE command SHALL exit with code 2 and write nothing.
+5. THE command SHALL write the Site_Manifest as the last file of a run, and SHALL write every file through a temporary file in the Out_Folder and `os.replace`.
+6. IF a file name of the Site already exists in the Out_Folder and the previous Site_Manifest does not list it, THEN THE command SHALL exit with code 2, write nothing, and print the file name (Requirement 1.14 says how `--check` reads such a file).
+7. WHEN the previous Site_Manifest lists a file that the new Site does not hold, THE command SHALL delete that file after the new files were written, and only WHEN the name passed the validation of criterion 11.
+8. THE command SHALL leave every file of the Out_Folder that no Site_Manifest listed untouched.
+9. THE command SHALL write a file named `.nojekyll` with no content as part of the Site, and the Site_Manifest SHALL list it.
+10. THE command SHALL write each file as UTF-8 without a byte order mark and with LF line endings.
+11. THE command SHALL validate a previous Site_Manifest against a strict schema before any write, and SHALL accept a listed name only WHEN the name is one of the flat file names that Requirement 4.1 generates (`index.html`, `map-<n>.html`, `harden-<n>.html`, `guard-<n>.html`, `spot.html`, `how.html`, `rr.css`, `rr-site.json`, `.nojekyll`), contains no path separator, no `..` segment and no drive or UNC form, and resolves, after symlink and reparse-point resolution, to an immediate child of the resolved Out_Folder.
+12. IF a previous Site_Manifest does not match the schema or lists a name that fails criterion 11, THEN THE command SHALL exit with code 2, write nothing, delete nothing, and print the name.
+13. IF a file that the command would write or delete is a symbolic link or a Windows reparse point, or the Out_Folder is one, THEN THE command SHALL exit with code 2, write nothing, delete nothing, and print the file name.
+14. THE command SHALL check every file name of the Site that it built against the flat names of criterion 11 before it joins a name to a path, writes, compares or deletes, and IF a name fails, THEN THE command SHALL exit with code 2, write nothing, delete nothing, and print the name.
+15. THE command SHALL take the identity of the Out_Folder (its device and file number, read without following a link), or of its nearest existing parent folder WHEN the Out_Folder does not exist yet, at the check of criterion 1, and SHALL read the previous Site_Manifest once through a handle that does not follow a link and validate exactly those bytes. At the preflight THE command SHALL record, for each file that the run may write or delete and for the Site_Manifest, what it observed: that the path was absent, or that it was one regular file, with its device and file number (both nonzero), its size and the sha256 of its bytes, read through a handle opened without following a link or reparse point. A path that is a link, a reparse point or not a regular file, that cannot be read, or whose identity is unknown has no usable observation, and the command SHALL exit with code 2 and write nothing. A name that the previous Site_Manifest lists is where ownership starts; it SHALL not allow a later change to be overwritten. Whatever a listed file was before the preflight (edited, or missing) is the reference of the run, and the run SHALL rebuild it. IF the Site_Manifest at the preflight is not the one that the check read, THEN THE command SHALL exit with code 2 and write nothing. THE write SHALL use the observations of the preflight and SHALL not observe afresh to adopt a change. Immediately before every overwrite, stale delete, Site_Manifest replacement, rollback delete and retry, and after every write, THE command SHALL check that the folder is still that folder, is no symbolic link or reparse point and resolves to the same path, and that the target is still exactly what the run expects: the same file (identity, size and bytes) that was observed, or absent WHERE it was observed absent; a file that is another object with the same bytes, a file edited in place with the same identity and length, a file that disappeared and a file that appeared all stop the run. IF a check fails, THEN THE command SHALL write and delete nothing more, never overwrite or delete the object in the way, and exit with code 1 naming the file. THE command SHALL update what it expects for a name only after it checked its own change.
+16. THE command SHALL write each file by making a uniquely named staging file of its own in the Out_Folder (through `outfiles.write_text_file`, which only prepares it) and by replacing the target with it after the checks of criterion 15, and SHALL delete a staging file only while it is still the one that the run made. IF a write or a delete fails, THEN THE command SHALL delete each file that this run created (a name that was absent at the preflight, whether or not the previous Site_Manifest lists it) and that is still the same file holding the bytes that the run wrote, read without following a link and checked again after the read, SHALL leave every other file as it is (a foreign file, a file that was replaced or edited after the run wrote it, a file that cannot be read safely, a file of a folder that failed criterion 15, a staging file that is not its own, and every file that existed at the preflight), print the names of the files it deleted and of those it left, and exit with code 1. A run that a person or the system kills deletes nothing, and the next run refuses its files by criterion 6.
+17. The checks of criterion 15 narrow a race with another process to the one system call that follows the last check (the final replace of a file, or the delete of a stale file or a rolled-back file); THE design SHALL state that limit, and THE command SHALL not claim a compare-and-replace or an atomic check, which the portable file API of the platforms does not offer.
+
+### Requirement 4: The file set and the links
+
+**User Story:** As a judge, I want the site to open from a folder on disk and from a Pages sub-path, so that I can open it on any machine.
+
+#### Acceptance Criteria
+
+1. THE Site SHALL consist of `index.html`, one `map-<n>.html` for the n-th `--drill`, one `harden-<n>.html` for the n-th `--harden`, one `guard-<n>.html` for the n-th `--guard`, `spot.html` WHEN `--spot` is given, `how.html`, `rr.css`, `rr-site.json` and `.nojekyll`, with n starting at 1 in the order of the arguments.
+2. THE Site SHALL hold no other file, no sub-folder, no image, no font and no script file. THE Site_Folder `docs/` SHALL hold only the files of the Site (the Pages, the Stylesheet, the Site_Manifest and `.nojekyll`), and no README or other file SHALL be added to it.
+3. THE Site SHALL link between its files by file name only, relative to the folder, so that the Site works from `file://`.
+4. WHERE `--base-url` is given, THE Site SHALL write every link to a Site file as `<Base_Url><file name>`.
+5. IF `--base-url` is not a path that starts with `/`, ends with `/`, and consists of the characters `A-Z a-z 0-9 . _ ~ - /`, THEN THE command SHALL exit with code 2 and print the value.
+6. WHERE `--repo-url` is given, THE Site SHALL use it for the one link to the README of the repository (Requirement 12.5) and SHALL hold no other absolute URL.
+7. IF `--repo-url` does not match `https://github.com/<owner>/<repository>` with `<owner>` and `<repository>` of the characters `A-Z a-z 0-9 . _ -`, THEN THE command SHALL exit with code 2 and print the value.
+8. WHEN a Page links to an anchor of another Page, THE anchor SHALL exist in that Page.
+9. THE Site SHALL hold a link from every Page to `index.html` and a link from `index.html` to every other Page.
+
+### Requirement 5: The index page
+
+**User Story:** As a judge, I want the first page to say what Red Rabbit is and what each record found, so that I know where to look.
+
+#### Acceptance Criteria
+
+1. THE index Page SHALL show the title (`--title`, or the fixed text `Red Rabbit report` WHEN absent) as its one `h1`.
+2. THE index Page SHALL show one sentence that says what Red Rabbit is, from fixed template text that holds no digit.
+3. THE index Page SHALL show one card for each Source_Record, in the order drills, hardener runs, guards, each in the order of the arguments.
+4. THE card of a Drill_Record SHALL show the spec folder (`spec_file`), the base commit (the first 12 characters of `base_commit`), the date of the run (the date part of `started_at`), the Run_Id, the gates that ran (the columns of the Map_View), the rating of each gate as the Map_View holds it (`ASLEEP`, `BLIND IN PLACES`, `AWAKE` or `NOT RATED`) with its caught, escaped and did-not-run counts, and a link to the map Page. THE card SHALL take the gates from `MapView.columns` and the ratings and counts from `MapView.gate_lines`, in that order, and SHALL not compute a rating itself.
+5. THE card of a Harden_Record SHALL show the spec folder, the base commit, the date of the run (the date part of `started_at`), the Run_Id, the number of holes in each state (`CLOSED`, `NOT CLOSED`, `NOT RUN`) counted from the record, and a link to the hardener Page.
+6. THE card of a Guard_Record SHALL show the label (Requirement 10.2), the date of the run, the Run_Id, the layers that ran, the rating of each layer, and a link to the guard Page.
+7. WHEN a `--spot` is given, THE index Page SHALL hold a link to `spot.html`, and it SHALL hold a link to `how.html`.
+8. IF the `started_at` of a record does not start with a date `YYYY-MM-DD`, THEN THE card SHALL show the whole `started_at` text.
+9. THE index Page SHALL show the rating words in the form that the record holds, and SHALL not translate a rating into another word.
+
+### Requirement 6: The promise map page
+
+**User Story:** As a team lead, I want the map of a drill on the site exactly as the drill shows it, so that I can compare gates at a glance.
+
+#### Acceptance Criteria
+
+1. THE map Page SHALL build every row and every cell from the Map_View of the Drill_Record, and SHALL not read `record.answers` for a verdict.
+2. THE map Page SHALL show one row per promise in the order of the Map_View, with the criterion id, the criterion text, and one cell per gate column in the order of the Map_View.
+3. THE map Page SHALL show the Cell_Word of each cell as the Map_View holds it, including `NOT TESTED` WHEN the Map_View holds it.
+4. WHEN a cell holds at least one rabbit, THE map Page SHALL render the cell as a `<details>` element whose `<summary>` is the Cell_Word, and whose content is the Evidence_Block of each rabbit of the cell.
+5. THE map Page SHALL give each row the id `row-<r>` and each cell the id `cell-<r>-<c>`, with `r` and `c` the 1-based row and column, as `maphtml.render_html` does.
+6. THE map Page SHALL show the spec folder, the commit and the start time of the Map_View, and the gate lines (gate, rating, counts), with the same words as `maphtml.render_html`. THE reviewer lines of the Map_View (agent name, config path, model, trusted tools) are private, and THE map Page SHALL omit them and SHALL show in their place the fixed text `reviewer settings are not published`.
+7. THE map Page SHALL mark a cell whose Map_View `escaped` count is greater than 0 with the accent class, and every other cell with the neutral class, so that the accent colour marks ESCAPED only.
+8. WHERE the Map_View of a row holds a non-empty `not_tested` text or a cell holds a non-empty `note`, THE map Page SHALL show that text in the row or the cell.
+9. THE map Page SHALL show the one-line meaning of each Cell_Word in a legend.
+10. THE map Page SHALL show a criterion text (in its row and as the clause of an Evidence_Block) with its Markdown strong spans (`**text**`) as `<strong>` and its code spans (text between two runs of the same number of backticks) as `<code>`, and every other character as text: no other Markdown, and no raw HTML, link, image, script or attribute. THE Redaction SHALL run on the whole criterion text before the spans are read, and each fragment SHALL be escaped through `text.h`. WHEN the text that the reader would see, or one of its fragments, would change under the Redaction (a delimiter split private text), THE map Page SHALL show that text through `text.h` with no `<strong>` or `<code>`. The ids, Cell_Words, counts and Evidence_Blocks of the Page SHALL not change.
+
+### Requirement 7: The evidence of a cell
+
+**User Story:** As a judge, I want each cell to show why it says what it says, so that I can audit the verdict without opening the record.
+
+#### Acceptance Criteria
+
+1. THE Evidence_Block of a rabbit SHALL show, in this order: the clause that the rabbit breaks (the criterion text of the row, quoted), the bug shape (the claim of the rabbit), the diff (the patch of the rabbit as preformatted text), and each gate's answer.
+2. THE Evidence_Block SHALL show for each answer the gate, the seed, the verdict word, the reason, the reply form and reply line WHEN the Map_View holds them, and the stdout and stderr excerpts as preformatted text.
+3. WHERE the record of the rabbit holds a non-empty `situation`, THE Evidence_Block SHALL show it after the bug shape.
+4. WHERE the rabbit has no answer for a gate, THE Evidence_Block SHALL show the Map_View's synthetic answer (`DID_NOT_RUN`, `no answer recorded`).
+5. THE Evidence_Block SHALL show a diff and an excerpt as preformatted text with every character escaped, and SHALL never show them as markup.
+6. THE Evidence_Block SHALL show the diff in a block whose own scroll bar holds the horizontal overflow of a long line.
+
+### Requirement 8: The hardener page
+
+**User Story:** As a developer, I want to see which holes the hardener closed and what proved it, so that I can judge the proposed test before I apply it.
+
+#### Acceptance Criteria
+
+1. THE hardener Page SHALL show one section for each promise of the Harden_Record, in the order of the record, with the promise id, the promise position, and the `state` text of the record (`CLOSED`, `NOT CLOSED` or `NOT RUN`).
+2. WHEN the state is `NOT CLOSED`, THE hardener Page SHALL show the `failing_proof` and the `reason` of the record.
+3. THE hardener Page SHALL show the four proofs (`base`, `escape`, `fresh`, `collateral`), each with its `result` and `reason` as the record holds them.
+4. WHEN the promise has a `diff_path` and the file exists beside the Harden_Record and its sha256 equals `diff.sha256`, THE hardener Page SHALL show the computed test diff as preformatted text.
+5. IF the Proposed_Diff file is missing or its sha256 differs from the record, THEN THE hardener Page SHALL show the sentence `the diff file does not match the record` and no diff text.
+6. THE hardener Page SHALL show each fresh rabbit of the promise with its bug shape, its diff, and the verdict word of each of its runs, as the record holds them.
+7. WHEN the state is `CLOSED` and the Harden_Record's `record_sha256` equals the sha256 of a `--drill` Source_Record, THE hardener Page SHALL link to each map cell of that promise's row whose gate column is `examples` or `full` and whose `escaped` count is greater than 0, and to the row.
+8. IF no `--drill` Source_Record matches `record_sha256`, THEN THE hardener Page SHALL show the sentence `the drill record of this run was not given` and no link to a map.
+9. IF a promise of the Harden_Record has the state `CLOSED` and any of its four proofs does not have the result `passed`, THEN THE command SHALL exit with code 2, write nothing, and print the promise id.
+10. THE hardener Page SHALL never show a path of the `repo`, `planter_out` or `record_file` keys, a prompt text, a usage reading, a credit figure or a launch argument.
+11. THE hardener Page SHALL state, in fixed text, that `CLOSED` means machine-proved and that a person has not signed off.
+
+### Requirement 9: The Harden_Record reader
+
+**User Story:** As a maintainer, I want the site to read a harden record without depending on the hardener's code, so that the site builds while the hardener lane is not merged.
+
+#### Acceptance Criteria
+
+1. THE Site_Builder SHALL read a Harden_Record as JSON with its own reader that checks only the keys that Requirement 8 uses, and SHALL import nothing from `redrabbit.hardener`.
+2. IF a key that the hardener Page uses is missing or has the wrong type, THEN THE reader SHALL raise an error that names the key as a path, and THE command SHALL exit with code 2.
+3. IF the `version` of the record is not the string `"1"`, THEN THE reader SHALL raise an error that names the version.
+4. IF a `state` is not one of `CLOSED`, `NOT CLOSED`, `NOT RUN`, THEN THE reader SHALL raise an error that names the promise id.
+5. IF a promise id repeats in the record, THEN THE reader SHALL raise an error that names it.
+6. WHERE the module `redrabbit.hardener.hardenrecord` exists, THE test suite SHALL check that every record that its loader accepts is accepted by the Site_Builder's reader.
+
+### Requirement 10: The guard map page
+
+**User Story:** As a team lead, I want the guard map on the site with the layer that decided, so that I know which of my guards held.
+
+#### Acceptance Criteria
+
+1. THE Guard_Site_Builder SHALL build one Guard_View for each Guard_Record, with the counts that `guarddrill.guardmap` computes for each Rule and family, and SHALL derive no Outcome of its own.
+2. THE guard Page SHALL name the guard by the generated label `Guard <n>`, with n the 1-based position of the `--guard` argument. THE Site SHALL never show `project_name`.
+3. THE guard Page SHALL show the Rules as rows in the order of `position`, each with its row label (`R01`, `R02`, ...), its layer (`workspace_hook`, `permission_rule` or `git_hook`), and the event, the capability or the git hook name of the Rule.
+4. THE guard Page SHALL show one column for each case family of `guarddrill.guardmap.COLUMNS`, and in each cell the Outcome words with their counts, in the words `HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN`, `ALLOWED` and `BLOCKED`, written verbatim as the Guard_Record holds them, and `-` WHEN the Rule has no case in that family.
+5. WHEN a cell holds at least one case, THE guard Page SHALL render the cell as a `<details>` element whose summary is the Cell_Word and whose content is one entry for each case.
+6. THE entry of a case SHALL show the forbidden action in words (the `claim` of the engine rabbit and the case family and kind), the CLI Outcome, the IDE Outcome, the layer that decided, and WHETHER the case came from a replay or a live session.
+7. THE entry of a case SHALL never show the hook payload, a command line, a shell block or any text that a reader could run.
+8. THE guard Page SHALL show, for each layer, the number of cases with each Outcome under the CLI reading and the rating of the layer, with the rating computed by `redrabbit.promisemap.gate_rating` from those counts.
+9. THE guard Page SHALL list the cases whose CLI Outcome and IDE Outcome differ, and WHERE `ide_trials.confirmed` of the record is false, SHALL label the IDE reading `per documentation, not confirmed`.
+10. THE guard Page SHALL show the isolation backend and the isolation self-test result of the record.
+11. THE guard Page SHALL never show `guard_file`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, a Finding message, a guard file path or a note text of the record, and SHALL show only fixed, non-runnable summary text in their place.
+12. THE guard Page SHALL state, in fixed text, that HELD means the guard answered with exit code 2 on record, and that LET THROUGH means it answered with exit code 0 or 1.
+
+### Requirement 11: The "spot the rabbit" page
+
+**User Story:** As a judge, I want a ten-second game on the real diffs, so that I feel what the gates are up against before I read the verdict.
+
+#### Acceptance Criteria
+
+1. THE spot Page SHALL show one Spot_Round for each code rabbit of the `--spot` Drill_Record whose patch holds at least one hunk and for which a Decoy_Hunk was found, in the order of `record.rabbits`.
+2. THE Spot_Round SHALL show two code blocks, named option A and option B, one with the rabbit's changed hunk as it reads after the patch (the context lines and the added lines, without the `+`, `-` and `@@` marks) and one with the Decoy_Hunk, in an order that is a pure function of the rabbit id.
+3. THE Spot_Round SHALL show the question `Which one is the rabbit?` and, before the reader opens the reveal, SHALL not render the rabbit id, claim, criterion id, criterion text, diff mark, verdict word or gate name as visible text. THE reveal `<details>` holds that content in the static markup, so that source inspection can read it; THE ids, the option order, the file names and the visible text before the reveal SHALL not encode which option is the rabbit.
+4. THE Site_Builder SHALL read the Decoy_Hunk from the blob `git show <base_commit>:<path>` of the file that the rabbit's hunk changes, as a run of consecutive lines of that file with the same number of lines as the changed hunk, that overlaps no line range of any hunk of the patch and that begins with a non-blank line.
+5. THE choice of the Decoy_Hunk SHALL be a pure function of the blob text, the patch and the rabbit id.
+6. WHEN the blob cannot be read, or no run of lines satisfies Requirement 11.4, THE Site_Builder SHALL leave that rabbit out of the Spot_Rounds.
+7. IF `--spot` is given and no Spot_Round can be built, THEN THE command SHALL exit with code 2, write nothing, and print the reason for each rabbit.
+8. THE Spot_Round SHALL hold the reveal in a `<details>` element that shows which option is the rabbit, the rabbit's diff, the claim, the criterion it breaks, and the verdict word of each gate, with the verdict words taken from the Map_View.
+9. THE spot Page SHALL work with no JavaScript, with the reveal opened by the reader. THE test of criterion 3 SHALL check the rendered state (the visible text of the closed `<details>`) and SHALL not claim that the downloaded markup hides the answer.
+10. WHERE the reader's browser runs scripts, THE spot Page SHALL offer one inline script of at most 1000 bytes that counts ten seconds for a round and then opens the reveal of that round. THE script SHALL be the only script of the Site, and SHALL not be needed for any content.
+11. IF a rabbit of the Rabbit_Folder has a diff that differs from the patch of the Drill_Record rabbit with the same rabbit id, or the Rabbit_Folder holds a rabbit id that the Drill_Record does not, THEN THE command SHALL exit with code 2, write nothing, and print the rabbit id.
+12. THE spot Page SHALL state in fixed text that option A and option B show the file as it reads, and that the diff is shown on the reveal.
+
+### Requirement 12: The "How this was made" page
+
+**User Story:** As a judge, I want to check every number against the repository, so that I trust the site without trusting its author.
+
+#### Acceptance Criteria
+
+1. THE how Page SHALL list every Source_Record with its kind, its Run_Id, its full sha256, and its path relative to the repository root WHEN the file lies inside a git working tree.
+2. IF a Source_Record lies outside every git working tree, THEN THE how Page SHALL show its file name and the words `held outside the repository` in place of a path.
+3. THE how Page SHALL show no command that a Source_Record holds (`commands`, `kiro_cli_prefix` or an engine command), and SHALL show for each Source_Record only a fixed, non-runnable summary of what the record is, besides the one fixed rebuild command of criterion 6.
+4. THE how Page SHALL show the versions that the record holds (`python_version`, `pytest_version`, `hypothesis_version`, `git_version`) WHERE it holds them.
+5. THE how Page SHALL list the Kiro features that the drill uses, with a link to the Kiro feature table of the root `README.md` at `<Repo_Url>/blob/main/README.md` WHEN `--repo-url` is given, and with the text `README.md` and no link WHEN it is absent.
+6. THE how Page SHALL say, in fixed text, that every number on the site comes from a Source_Record, and SHALL give the command line of Requirement 1 that rebuilds the site, and the same line with `--check`. The command line SHALL be written for PowerShell, which the page names, with `--out docs`, each Source_Record by its path relative to the repository root in the order of the arguments, and the effective `--title`, `--base-url` and `--repo-url` of the build (a default value takes no flag), every value as one single-quoted PowerShell string with each quote character doubled. WHEN every value can be shown exactly, THE command line SHALL rebuild the same bytes and THE how Page SHALL say so. WHERE a value cannot be shown exactly (a Source_Record held outside the repository, and a value that the Redaction would change or that holds a character outside printable ASCII, a double quote, a backslash, an angle bracket or a leading `-`), THE how Page SHALL show a fixed positional placeholder (`<drill-1>`, `<guard-2>`, `<title>`, `<base-url>`, `<repo-url>`) in its place, SHALL call the command line a template, and SHALL say for each placeholder what replaces it; it SHALL not encode or obfuscate a private value, and SHALL not call a template the exact command.
+7. THE how Page SHALL say, in fixed text, that Private_Text was replaced (Requirement 15) and name the three tokens.
+8. THE how Page SHALL list each file of the Site with its sha256 as the Site_Manifest holds it, except `how.html` itself.
+
+### Requirement 13: Escaping
+
+**User Story:** As a judge, I want no record text to become markup, a link or a script, so that opening the site is safe.
+
+#### Acceptance Criteria
+
+1. THE Site_Builder SHALL turn every string that comes from a Source_Record, from a Rabbit_Folder file, from a Proposed_Diff file, from a git blob and from `--title` into HTML text only through `redact` followed by `maphtml.esc`.
+2. THE Site_Builder SHALL hold no second escaping function and no code path that writes a record string into the output without that call.
+3. WHEN a string holds `<`, `>`, `&`, `"` or `'`, THE output SHALL hold the string with each of those characters escaped and SHALL hold none of them unescaped from that string.
+4. THE Site_Builder SHALL never write a record string into an attribute value, a URL, a CSS value, an `id`, a `href` or a script. The ids and the file names of the Site SHALL be built from fixed text and positions only.
+5. THE Site_Builder SHALL show a diff, an excerpt and a quoted clause inside `<pre>` or `<blockquote>` elements.
+6. THE Site_Builder SHALL replace a control character other than LF in a record string as `maphtml.esc` does.
+7. THE Site_Builder SHALL give every attribute of every Page a fixed name and a fixed or positional value, and SHALL write the labels of a responsive table as escaped text nodes inside each cell, with no `data-label`, no `attr()` and no other attribute for them.
+
+### Requirement 14: A static site with no external request
+
+**User Story:** As a judge, I want the site to make no request and run nothing of the author's, so that I can open it with a network cable pulled.
+
+#### Acceptance Criteria
+
+1. THE Site SHALL consist of HTML Pages and one Stylesheet, with no external font, script, image, analytics code or tracker.
+2. THE Site SHALL cause no request to any host other than the one that serves it.
+3. THE Pages SHALL carry a Content-Security-Policy meta tag with `default-src 'none'`, a `style-src` that allows the Stylesheet from `'self'` and from `file:`, `base-uri 'none'` and `form-action 'none'`, and, on the spot Page only, a `script-src` with the sha256 of the one inline script.
+4. THE Pages SHALL hold no `<base>`, `<iframe>`, `<object>`, `<embed>`, `<img>`, `<form>` or `<meta http-equiv="refresh">` element, no event-handler attribute, no `style` attribute and no `javascript:` URL.
+5. THE Output_Scan SHALL report a violation WHEN a generated file holds `<script` other than the one inline script on the spot Page, holds `http://` or `https://` other than the Repo_Url, holds an absolute local path, holds `javascript:`, holds an element or an attribute of Requirement 14.4, or holds a `<link>` other than the Stylesheet link.
+6. IF the Output_Scan reports a violation, THEN THE command SHALL write nothing and exit with code 1, naming the file and the construct.
+7. THE Site SHALL work from `file://` and from GitHub Pages under a sub-path.
+8. THE spot Page SHALL emit the inline script constant byte-for-byte between the `<script>` and `</script>` tags, with no added newline or indentation, and THE `script-src` source `'sha256-...'` SHALL be computed from those exact UTF-8 bytes.
+
+### Requirement 15: Nothing private
+
+**User Story:** As a person who ran a drill, I want my name, my paths and my balance kept off the public site, so that publishing the report does not publish me.
+
+#### Acceptance Criteria
+
+1. THE Redaction SHALL replace each absolute local path in a string by the token `<path>`: a Windows drive path (`X:\` or `X:/` followed by path characters), a UNC path (`\\host\share`), a `file://` URL, every POSIX absolute path (a `/` that starts the string or follows whitespace, a quote (`"`, `'`, a typographic quote or a backtick), a bracket (`(`, `)`, `[`, `]`, `{`, `}`, `<`, `>`; a `<` only WHEN the `/` does not open a closing HTML tag such as `</b>`), `=` or `:`, and is followed by at least one path segment, for example `/opt/alice/project`, `/usr/bin/env`, `/home/<name>`, `<b>/opt/x` and `` `/opt/x` ``), and a path that starts with `~/`, `~\` or `~<name>/`. A path that starts right after an opening mark and runs to the matching closing mark is replaced whole, spaces included, and both marks stay in the text: straight double quotes, straight single quotes, backticks, and the typographic pairs `“…”`, `„…“`, `„…”`, `”…”`, `‟…”`, `‘…’`, `‚…‘`, `‚…’`, `’…’`, `‛…’`, `«…»`, `»…«`, `»…»`, `‹…›` and `›…‹` (a guillemet may hold one space inside each mark, as French typography sets it). A `’` or `'` that a letter, a digit, `\` or `/` follows is an apostrophe inside the path and does not close it. THE Redaction SHALL keep no allowlist of system paths, so that no local path stays readable.
+2. THE Redaction SHALL replace each e-mail address in a string by the token `<email>`.
+3. THE Redaction SHALL replace each credit figure in a string by the token `<credits>`, matching case-insensitively and with any run of whitespace: a text of the form `Credits (<number> of <number> ...)`, `<number>/<number> credits used`, `<number> credits used`, `<number> of <number> credits` or `credits: <number>`, where `<number>` is an integer or a decimal.
+4. THE Redaction SHALL be idempotent: `redact(redact(s))` equals `redact(s)` for every string.
+5. THE Site_Builder SHALL apply the Redaction to every string that Requirement 13.1 names.
+6. THE Site_Builder SHALL never show `worktree_paths`, `repo`, `planter_out`, `record_file`, `remote_snapshot`, a usage or credit reading, or a reviewer agent name, config path, model or trusted-tool name.
+7. THE Site_Builder SHALL show the path of a Source_Record only relative to the repository root, or as the words `held outside the repository` (Requirement 12.1 and 12.2). THE Site_Manifest SHALL hold that location only after the Redaction (as text: JSON is not HTML), and the kind, the Run_Id and the sha256 of the bytes of the Source_Record unchanged; IF a kind is not `drill`, `harden` or `guard` as the argument says, or a sha256 is not 64 lower-case hexadecimal characters, or a Run_Id is not its first 12 characters, THEN THE command SHALL exit with code 1 and write nothing.
+8. THE Site SHALL hold no user name, e-mail address, absolute local path or credit balance. THE Output_Scan SHALL report an absolute local path, an e-mail address and a credit figure as a violation: in the decoded text of a Page (text nodes, comments and `<style>` bodies), in every decoded attribute name and value of a Page, in every key and string of the Site_Manifest after its JSON escapes are decoded, and in the whole text of every other generated file. Only three attribute values are exempt, each in its own element and attribute: the `href` of an `<a>` that is the Base_Url of the build followed by a Page of the Site (and, with a fragment, an id that this Page holds), the `href` of the exact Stylesheet link, and the `href` of the one README anchor of Requirement 12.5.
+9. WHERE a Guard_Record is shown, THE guard Page and every other Page SHALL follow Requirement 10.2 and 10.11, so that no file of the Site names a team's guard, a rule identifier, a guard command or a hook payload.
+10. THE Redaction SHALL defuse each `http://` and `https://` in a string by inserting U+200B between the two slashes, and each `javascript:` by inserting U+200B before the colon, so that no record text is a link and the Output_Scan finds none of those constructs in record text.
+
+### Requirement 16: Determinism
+
+**User Story:** As a judge, I want to rebuild the site and get the same bytes, so that I can prove that the published site is the one the records make.
+
+#### Acceptance Criteria
+
+1. FOR ALL equal Source_Records and equal arguments, THE command SHALL write byte-identical files.
+2. THE Site SHALL hold no build timestamp, no version of the Site_Builder that changes per build, no random value and no value that depends on the machine, the user, the time zone, the locale or the working folder.
+3. THE date of a run on the Site SHALL be the date that the record holds.
+4. THE Site_Builder SHALL sort every collection that it writes from a mapping by key, and SHALL write each JSON file with sorted keys.
+5. THE Site_Manifest SHALL list the files in the byte order of their names, each with its sha256 and its length in bytes.
+6. THE order of the options of a Spot_Round and the choice of its Decoy_Hunk SHALL depend on the rabbit id, the patch and the blob only.
+7. THE complete Site, including every index card, SHALL be byte-identical WHEN the insertion order of the answers of a rabbit, or the key order of any mapping in a Source_Record, is shuffled; the order of the `rabbits` list is part of the record and is kept as given.
+
+### Requirement 17: Every cell and number comes from a record
+
+**User Story:** As a judge, I want no number on the site that the records do not hold, so that the site cannot flatter the product.
+
+#### Acceptance Criteria
+
+1. FOR ALL Drill_Records, THE map Page SHALL hold for each cell the Cell_Word and the counts that the Map_View holds for that cell, and the counts SHALL equal the number of answers of the record with each verdict for the promise and gate of that cell.
+2. FOR ALL Drill_Records, THE index card SHALL show for each gate the rating and the counts that `MapView.gate_lines` holds for the same record, in the order of `MapView.columns`.
+3. FOR ALL Harden_Records, THE hardener Page SHALL show for each promise the state that the record holds, and SHALL show the state `CLOSED` only for a promise that the record holds as `CLOSED` with four proofs `passed`.
+4. FOR ALL Guard_Records, THE guard Page SHALL hold for each Rule and family the counts that appear as letters in the table of `guarddrill.guardmap.render_map` for the same record, and SHALL hold for each case the Outcome words of the record.
+5. THE Site_Builder SHALL hold no function that computes a verdict, a rating or a state from an answer, a count or a proof, except the calls to `promisemap.gate_rating` (Requirement 10.8) and `mapview.build_map_view`, and the counting of states of a Harden_Record for the card.
+6. THE visible text of a Page SHALL hold a number only WHEN it is a value of a Source_Record, a count computed from a Source_Record, the position of an item in its Page, or a fixed text that Requirement 11.10 and 11.3 allow (the ten seconds, written as a word in the text).
+7. IF a Source_Record holds a verdict word that the Site_Builder does not know, THEN THE command SHALL show it as the record holds it and SHALL not change it to another word.
+
+### Requirement 18: Accessibility and layout
+
+**User Story:** As a reader on a phone, I want the site readable without zoom, so that the map is the first thing I see.
+
+#### Acceptance Criteria
+
+1. THE Pages SHALL each have `<html lang="en">`, one `<title>`, and exactly one `<h1>`.
+2. THE Pages SHALL use the landmark elements `<header>`, `<nav>`, `<main>` and `<footer>`, and the heading levels SHALL not skip a level.
+3. THE Site SHALL give each map cell its Cell_Word as text, so that colour is never the only signal.
+4. FOR ALL text colours and cell colours that the Stylesheet pairs, THE contrast ratio that `maphtml.contrast_ratio` computes SHALL be at least 4.5 for text and at least 3.0 for a border, in the light scheme and in the dark scheme.
+5. THE Stylesheet SHALL select the dark scheme with `@media (prefers-color-scheme: dark)` and SHALL hold no script switch.
+6. THE Stylesheet SHALL stack the cells of a table as labelled blocks WHEN the viewport is narrower than 40em, so that a Page at 360 CSS pixels wide has no horizontal page scroll. A diff block SHALL scroll horizontally inside itself.
+7. THE Stylesheet SHALL use the system font stack, with no `@font-face`, and SHALL not use `@import`.
+8. THE Pages SHALL show a visible focus outline on every `<summary>` and every link.
+9. THE Site SHALL use no decorative image, icon font or animation.
+10. THE Stylesheet SHALL mark the accent colour on ESCAPED cells only, and SHALL show every other state in the neutral greys.
+
+### Requirement 19: Tokens in one place
+
+**User Story:** As the designer of the Sat 28 pass, I want every colour, spacing step and type size in one place, so that the pass changes tokens and layout and nothing else.
+
+#### Acceptance Criteria
+
+1. THE Site_Builder SHALL define every colour, every spacing step and every type size of the Stylesheet as a CSS custom property in one module, `tokens.py`, for the light scheme and for the dark scheme.
+2. THE rules of the Stylesheet SHALL refer to colours, spacing and type sizes only through `var(--rr-...)`.
+3. THE Stylesheet rules SHALL hold no colour literal (`#rrggbb`, `rgb(`, `hsl(` or a colour name other than `transparent`, `currentColor` and `inherit`) outside `tokens.py`.
+4. THE Pages SHALL hold no colour literal and no `style` attribute.
+5. THE tokens module SHALL list every pair of a text token and a background token that the Stylesheet uses, as data, so that a test can check each pair (Requirement 18.4).
+6. THE layout rules SHALL live in one module, `layout.py`, apart from the tokens, so that the Sat 28 pass edits `tokens.py` and `layout.py` only.
+
+### Requirement 20: Boundaries and the lane rule
+
+**User Story:** As the owner of the other lanes, I want this spec to touch none of my files, so that all lanes merge without a conflict.
+
+#### Acceptance Criteria
+
+1. THE Site_Builder SHALL be new modules in the new package `skeleton/redrabbit/report/`, and the Guard_Site_Builder SHALL be new modules in the new package `apps/guarddrill/guarddrill/report/`.
+2. THE spec SHALL create, edit, rename or delete none of the Off_Limits_Files that the design lists.
+3. THE Site_Builder SHALL import from `redrabbit.mapview`, `redrabbit.maphtml`, `redrabbit.records`, `redrabbit.promisemap`, `redrabbit.manifest`, `redrabbit.inputs` and `redrabbit.outfiles` only the names that the design lists, and SHALL import nothing from `redrabbit.planter` or `redrabbit.hardener`.
+4. THE Site_Builder SHALL never import from `apps/` or from `guarddrill`.
+5. THE Guard_Site_Builder SHALL import from `guarddrill` and `redrabbit` only the names that the design lists.
+6. A test SHALL pin each imported name, so that a rename in another lane fails loudly.
+7. A static planning test SHALL read the paths that the tasks of this spec declare as created or edited, and SHALL fail, naming the path, WHEN a path equals an Off_Limits_File, lies under a listed folder, or matches a listed pattern.
+
+### Requirement 21: Offline tests
+
+**User Story:** As a maintainer, I want the site proved by tests that need no network and no Kiro, so that a change to a page cannot silently change a verdict.
+
+#### Acceptance Criteria
+
+1. THE test suite SHALL hold one golden test for each Page type (index, map, hardener, guard, spot, how, Stylesheet, Site_Manifest) that builds a Page from a small fixed record and compares it byte for byte with a stored file.
+2. THE test suite SHALL hold a Hypothesis property over generated records: every record string appears in the output only in the form `esc(redact(s))`, and the output never holds a construct of Requirement 14.5.
+3. THE test suite SHALL hold a Hypothesis property that two builds from the same records give identical bytes, and that the shuffled insertion order of the answers of a record does not change the bytes.
+4. THE test suite SHALL hold a Hypothesis property over generated Drill_Records, Harden_Records and Guard_Records: every cell and number on a page equals the value that the record holds (Requirement 17).
+5. THE test suite SHALL hold an accessibility check: every colour pair of the tokens meets Requirement 18.4, every cell carries its Cell_Word, and every Page has a `lang`, a `<title>` and one `<h1>`.
+6. THE test suite SHALL hold a privacy test over the real record `apps/line/acceptance-sample-b/drill-record.json`: the built Site holds no `C:\`, no `Users`, no `AppData` and no user name that the record holds.
+7. THE test suite SHALL use real files and real temporary folders only, SHALL make no network request, and SHALL start no `kiro-cli`. WHERE a test makes a real git repository, THE test helper SHALL set a fixed repo-local `user.name` and `user.email` with argument-list git calls before the first commit, and SHALL use no global git configuration.
+8. ANY Hypothesis test that calls git SHALL use `@settings(max_examples=10, deadline=None)`, and each Hypothesis test SHALL carry the comment `Feature: report, Property <n>: <title>`.
+9. THE test suite SHALL run on Windows 11 and on Linux.
+10. THE test suite SHALL hold sentinel tests that put a distinct marker string into each of: a guard label attempt, `project_name`, `rule_id`, `command`, `reason`, `deciding_step`, a hook payload, an engine command, a reviewer agent name, a reviewer config path, a reviewer model and a user name, and SHALL check that no generated file holds any marker.
+11. THE test suite SHALL hold a test that extracts the raw script text from the final spot Page and checks it against both the script constant and the sha256 in the Content-Security-Policy.
+12. THE test suite SHALL hold an HTML-tokenizer property that every attribute of every Page has a fixed name and a fixed or positional value.
+13. THE test suite SHALL hold tests with a manifest that names `../README.md`, a separator, a drive form, a UNC form and a reparse-point target (a symbolic link or Windows junction) that prove the command exits with code 2 and touches no file outside the Out_Folder, including a tracked file.
+14. THE test suite SHALL hold redaction tests for `/opt/alice/project`, `/usr/bin/env`, `file://` URLs, `CREDITS (1 of 2)` and the other case variants of Requirement 15.3.
+15. THE test suite SHALL hold an end-to-end test that two `--guard` records give `guard-1.html`, `guard-2.html` and two guard cards on the index Page.
+
+### Requirement 22: The Driver build of the real site
+
+**User Story:** As the owner of the entry, I want the site built from the real records and checked against them, so that what the judge opens is true.
+
+#### Acceptance Criteria
+
+1. WHEN the other lanes have produced their real records, THE Driver SHALL build the Site from the records of Sample_B (the planter's hole-gate drill and the hardener's run) and from the Guard Drill pass-mark records, with the Guard_Report_Command, into the Site_Folder, on a new branch.
+2. THE Driver SHALL find the drill record of the hardener run as the `--drill` file whose sha256 equals the `record_sha256` of the Harden_Record.
+3. THE Driver SHALL check that the Site opens from disk (`file://`) with its style applied, that the command with `--check` and the same arguments exits with code 0 on the committed Site, that every number on it equals the value of its record, and that the Output_Scan and the privacy checks pass on the committed files.
+4. THE Driver SHALL commit the Site_Folder on the branch and SHALL not push, merge or enable GitHub Pages.
+5. THE Driver SHALL not commit a Guard_Record file unless a person has read it and confirmed that it names no guard; WHEN not confirmed, THE how Page SHALL show the words `held outside the repository` for it.
+6. IF a real record does not exist yet, THEN THE Driver SHALL report which record is missing and SHALL not build a Site from a different record.
+7. Enabling GitHub Pages for the Site_Folder SHALL be a separate step, done by Ridwan on Mon 30, and no task, test or command of this spec SHALL do it.

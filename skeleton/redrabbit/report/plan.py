@@ -1,0 +1,123 @@
+"""The plan of one build: frozen data that ``build_site`` reads. No I/O here.
+
+Strings in a ``Card`` (``heading``, the row labels and values) are already
+escaped by ``text.h``. ``HardenSource.view`` and ``SpotInput.rounds`` name
+``hardenread.HardenView`` and ``spot.Round`` as forward references: those modules
+are built later, so they are imported for type checkers only.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Mapping, Protocol, Sequence, runtime_checkable
+
+from redrabbit.mapview import MapView
+from redrabbit.records import DrillRecord
+from redrabbit.report.shell import NavItem
+from redrabbit.report.sources import SourceFile
+from redrabbit.report.text import NumberLedger
+
+if TYPE_CHECKING:  # modules of later tasks; never imported at run time
+    from redrabbit.report.hardenread import HardenView
+    from redrabbit.report.spot import Round
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    """One line of the sources table and of the manifest."""
+
+    kind: str
+    run_id: str
+    sha256: str
+    location: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Card:
+    """One card of the index Page. ``rows`` are ordered, already escaped (label, value) pairs."""
+
+    kind: str
+    heading: str
+    rows: tuple[tuple[str, str], ...]
+    link_name: str
+
+
+@dataclass(frozen=True)
+class DrillSource:
+    source: SourceFile
+    record: DrillRecord
+    view: MapView
+    n: int  # 1-based position among the --drill arguments
+
+
+@dataclass(frozen=True)
+class HardenSource:
+    source: SourceFile
+    view: HardenView
+    n: int  # 1-based position among the --harden arguments
+    drill_n: int | None  # n of the --drill whose sha256 equals record_sha256, else None
+    diff_text_by_promise: Mapping[str, str | None] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SpotInput:
+    drill_n: int  # n of the --drill that --spot names
+    rounds: tuple[Round, ...]
+
+
+@dataclass(frozen=True)
+class BuildContext:
+    """What a provider needs to write its Pages."""
+
+    title: str
+    base_url: str
+    repo_url: str | None
+    nav: tuple[NavItem, ...]
+    ledger: NumberLedger
+
+
+@runtime_checkable
+class Provider(Protocol):
+    kind: str
+
+    def sources(self) -> Sequence[SourceInfo]: ...
+
+    def cards(self, ledger: NumberLedger) -> Sequence[Card]: ...
+
+    def pages(self, ctx: BuildContext) -> Mapping[str, str]: ...
+
+
+@dataclass(frozen=True)
+class SitePlan:
+    title: str
+    base_url: str = ""
+    repo_url: str | None = None
+    drills: tuple[DrillSource, ...] = ()
+    hardens: tuple[HardenSource, ...] = ()
+    providers: tuple[Provider, ...] = ()
+    spot: SpotInput | None = None
+
+
+@dataclass(frozen=True)
+class SiteFiles:
+    """name -> UTF-8 bytes, held sorted by name.
+
+    The object owns its mapping: a read-only view of a private copy, with every
+    value held as ``bytes``. Changing the argument afterwards (a dict, or a
+    ``bytearray`` value) changes nothing here, and ``files`` cannot be edited.
+    """
+
+    files: Mapping[str, bytes]
+
+    def __post_init__(self) -> None:
+        copy: dict[str, bytes] = {}
+        for name in sorted(self.files):
+            value = self.files[name]
+            if not isinstance(name, str):
+                raise TypeError(f"site file name {name!r} is not text")
+            if not isinstance(value, (bytes, bytearray, memoryview)):
+                raise TypeError(f"site file {name!r} is not bytes")
+            copy[name] = bytes(value)
+        object.__setattr__(self, "files", MappingProxyType(copy))
