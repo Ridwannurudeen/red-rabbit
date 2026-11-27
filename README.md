@@ -139,6 +139,7 @@ Red Rabbit uses its own product on itself. `/.kiro` holds:
 
 - `specs/`: the specs the code was built from (`skeleton-core`, `containment`, `gates`, `slice`, `guard-drill`), each with requirements, design and tasks.
 - `steering/`: the product, structure and technology rules.
+- `hooks/dev-*.json` and `dev-hooks/devhooks.py`: the development hooks and their helper (see Development hooks below).
 - `agents/red-rabbit-reviewer.json`: the built-in reviewer agent, written by `agents.write_config` from the engine's `REVIEWER()` spec.
 - `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every tool call. While a drill has a live entry, it allows only `read_file`, `fs_write` and `str_replace`, and refuses everything else, including `execute_pwsh`. The file is not shipped in the repository and is written by `python -m redrabbit containment install . --portable-hook`, so a fresh clone opens in Kiro with no guard until containment is installed.
 
@@ -151,6 +152,21 @@ python -m redrabbit containment install . --portable-hook
 The committed hook command holds no user, temp or absolute path. It runs `python` (`python3` off Windows) from `PATH`, the tracked guard `skeleton/redrabbit/_guard.py`, and the live folder and heartbeat in `.git/red-rabbit/`, all relative to the workspace root, which Kiro uses as the working directory of a workspace hook. `.git/red-rabbit/` is per clone and never committed. If the interpreter or the script cannot start, or the hook runs from another folder, the command exits 2 and Kiro blocks the tool call.
 
 The file is written for the platform that ran the install (`cmd /d /c` on Windows, `sh -c` elsewhere). After cloning on the other platform, run the command above again. Plain `containment install <repo>` stays as it was: git hooks with absolute paths in `.git/hooks`, which are never committed, and no Kiro hook. For another repository, `--portable-hook` needs the guard script inside that repository and refuses a linked worktree.
+
+## Development hooks
+
+Four Kiro hooks are committed in `.kiro/hooks/` for people who work on Red Rabbit itself. They are separate from the run-time guard `red-rabbit-guard.json` above, which stays untracked. None of them blocks a tool call or a clone. The three that run a command call one stdlib-only helper, `.kiro/dev-hooks/devhooks.py`, through `python3`, then `python`, from the workspace root. If neither is on `PATH`, or git, pytest or hypothesis is missing, the hook prints one line saying it was skipped and exits 0. File names are passed as arguments, never inside a shell string, and no hook holds a user name or an absolute path.
+
+| Hook file | When it fires | What it does |
+|---|---|---|
+| `dev-focused-tests.json` | A Python file under `skeleton/redrabbit/` or `apps/` is saved. | Runs only the test files of that module (`skeleton/tests/test_<module>*.py`, or `apps/<app>/tests/test_<module>*.py`; a saved test file runs itself), with the strict Git profile `GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='"` and `PYTHONPATH` set to `skeleton` and `apps/guarddrill`. It runs at most 8 files and prints the last lines of the pytest output. |
+| `dev-task-done-reminder.json` | A spec task is completed. | Reminds the agent to run the tests of the files the task changed, to tick the box in that spec's `tasks.md` only when those tests passed, and to keep the task's `_Requirements:` line pointing at criteria that exist. It runs no command. |
+| `dev-privacy-check.json` | The agent finishes its turn. | Uses `git status` to find changed files, scans only added lines from `git diff -U0 HEAD` for tracked files (staged and unstaged together), and scans whole untracked text files for user and scratch paths. Reports each hit with file and line on stderr on every invocation while those additions remain. It emits no Stop decision and always exits 0. |
+| `dev-spec-links.json` | `requirements.md`, `design.md` or `tasks.md` under `.kiro/specs/` is saved. | Checks that tasks and design only cite criterion ids (`N.M`, or `AC-n` in specs that use those labels) that `requirements.md` defines, and lists criterion ids that neither `tasks.md` nor `design.md` cites. It reports only. |
+
+To turn a hook off, toggle it in Kiro's Agent Hooks panel using its per-hook `enabled` flag. Toggling rewrites the committed JSON file in your checkout, so review that change before committing it. You can also delete its file from `.kiro/hooks/` in your clone (`git restore` brings it back) or move it out of that folder. Do not commit the deletion unless the team agreed. The guard hook is not affected. `skeleton/tests/test_dev_hooks.py` checks every committed hook file for the format, for absolute paths and for the skip-and-exit-0 behaviour.
+
+Guard Drill lists these four development hooks as `workspace_hook` rules marked "not drillable"; they do not change verdicts.
 
 ## How each Kiro feature is used
 

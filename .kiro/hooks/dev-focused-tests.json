@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Red Rabbit dev: run the focused tests of the saved module",
+      "trigger": "PostFileSave",
+      "description": "When a Python file under skeleton/redrabbit/ or apps/ is saved, run only the test files that belong to that module, with the strict Git profile. Prints one line and does nothing when pytest or hypothesis is missing. Never blocks.",
+      "matcher": "(skeleton[\\\\/]redrabbit|apps[\\\\/][^\\\\/]+)[\\\\/].*\\.py$",
+      "action": {
+        "type": "command",
+        "command": "python3 -B .kiro/dev-hooks/devhooks.py focused-tests || python -B .kiro/dev-hooks/devhooks.py focused-tests || echo dev-hook focused-tests skipped - Python 3 was not found on PATH",
+        "timeout": 900
+      }
+    }
+  ]
+}
