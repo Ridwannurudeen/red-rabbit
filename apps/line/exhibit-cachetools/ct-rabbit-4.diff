@@ -1,0 +1,10 @@
+diff --git a/src/cachetools/_cached.py b/src/cachetools/_cached.py
+index 00c57fc..a8044ea 100644
+--- a/src/cachetools/_cached.py
++++ b/src/cachetools/_cached.py
+@@ -277,4 +277,4 @@ def _wrapper(func, cache, key, lock=None, cond=None, info=None):
+     wrapper.cache_key = key
+     wrapper.cache_lock = lock if lock is not None else cond
+     wrapper.cache_condition = cond
+-    return wrapper
++    return functools.update_wrapper(wrapper, func)
