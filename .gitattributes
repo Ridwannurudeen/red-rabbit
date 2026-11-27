@@ -9,3 +9,4 @@ skeleton/tests/fixtures/** text=auto eol=lf
 skeleton/tests/fixtures/slice/* -text
 *.png binary
 *.jpg binary
+skeleton/tests/golden_report/** -text
