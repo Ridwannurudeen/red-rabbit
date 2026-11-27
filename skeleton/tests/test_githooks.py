@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from _gitutil import find_sh, git, make_repo, remove_tree
+from _gitutil import find_sh, git, git_bare, make_repo, remove_tree
 from redrabbit import githooks, live
 from redrabbit.githooks import HOOK_NAMES
 
@@ -486,7 +486,7 @@ def _push_env(cleanup, register: bool) -> tuple[Env, Path]:
 
 
 def _remote_refs(bare: Path) -> dict[str, str]:
-    out = git(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout.splitlines()
+    out = git_bare(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout.splitlines()
     return dict(line.split(" ", 1) for line in out)
 
 

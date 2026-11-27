@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from redrabbit.mcpserver.framework import Lifecycle, Server
@@ -705,10 +705,6 @@ _P11_VALUE = st.one_of(
 )
 
 
-def _p11_flag_value(argv, flag):
-    return argv[argv.index(flag) + 1]
-
-
 @settings(max_examples=100, deadline=None)
 @given(
     repo=_P11_VALUE, spec=_P11_VALUE, rabbits=_P11_VALUE, out=_P11_VALUE,
@@ -717,14 +713,34 @@ def _p11_flag_value(argv, flag):
     project=_P11_VALUE, timeout=st.one_of(st.none(), st.floats(0.1, 100.0)),
     rules=st.lists(_P11_VALUE, max_size=3),
     per_promise=st.one_of(st.none(), st.integers(1, 5)),
-    promise=st.lists(_P11_VALUE, max_size=3), controls=st.one_of(st.none(), st.integers(0, 5)),
+    promise=st.lists(_P11_VALUE, max_size=3), controls=st.booleans(),
+    confirm=st.booleans(),
+)
+@example(
+    repo="repo", spec="spec", rabbits="rabbits", out="--gates",
+    gates=["a b"], seeds=[], agent=None, project="project", timeout=None,
+    rules=[], per_promise=None, promise=[], controls=False, confirm=False,
+)
+@example(
+    repo="--rule", spec="--promise", rabbits="--controls", out="--confirm-credits",
+    gates=[], seeds=[], agent=None, project="--rule", timeout=None,
+    rules=["--rule", "--controls", "--confirm-credits"], per_promise=None,
+    promise=["--promise", "--controls", "--confirm-credits"], controls=False, confirm=False,
+)
+@example(
+    repo="--spec", spec="--out", rabbits="--gates", out="--rule",
+    gates=["--seeds", "--reviewer-agent"], seeds=[0, 10**6], agent="--gates",
+    project="--timeout", timeout=0.1,
+    rules=["--rule", "--controls", "--confirm-credits"], per_promise=5,
+    promise=["--promise", "--controls", "--confirm-credits"], controls=True, confirm=True,
 )
 def test_child_commands_are_argument_lists(
-    repo, spec, rabbits, out, gates, seeds, agent, project, timeout, rules, per_promise, promise, controls
+    repo, spec, rabbits, out, gates, seeds, agent, project, timeout, rules, per_promise, promise, controls,
+    confirm
 ):
     drill = drill_argv(repo, spec, rabbits, out, gates, seeds, agent)
     guard = guard_argv(project, out, timeout, rules)
-    plant = plant_argv(repo, spec, out, per_promise, promise, controls)
+    plant = plant_argv(repo, spec, out, per_promise, promise, controls, confirm)
     for argv, module, sub in (
         (drill, "redrabbit", "drill"),
         (guard, "guarddrill", "drill"),
@@ -733,15 +749,42 @@ def test_child_commands_are_argument_lists(
         assert isinstance(argv, list) and all(isinstance(a, str) for a in argv)
         assert argv[:4] == [_p11_sys.executable, "-m", module, sub]
         assert "--kiro-cli" not in argv
-    for flag, value in (("--repo", repo), ("--spec", spec), ("--rabbits", rabbits), ("--out", out)):
-        assert _p11_flag_value(drill, flag) == value
+    assert drill[4:12] == [
+        "--repo", repo, "--spec", spec, "--rabbits", rabbits, "--out", out,
+    ]
+    cursor = 12
     if gates:
-        i = drill.index("--gates")
-        assert drill[i + 1 : i + 1 + len(gates)] == gates
-    assert _p11_flag_value(guard, "--project") == project
-    assert [guard[i + 1] for i, a in enumerate(guard) if a == "--rule"] == rules
-    assert _p11_flag_value(plant, "--spec") == spec
-    assert [plant[i + 1] for i, a in enumerate(plant) if a == "--promise"] == promise
+        assert drill[cursor : cursor + 1 + len(gates)] == ["--gates", *gates]
+        cursor += 1 + len(gates)
+    if seeds:
+        assert drill[cursor : cursor + 1 + len(seeds)] == ["--seeds", *[str(s) for s in seeds]]
+        cursor += 1 + len(seeds)
+    if agent is not None:
+        assert drill[cursor : cursor + 2] == ["--reviewer-agent", agent]
+        cursor += 2
+    assert cursor == len(drill)
+
+    assert guard[4:8] == ["--project", project, "--out", out]
+    cursor = 8
+    if timeout is not None:
+        assert guard[cursor : cursor + 2] == ["--timeout", str(timeout)]
+        cursor += 2
+    for rule in rules:
+        assert guard[cursor : cursor + 2] == ["--rule", rule]
+        cursor += 2
+    assert cursor == len(guard)
+
+    assert plant[4:10] == ["--repo", repo, "--spec", spec, "--out", out]
+    cursor = 10
+    if per_promise is not None:
+        assert plant[cursor : cursor + 2] == ["--per-promise", str(per_promise)]
+        cursor += 2
+    for item in promise:
+        assert plant[cursor : cursor + 2] == ["--promise", item]
+        cursor += 2
+    assert plant[cursor:] == (
+        (["--controls"] if controls else []) + (["--confirm-credits"] if confirm else [])
+    )
 
 # Feature: wiring, Property 12: Job table rules
 # Validates: Requirements 4.14, 7.2, 7.3, 7.4, 7.5, 7.6, 7.8, 7.11, 7.14
@@ -1335,10 +1378,21 @@ from redrabbit.records import drill_record_to_dict as _p10_to_dict
 from redrabbit.rendercmd import load_record as _p10_load_record
 
 
+@st.composite
+def _p10_st_record_with_fourth(draw):
+    """A generated record whose answers are re-drawn over all four literal verdicts."""
+    record = draw(_p10_st_drill_record())
+    for key, a in sorted(record.answers.items()):
+        a.verdict = draw(
+            st.sampled_from(["CAUGHT", "ESCAPED", "DID_NOT_RUN", "BLOCKED_ELSEWHERE"])
+        )
+    return record
+
+
 # Feature: wiring, Property 10: The summary comes from the stored record
 # Validates: Requirements 5.5, 5.6, 5.10, 6.6, 6.7, 6.9
 @settings(max_examples=100, deadline=None)
-@given(_p10_st_drill_record())
+@given(_p10_st_record_with_fourth())
 def test_p10_drill_summary_and_map_tool_come_from_the_stored_record(record) -> None:
     with _p10_tempfile.TemporaryDirectory() as tmp:
         path = _p10_Path(tmp) / "record.json"
@@ -1356,11 +1410,12 @@ def test_p10_drill_summary_and_map_tool_come_from_the_stored_record(record) -> N
         assert len(summary["gates"]) == len(view.gate_lines)
         for got, ln in zip(summary["gates"], view.gate_lines):
             assert got["gate"] == ln.gate
-            assert (got["caught"], got["escaped"], got["did_not_run"]) == (
-                ln.caught,
-                ln.escaped,
-                ln.did_not_run,
-            )
+            assert (
+                got["caught"],
+                got["escaped"],
+                got["did_not_run"],
+                got["blocked_elsewhere"],
+            ) == (ln.caught, ln.escaped, ln.did_not_run, ln.blocked_elsewhere)
         result = _p10_map_spec().handler(
             _p10_ToolContext(jobs=JobTable()), {"record": str(path)}
         )

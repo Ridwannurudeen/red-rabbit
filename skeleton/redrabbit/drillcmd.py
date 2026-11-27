@@ -7,9 +7,10 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from redrabbit import containment, guardscratch, outfiles
 from redrabbit.drill import DrillLedger, run_all_gates
@@ -37,6 +38,39 @@ DEFAULT_GATES = ["examples", "full", "reviewer"]
 RECORD_NAME = "drill-record.json"
 TEXT_NAME = "promise-map.txt"
 HTML_NAME = "promise-map.html"
+CONTROLS_NOTICE = (
+    "controls run: a loud control should read caught and a clean control should read "
+    "escaped in every gate column."
+)
+CONTROLS_MIXED_NOTICE = (
+    "controls and rabbits are mixed in this run: a loud control should read caught and a "
+    "clean control should read escaped, and the gate lines count both."
+)
+
+
+_PLANTER_MODULES = ("redrabbit.planter", "redrabbit.planter.plantrecord")
+
+
+def _load_not_tested(folder: Path, criteria, requirements_sha256: str, base_commit: str):
+    """Read the planter record, if the optional planter package exists.
+
+    Without ``redrabbit.planter`` there is no planter record to read, so nothing is
+    marked not tested. Any other import failure is raised as it is.
+    """
+    try:
+        from redrabbit.planter import plantrecord
+    except ModuleNotFoundError as exc:
+        if exc.name not in _PLANTER_MODULES:
+            raise
+        record = Path(folder) / "planter-record.json"
+        if record.exists():
+            raise InputError(
+                f"{record}: this folder holds a planter record, but the planter package is not "
+                "installed, so its integrity checks and NOT TESTED rows cannot be read. "
+                "Install the full redrabbit package or remove the record."
+            )
+        return SimpleNamespace(not_tested={}, notices=())
+    return plantrecord.load_not_tested(folder, criteria, requirements_sha256, base_commit)
 
 
 @dataclass(frozen=True)
@@ -51,7 +85,8 @@ class DrillPlan:
     kiro_cli: tuple[str, ...]
     out: Path
     user_reviewer: UserReviewerConfig | None = None
-
+    not_tested: dict[str, str] = field(default_factory=dict)
+    notices: tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class CleanupError:
@@ -91,6 +126,7 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
     repo, base_commit = resolve_repo(args.repo)
     spec = read_requirements(repo, base_commit, args.spec)
     rabbits = load_rabbits(args.rabbits, repo, spec.criteria)
+    loaded = _load_not_tested(Path(args.rabbits), spec.criteria, spec.sha256, base_commit)
     if args.reviewer_agent is not None and "reviewer" not in gates:
         raise InputError("--reviewer-agent needs the reviewer gate: add it to --gates")
     user = None
@@ -107,6 +143,8 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
         kiro_cli=kiro_cli,
         out=Path(args.out),
         user_reviewer=user,
+        not_tested=dict(loaded.not_tested),
+        notices=tuple(loaded.notices),
     )
 
 
@@ -184,6 +222,7 @@ def assemble_record(plan: DrillPlan, run, ledger: DrillLedger, started_at: str,
         repo_files_sha256=repo_files_sha256,
         repo_files_excluded=list(excluded),
         criteria=list(plan.spec.criteria),
+        not_tested=dict(plan.not_tested),
     )
 
 
@@ -204,6 +243,8 @@ def _print_console(text: str) -> None:
 
 
 def execute(plan: DrillPlan) -> int:
+    for notice in plan.notices:
+        print(notice)
     containment.verify(plan.repo)
     remote_snapshot = containment.snapshot_remotes(plan.repo)
     excluded = _output_exclusion(plan.repo, plan.out)
@@ -270,6 +311,11 @@ def execute(plan: DrillPlan) -> int:
         f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
         f"written to {plan.out}"
     )
+    ctl = sum(1 for r in stored.rabbits if r.rabbit_id.startswith("ctl-"))
+    if ctl == len(stored.rabbits) and ctl:
+        print(CONTROLS_NOTICE)
+    elif ctl:
+        print(CONTROLS_MIXED_NOTICE)
     return 0
 
 

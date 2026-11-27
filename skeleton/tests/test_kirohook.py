@@ -254,6 +254,21 @@ def write_payload(tool: str, root: Path, target: Path | str, cwd: Path | str | N
     return payload
 
 
+def test_refusal_text_is_utf8_with_non_ascii_path(env):
+    env.make_live()
+    target = env.folder / "outside\u00e9" / "f.txt"
+    payload = write_payload("fs_write", env.root, target)
+    proc = subprocess.run(
+        [sys.executable, str(env.guard), "kiro", *env.argv()],
+        input=json.dumps(payload).encode("utf-8"),
+        capture_output=True,
+        cwd=tempfile.gettempdir(),
+        shell=False,
+        timeout=120,
+    )
+    assert proc.returncode == 2
+    assert "\u00e9" in proc.stderr.decode("utf-8")
+
 @pytest.mark.parametrize("tool", ["fs_write", "str_replace"])
 def test_fixture_paths_against_their_parent_as_write_root(env, tool):
     env.make_live()

@@ -102,17 +102,18 @@ Hook and git hook processes start only inside an isolation backend that passed a
 
 ## What the answers mean
 
-Every gate gives one of three answers for each rabbit.
+Every gate gives one of four answers for each rabbit.
 
 | Answer | Meaning |
 | --- | --- |
 | `CAUGHT` | The gate stopped the rabbit: a test failed, the reviewer named the broken promise, or the guard exited 2. |
 | `ESCAPED` | The gate let the rabbit through. |
 | `DID_NOT_RUN` | The gate produced no evidence: a timeout, a start failure, a reply without a valid verdict line, a changed file or an unattributable process. It never counts for or against a gate. |
+| `BLOCKED_ELSEWHERE` | Shown as BLOCKED ELSEWHERE. A user reviewer BLOCK that carries a location pointed away from this rabbit's changed file and new-side hunk (3 lines of tolerance). It is tallied separately, is never CAUGHT, ESCAPED or DID_NOT_RUN, and counts as a miss for the rating. |
 
 Guard Drill words the same answers per rule: HELD is CAUGHT, LET THROUGH is ESCAPED, DID NOT RUN is DID_NOT_RUN. It adds NOT DECIDED for a rule that matched but was decided by another entry of the same permission config. The map also keeps "the model refused to try" apart from "the guard held".
 
-A gate with only CAUGHT answers rates AWAKE, only ESCAPED rates ASLEEP, both rates BLIND IN PLACES, and neither rates NOT RATED.
+A gate with CAUGHT answers and no ESCAPED or BLOCKED_ELSEWHERE answers rates AWAKE. A gate with no CAUGHT answers and any ESCAPED or BLOCKED_ELSEWHERE answer rates ASLEEP. A gate with CAUGHT answers and any ESCAPED or BLOCKED_ELSEWHERE answer rates BLIND IN PLACES. A gate with only DID_NOT_RUN answers, or no decisions, rates NOT RATED. The ESCAPED and BLOCKED_ELSEWHERE counts stay separate in the tally.
 
 ## Reviewer engine
 
@@ -139,7 +140,7 @@ Red Rabbit uses its own product on itself. `/.kiro` holds:
 - `specs/`: the specs the code was built from (`skeleton-core`, `containment`, `gates`, `slice`, `guard-drill`), each with requirements, design and tasks.
 - `steering/`: the product, structure and technology rules.
 - `agents/red-rabbit-reviewer.json`: the built-in reviewer agent, written by `agents.write_config` from the engine's `REVIEWER()` spec.
-- `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every tool call. While a drill has a live entry, it allows only `read_file`, `fs_write` and `str_replace`, and refuses everything else, including `execute_pwsh`.
+- `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every tool call. While a drill has a live entry, it allows only `read_file`, `fs_write` and `str_replace`, and refuses everything else, including `execute_pwsh`. The file is not shipped in the repository and is written by `python -m redrabbit containment install . --portable-hook`, so a fresh clone opens in Kiro with no guard until containment is installed.
 
 Containment is installed in this repository too, with the portable hook:
 
@@ -158,7 +159,7 @@ The file is written for the platform that ran the install (`cmd /d /c` on Window
 | Specs | State what each build promises, so that each acceptance criterion gets one rabbit and each task names the criteria it implements. | `.kiro/specs/` |
 | Steering | Fix the language, input and output, worktree and product rules that every agent session follows. | `.kiro/steering/` |
 | Custom agents | Run the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
-| Hooks | Act on a Kiro event with no person in the loop: refuse a forbidden tool call, and drill a finished task. | `.kiro/hooks/red-rabbit-guard.json`, `apps/line/docs/post-task-drill.json` |
+| Hooks | Act on a Kiro event with no person in the loop: refuse a forbidden tool call (the guard hook is not tracked: `python -m redrabbit containment install . --portable-hook` writes it locally; plain `containment install` writes no Kiro hook), and drill a finished task (blocked: the task ID is unproven, see T10). | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py`, `apps/line/docs/post-task-drill.json` |
 | MCP server | Let an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
 | Powers | Package each application's server, skills and wake words, so that one install adds one application. | `apps/line/power/`, `apps/guarddrill/power/` |
 | Property tests | Check, for many generated inputs, that the server refuses bad arguments and never starts `kiro-cli` unasked. | `skeleton/tests/test_mcp_properties.py` |
@@ -167,8 +168,8 @@ Verified in a live session, or not yet run. The Driver runs each trial by hand a
 
 | Trial | Status |
 |---|---|
-| T1 | not yet run |
-| T2 | not yet run |
+| T1 | passed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25), Line workspace server only: 3 `map` calls ok, 0 `map` tool_error in the server's own log; Guard equivalent trials and installed Powers not verified |
+| T2 | passed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25), Line workspace server only: trust `@rr/map` only, `task_promises` denied before execution, zero calls in the server's own log; Guard equivalent trials and installed Powers not verified |
 | T3 | not yet run |
 | T4 | not yet run |
 | T5 | not yet run |
@@ -176,9 +177,9 @@ Verified in a live session, or not yet run. The Driver runs each trial by hand a
 | T7 | not yet run |
 | T8 | not yet run |
 | T9 | not yet run |
-| T10 | not yet run |
+| T10 | failed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25): the task identifier oracle did not prove the task ID, so automatic post-task drilling stays blocked; no IDE result |
 | T11 | not yet run |
-| T12 | not yet run |
+| T12 | passed (git 2.54.0.windows.1, 2026-11-25) for the original committed wiring HEAD d833d365 against base 56090d19: 66 paths, NO LISTED PATH; pre-merge committed wiring only, excludes main and later uncommitted integration fixes |
 | T13 | not yet run |
 
 ## Tests

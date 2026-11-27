@@ -22,7 +22,7 @@ from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer
 
 GATE_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
-_VERDICTS = ("CAUGHT", "ESCAPED", "DID_NOT_RUN")
+_VERDICTS = ("CAUGHT", "ESCAPED", "DID_NOT_RUN", "BLOCKED_ELSEWHERE")
 
 
 @dataclass(frozen=True)

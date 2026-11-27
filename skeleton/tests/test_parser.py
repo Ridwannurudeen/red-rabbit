@@ -135,3 +135,85 @@ def test_spec_requirements_file_parses_with_zero_warnings() -> None:
         result = parse_requirements(handle.read())
     assert result.warnings == []
     assert [p.id for p in result.promises] == [f"AC-{n}" for n in range(1, 30)]
+
+
+# --- Kiro native layout and the single-section layout -------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_single_section_fixture_keeps_plain_ids() -> None:
+    result = parse_requirements(_read("single-section.md"))
+    assert result.warnings == []
+    assert [(p.id, p.source_line) for p in result.promises] == [("1", 5), ("AC-2", 6)]
+    assert result.promises[1].text == "2. **[AC-2]** Second promise\n   with a second line."
+
+
+def test_kiro_native_fixture_ids_text_and_lines() -> None:
+    text = _read("kiro-native.md")
+    source = _LINE_BREAK.split(text)
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["1.1", "1.2", "AC-LOCK", "2.1", "2.2", "10.1"]
+    assert result.warnings == []
+    first = result.promises[0]
+    assert first.text == (
+        "1. WHEN the password is right, THE System SHALL open a session.\n"
+        "   It SHALL last one hour."
+    )
+    for promise in result.promises:
+        assert source[promise.source_line - 1] == promise.text.split("\n")[0]
+    assert result.promises[3].text == "1. WHEN the user logs out, THE System SHALL end the session."
+
+
+def test_native_block_ends_at_heading() -> None:
+    text = "### Requirement 3: X\n\n#### Acceptance Criteria\n\n1. one\n\n#### Notes\n\n2. not a promise\n"
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["3.1"]
+    assert result.warnings == []
+
+
+def test_native_heading_levels_two_to_four() -> None:
+    for marks in ("##", "###", "####"):
+        result = parse_requirements(f"### Requirement 4: X\n\n{marks} Acceptance Criteria\n1. a\n")
+        assert [p.id for p in result.promises] == ["4.1"], marks
+    assert parse_requirements("##### Acceptance Criteria\n1. a\n").promises == []
+
+
+def test_native_block_outside_requirement_warns_and_uses_bare_number() -> None:
+    result = parse_requirements("#### Acceptance Criteria\n1. a\n")
+    assert [p.id for p in result.promises] == ["1"]
+    assert len(result.warnings) == 1
+
+
+def test_native_duplicate_ids_warn() -> None:
+    text = "### Requirement 1: A\n#### Acceptance Criteria\n1. a\n### Requirement 1: B\n#### Acceptance Criteria\n1. b\n"
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["1.1", "1.1-2"]
+    assert any("Duplicate" in w.message for w in result.warnings)
+
+
+def test_missing_section_warning_names_both_layouts() -> None:
+    message = parse_requirements("# Title\n").warnings[0].message
+    assert "## Acceptance Criteria" in message
+    assert "#### Acceptance Criteria" in message
+
+
+def test_single_section_without_requirement_headings_is_the_first_layout() -> None:
+    text = "## Acceptance Criteria\n1. a\n\n### Group\n#### Acceptance Criteria\n1. b\n"
+    result = parse_requirements(text)
+    assert [(p.id, p.text) for p in result.promises] == [("1", "1. a"), ("1", "1. b")]
+
+
+def test_h2_block_under_a_requirement_is_native() -> None:
+    result = parse_requirements("### Requirement 4: X\n\n## Acceptance Criteria\n1. a\n")
+    assert [p.id for p in result.promises] == ["4.1"]
+
+def test_every_repository_spec_gives_unique_promises() -> None:
+    paths = sorted((REPO_ROOT / ".kiro" / "specs").glob("*/requirements.md"))
+    assert paths
+    for path in paths:
+        with open(path, encoding="utf-8", newline="") as handle:
+            result = parse_requirements(handle.read())
+        ids = [p.id for p in result.promises]
+        assert ids, f"{path}: no promises"
+        assert len(ids) == len(set(ids)), f"{path}: duplicate ids"

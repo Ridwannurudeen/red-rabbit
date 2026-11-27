@@ -27,7 +27,8 @@ from redrabbit.records import (
     ReviewerSettings,
     excerpt,
 )
-from redrabbit.replyparse import parse_reply
+from redrabbit.blocklocation import block_hits_change
+from redrabbit.replyparse import block_location, parse_reply
 from redrabbit.reviewer import DEFAULT_TIMEOUT, GATE_NAME, MARKER_PREFIX
 
 AGENTS_DIR = agents.AGENTS_DIR
@@ -253,10 +254,20 @@ class UserReviewerGate:
                     **common,
                 )
                 continue
+            verdict, reason = parsed.verdict, parsed.reason
+            where = block_location(parsed.line) if parsed.form == "verdict" else None
+            if (
+                verdict == "CAUGHT"
+                and where is not None
+                and not block_hits_change(r.patch, where[0], where[1], root=context.worktree)
+            ):
+                # The block points away from the rabbit's change: no credit.
+                verdict = "BLOCKED_ELSEWHERE"
+                reason = f"{parsed.reason} (the block is outside the rabbit's changed lines)"
             answers[r.rabbit_id] = GateAnswer(
-                verdict=parsed.verdict,  # type: ignore[arg-type]
+                verdict=verdict,  # type: ignore[arg-type]
                 gate=self.name,
-                reason=parsed.reason,
+                reason=reason,
                 detail={
                     "agent_status": "answered",
                     "reply_form": parsed.form,

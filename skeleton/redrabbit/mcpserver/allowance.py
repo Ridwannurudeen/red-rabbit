@@ -65,6 +65,7 @@ def metadata_allowance(
         status = subprocess.run(
             ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             cwd=str(repo),
+            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -85,6 +86,7 @@ def metadata_allowance(
         shown = subprocess.run(
             ["git", "show", f"HEAD:{rel}"],
             cwd=str(repo),
+            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
             capture_output=True,
             check=False,
         )

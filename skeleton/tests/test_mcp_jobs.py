@@ -300,5 +300,5 @@ def test_argv_builders():
     assert d[d.index("--seeds") + 1:d.index("--seeds") + 3] == ["0", "1"]
     g = childcmd.guard_argv("p", "o", 30, ["R1", "R2"])
     assert g[:4] == [sys.executable, "-m", "guarddrill", "drill"] and g.count("--rule") == 2
-    p = childcmd.plant_argv("r", "s", "o", 2, ["1.1"], 1)
+    p = childcmd.plant_argv("r", "s", "o", 2, ["1.1"], True, True)
     assert p[:4] == [sys.executable, "-m", "redrabbit", "plant"] and "--kiro-cli" not in p

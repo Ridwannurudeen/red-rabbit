@@ -37,6 +37,7 @@ def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
         ["git", *args],
         cwd=str(cwd),
         shell=False,
+        stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -231,10 +232,20 @@ def main(argv: list[str] | None = None) -> int:
     from redrabbit import drillcmd, rendercmd
 
     drillcmd.add_subparsers(sub)
+    try:
+        from redrabbit.planter import cli as plantcli
+    except ModuleNotFoundError as exc:
+        if exc.name not in ("redrabbit.planter", "redrabbit.planter.cli"):
+            raise
+        plantcli = None
+    if plantcli is not None:
+        plantcli.add_subparsers(sub)
     args = parser.parse_args(argv)
 
     if args.command == "drill":
         return drillcmd.run_drill(args)
+    if args.command == "plant":
+        return plantcli.run_plant(args)
     if args.command == "render":
         return rendercmd.run_render(args)
 

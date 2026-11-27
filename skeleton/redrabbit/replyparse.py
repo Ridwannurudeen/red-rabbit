@@ -49,6 +49,14 @@ def _verdict_line(line: str) -> tuple[Literal["CAUGHT", "ESCAPED"], str] | None:
     return "CAUGHT", f"{match.group(1)}:{match.group(2)} {match.group(3)}"
 
 
+def block_location(line: str | None) -> tuple[str, int, str] | None:
+    """The (path, line number, reason) of a Verdict_Form BLOCK line, or None for any other line."""
+    match = _BLOCK.fullmatch(line or "")
+    if match is None:
+        return None
+    return match.group(1), int(match.group(2)), match.group(3)
+
+
 def parse_reply(reply: str | None, rabbit_id: str) -> ReplyVerdict:
     """Return the verdict that ``reply`` states for ``rabbit_id``.
 

@@ -37,6 +37,7 @@ def drill_summary(record: DrillRecord) -> dict:
             "caught": ln.caught,
             "escaped": ln.escaped,
             "did_not_run": ln.did_not_run,
+            "blocked_elsewhere": ln.blocked_elsewhere,
         }
         for ln in view.gate_lines
     ]

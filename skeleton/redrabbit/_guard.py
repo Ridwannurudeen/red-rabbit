@@ -329,6 +329,11 @@ def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
 
 
 def _main() -> int:
+    try:
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except BaseException:  # noqa: BLE001
+        pass
     argv = sys.argv[1:]
     if argv and argv[0] == "git":
         return git_main(argv[1:], sys.stdin.buffer.read())

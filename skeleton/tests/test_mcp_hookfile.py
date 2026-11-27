@@ -62,23 +62,28 @@ def _passed_lines(trials_text: str, trial_ids: tuple[str, ...]) -> list[str]:
 def unproven_state_problems(
     trials_text: str, readme_text: str, hook_text: str
 ) -> list[str]:
-    """Markers and placeholder must be present exactly while T10 and the
-    hook trial T11 have no `passed` line."""
-    proven = bool(_passed_lines(trials_text, ("T10", "T11")))
-    present = {
-        MARKER_UNVERIFIED: MARKER_UNVERIFIED in readme_text,
-        MARKER_BLOCKED: MARKER_BLOCKED in readme_text,
-        PLACEHOLDER + " (readme)": PLACEHOLDER in readme_text,
-        PLACEHOLDER + " (hook)": PLACEHOLDER in hook_text,
-    }
-    problems = []
-    for name, here in present.items():
-        if proven and here:
-            problems.append(f"{name} left over although the trial passed")
-        if not proven and not here:
-            problems.append(f"{name} missing although no trial passed")
-    return problems
+    """Each marker is tied to the trial that proves it.
 
+    The placeholder and the ``BLOCKED:`` text go only when T10 (the task
+    identifier) has a ``passed`` line. ``UNVERIFIED IN A LIVE SESSION`` goes only
+    when T6 (the hook fires, both outcomes) has a ``passed`` line. T11 proves
+    neither.
+    """
+    id_proven = bool(_passed_lines(trials_text, ("T10",)))
+    live_proven = bool(_passed_lines(trials_text, ("T6",)))
+    checks = (
+        (MARKER_UNVERIFIED, MARKER_UNVERIFIED in readme_text, live_proven, "T6"),
+        (MARKER_BLOCKED, MARKER_BLOCKED in readme_text, id_proven, "T10"),
+        (PLACEHOLDER + " (readme)", PLACEHOLDER in readme_text, id_proven, "T10"),
+        (PLACEHOLDER + " (hook)", PLACEHOLDER in hook_text, id_proven, "T10"),
+    )
+    problems = []
+    for name, here, proven, trial in checks:
+        if proven and here:
+            problems.append(f"{name} left over although {trial} passed")
+        if not proven and not here:
+            problems.append(f"{name} missing although {trial} has no passed line")
+    return problems
 
 # ---------------------------------------------------------------- file shape
 
@@ -168,27 +173,38 @@ def test_unproven_markers_match_trials_now():
     # Guard trials hold no hook trial; the Guard README carries the placeholder
     # only as a copy of the hook, which must follow the same state.
     guard_readme = _read(GUARD_POWER_README)
-    proven = bool(_passed_lines(_read(LINE_TRIALS), ("T10", "T11")))
+    proven = bool(_passed_lines(_read(LINE_TRIALS), ("T10",)))
     assert (PLACEHOLDER in guard_readme) == (not proven)
     assert (PLACEHOLDER in _read(GUARD_APP_README)) == (not proven)
     _read(GUARD_TRIALS)
 
 
 def test_unproven_check_fails_in_both_directions():
-    unproven_trials = "T10 | - | - | - | not run | -\nT11 | - | - | - | not run | -\n"
-    passed_trials = "T10 | CLI V3 | 3.5.0 | 2025-11-20 | passed | log\n"
-    clean_readme = "nothing here"
-    marked_readme = f"{MARKER_BLOCKED} {MARKER_UNVERIFIED} {PLACEHOLDER}"
+    row_open = "{} | - | - | - | not run | -\n"
+    row_done = "{} | CLI V3 | 3.5.0 | 2025-11-21 | passed | log\n"
+    unproven = row_open.format("T6") + row_open.format("T10") + row_open.format("T11")
+    t11_only = row_open.format("T6") + row_open.format("T10") + row_done.format("T11")
+    t10_only = row_open.format("T6") + row_done.format("T10")
+    t6_only = row_done.format("T6") + row_open.format("T10")
+    both = row_done.format("T6") + row_done.format("T10")
+    all_marked = f"{MARKER_BLOCKED} {MARKER_UNVERIFIED} {PLACEHOLDER}"
     marked_hook = f"x {PLACEHOLDER} y"
 
-    assert unproven_state_problems(unproven_trials, marked_readme, marked_hook) == []
-    assert unproven_state_problems(passed_trials, clean_readme, "x") == []
+    assert unproven_state_problems(unproven, all_marked, marked_hook) == []
+    # A passed T11 proves neither the task id nor the live hook.
+    assert unproven_state_problems(t11_only, all_marked, marked_hook) == []
+    # T10 passed, T6 not: only UNVERIFIED stays.
+    assert unproven_state_problems(t10_only, MARKER_UNVERIFIED, "x") == []
+    assert unproven_state_problems(t10_only, all_marked, "x")
+    assert unproven_state_problems(t10_only, MARKER_UNVERIFIED, marked_hook)
+    assert unproven_state_problems(t10_only, "nothing here", "x")
+    # T6 and T10 passed: nothing stays.
+    assert unproven_state_problems(both, "nothing here", "x") == []
+    assert unproven_state_problems(both, MARKER_UNVERIFIED, "x")
+    # T6 alone does not prove the task id.
+    assert unproven_state_problems(t6_only, f"{MARKER_BLOCKED} {PLACEHOLDER}", marked_hook) == []
     # Markers vanished while nothing passed.
-    assert unproven_state_problems(unproven_trials, clean_readme, "x")
-    # T10 passed and a placeholder is left over.
-    assert unproven_state_problems(passed_trials, clean_readme, marked_hook)
-    assert unproven_state_problems(passed_trials, marked_readme, "x")
-
+    assert unproven_state_problems(unproven, "nothing here", "x")
 
 # ------------------------------------------------------------- Guard power
 

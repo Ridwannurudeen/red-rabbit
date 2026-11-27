@@ -44,6 +44,39 @@ def repo_files() -> dict[str, str]:
     return files
 
 
+MULTI_MAX = 3
+
+
+def multi_mod(history: bool) -> str:
+    """``pkg/mod.py`` of the ``multi`` stand-in world: a constant and a reader per promise."""
+    lines = ["BASE = 1", f"H = {2 if history else 1}"]
+    lines += [f"V{k} = 1" for k in range(1, MULTI_MAX + 1)]
+    for k in range(1, MULTI_MAX + 1):
+        lines += ["", "", f"def read{k}():", f"    return V{k} * BASE"]
+    return "\n".join(lines) + "\n"
+
+
+def multi_files(n: int) -> dict[str, str]:
+    """A repository of ``n`` promises where a rabbit of promise k breaks the witness of k only."""
+    files = repo_files()
+    files["pkg/mod.py"] = multi_mod(True)
+    files[f"{SPEC}/requirements.md"] = "# Requirements\n\n## Acceptance Criteria\n\n" + "".join(
+        f"{k}. WHEN clause {k} is read THEN the system SHALL give 1\n" for k in range(1, n + 1)
+    )
+    files["tests/test_retry.py"] = "from pkg.mod import read1\n\n\ndef test_read1():\n    assert read1() == 1\n"
+    return files
+
+
+def make_multi_world(n: int) -> "PlantWorld":
+    """A world whose HEAD holds ``H = 1`` after an older commit that held ``H = 2``."""
+    w = PlantWorld(multi_files(n))
+    (w.repo / "pkg" / "mod.py").write_text(multi_mod(False), encoding="utf-8", newline="")
+    git(w.repo, "add", "-A")
+    git(w.repo, "commit", "-q", "-m", "fix")
+    w.sha = git(w.repo, "rev-parse", "HEAD").stdout.strip()
+    return w
+
+
 def make_world_repo(files: dict[str, str] | None = None) -> tuple[Path, str]:
     """A real temporary repository with containment installed; returns (path, base commit)."""
     repo, sha = make_repo(repo_files() if files is None else files)
@@ -126,3 +159,133 @@ def no_real_kiro(monkeypatch):
         kept.append(entry)
     monkeypatch.setenv("PATH", os.pathsep.join(kept))
     assert shutil.which("kiro-cli") is None
+
+
+# ----------------------------------------------------------------- full runs through replay.main
+
+USAGE_ANSWERS = ["pool: 1.00/100 credits used", "pool: 1.50/100 credits used"]
+
+
+def _path_without_kiro() -> str:
+    kept = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and any(
+            os.path.exists(os.path.join(entry, name))
+            for name in ("kiro-cli", "kiro-cli.exe", "kiro-cli.cmd", "kiro-cli.bat")
+        ):
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept)
+
+
+def run_plant_cli(
+    w: PlantWorld, script: dict, per: int = 3, select=None, controls: bool = False,
+    out: Path | None = None,
+) -> tuple[int, Path]:
+    """``python -m redrabbit plant`` through ``replay.main`` with the stand-in as ``--kiro-cli``.
+
+    The environment is patched for the call only, so this works inside a Hypothesis test.
+    Only the three keys are set and restored: a full-environment snapshot restore would drop
+    a natively inherited empty Git config value on Windows.
+    """
+    from redrabbit.replay import main
+
+    out = Path(out) if out is not None else w.scratch / "out"
+    argv = [
+        "plant", "--repo", str(w.repo), "--spec", SPEC, "--out", str(out),
+        "--confirm-credits", "--per-promise", str(per),
+    ]
+    for pid in select or []:
+        argv += ["--promise", str(pid)]
+    if controls:
+        argv.append("--controls")
+    argv += ["--kiro-cli", *w.prefix]
+    env = {
+        "RR_STANDIN_LOG": str(w.log),
+        "RR_PLANT_SCRIPT": json.dumps(script),
+        "PATH": _path_without_kiro(),
+    }
+    with pytest.MonkeyPatch.context() as mp:
+        for key, value in env.items():
+            mp.setenv(key, value)
+        assert shutil.which("kiro-cli") is None
+        return main(argv), out
+
+
+def standin_pids(w: PlantWorld) -> list[str]:
+    """Process ids of Python processes whose command line names this world's stand-in script."""
+    import subprocess
+
+    marker = str(w.prefix[1])
+    if sys.platform == "win32":
+        ps = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and "
+            "$_.CommandLine -and $_.CommandLine.Contains('" + marker.replace("'", "''") + "') } "
+            "| ForEach-Object { $_.ProcessId }"
+        )
+        done = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, encoding="utf-8", errors="replace",
+        )
+        return done.stdout.split()
+    found = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            cmd = (entry / "cmdline").read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        if marker in cmd and entry.name != str(os.getpid()):
+            found.append(entry.name)
+    return found
+
+
+def failing_witness_files(w: PlantWorld, out: Path, diff_name: str | None) -> set[str]:
+    """Re-apply ``out/<diff_name>`` in a fresh stripped copy of the base commit, run every written
+    ``witnesses/test_w*.py`` there and return the names of the witness files that fail.
+
+    The copy is a ``git archive`` of the base commit in a temporary folder (not a worktree), so no
+    worktree is left behind. ``diff_name`` of None runs the witnesses on the base itself.
+    """
+    import io
+    import subprocess
+    import tarfile
+
+    from redrabbit.planter.strip import strip_tree
+
+    root = Path(tempfile.mkdtemp(prefix="rr-test-reapply-"))
+    try:
+        data = subprocess.run(
+            ["git", "archive", "--format=tar", w.sha], cwd=str(w.repo), capture_output=True, check=True,
+        ).stdout
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(root, filter="data")
+        strip_tree(root)
+        if diff_name is not None:
+            done = subprocess.run(
+                ["git", "apply", "--whitespace=nowarn", str(Path(out) / diff_name)], cwd=str(root),
+                capture_output=True, encoding="utf-8", errors="replace",
+            )
+            assert done.returncode == 0, done.stderr
+        witness_dir = root / ".rr-witness"
+        witness_dir.mkdir()
+        names = sorted(p.name for p in (Path(out) / "witnesses").glob("test_w*.py"))
+        for name in names:
+            (witness_dir / name).write_bytes((Path(out) / "witnesses" / name).read_bytes())
+        if not names:
+            return set()
+        done = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=no", "-rfE",
+             *[f".rr-witness/{n}" for n in names]],
+            cwd=str(root), capture_output=True, encoding="utf-8", errors="replace",
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        failed = set()
+        for line in done.stdout.splitlines():
+            if line.startswith(("FAILED ", "ERROR ")):
+                node = line.split(" ", 1)[1].split("::", 1)[0].replace("\\", "/")
+                failed.add(node.rsplit("/", 1)[-1])
+        if done.returncode not in (0, 1):
+            raise AssertionError(f"witness run did not finish: {done.returncode}\n{done.stdout}")
+        return failed
+    finally:
+        remove_tree(root)

@@ -1,5 +1,8 @@
 """Child command lines for the Jobs. Pure functions: each returns an argument list.
 
+``plant_argv`` follows the planter CLI: ``--controls`` and ``--confirm-credits`` are
+valueless flags, ``--per-promise`` takes 1 to 10.
+
 None of them passes ``--kiro-cli`` (the child uses its own default) or a ``task`` value.
 """
 
@@ -51,7 +54,8 @@ def plant_argv(
     out: str,
     per_promise: Optional[int] = None,
     promise: Optional[Sequence[str]] = None,
-    controls: Optional[int] = None,
+    controls: bool = False,
+    confirm_credits: bool = False,
 ) -> list[str]:
     argv = [
         sys.executable, "-m", "redrabbit", "plant",
@@ -61,6 +65,8 @@ def plant_argv(
         argv += ["--per-promise", str(int(per_promise))]
     for item in promise or ():
         argv += ["--promise", str(item)]
-    if controls is not None:
-        argv += ["--controls", str(int(controls))]
+    if controls:
+        argv.append("--controls")
+    if confirm_credits:
+        argv.append("--confirm-credits")
     return argv

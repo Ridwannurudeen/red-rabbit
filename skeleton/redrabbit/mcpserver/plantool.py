@@ -24,15 +24,17 @@ from redrabbit.mcpserver.jobs import (
     render_fields,
 )
 
+PER_PROMISE_MIN = 1  # the planter CLI accepts 1 to 10 (planter.cli.PER_PROMISE_MIN/MAX)
+PER_PROMISE_MAX = 10
 _STR = {"type": "string"}
 PLANT_PROPERTIES: dict = {
     "repo": _STR,
     "spec": _STR,
     "out": _STR,
     "confirm_credits": {"type": "boolean"},
-    "per_promise": {"type": "integer", "minimum": 1},
+    "per_promise": {"type": "integer", "minimum": PER_PROMISE_MIN, "maximum": PER_PROMISE_MAX},
     "promise": {"type": "array", "items": _STR},
-    "controls": {"type": "integer", "minimum": 0},
+    "controls": {"type": "boolean"},
     "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 120},
 }
 # confirm_credits is not required: a missing flag is the same as false (NOT STARTED, check 6).
@@ -46,9 +48,14 @@ class _Shape:
 
 def _check_counts_and_promises(ctx: argcheck.CheckContext) -> None:
     v = ctx.values
-    for name, low in (("per_promise", 1), ("controls", 0)):
-        if name in v and (isinstance(v[name], bool) or not isinstance(v[name], int) or v[name] < low):
-            raise ToolFault(f"argument {name} must be an integer of at least {low}")
+    if "per_promise" in v:
+        n = v["per_promise"]
+        if isinstance(n, bool) or not isinstance(n, int) or not PER_PROMISE_MIN <= n <= PER_PROMISE_MAX:
+            raise ToolFault(
+                f"argument per_promise must be an integer from {PER_PROMISE_MIN} to {PER_PROMISE_MAX}"
+            )
+    if "controls" in v and not isinstance(v["controls"], bool):
+        raise ToolFault("argument controls must be of type boolean")
     if "promise" in v:
         items = v["promise"]
         if not items or any(not isinstance(i, str) or i == "" for i in items):
@@ -95,7 +102,9 @@ def _handler(ctx: ToolContext, arguments: dict) -> ToolResult:
     )
     argv = childcmd.plant_argv(
         v["repo"], v["spec"], str(out),
-        per_promise=v.get("per_promise"), promise=v.get("promise"), controls=v.get("controls"),
+        per_promise=v.get("per_promise"), promise=v.get("promise"),
+        controls=v.get("controls") is True,
+        confirm_credits=v.get("confirm_credits") is True,  # check_credits passed: explicit true
     )
     job = jobs.register(info)
     out.mkdir(parents=True, exist_ok=True)
@@ -113,7 +122,7 @@ def plant_spec() -> ToolSpec:
         description=(
             "Run the planter on a spec in a throwaway worktree. Starts a Job and waits up to "
             "wait_seconds; call drill_status while it runs. It starts kiro-cli and costs "
-            "credits, so confirm_credits must be true."
+            "credits, so confirm_credits must be true. controls is a boolean; per_promise is 1 to 10."
         ),
         properties=PLANT_PROPERTIES,
         required=PLANT_REQUIRED,

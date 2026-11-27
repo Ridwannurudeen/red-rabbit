@@ -16,11 +16,13 @@ import time
 from pathlib import Path
 from unittest import mock
 
+import pytest
 from hypothesis import example, given, settings, strategies as st
 
 from _gitutil import (
     find_sh,
     git,
+    git_bare,
     install_containment,
     make_bare_remote,
     make_repo,
@@ -262,7 +264,11 @@ def _scenario_reviewer(mode: str, tmp: Path):
             repo=repo, base_commit=sha, worktree=worktree,
             timeout=3.0 if mode == "sleep" else 60.0,
             promise_texts={"p1": "PROMISE-ONE"}, kiro_cli=[sys.executable, str(standin)])
-        with mock.patch.dict(os.environ, env):
+        # Scoped per-key patch: a full-environment restore would drop a natively inherited
+        # empty Git config value on Windows.
+        with pytest.MonkeyPatch.context() as mp:
+            for key, value in env.items():
+                mp.setenv(key, value)
             got = safe_run_group(ReviewerGate(), context, rabbits)
         assert set(got) == {"r1", "r2"}
         return [("reviewer", r, got[r.rabbit_id]) for r in rabbits]
@@ -352,7 +358,7 @@ def _snapshot(root: Path, skip_git: bool = False) -> tuple[set[str], dict[str, b
 
 
 def _remote_refs(bare: Path) -> str:
-    return git(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout
+    return git_bare(bare, "for-each-ref", "--format=%(refname) %(objectname)").stdout
 
 
 def _write_workspace(guard: Path, files: dict) -> list[str]:

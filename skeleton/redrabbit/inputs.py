@@ -70,6 +70,7 @@ def read_requirements(repo: Path, base_commit: str, spec: Path) -> SpecInfo:
         ["git", "show", f"{base_commit}:{req_path}"],
         cwd=str(repo),
         shell=False,
+        stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
         capture_output=True,
         text=False,
     )

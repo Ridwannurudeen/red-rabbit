@@ -114,8 +114,8 @@ _PLANTER_EDIT_UNSEEDED = (
 _PLANTER_CLAIMS_HEAD = (
     f"Then write one file, {CLAIMS_FILE}, a JSON object with one key, \"claims\", a list "
     "with one object per changed slot. Each object has these fields: candidate (the slot "
-    "name), bug_shape, situation (one line), quote, and shape_reason (needed only when the "
-    "shape is other)."
+    "name), bug_shape, situation (one line), quote, and shape_reason (a one-line reason, "
+    "needed only when bug_shape is other)."
 )
 _PLANTER_QUOTE = (
     "The quote is one contiguous span of one line of one criterion, copied character for "

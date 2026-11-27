@@ -82,6 +82,7 @@ def _git_status_paths(top: Path) -> list[str]:
         proc = subprocess.run(
             ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             cwd=str(top),
+            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
             capture_output=True,
             shell=False,
             encoding="utf-8",

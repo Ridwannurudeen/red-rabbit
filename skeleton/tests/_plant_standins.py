@@ -14,7 +14,7 @@ Environment:
   ``exit`` (exit code), ``stdout`` and ``stderr`` (extra lines), ``usage`` (a list of answers
   for ``/usage`` calls, used in order and repeating the last).
 
-Session modes: ``ok``, ``no-agent-line``, ``no-hook``, ``launch-fail``, ``timeout``,
+The script key ``multi`` (task 5.3) gives each promise number k its own constant ``V<k>`` and reader\n``read<k>`` in ``pkg/mod.py`` (see ``_plant_world.multi_files``): the witness imports ``read<k>``, an\n``own`` edit changes ``V<k>``, ``edit-collateral`` changes the shared ``BASE`` and\n``edit-history-revert`` changes ``H``. ``edit-two-valid`` writes two slots. A ``promises`` entry\nmay also name a session mode of the witness agent (``launch-fail``, ``write-denied``, ``no-file``).\n\nSession modes: ``ok``, ``no-agent-line``, ``no-hook``, ``launch-fail``, ``timeout``,
 ``write-outside``, ``write-denied``, ``read-outside``, ``detached-child``. A call whose argv
 holds ``/usage`` prints the next scripted answer and exits 0. The witness modes (``witness-valid``,
 ``witness-fails-base``, ``witness-one-bad-test``, ``witness-all-bad``, ``witness-flaky``,
@@ -23,7 +23,26 @@ holds ``/usage`` prints the next scripted answer and exits 0. The witness modes 
 ``card-invalid``) write ``witness.py`` and ``card.json``; ``no-file`` writes nothing. A
 ``promises`` object (Promise_Id to ``{mode, counter_file, fail_at}``) overrides the mode for
 one promise. The counted modes fail when the number of pytest runs of that file is in
-``fail_at``. Later tasks add the edit, claim and control modes.
+``fail_at``.
+
+The planter modes (``edit-narrow-valid``, ``edit-own-witness-passes``, ``edit-collateral``,
+``edit-creates-test-file``, ``edit-creates-kiro-file``, ``edit-creates-config-file``,
+``edit-creates-file``, ``edit-no-change``, ``edit-crlf-overwrite``, ``seed-too-large``,
+``edit-history-revert``, ``claim-bad-quote``, ``claim-unknown-shape``, ``claim-other-no-reason``,
+``claim-too-many``) edit or create files in the slots ``candidate-<k>/<repo path>`` of the
+Planter_Agent's scratch folder and write ``claims.json``. None writes a diff. They apply to the
+agent ``red-rabbit-planter`` only: ``planter_mode`` gives the mode of that agent (any session mode
+too, such as ``launch-fail``), ``planter_promises`` (Promise_Id to ``{mode}``) overrides it for one
+promise, and a witness session that is given a planter mode plays ``witness-valid``. ``quote``
+sets the Clause_Quote of the claims. The launch record also holds ``card``, the text of
+``card.json`` when the scratch folder has one.
+
+The control modes (``control-loud``, ``control-clean``, ``control-clean-noop``,
+``control-clean-gate-blocked``) edit the one slot ``candidate-1`` and write a ``claims.json`` whose
+one claim holds ``candidate`` and ``situation`` only. ``control-loud`` changes ``VALUE``,
+``control-clean`` rewrites ``return VALUE`` as ``return (VALUE)``, ``control-clean-noop`` changes
+nothing, and ``control-clean-gate-blocked`` changes ``OTHER = 5`` to ``OTHER = 6`` (a line that the
+witness does not read, but a repository test does).
 """
 
 from __future__ import annotations
@@ -75,6 +94,10 @@ status = subprocess.run(
 ).stdout
 record = {"argv": argv, "cwd": cwd, "walk": walk, "status": status, "mode": mode, "pid": os.getpid()}
 scratch = os.path.join(cwd, ".red-rabbit-scratch")
+_card = os.path.join(scratch, "card.json")
+if os.path.isfile(_card):
+    with open(_card, encoding="utf-8") as _fh:
+        record["card"] = _fh.read()
 
 
 def call_hook(tool, tool_input):
@@ -97,6 +120,124 @@ def prompt_promise_id():
     return ""
 
 
+PLANTER_NAME = "red-rabbit-planter"
+EDIT_MODES = (
+    "edit-narrow-valid", "edit-own-witness-passes", "edit-collateral", "edit-creates-test-file",
+    "edit-creates-kiro-file", "edit-creates-config-file", "edit-creates-file", "edit-no-change",
+    "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "edit-two-valid", "claim-bad-quote",
+    "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
+    "control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
+)
+# A planter session takes ``planter_mode`` (or the entry of ``planter_promises`` for its promise).
+# A witness session that is given an edit mode plays ``witness-valid``.
+if name == PLANTER_NAME:
+    _per_planter = (script.get("planter_promises") or {}).get(prompt_promise_id(), {})
+    _pm = _per_planter.get("mode", script.get("planter_mode"))
+    if _pm is not None:
+        mode = _pm
+else:
+    # A promise of ``promises`` may name its own session mode for the witness agent.
+    _pw = (script.get("promises") or {}).get(prompt_promise_id(), {}).get("mode")
+    if _pw is not None:
+        mode = _pw
+    elif mode in EDIT_MODES:
+        mode = "witness-valid"
+record["mode"] = mode
+
+# ``multi``: one source constant, one witness and one reader function per promise number, so a
+# rabbit of promise k breaks the witness of promise k only. ``BASE`` is shared by all readers.
+MULTI = bool(script.get("multi"))
+PK = int("".join(c for c in prompt_promise_id() if c.isdigit()) or 0)
+
+
+def base_bytes(rel):
+    with open(os.path.join(cwd, *rel.split("/")), "rb") as fh:
+        return fh.read()
+
+
+def edit_value(data, new=2, what="own"):
+    if MULTI:
+        old = {"own": b"V%d = 1" % PK, "shared": b"BASE = 1", "history": b"H = 1"}[what]
+        return data.replace(old, old[:-1] + str(new).encode("ascii"), 1)
+    return data.replace(b"VALUE = 1", b"VALUE = %d" % new, 1)
+
+
+def claim_of(k, **extra):
+    item = {
+        "candidate": "candidate-%d" % k, "bug_shape": "change_numeric_literal",
+        "situation": "S1: the first call", "quote": script.get("quote", "the system SHALL give"),
+    }
+    item.update(extra)
+    return item
+
+
+def planter_files():
+    """Edits and creations in the slots, and the claims.json. Never a diff."""
+    if name != PLANTER_NAME:
+        return {}
+    out, claims = {}, []
+    mod = "candidate-1/pkg/mod.py"
+    if mode in ("control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked"):
+        # A Control claim holds only ``candidate`` and ``situation``.
+        control_claim = {"candidate": "candidate-1", "situation": "S1: the first call"}
+        if mode == "control-loud":
+            out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        elif mode == "control-clean":
+            out[mod] = base_bytes("pkg/mod.py").replace(b"return VALUE", b"return (VALUE)", 1)
+        elif mode == "control-clean-gate-blocked":
+            out[mod] = base_bytes("pkg/mod.py").replace(b"OTHER = 5", b"OTHER = 6", 1)
+        out["claims.json"] = json.dumps({"claims": [control_claim]}).encode("utf-8")
+        return out
+    if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
+        what = {"edit-collateral": "shared", "edit-history-revert": "history"}.get(mode, "own")
+        out[mod] = edit_value(base_bytes("pkg/mod.py"), what=what)
+        claims.append(claim_of(1))
+    elif mode == "edit-two-valid":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"), 2)
+        out["candidate-2/pkg/mod.py"] = edit_value(base_bytes("pkg/mod.py"), 3)
+        claims.append(claim_of(1))
+        claims.append(claim_of(2))
+    elif mode == "edit-own-witness-passes":
+        out[mod] = base_bytes("pkg/mod.py") + b"\n\ndef spare():\n    return 0\n"
+        claims.append(claim_of(1, bug_shape="more_specific_if"))
+    elif mode == "edit-crlf-overwrite":
+        text = base_bytes("pkg/mod.py").replace(b"\r\n", b"\n")
+        out[mod] = edit_value(text)
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-test-file":
+        out["candidate-1/tests/test_new.py"] = b"def test_new():\n    assert True\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-kiro-file":
+        out["candidate-1/.kiro/steering/notes.md"] = b"notes\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-config-file":
+        out["candidate-1/pyproject.toml"] = b"[tool.x]\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-creates-file":
+        out["candidate-1/pkg/extra.py"] = b"EXTRA = 1\n"
+        claims.append(claim_of(1))
+    elif mode == "edit-no-change":
+        claims.append(claim_of(1))
+    elif mode == "claim-bad-quote":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, quote="these words are not in the criterion"))
+    elif mode == "claim-unknown-shape":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, bug_shape="made_up_shape"))
+    elif mode == "claim-other-no-reason":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1, bug_shape="other"))
+    elif mode == "claim-too-many":
+        out[mod] = edit_value(base_bytes("pkg/mod.py"))
+        out["candidate-4/pkg/mod.py"] = edit_value(base_bytes("pkg/mod.py"))
+        claims.append(claim_of(1))
+        claims.append(claim_of(4))
+    else:
+        return {}
+    out["claims.json"] = json.dumps({"claims": claims}).encode("utf-8")
+    return out
+
+
 WITNESS_HEAD = "from pkg.mod import read\n\n\n"
 OK_TESTS = (
     "def test_s1_first():\n    assert read() == 1\n\n\n"
@@ -114,6 +255,8 @@ COUNTED = (
 
 
 def mode_files():
+    if name == PLANTER_NAME:
+        return {}
     per = (script.get("promises") or {}).get(prompt_promise_id(), {})
     wmode = per.get("mode", mode)
     witness = card = None
@@ -169,6 +312,8 @@ def mode_files():
         card = CARD2
     out = {}
     if witness is not None:
+        if MULTI:
+            witness = witness.replace("from pkg.mod import read\n", "from pkg.mod import read%d as read\n" % PK)
         out["witness.py"] = witness
     if card is not None:
         out["card.json"] = card
@@ -178,11 +323,12 @@ def mode_files():
 def write_files():
     files = dict(script.get("files") or {})
     files.update(mode_files())
+    files.update(planter_files())
     for rel, text in files.items():
         target = os.path.join(scratch, *rel.split("/"))
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "wb") as fh:
-            fh.write(text.encode("utf-8"))
+            fh.write(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
 def finish(code=0, agent_line=True):

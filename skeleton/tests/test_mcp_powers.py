@@ -263,12 +263,66 @@ def test_guard_readme_ships_no_hook():
     assert "apps/line/docs/post-task-drill.json" in readme or '"PostTaskExec"' in readme
 
 
+def _validate_trials(text: str) -> list[str]:
+    """Return the problems of a TRIALS file. One row per trial and surface, any number of surfaces."""
+    problems: list[str] = []
+    for n in range(1, 14):
+        rows = re.findall(rf"^T{n} \| .*$", text, re.MULTILINE)
+        if not rows:
+            problems.append(f"T{n}: no row")
+        seen: set[str] = set()
+        for row in rows:
+            fields = [f.strip() for f in row.split("|")]
+            if len(fields) != 6:
+                problems.append(f"T{n}: not a six-field line")
+                continue
+            surface, version, date, status, evidence = fields[1:]
+            if status not in {"not run", "passed", "failed"}:
+                problems.append(f"T{n}: status {status!r}")
+            elif status == "not run":
+                if evidence != "-":
+                    problems.append(f"T{n}: a trial that did not run holds no evidence")
+            else:
+                if evidence in {"", "-"}:
+                    problems.append(f"T{n}: {status} needs evidence")
+                if any(f in {"", "-"} for f in (surface, version, date)):
+                    problems.append(f"T{n}: {status} needs surface, version and date")
+            if surface in seen:
+                problems.append(f"T{n}: surface {surface!r} appears twice")
+            seen.add(surface)
+    return problems
+
 @pytest.mark.parametrize("key", POWER_KEYS)
 def test_trials_file_lists_t1_to_t13(key):
     text = _text(POWERS[key]["folder"] / "TRIALS.md")
     assert "--list" + "-tools" not in text
-    for n in range(1, 14):
-        assert re.search(rf"^T{n} \| .*\| not run \|", text, re.MULTILINE), f"T{n}"
+    assert _validate_trials(text) == []
+
+
+_T4_CLI = "T4 | CLI V3 | 3.5.0 | 2026-11-25 | passed | hold 150s survived: held 150, elapsed 151s"
+_T4_IDE = "T4 | IDE | 1.2.3 | 2026-11-25 | failed | hold 150s did not survive: chat showed a timeout"
+
+
+def _fixture_trials(*t4_rows: str) -> str:
+    rows = [f"T{n} | - | - | - | not run | -" for n in range(1, 14) if n != 4]
+    return "\n".join(rows + list(t4_rows)) + "\n"
+
+
+def test_trials_validation_accepts_t4_for_cli_pass_and_ide_fail():
+    assert _validate_trials(_fixture_trials(_T4_CLI, _T4_IDE)) == []
+
+
+def test_trials_validation_rejects_a_duplicate_trial_and_surface():
+    dup = _T4_CLI.replace("3.5.0", "3.6.0")
+    problems = _validate_trials(_fixture_trials(_T4_CLI, dup))
+    assert any("T4" in p and "CLI V3" in p and "twice" in p for p in problems)
+
+
+def test_trials_validation_rejects_bad_status_missing_evidence_and_missing_trial():
+    assert _validate_trials(_fixture_trials("T4 | CLI V3 | 3.5.0 | 2026-11-25 | passed | -"))
+    assert _validate_trials(_fixture_trials("T4 | CLI V3 | 3.5.0 | 2026-11-25 | maybe | x"))
+    assert _validate_trials(_fixture_trials("T4 | - | - | - | not run | something"))
+    assert _validate_trials(_fixture_trials())
 
 
 def test_no_file_mentions_list_tools():
