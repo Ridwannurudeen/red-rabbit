@@ -207,6 +207,10 @@ python -m pytest apps/guarddrill/tests -q
 
 No test starts `kiro-cli`.
 
+### CI
+GitHub Actions runs Python 3.12 in four shards each on Linux, Windows and macOS, plus privacy/output scans.
+Linux checks bubblewrap isolation; Windows omits native AppContainer/ACL cases; macOS runs portable tests. Hypothesis seed: `20261125`.
+
 ## Licence
 
 MIT. See `LICENSE`.
