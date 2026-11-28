@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from redrabbit import _guard
+
 
 class WorktreeError(OSError):
     """Raised when a worktree cannot be created or the temp location is unsafe."""
@@ -63,14 +65,7 @@ def _remove_tree(path: Path, *, root: Path | None = None) -> None:
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    return _guard.run_git_write(args, str(cwd), config=("core.autocrlf=false",))
 
 
 def _under_onedrive(path: Path) -> bool:
@@ -141,10 +136,7 @@ class WorktreeManager:
                 raise WorktreeError(f"worktree path {path} already exists and is not empty")
         added = False
         try:
-            proc = _git(
-                ["-c", "core.autocrlf=false", "worktree", "add", "--detach", str(path), commit],
-                repo,
-            )
+            proc = _git(["worktree", "add", "--no-checkout", "--detach", str(path), commit], repo)
             if proc.returncode != 0:
                 raise WorktreeError(
                     f"git worktree add failed for commit {commit!r}: {proc.stderr.strip()}"
@@ -152,6 +144,15 @@ class WorktreeManager:
             added = True
             self._repos[path] = repo
             self._active.add(path)
+            # The checkout ``worktree add`` would run, run in the new worktree's own config context.
+            checkout = _git(["reset", "--hard", "--no-recurse-submodules", "--quiet"], path)
+            if checkout.returncode != 0:
+                error = WorktreeError(f"git checkout of commit {commit!r} failed: {checkout.stderr.strip()}")
+                try:
+                    self.remove(path)
+                except WorktreeRemoveError as removal_error:
+                    raise removal_error from error
+                raise error
         except BaseException as exc:
             if not added:
                 try:
@@ -163,24 +164,24 @@ class WorktreeManager:
 
     @staticmethod
     def apply(worktree: Path, patch: str) -> None:
-        """Apply ``patch`` to an existing worktree; raises :class:`PatchApplyError`."""
+        """Apply ``patch`` to an existing worktree; raises :class:`PatchApplyError`.
+
+        A guard refusal is no answer about the patch: it raises :class:`WorktreeError`.
+        """
         # The patch is piped as bytes so no newline translation can touch it
         # (a text-mode pipe would turn "\n" into "\r\n" on Windows).
-        proc = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "apply"],
-            cwd=str(worktree),
-            shell=False,
-            input=patch.encode("utf-8"),
-            capture_output=True,
-            text=False,
+        proc = _guard.run_git_write(
+            ["apply"], str(worktree), patch.encode("utf-8"), config=("core.autocrlf=false",), binary=True
         )
+        if isinstance(proc, _guard.GitRefused):
+            raise WorktreeError(f"git apply did not run: {proc.stderr.decode('utf-8', errors='replace').strip()}")
         if proc.returncode != 0:
             stderr = proc.stderr.decode("utf-8", errors="replace").strip()
             raise PatchApplyError(f"git apply failed: {stderr}")
 
     @staticmethod
     def _is_listed(repo: Path, path: Path) -> bool:
-        listed = _git(["worktree", "list", "--porcelain"], repo)
+        listed = _guard.run_git(["worktree", "list", "--porcelain"], str(repo))
         if listed.returncode != 0:
             return True  # cannot tell, so treat as still registered
         want = _norm(path)
@@ -226,7 +227,7 @@ class WorktreeManager:
             _remove_tree(path)
         if path.exists():
             problems.append(f"path still exists: {path}")
-        listed = _git(["worktree", "list", "--porcelain"], repo)
+        listed = _guard.run_git(["worktree", "list", "--porcelain"], str(repo))
         if listed.returncode != 0:
             problems.append(f"git worktree list failed: {listed.stderr.strip()}")
         else:

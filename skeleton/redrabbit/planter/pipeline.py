@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import uuid
@@ -20,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from redrabbit import containment, drill, drillcmd, guardscratch, live, procguard
+from redrabbit import _guard, containment, drill, drillcmd, guardscratch, live, procguard
 from redrabbit.replay import _git_version, _patch_id, _version
 from redrabbit.drill import DrillLedger
 from redrabbit.headcount import HeadcountError, run_headcount
@@ -132,16 +131,15 @@ def _position(plan: PlantPlan, promise: Promise) -> int:
 
 
 def _listing(repo: Path, base_commit: str, prefix: str | None = None) -> list[str]:
-    cmd = ["git", "ls-tree", "-r", "--name-only", "-z", base_commit]
+    args = ["ls-tree", "-r", "--name-only", "-z", base_commit]
     if prefix:
-        cmd += ["--", prefix]
+        args += ["--", prefix]
     try:
-        proc = subprocess.run(
-            cmd, cwd=str(repo), capture_output=True, encoding="utf-8", errors="replace",
-            shell=False, check=False,
-        )
+        proc = _guard.run_git(args, str(repo))
     except OSError:
         return []
+    if isinstance(proc, _guard.GitRefused):
+        raise RuntimeError(f"git ls-tree was {proc.stderr.strip()}")
     if proc.returncode != 0:
         return []
     return [p for p in proc.stdout.split("\0") if p]
@@ -490,12 +488,11 @@ _CLAIM_STAGE = {"claim": "claims", "diff": "diff check"}
 def _source_bytes(repo: Path, base_commit: str) -> int:
     """Total size of the Source_Rule blobs of the commit (links left out)."""
     try:
-        proc = subprocess.run(
-            ["git", "ls-tree", "-r", "-l", "-z", base_commit], cwd=str(repo), capture_output=True,
-            encoding="utf-8", errors="replace", shell=False, check=False,
-        )
+        proc = _guard.run_git(["ls-tree", "-r", "-l", "-z", base_commit], str(repo))
     except OSError:
         return 0
+    if isinstance(proc, _guard.GitRefused):
+        raise RuntimeError(f"git ls-tree was {proc.stderr.strip()}")
     if proc.returncode != 0:
         return 0
     total = 0

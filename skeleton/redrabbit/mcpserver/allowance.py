@@ -12,6 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from redrabbit import _guard
+
 from .taskpromises import find_task
 
 _BOX = re.compile(r"(\s*[-*+]\s+\[)([ -])(\].*)", re.DOTALL)
@@ -62,18 +64,14 @@ def metadata_allowance(
     if rel is None or not task_id:
         return None
     try:
-        status = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            cwd=str(repo),
-            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+        status = _guard.run_git(
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all"], str(repo), protected=True,
+            timeout=_guard.STATUS_TIMEOUT_SECONDS,
         )
-    except OSError:
+        inner = _guard.submodule_changes(str(repo), timeout=_guard.STATUS_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
         return None
-    if status.returncode != 0:
+    if status.returncode != 0 or inner != []:
         return None
     entries = [e for e in status.stdout.split("\0") if e]
     if len(entries) != 1:
@@ -83,17 +81,11 @@ def metadata_allowance(
         return None
     try:
         # Bytes are needed so line endings are compared exactly; no text decoding here.
-        shown = subprocess.run(
-            ["git", "show", f"HEAD:{rel}"],
-            cwd=str(repo),
-            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
-            capture_output=True,
-            check=False,
-        )
+        shown = _guard.read_blob(f"HEAD:{rel}", str(repo), timeout=_guard.STATUS_TIMEOUT_SECONDS)
         if shown.returncode != 0:
             return None
         work = (repo / rel).read_bytes()
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return None
     if checkbox_transition_only(shown.stdout, work, task_id):
         return Allowance(path=rel, task=task_id)

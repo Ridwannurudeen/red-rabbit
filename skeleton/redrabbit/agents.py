@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 
-from redrabbit import containment, kirohook, live, procguard
+from redrabbit import _guard, containment, kirohook, live, procguard
 from redrabbit.githooks import GUARD_PATH
 
 AGENTS_DIR = ".kiro/agents"
@@ -223,25 +223,26 @@ class AgentRun:
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    return _guard.run_git(args, str(cwd))
 
 
 def _check_clean_tree(worktree: Path, base_commit: str) -> None:
     """The hardener starts only in a clean tree whose HEAD tree is the base commit's tree."""
-    status = _git(["status", "--porcelain"], worktree)
+    # Global ignore rules decide what counts as untracked, as for plain git.
+    try:
+        status = _guard.run_git(["status", "--porcelain"], str(worktree), protected=True,
+                                timeout=_guard.STATUS_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"cannot read the status of {worktree}: {exc}") from exc
     if status.returncode != 0:
         raise ValueError(f"cannot read the status of {worktree}: {status.stderr.strip()}")
-    if status.stdout.strip():
+    inner = _guard.submodule_changes(str(worktree), timeout=_guard.STATUS_TIMEOUT_SECONDS)
+    if inner is None:
+        raise ValueError(f"cannot read the status inside the submodules of {worktree}")
+    if status.stdout.strip() or inner:
         raise ValueError(
             f"the hardener needs a clean worktree with no patch applied; {worktree} has changes:\n"
-            + status.stdout.rstrip()
+            + (status.stdout.rstrip() + "".join(f"\n{code} {path}" for code, path in inner)).strip("\n")
         )
     head = _git(["rev-parse", "HEAD^{tree}"], worktree)
     base = _git(["rev-parse", f"{base_commit}^{{tree}}"], worktree)

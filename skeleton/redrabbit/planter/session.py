@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from redrabbit import agents, containment, drill, kirohook, launchfail, live, procguard
+from redrabbit import _guard, agents, containment, drill, kirohook, launchfail, live, procguard
 from redrabbit.planter import candidates
 from redrabbit.planter.agentspecs import SCRATCH_DIR
 from redrabbit.planter.strip import StripError, StripReport, delete_repo_hooks, strip_tree
@@ -58,19 +58,25 @@ class SessionOutcome:
 
 
 def _status(root: Path) -> set[tuple[str, str]] | None:
-    """``(status, path)`` pairs of ``git status --porcelain=v1 -z --untracked-files=all``."""
+    """``(status, path)`` pairs of ``git status --porcelain=v1 -z --untracked-files=all --ignored=traditional``.
+
+    Ignored files count too, and ``core.excludesFile`` is empty (git refuses the null device), since the session's before
+    and after are compared: an ignore rule the agent adds (``.gitignore``,
+    ``info/exclude``, ``core.excludesFile``) cannot hide a new file. Changes inside
+    gitlink folders count too (``_guard.submodule_changes``).
+    """
     try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            cwd=str(root), capture_output=True, encoding="utf-8", errors="replace",
-            shell=False, check=False,
+        proc = _guard.run_git(
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=traditional"], str(root),
+            protected=True, timeout=_guard.STATUS_TIMEOUT_SECONDS, config=("core.excludesFile=",),
         )
-    except OSError:
+        inner = _guard.submodule_changes(str(root), timeout=_guard.STATUS_TIMEOUT_SECONDS, ignored=True)
+    except (OSError, subprocess.TimeoutExpired):
         return None
-    if proc.returncode != 0:
+    if proc.returncode != 0 or inner is None:
         return None
     fields = proc.stdout.split("\0")
-    found: set[tuple[str, str]] = set()
+    found: set[tuple[str, str]] = set(inner)
     i = 0
     while i < len(fields):
         entry = fields[i]
