@@ -1,4 +1,4 @@
-﻿"""Receivers: objects that can take a write from target code without being a Scratch path.
+"""Receivers: objects that can take a write from target code without being a Scratch path.
 
 Standard library only. ``RECEIVER_HANDLING`` is the table of the eight classes and the one
 handling each has; the README prints it and a test compares the two. ``scrub_environment``

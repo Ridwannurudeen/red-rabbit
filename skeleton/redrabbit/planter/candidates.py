@@ -6,12 +6,12 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from redrabbit import _guard
 from redrabbit.planter.claims import SLOT_NAME_RE, Claim, rabbit_id
 from redrabbit.planter.rules import is_source_path, is_test_path
 
@@ -185,30 +185,21 @@ def compute_diff(changed: Mapping[str, tuple[bytes, bytes]]) -> DiffResult:
                 target.write_bytes(data)
         (work / "a").mkdir(exist_ok=True)
         (work / "b").mkdir(exist_ok=True)
-        out_path = work / "git-output.bin"
-        with open(out_path, "wb") as out:
-            try:
-                proc = subprocess.run(
-                    [
-                        "git", "-c", "core.autocrlf=false", "-c", "diff.suppressBlankEmpty=false",
-                        "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv",
-                        "--no-prefix", "a", "b",
-                    ],
-                    cwd=str(work),
-                    stdout=out,
-                    stderr=subprocess.PIPE,
-                    encoding="utf-8",
-                    errors="replace",
-                    check=False,
-                )
-            except OSError as exc:
-                return DiffResult("error", "", _cut(f"git could not run: {exc}"))
+        try:
+            # Global diff settings shape the patch as they would for plain git.
+            proc = _guard.run_git(
+                ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-prefix", "a", "b"],
+                str(work), protected=True, config=("core.autocrlf=false", "diff.suppressBlankEmpty=false"),
+                binary=True,
+            )
+        except OSError as exc:
+            return DiffResult("error", "", _cut(f"git could not run: {exc}"))
         if proc.returncode == 0:
             return DiffResult("no change", "", "no change")
         if proc.returncode != 1:
-            return DiffResult("error", "", _cut(proc.stderr.strip() or f"git exit {proc.returncode}"))
-        with open(out_path, "rb") as fh:
-            raw = fh.read()
+            stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+            return DiffResult("error", "", _cut(stderr or f"git exit {proc.returncode}"))
+        raw = proc.stdout
         try:
             return DiffResult("diff", raw.decode("utf-8"), "")
         except UnicodeDecodeError:

@@ -19,6 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from redrabbit import importcheck
 from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.procguard import ContainError, run_contained
 from redrabbit.gateapi import GateContext, did_not_run
@@ -55,27 +56,34 @@ def verdict_for(exit_code: int | None, tests_executed: int) -> str:
     return "DID_NOT_RUN"
 
 
-_SKIP_DIRS = frozenset(
-    {".git", "__pycache__", "node_modules", ".venv", "venv", ".tox",
-     ".pytest_cache", ".mypy_cache", ".hypothesis"}
-)
+_SKIP_DIRS = importcheck.SKIP_DIRS
 
 
 def _import_roots(worktree: Path) -> list[Path]:
     """Every directory inside the worktree that holds a pyproject.toml or setup.py.
 
     The worktree root comes first when it qualifies, then shallower directories
-    before deeper ones. A worktree with none falls back to its own root. Only
-    directories inside the worktree qualify, so the original checkout (which a
-    ``.pth`` file in the venv may expose) can never shadow the mutated copy.
+    before deeper ones. A worktree with none falls back to its own root. Each
+    project directory is followed by its source roots (``src`` or the folders its
+    configuration declares, see ``importcheck.source_roots``). A project folder under
+    a test path is still kept on the roots so its package is importable, but its
+    *declared* name is skipped by ``importcheck.candidate_names``, which only reads a
+    distribution name from the worktree-root project. Only directories inside the
+    worktree qualify, so the original checkout (which a ``.pth`` file in the venv may
+    expose) can never shadow the mutated copy.
     """
-    roots: list[Path] = []
+    projects: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(worktree):
         dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
         if "pyproject.toml" in filenames or "setup.py" in filenames:
-            roots.append(Path(dirpath))
-    roots.sort(key=lambda p: (len(p.parts), str(p)))
-    return roots or [worktree]
+            projects.append(Path(dirpath))
+    projects.sort(key=lambda p: (len(p.parts), str(p)))
+    roots: list[Path] = []
+    for project in projects or [worktree]:
+        for root in [project, *importcheck.source_roots(project, worktree)]:
+            if root not in roots:
+                roots.append(root)
+    return roots
 
 def _normalise_node_id(node_id: str) -> str:
     """Rewrite a pytest node id in JUnit ``classname.name`` form."""
@@ -202,10 +210,6 @@ class SeededPytestGate:
         scratch = Path(tempfile.mkdtemp(prefix="redrabbit-gateenv-"))
         env = build_gate_env(os.environ, scratch)
         pin_cwd(env, worktree)
-        import_paths = [str(p) for p in _import_roots(worktree.resolve())]
-        if env.get("PYTHONPATH"):
-            import_paths.append(env["PYTHONPATH"])
-        env["PYTHONPATH"] = os.pathsep.join(import_paths)
 
         commands: list[list[str]] = [collect_cmd]
         durations: list[float] = []
@@ -216,7 +220,24 @@ class SeededPytestGate:
         run_stdout = ""
         run_stderr = ""
         reason = ""
+        check: importcheck.ImportCheck | None = None
         try:
+            # The static half reads the project's configuration; it runs inside the
+            # ``try``/``finally`` so a hostile file still lets the scratch folder and
+            # junit file be removed (the readers themselves fail closed, but this keeps
+            # any other surprise from leaking them).
+            roots = _import_roots(worktree.resolve())
+            import_paths = [str(p) for p in roots]
+            check = importcheck.prepare(scratch, worktree.resolve(), roots)
+            if check is not None:
+                import_paths.append(str(check.plugin_dir))
+                env["PYTEST_PLUGINS"] = importcheck.with_plugin(
+                    env.get("PYTEST_PLUGINS"), check.plugin
+                )
+            if env.get("PYTHONPATH"):
+                import_paths.append(env["PYTHONPATH"])
+            env["PYTHONPATH"] = os.pathsep.join(import_paths)
+
             t0 = time.perf_counter()
             collected = self._invoke(collect_cmd, worktree, env, timeout)
             durations.append(time.perf_counter() - t0)
@@ -229,6 +250,8 @@ class SeededPytestGate:
                     if _NODE_ID.match(line.strip())
                 ]
                 commands.append(run_cmd)
+                if check is not None:
+                    check.reset()
                 t1 = time.perf_counter()
                 finished = self._invoke(run_cmd, worktree, env, timeout)
                 durations.append(time.perf_counter() - t1)
@@ -239,6 +262,9 @@ class SeededPytestGate:
                     run_stdout = finished.stdout or ""
                     run_stderr = finished.stderr or ""
                     executed, failing = self._read_junit(junit, selected_ids)
+                    if check is not None:
+                        judged = verdict_for(exit_code, executed) != "DID_NOT_RUN"
+                        reason = check.refusal(judged)
         except ContainError as exc:
             # Something escaped the container, or it could not be set up: no answer.
             exit_code, executed, failing = None, 0, []
@@ -251,7 +277,7 @@ class SeededPytestGate:
             shutil.rmtree(scratch, ignore_errors=True)
 
         warnings = self._scan(worktree, selected_ids)
-        verdict = verdict_for(exit_code, executed)
+        verdict = "DID_NOT_RUN" if reason else verdict_for(exit_code, executed)
         if verdict == "DID_NOT_RUN" and not reason:
             if exit_code is not None and 2 <= exit_code <= 5:
                 reason = f"pytest exited with code {exit_code}"

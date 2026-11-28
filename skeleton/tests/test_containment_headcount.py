@@ -586,3 +586,59 @@ def test_limit_text_appears_in_the_readme():
     with open(readme, encoding="utf-8") as fh:
         text = " ".join(fh.read().split())
     assert " ".join(LIMIT_TEXT.split()) in text
+
+
+# ---------------------------------------------------------------------------
+# Crash leftovers (lane 6 finding 2): the headcount names the recovery command,
+# and ``containment recover`` clears what a killed run left.
+# ---------------------------------------------------------------------------
+
+_CRASHING_RUN = """
+import sys, time
+from pathlib import Path
+from redrabbit import drill
+repo, base, ready = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+with drill._live_worktree(repo, base, "crash-r1", None, drill.DrillLedger()) as handle:
+    ready.write_text(str(handle.path), encoding="utf-8")
+    time.sleep(600)
+"""
+
+
+def test_a_killed_run_is_named_by_the_headcount_and_cleared_by_recover(installed, tmp_path):
+    """E4: kill a run between creating its worktree and removing it, as ``_live_worktree`` orders them."""
+    import os
+    import sys
+    import time
+
+    base = _git_in(installed, "rev-parse", "HEAD").stdout.strip()
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c", _CRASHING_RUN, str(installed), base, str(ready)],
+                             start_new_session=sys.platform != "win32")
+    try:
+        for _ in range(600):
+            if ready.exists() or child.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert ready.exists(), "the crashing run never got its worktree"
+    finally:
+        child.kill()
+        child.wait()
+    leftover = Path(ready.read_text(encoding="utf-8"))
+    assert leftover.is_dir() and live.read_live(installed).items == ["crash-r1.live"]
+    assert live.baseline_path(installed).is_file()
+    with pytest.raises(HeadcountError, match="containment recover") as info:
+        run_headcount(installed, _hc_drill())
+    assert str(installed) in str(info.value)
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "redrabbit", "containment", "recover", str(installed)],
+        capture_output=True, encoding="utf-8", errors="replace", env=dict(os.environ),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "crash-r1" in proc.stdout and str(leftover) in proc.stdout
+    assert not leftover.exists()
+    listed = _git_in(installed, "worktree", "list", "--porcelain").stdout
+    assert os.path.normcase(str(leftover)) not in os.path.normcase(listed)
+    assert live.read_live(installed).state == "empty"
+    assert not live.baseline_path(installed).exists()
+    assert run_headcount(installed, _hc_drill()).rabbit_refs == []
