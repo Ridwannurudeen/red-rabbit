@@ -163,21 +163,21 @@ Rules for every task:
   - Integration with the final report: the page and the card use the verdict cards, pills, full-width evidence rows, tokens and layout of the map Page (design, the guard Page paragraph); `layout.stylesheet(..., guard=True)` adds the guard map grid only when the Site holds a guard page; each layer line says what its execution evidence is, so a probe-only layer never reads as a decision.
   - _Requirements: 5.6, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12, 15.9_
 
-- [ ] 4.3 Create the Guard_Report_Command
+- [x] 4.3 Create the Guard_Report_Command
   - `cli.py` and `__main__.py` of `guarddrill.report`: add `--guard` only. There is no `--guard-label`; both commands refuse it with exit 2 and a message that labels are generated as `Guard <n>`. Parse the `--guard` values once (`parse_known_args`), read each Guard_Record with `guarddrill.record.load_record` (a `RecordError` exits 2 naming the argument, the file and the path), build one typed `GuardProvider` per record with the generated label `Guard 1`, `Guard 2`, and call `redrabbit.report.cli.main(rest_of_argv, providers=load)` where `load` is a closure that owns the parsed sources (design D20), so no `--guard` value is lost between the two commands.
   - Create `apps/guarddrill/tests/test_report_guard_cli.py`: end to end on a stored fixture record into a temp folder; an end-to-end test that two `--guard` records give `guard-1.html`, `guard-2.html` and two guard cards on the index Page, labelled `Guard 1` and `Guard 2`; `--guard` on `python -m redrabbit.report` exits 2 and names `python -m guarddrill.report`; `--guard-label` on either command exits 2 with nothing written; a record that does not load.
   - _Requirements: 1.3, 1.5, 1.8, 1.13, 10.2, 20.4, 20.5, 21.15_
 
-- [ ] 4.4 Write the guard golden and the example tests
+- [x] 4.4 Write the guard golden and the example tests
   - Create `apps/guarddrill/tests/golden/report-guard.golden.html` and the golden test in `test_report_guard.py`, built from a small fixed Guard_Record. Examples: the action shows as the fixed wording of the family and kind, the claim never shows, and the payload never does (a payload with a sentinel string must not appear anywhere in the output); `project_name`, a `guard_file`, a `rule_id`, a `command` and a Finding message, a `reason` and a `deciding_step` with sentinel strings must not appear; the IDE label; a cell with no case shows `-`. Add the guard-side sentinel markers to `apps/guarddrill/tests/test_report_guard_cli.py`: a distinct marker in `project_name`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, a hook payload and an engine command (`GuardRecord.engine.commands`) of a fixture record, built into a Site through `python -m guarddrill.report`, and no generated file holds any marker.
   - _Requirements: 10.2, 10.7, 10.9, 10.11, 21.1, 21.10_
 
-- [ ] 4.5 Write property tests for the guard page
+- [x] 4.5 Write property tests for the guard page
   - File: `apps/guarddrill/tests/test_report_guard_props.py`. Generate Guard_Records through `guarddrill.record.decode_record` of a generated dict (the Outcomes of gate rabbits must be consistent with their engine answers, so the strategy builds the engine answers first and lets `read_answer` fix the words). Also run Properties 1 and 2 over the guard page.
   - **Property 7: Every cell and case of a guard page equals the record**
   - **Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 10.8, 10.11, 17.4**
 
-- [ ] 4.6 Checkpoint - Ensure all tests pass
+- [x] 4.6 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 5. Cross-page properties, scans and the lane rule

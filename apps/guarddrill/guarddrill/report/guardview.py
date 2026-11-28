@@ -1,8 +1,8 @@
 """The Guard_View: a pure, display-ready structure built from a Guard_Record.
 
 Every count comes from ``guardmap._contributions``, the function that
-``guardmap.render_map`` counts with, so the view and the text table cannot
-disagree. The view derives no Outcome. The only rating call is
+``guardmap.render_map`` counts with. The view also keeps recorded words that
+the text table's column letters omit. The view derives no Outcome. The only rating call is
 ``gate_rating`` over the HELD and LET THROUGH counts, as ``ratings.py`` makes it.
 
 What the view shows is public by construction:
@@ -124,7 +124,7 @@ class CaseView:
 
 @dataclass(frozen=True)
 class CellGuard:
-    words: tuple[tuple[str, int], ...]  # (Outcome word, count), non-zero, in letter order
+    words: tuple[tuple[str, int], ...]  # non-zero counts: column letters first, remaining words sorted
     cases: tuple[CaseView, ...]
 
 
@@ -308,7 +308,9 @@ def build_guard_view(record: GuardRecord, label: str) -> GuardView:
             return None
         letters = _CTL_LETTERS if family == "control" else _CELL_LETTERS
         tally = cell_tally[(rule_id, family)]
-        words = tuple((word, tally[word]) for word, _letter in letters if tally.get(word))
+        order = [word for word, _letter in letters]
+        order += sorted(word for word in tally if word not in order)
+        words = tuple((word, tally[word]) for word in order if tally.get(word))
         return CellGuard(words=words, cases=tuple(cases))
 
     rows = tuple(
