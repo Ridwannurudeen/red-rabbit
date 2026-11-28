@@ -22,13 +22,13 @@ WORK = PurePosixPath("/var/tmp/cwork")
 OUT = PurePosixPath("/var/tmp/cprivate")
 REPO = PurePosixPath("/srv/red-rabbit")
 IMPORT_ROOT = "/srv/red-rabbit/apps/guarddrill"
-ENVIRON = {"HOME": "/home/arsandbox", "TMPDIR": "/hosttmp"}
+ENVIRON = {"HOME": "/home/drill", "TMPDIR": "/hosttmp"}
 HOST_TMP = "/hosttmp"
 
 
 @pytest.fixture(autouse=True)
 def posix_home(monkeypatch):
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/arsandbox")))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/drill")))
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +73,7 @@ def test_policy_roundtrips_and_lists_the_right_roots():
     assert policy.LaunchPolicy.from_json(p.to_json()) == p
     assert set(p.scratch_roots) == {"/var/tmp/cwork/C01-tmp", "/var/tmp/cwork/C01-cwd"}
     assert p.home == "/var/tmp/cwork/C01-home"
-    assert "/home/arsandbox" in p.protected and str(REPO) in p.protected and str(OUT) in p.protected
+    assert "/home/drill" in p.protected and str(REPO) in p.protected and str(OUT) in p.protected
     # ancestor-only holds the Work ancestors that carry no other role.
     assert "/var/tmp" in p.ancestor_only and "/var" in p.ancestor_only
     # the current Label's own folders are not protected (the scratch rule covers them).
@@ -178,7 +178,7 @@ def test_validate_accepts_the_real_runtime_layout():
     ("/var/tmp/cwork", None),                           # the whole Work_Folder
     ("/var/tmp/cwork/C01-clone", None),                 # a non-scratch Label folder
     ("/var/tmp/cwork/C02-tmp", None),                   # another Label's folder
-    ("/home/arsandbox", "protected location"),          # a home
+    ("/home/drill", "protected location"),          # a home
     ("/srv/red-rabbit", "protected location"),          # the checkout
     ("/var/tmp/cprivate", "protected location"),        # the Private_Folder
 ])
@@ -219,15 +219,15 @@ def test_validate_refuses_a_host_temporary_bind():
 
 
 def test_validate_refuses_a_work_ancestor_that_is_also_a_hard_root():
-    # Work_Folder under the home: /home/arsandbox is an ancestor AND a home (dual role).
-    work = PurePosixPath("/home/arsandbox/w")
-    pol = make_policy("C01", work=work, environ={"HOME": "/home/arsandbox"})
+    # Work_Folder under the home: /home/drill is an ancestor AND a home (dual role).
+    work = PurePosixPath("/home/drill/w")
+    pol = make_policy("C01", work=work, environ={"HOME": "/home/drill"})
     argv = launcher._rewrite_sources_to_real(
-        with_bind(good_argv(work=work), "--ro-bind", "/home/arsandbox"))
+        with_bind(good_argv(work=work), "--ro-bind", "/home/drill"))
     with pytest.raises(launcher.LaunchRefused) as exc:
         launcher._validate(argv, pol)
-    assert "protected location /home/arsandbox" in str(exc.value)
-    assert "/home/arsandbox" not in pol.ancestor_only
+    assert "protected location /home/drill" in str(exc.value)
+    assert "/home/drill" not in pol.ancestor_only
 
 
 def test_validate_accepts_a_scratch_descendant_under_an_ancestor_only_root():

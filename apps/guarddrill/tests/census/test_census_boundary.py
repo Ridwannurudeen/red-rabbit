@@ -30,7 +30,7 @@ from _census_support import SpawnRecorder
 WORK = PurePosixPath("/var/tmp/red-rabbit-census-work-uncreated")
 OUT = PurePosixPath("/var/tmp/red-rabbit-census-private-uncreated")
 REPO = PurePosixPath("/srv/elsewhere/red-rabbit")
-ENVIRON = {"HOME": "/home/arsandbox", "TMPDIR": "/tmp"}
+ENVIRON = {"HOME": "/home/drill", "TMPDIR": "/tmp"}
 
 
 def _posix_realpath(path) -> str:
@@ -222,18 +222,18 @@ def test_work_inside_a_hard_root_is_refused(monkeypatch, role) -> None:
 
 
 def test_ancestor_only_locations_excludes_every_hard_role() -> None:
-    environ = {"HOME": "/home/arsandbox", "SSH_AUTH_SOCK": "/var/agent.sock"}
+    environ = {"HOME": "/home/drill", "SSH_AUTH_SOCK": "/var/agent.sock"}
     got = {sandbox._norm(p) for p in sandbox.ancestor_only_locations(
         WORK, PurePosixPath("/var/tmp"), REPO, environ)}
     assert got == set()  # /var/tmp is the Private_Folder, /var holds the SSH socket
     got = {sandbox._norm(p) for p in sandbox.ancestor_only_locations(WORK, OUT, REPO, ENVIRON)}
     assert {"/var/tmp", "/var"} <= got
-    assert sandbox._norm(OUT) not in got and "/home/arsandbox" not in got
+    assert sandbox._norm(OUT) not in got and "/home/drill" not in got
     assert sandbox._norm(REPO) not in got
 
 
 def test_host_temporary_folder_is_still_refused(monkeypatch) -> None:
-    run = run_gate(monkeypatch, environ={"HOME": "/home/arsandbox", "TMPDIR": "/hosttmp"},
+    run = run_gate(monkeypatch, environ={"HOME": "/home/drill", "TMPDIR": "/hosttmp"},
                    prefixes=("/hosttmp/lib",))
     assert not run.result.ok and "host temporary folder" in run.result.reason
     assert run.selftests == [] and run.spawns == []
@@ -265,7 +265,7 @@ def test_interpreter_prefix_check_keeps_the_full_protection_set(monkeypatch) -> 
 
 
 def test_protected_interpreter_prefix_in_the_argument_list_is_refused(monkeypatch) -> None:
-    for prefix in ("/home/arsandbox/.venv", "/srv/elsewhere/red-rabbit/lib"):
+    for prefix in ("/home/drill/.venv", "/srv/elsewhere/red-rabbit/lib"):
         run = run_gate(monkeypatch, prefixes=(prefix,))
         assert not run.result.ok and "protected location" in run.result.reason, prefix
         assert run.selftests == []
@@ -298,7 +298,7 @@ def test_exception_needs_an_ancestor_only_root_and_a_scratch_root_below_the_labe
 def test_other_label_folder_is_refused_and_the_current_probe_is_accepted(
         tmp_path, monkeypatch) -> None:
     """Real folders: a Work_Folder that already holds another Label's folders."""
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/arsandbox")))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/drill")))
     work = tmp_path / "work"
     others = ("C02-cwd", "C02-clone", "C02-tmp")
     for name in others:
@@ -331,7 +331,7 @@ def test_other_label_folder_is_refused_and_the_current_probe_is_accepted(
 RUN = PurePosixPath("/run")
 RUN_OUT = PurePosixPath("/var/tmp/private")
 RUN_REPO = PurePosixPath("/srv/repo")
-RUN_ENVIRON = {"HOME": "/home/arsandbox", "TMPDIR": "/tmp"}
+RUN_ENVIRON = {"HOME": "/home/drill", "TMPDIR": "/tmp"}
 RUN_SOURCES = ("/run", "/run/C02-cwd", "/run/arbitrary", "/run/C01-clone", "/run/C01-cwdx",
                "/run/C01-cwd/../C02-cwd")
 

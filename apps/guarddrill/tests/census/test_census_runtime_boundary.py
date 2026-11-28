@@ -53,10 +53,10 @@ def project(tmp_path):
 
 
 def _dummy_policy(tmp_path, monkeypatch):
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/arsandbox")))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/drill")))
     return policy.build_policy(
         "C01", PurePosixPath("/var/tmp/w"), PurePosixPath("/var/tmp/p"), PurePosixPath("/srv/rr"),
-        {"HOME": "/home/arsandbox"}, host_tmp="/tmp", import_root="/srv/rr/apps/guarddrill",
+        {"HOME": "/home/drill"}, host_tmp="/tmp", import_root="/srv/rr/apps/guarddrill",
         home=Path(tmp_path) / "C01-home")
 
 

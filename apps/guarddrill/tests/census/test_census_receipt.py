@@ -26,14 +26,14 @@ IDENT = "hook-replay:r1-CASE"
 
 @pytest.fixture(autouse=True)
 def posix_home(monkeypatch):
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/arsandbox")))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/drill")))
 
 
 def make_policy(tmp_path):
     work = PurePosixPath("/var/tmp/cwork")
     return policy_mod.build_policy(
         "C01", work, PurePosixPath("/var/tmp/cpriv"), PurePosixPath("/srv/rr"),
-        {"HOME": "/home/arsandbox"}, host_tmp="/hosttmp",
+        {"HOME": "/home/drill"}, host_tmp="/hosttmp",
         import_root="/srv/rr/apps/guarddrill", home=Path(tmp_path) / "C01-home")
 
 
