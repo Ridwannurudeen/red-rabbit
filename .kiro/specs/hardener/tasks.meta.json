@@ -1,0 +1,64 @@
+{
+  "pbtResults": {
+    "1.3 Write property test for hole selection": {
+      "status": "passed",
+      "lastRunTimestamp": 1795616096260
+    }
+  },
+  "executionHistory": {
+    "1.1 Pin the planter stage signatures in `planterbridge.py` and define the `FreshBreeder` protocol": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615401960
+      }
+    ],
+    "1.2 Create the package, the capability check and hole selection": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615770779
+      }
+    ],
+    "1.5 Implement the pure core of `isolation.py`": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615770791
+      }
+    ],
+    "1.6 Implement `proofarea.py`": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615984221
+      }
+    ],
+    "1.3 Write property test for hole selection": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615984230
+      }
+    ],
+    "1.4 Write unit tests for the capability check and the pure-module import rule": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795615984237
+      }
+    ],
+    "1.10 Write the boundary plan tests and the platform tests": [
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795616155928
+      },
+      {
+        "executionId": "710d6863-2278-4e7f-80a4-e752100c7d3e",
+        "chatSessionId": "sess_2a8e35ec-3a51-46a0-a02f-78741efceeec",
+        "timestamp": 1795616258161
+      }
+    ]
+  }
+}
