@@ -1995,6 +1995,10 @@ def test_p2_credit_decision_is_the_engine_predicate_and_the_child_gets_the_flag(
             assert result["isError"] is True
             assert result["content"][0]["text"].startswith("NOT STARTED:")
             assert started == [] and not out.exists()
+        elif confirm != "absent" and not isinstance(confirm, bool):
+            assert result["isError"] is True
+            assert "confirm_credits must be of type boolean" in result["content"][0]["text"]
+            assert started == [] and not out.exists()
         else:
             assert result["isError"] is False, result["content"][0]["text"]
             assert len(started) == 1
