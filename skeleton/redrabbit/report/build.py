@@ -157,7 +157,9 @@ def build_site(plan: SitePlan) -> SiteFiles:
 
     for name, markup in rendered.items():
         files[name] = markup.encode("utf-8")
-    files[STYLESHEET_NAME] = stylesheet(tuple(len(drill.view.columns) for drill in plan.drills)).encode("utf-8")
+    files[STYLESHEET_NAME] = stylesheet(
+        tuple(len(drill.view.columns) for drill in plan.drills), guard=bool(plan.providers)
+    ).encode("utf-8")
     files[NOJEKYLL_NAME] = b""
 
     hashes = {name: _sha256(data) for name, data in files.items()}

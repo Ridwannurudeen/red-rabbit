@@ -151,15 +151,16 @@ Rules for every task:
 
 ### 4. Guard Drill pages and `python -m guarddrill.report`
 
-- [ ] 4.1 Create the Guard_View
+- [x] 4.1 Create the Guard_View
   - Create `apps/guarddrill/guarddrill/report/__init__.py` (docstring only) and `README.md` (the command, the label rule, what the page leaves out and why).
   - `guardview.py`: `CaseView`, `CellGuard`, `RuleRow`, `LayerLine`, `GuardView`, `build_guard_view(record, label)` of the design. It walks `guardmap._contributions` once, takes the words and their order from `_CELL_LETTERS` and `_CTL_LETTERS`, takes the action from the engine rabbit's `claim`, and rates each layer with `redrabbit.promisemap.gate_rating`. The dataclasses have no field for a payload, a command, a matcher, a `guard_file`, a `rule_id` or a Finding message.
   - Create `apps/guarddrill/tests/test_report_guard.py` with a pin test of every imported name (`COLUMNS`, `LAYERS`, `_contributions`, `_CELL_LETTERS`, `_CTL_LETTERS`, `render_map`, the six Outcome constants) and the Guard_View counts against the table of `render_map` on a stored fixture record.
   - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.6, 10.8, 10.9, 10.10, 20.5, 20.6_
 
-- [ ] 4.2 Create the guard page and the provider
+- [x] 4.2 Create the guard page and the provider
   - `guardpage.py`: the page with the legend, the table (`row-<r>`, `cell-<r>-<c>`, a leading `rr-label` text node per family (no `data-label`), the class `rr-cell--escaped` when the cell holds LET THROUGH, else neutral), a `<details>` per non-empty cell with one entry per case (family, kind, the action in words, CLI word, IDE word, layer that decided, source; never the raw `reason` or `deciding_step`), the layer lines with their rating, the list of cases whose CLI and IDE words differ, the `per documentation, not confirmed` label when `ide_confirmed` is false, the isolation line, and the fixed note of Requirement 10.12. No payload and no command text is written anywhere.
   - `provider.py`: `GuardProvider` that returns its `SourceInfo`, its `Card` (label, date, Run_Id, the layers that ran with rating and counts, a link) and its page `guard-<n>.html`.
+  - Integration with the final report: the page and the card use the verdict cards, pills, full-width evidence rows, tokens and layout of the map Page (design, the guard Page paragraph); `layout.stylesheet(..., guard=True)` adds the guard map grid only when the Site holds a guard page; each layer line says what its execution evidence is, so a probe-only layer never reads as a decision.
   - _Requirements: 5.6, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12, 15.9_
 
 - [ ] 4.3 Create the Guard_Report_Command

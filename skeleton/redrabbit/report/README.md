@@ -124,6 +124,10 @@ of Markdown is read: raw HTML, a link or an image stays text.
 A provider (the Guard_Site_Builder) is of kind `guard`, and each of its cards
 announces one page `guard-<n>.html` that it must emit; a provider emits
 exactly the pages its own cards announce, and any other name is refused.
+When the Site holds a guard page, `rr.css` also holds the guard map grid
+(`layout.stylesheet(..., guard=True)`): a Rule column, a layer column and one
+column per case family, with the same pills and full-width evidence rows as
+the map page. A Site without a guard page gets the same `rr.css` as before.
 
 ## Privacy rule
 
