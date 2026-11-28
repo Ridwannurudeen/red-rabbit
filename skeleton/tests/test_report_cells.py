@@ -27,7 +27,7 @@ from redrabbit.mapview import (
     verdict_text,
 )
 from redrabbit.records import drill_record_from_dict
-from redrabbit.report import build, cells
+from redrabbit.report import build, cells, scan
 from redrabbit.report.plan import SitePlan
 from redrabbit.report.redact import PATTERNS
 from redrabbit.report.text import NumberLedger, h
@@ -72,7 +72,7 @@ def test_evidence_parts_come_in_the_specified_order():
         '<pre class="rr-pre" role="region" aria-label="Diff, reviewer, r1">',
         "Gate answers",
         'class="rr-answer"',
-        "gate: reviewer",
+        "gate: <span>reviewer</span>",
         "seed: 1",
         "verdict: ESCAPED",
         "reason: all passed",
@@ -124,7 +124,7 @@ def test_evidence_text_goes_through_redaction():
 def test_a_synthetic_answer_shows_seed_none_and_the_recorded_reason():
     synthetic = AnswerView("r1", None, "DID_NOT_RUN", "no answer recorded", "", "", None, None)
     html = cells.evidence(_rabbit(answers=[synthetic]), "clause", "full", "")
-    assert "gate: full; seed: none; verdict: DID_NOT_RUN" in html
+    assert "gate: full; seed: none; verdict: DID_NOT_RUN" in parse_page(html).visible_text()
     assert "reason: no answer recorded" in html
 
 
@@ -142,6 +142,24 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
     assert verdict_text("MAYBE") == "MAYBE"
 
 
+@pytest.mark.parametrize("gate", ["/", "a /"])
+def test_an_answer_gate_cannot_fuse_with_its_template_semicolon(gate):
+    html = cells.evidence(_rabbit(answers=[_answer(out="", err="")]), "clause", gate, "")
+    assert f"gate: {gate}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("rabbit_id", ["/", "a /"])
+def test_a_pane_name_cannot_fuse_with_its_unique_suffix(rabbit_id):
+    suffix = "cell 1-1, rabbit 1"
+    html = cells.evidence(_rabbit(rabbit_id=rabbit_id, answers=[]), "clause", "examples", "", suffix=suffix)
+    (pane,) = parse_page(html).tags("pre")
+    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {rabbit_id}")
+    assert pane.attrs["aria-label"].endswith(suffix)
+    assert f"<h3>{h(rabbit_id)}</h3>" in html
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
+
+
 # ---------------------------------------------------------------------------
 # The map cell
 # ---------------------------------------------------------------------------
@@ -150,6 +168,14 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
 def _map_cell(cell, row=None, situations=None, gate="examples", r=1, c=1):
     row = row or _row(cell)
     return cells.map_cell(r, c, gate, row, cell, situations or {}, NumberLedger())
+
+
+@pytest.mark.parametrize("criterion_id", ["/", "a /"])
+def test_a_cell_criterion_cannot_fuse_with_its_template_comma(criterion_id):
+    cell = _cell(label="NOT TESTED", note="no witness")
+    html = _map_cell(cell, row=_row(cell, cid=criterion_id))
+    assert f"{criterion_id}, examples" in parse_page(html).visible_text()
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
 def test_cell_ids_class_and_leading_label():
@@ -198,7 +224,7 @@ def test_an_empty_excerpt_is_one_line_and_never_an_empty_block():
     assert '<pre class="rr-pre"></pre>' not in html
     assert html.count('<pre class="rr-pre" role="region" aria-label="Diff, examples, r1">') == 1
     html = cells.evidence(_rabbit(answers=[_answer(out="3 passed", err="")]), "clause", "examples", "")
-    assert '<p class="rr-k">stdout</p>\n<pre class="rr-pre" role="region" aria-label="stdout, examples, r1, answer 1">3 passed</pre>' in html
+    assert '<p class="rr-k">stdout</p>\n<pre class="rr-pre" role="region" aria-label="stdout, examples, r1 , answer 1">3 passed</pre>' in html
     assert '<p class="rr-k">stderr: empty</p>' in html
 
 
@@ -207,7 +233,7 @@ def test_short_evidence_panes_have_contextual_names_and_no_scroll_tab_stops():
     page = parse_page(html)
     assert [e.attrs for e in page.tags("pre")] == [
         {"class": "rr-pre", "role": "region", "aria-label": label}
-        for label in ("Diff, examples, r1", "stdout, examples, r1, answer 1", "stderr, examples, r1, answer 1")
+        for label in ("Diff, examples, r1", "stdout, examples, r1 , answer 1", "stderr, examples, r1 , answer 1")
     ]
     for label in ("Diff", "stdout", "stderr"):
         assert '<p class="rr-k">' + label + '</p>' in html

@@ -19,9 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from typing import Sequence
 
-from redrabbit.report import drillpage, howpage, index
+from redrabbit.report import drillpage, hardenpage, howpage, index, spotpage
 from redrabbit.report.layout import stylesheet
 from redrabbit.report.outdir import MANIFEST_FORMAT, MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, Card, Provider, SiteFiles, SitePlan, SourceInfo
@@ -29,15 +30,18 @@ from redrabbit.report.redact import redact
 from redrabbit.report.shell import (
     HOW_NAME,
     INDEX_NAME,
+    SPOT_NAME,
     STYLESHEET_NAME,
     NavItem,
+    Page,
     check_name,
     render,
 )
-from redrabbit.report.text import NumberLedger
+from redrabbit.report.sources import OUTSIDE
+from redrabbit.report.text import NumberLedger, h, pre
 
 NOJEKYLL_NAME = ".nojekyll"
-RESERVED = frozenset({INDEX_NAME, HOW_NAME, STYLESHEET_NAME, MANIFEST_NAME, NOJEKYLL_NAME})
+RESERVED = frozenset({INDEX_NAME, HOW_NAME, SPOT_NAME, STYLESHEET_NAME, MANIFEST_NAME, NOJEKYLL_NAME})
 
 PROVIDER_KIND = "guard"
 _PROVIDER_PAGE = re.compile(r"guard-[1-9][0-9]*\.html")
@@ -90,12 +94,59 @@ def _manifest(files: dict[str, bytes], infos: Sequence[SourceInfo]) -> bytes:
     return (json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def build_site(plan: SitePlan) -> SiteFiles:
+def _spot_how(
+    page: Page,
+    plan: SitePlan,
+    infos: Sequence[SourceInfo],
+    ledger: NumberLedger,
+    paths: tuple[str, str, str] | None,
+) -> Page:
+    """Add the spot inputs and their provenance to the how page before it is hashed."""
+    command, notes = howpage.rebuild_command(
+        infos, ledger, title=plan.title, base_url=plan.base_url, repo_url=plan.repo_url
+    )
+    drill = next(d for d in plan.drills if d.n == plan.spot.drill_n)
+    locations = paths if paths is not None else (drill.source.location, OUTSIDE, OUTSIDE)
+    options = (
+        ("--spot", "<spot>", locations[0], "the path of the drill record used for Spot the rabbit; its bytes must match the listed drill record."),
+        ("--rabbits", "<rabbits>", locations[1], "the path of the Rabbit_Folder whose diffs match that drill record."),
+        ("--repo", "<repo>", locations[2], "the path of the working tree containing the drill's base_commit and its unchanged source files."),
+    )
+    words = [command]
+    placeholders = list(notes)
+    for flag, mark, location, note in options:
+        if location != OUTSIDE and howpage.shown_exactly(location):
+            words.extend((flag, howpage.powershell_literal(location)))
+        else:
+            words.extend((flag, mark))
+            placeholders.append((mark, note))
+    command = " ".join(words)
+    if redact(command) != command:
+        command = words[0] + " " + " ".join(flag + " " + mark for flag, mark, _, _ in options)
+        placeholders = list(notes) + [(mark, note) for _, mark, _, note in options]
+    out = [
+        "<h1>How this was made</h1>",
+        "<p>" + h(
+            "Every result number on this site comes from a record file. Spot the rabbit also "
+            "shows unchanged code excerpts read from --repo at the drill's base_commit. "
+            "Numbers inside those excerpts come from that committed file. The records are listed below."
+        ) + "</p>",
+        "<h2>Rebuild it</h2>",
+        "<p>" + h(howpage.TEMPLATE_NOTE if placeholders else howpage.EXACT_NOTE) + "</p>",
+        pre(command),
+        "<p>" + h(howpage.CHECK_NOTE) + "</p>",
+        pre(command + " --check"),
+    ]
+    if placeholders:
+        out.extend(("<h3>" + h(howpage.PLACEHOLDERS_HEADING) + "</h3>", "<ul>"))
+        out.extend("<li>" + h(mark) + ": " + h(note) + "</li>" for mark, note in placeholders)
+        out.append("</ul>")
+    out.append(page.body[page.body.index("<h2>The records</h2>"):])
+    return replace(page, body="\n".join(out))
+
+
+def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
     """Build every file of the Site from ``plan``. Pure."""
-    if plan.hardens:
-        raise ValueError("hardener pages are not built yet")
-    if plan.spot is not None:
-        raise ValueError("the spot page is not built yet")
 
     ledger = NumberLedger()
     files: dict[str, bytes] = {}
@@ -116,6 +167,17 @@ def build_site(plan: SitePlan) -> SiteFiles:
         cards.append(index.drill_card(drill, ledger, plan.base_url))
         nav.append(NavItem(claim(f"map-{drill.n}.html"), "Map " + ledger.count(drill.n, "position of the --drill argument")))
 
+    drills_by_n = {drill.n: drill for drill in plan.drills}
+    for harden in plan.hardens:
+        infos.append(_checked_info(_info(harden.source), "harden"))
+        if harden.drill_n is not None and harden.drill_n not in drills_by_n:
+            raise ValueError(f"the hardener record {harden.n} names a drill that the plan does not hold")
+        if harden.drill_n is not None and drills_by_n[harden.drill_n].source.sha256 != harden.view.record_sha256:
+            raise ValueError(f"the hardener record {harden.n} does not match the drill record sha256")
+        cards.append(index.harden_card(harden, ledger))
+        nav.append(NavItem(claim(f"harden-{harden.n}.html"),
+                           "Hardener " + ledger.count(harden.n, "position of the --harden argument")))
+
     announced: list[tuple[Provider, tuple[str, ...]]] = []
     for provider in plan.providers:
         if getattr(provider, "kind", None) != PROVIDER_KIND:
@@ -130,14 +192,25 @@ def build_site(plan: SitePlan) -> SiteFiles:
             cards.append(card)
             nav.append(NavItem(name, _provider_label(provider.kind, name, ledger)))
         announced.append((provider, tuple(names)))
+    if plan.spot is not None:
+        if plan.spot.drill_n not in drills_by_n:
+            raise ValueError("the spot page names a drill that the plan does not hold")
+        nav.append(NavItem(SPOT_NAME, "Spot the rabbit"))
     nav.append(NavItem(HOW_NAME, "How this was made"))
     nav_items = tuple(nav)
     base_url = plan.base_url
 
     rendered: dict[str, str] = {}
-    rendered[INDEX_NAME] = render(index.build(cards, plan.title, base_url), nav_items, base_url)
+    rendered[INDEX_NAME] = render(index.build(cards, plan.title, base_url, spot=plan.spot is not None), nav_items, base_url)
     for drill in plan.drills:
         page = drillpage.build(drill.view, drill.record, drill.n, ledger)
+        rendered[page.name] = render(page, nav_items, base_url)
+    for harden in plan.hardens:
+        page = hardenpage.build(harden, drills_by_n.get(harden.drill_n) if harden.drill_n is not None else None,
+                                base_url, ledger)
+        rendered[page.name] = render(page, nav_items, base_url)
+    if plan.spot is not None:
+        page = spotpage.build(plan.spot, drills_by_n[plan.spot.drill_n], ledger)
         rendered[page.name] = render(page, nav_items, base_url)
     ctx = BuildContext(plan.title, base_url, plan.repo_url, nav_items, ledger)
     for provider, names in announced:
@@ -164,6 +237,8 @@ def build_site(plan: SitePlan) -> SiteFiles:
 
     hashes = {name: _sha256(data) for name, data in files.items()}
     how = howpage.build(plan.drills, infos, hashes, plan.repo_url, ledger, title=plan.title, base_url=base_url)
+    if plan.spot is not None:
+        how = _spot_how(how, plan, infos, ledger, spot_paths)
     files[HOW_NAME] = render(how, nav_items, base_url).encode("utf-8")
     files[MANIFEST_NAME] = _manifest(files, infos)
     return SiteFiles(files)

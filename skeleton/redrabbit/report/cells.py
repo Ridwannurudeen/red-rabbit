@@ -82,7 +82,7 @@ def _pane(excerpt: str, label: str, suffix: str = "") -> str:
     scroll = lines > CODE_LINES
     cls = "rr-pre rr-pre--scroll" if scroll else "rr-pre"
     focus = ' tabindex="0"' if scroll else ""
-    name = h(label) + (", " + h(suffix) if suffix else "")
+    name = h(label) + (" , " + h(suffix) if suffix else "")
     return f'<pre class="{cls}"{focus} role="region" aria-label="' + name + '">' + shown + "</pre>"
 
 
@@ -90,7 +90,7 @@ def _answer(gate: str, a: AnswerView, context: str, suffix: str) -> str:
     seed = "none" if a.seed is None else str(a.seed)
     out = [
         '<div class="rr-answer">',
-        "<p>gate: " + h(gate) + "; seed: " + h(seed) + "; verdict: " + h(verdict_text(a.verdict)) + "</p>",
+        "<p>gate: <span>" + h(gate) + "</span>; seed: " + h(seed) + "; verdict: " + h(verdict_text(a.verdict)) + "</p>",
         "<p>reason: " + h(a.reason) + "</p>",
     ]
     if a.reply_form is not None:
@@ -168,7 +168,7 @@ def map_cell(
     else:
         inner = [f'<details class="{verdict}"><summary id="cell-{r}-{c}-evidence"><span class="rr-pill">' + h(cell.label) + "</span></summary>",
                  '<div class="rr-drawer">',
-                 '<p class="rr-k">' + h(row.criterion_id) + ", " + h(gate) + "</p>"]
+                 '<p class="rr-k"><span>' + h(row.criterion_id) + "</span>, " + h(gate) + "</p>"]
         if note:
             inner.append("<p>reason: " + h(note) + "</p>")
         for i, rabbit in enumerate(cell.rabbits, start=1):

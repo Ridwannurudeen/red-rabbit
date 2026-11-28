@@ -108,27 +108,27 @@ Rules for every task:
 
 ### 3. The hardener page and the spot the rabbit page
 
-- [ ] 3.1 Create the Harden_Record reader and its tests
+- [x] 3.1 Create the Harden_Record reader and its tests
   - `hardenread.py`: `HardenView`, `HoleView`, `ProofView`, `FreshView`, `FreshRunView`, `HardenError`, `load_harden(data)`. It checks the keys of the design table and no others, never reads the private keys, raises with a key path, refuses a CLOSED promise with a proof that is not `passed`. It imports nothing from `redrabbit.hardener`.
   - Create `skeleton/tests/test_report_hardenread.py`: a valid record; each used key missing or of the wrong type; a wrong version; an unknown state; a repeated promise id; private keys present with any value are ignored; the conditional compatibility test with `redrabbit.hardener.hardenrecord.load_file` (skipped with `hardener not merged` until the module exists).
   - _Requirements: 8.9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 15.6_
 
-- [ ] 3.2 Create the hardener page and plug it into the build and the command
+- [x] 3.2 Create the hardener page and plug it into the build and the command
   - `hardenpage.py`: the sections of the design with the record's state words, the failing proof, the four proofs, the computed test diff shown only when the file beside the record exists and its sha256 equals `diff.sha256` (else the fixed sentence), the fresh rabbits and their runs, the back-links to `map-<n>.html#cell-<r>-<c>` and `#row-<r>` when `record_sha256` equals the sha256 of a `--drill` record, else the fixed sentence, and the fixed sign-off note. Wire `--harden` into `cli.py` (check order step 3 and 4) and the index card of Requirement 5.5; remove the `not built yet` refusal for `--harden`.
   - Add the hardener golden to `test_report_golden.py` from a small fixed harden record (one CLOSED, one NOT CLOSED, one NOT RUN) and a matching drill record.
   - _Requirements: 5.5, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.10, 8.11, 15.6, 21.1_
 
-- [ ] 3.3 Write property test for hardener fidelity
+- [x] 3.3 Write property test for hardener fidelity
   - File: `skeleton/tests/test_report_props.py`.
   - **Property 6: No page shows a hardener state the record does not hold**
   - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.7, 8.8, 8.9, 8.10, 17.3**
 
-- [ ] 3.4 Write property test for the Harden_Record reader
+- [x] 3.4 Write property test for the Harden_Record reader
   - File: `skeleton/tests/test_report_hardenread.py`.
   - **Property 13: The Harden_Record reader accepts what it should and names what it rejects**
   - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5**
 
-- [ ] 3.5 Create the spot modules, the spot page and plug them in
+- [x] 3.5 Create the spot modules, the spot page and plug them in
   - `gitblob.py`: `read_blob(repo, base_commit, path)` as in the design (argument list, `shell` false, `encoding="utf-8", errors="replace"`, timeout 30, `None` on any failure, output cap). It is the only subprocess call of the package.
   - `spot.py`: `parse_patch` (one file, several files, new and deleted files skipped, binary patches skipped, the `\ No newline` marker) and `build_round` with the candidate rule and the two hashes of the design. Pure given the injected `read_blob`.
   - `spotpage.py`: the page, `SPOT_SCRIPT` (at most 1000 bytes), `script_hash()`, the rounds with option A and option B numbered by position, the question, the reveal `<details class="rr-reveal">` with the answer, the diff, the claim, the criterion (through `text.criterion`) and the verdict words from the Map_View. The renderer writes `<script>`, `SPOT_SCRIPT` and `</script>` by concatenation with no added newline or indentation, and `script_hash()` is computed from `SPOT_SCRIPT.encode("utf-8")`. The page works with no script.
@@ -136,17 +136,17 @@ Rules for every task:
   - Create `skeleton/tests/test_report_spot.py`: `parse_patch` cases; `build_round` on fixed texts; `read_blob` on a real temp git repository (committed file, missing path, missing commit, a path with `..`); the CLI faults of Requirement 11.7 and 11.11. The real-git tests build their repository with `_report_support.make_repo` (fixed repo-local `user.name` and `user.email` set by argument-list git calls before the first commit, no global git configuration, no network). Add a test that extracts the raw text between `<script>` and `</script>` of the final spot Page and checks it equals `SPOT_SCRIPT` and that its sha256 equals the `script-src` hash of the CSP. Add the spot golden to `test_report_golden.py`.
   - _Requirements: 1.7, 1.9, 2.4, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8, 11.9, 11.10, 11.11, 11.12, 14.8, 21.1, 21.7, 21.11_
 
-- [ ] 3.6 Write property test for the decoy
+- [x] 3.6 Write property test for the decoy
   - File: `skeleton/tests/test_report_spot.py`. The pure part runs 100 examples with an injected blob reader; the part that reads a real temporary git repository (built with `_report_support.make_repo`) uses `@settings(max_examples=10, deadline=None)`.
   - **Property 9: A decoy is a real, unchanged slice of the same file**
   - **Validates: Requirements 11.2, 11.4, 11.5, 11.6, 16.6**
 
-- [ ] 3.7 Write property test for no leak before the reveal
+- [x] 3.7 Write property test for no leak before the reveal
   - File: `skeleton/tests/test_report_spot.py`. The test checks the rendered state: the visible text of each round with the closed `<details class="rr-reveal">` removed holds none of the answer strings, and the round ids, option ids, option order of the markup, file path label and summary text do not encode which option is the rabbit. It does not claim that the markup hides the answer (the static markup holds it, design D21). The spot Page holds exactly one script, and its CSP `script-src` hash equals the hash of those bytes.
   - **Property 10: Nothing of the answer shows before the reveal**
   - **Validates: Requirements 11.3, 11.8, 11.9, 11.10, 14.3, 14.8**
 
-- [ ] 3.8 Checkpoint - Ensure all tests pass
+- [x] 3.8 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 4. Guard Drill pages and `python -m guarddrill.report`

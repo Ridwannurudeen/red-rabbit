@@ -11,8 +11,8 @@ import re
 from typing import Sequence
 
 from redrabbit.report.drillpage import REVIEWER_NOTE, first_escapes, gate_line
-from redrabbit.report.plan import Card, DrillSource
-from redrabbit.report.shell import HOW_NAME, Page, link
+from redrabbit.report.plan import Card, DrillSource, HardenSource
+from redrabbit.report.shell import HOW_NAME, SPOT_NAME, Page, link
 from redrabbit.report.text import NumberLedger, h
 
 DEFAULT_TITLE = "Red Rabbit report"
@@ -73,6 +73,31 @@ def drill_card(source: DrillSource, ledger: NumberLedger, base_url: str) -> Card
     )
 
 
+HOLE_STATES = ("CLOSED", "NOT CLOSED", "NOT RUN")
+
+
+def harden_card(source: HardenSource, ledger: NumberLedger) -> Card:
+    """The card of one Harden_Record: spec, commit, date, Run_Id and the holes in each state."""
+    view = source.view
+    holes = ", ".join(
+        h(state) + " " + ledger.count(sum(1 for hole in view.holes if hole.state == state), f"holes {state}")
+        for state in HOLE_STATES
+    )
+    rows = (
+        ("Spec", h(view.spec_folder)),
+        ("Base commit", '<code class="rr-hash">' + h(view.base_commit[:12]) + "</code>"),
+        ("Date", h(card_date(view.started_at))),
+        ("Run id", '<code class="rr-hash">' + h(source.source.run_id) + "</code>"),
+        ("Holes", holes),
+    )
+    return Card(
+        kind="harden",
+        heading=h("Hardener ") + ledger.count(source.n, "position of the --harden argument"),
+        rows=rows,
+        link_name=f"harden-{source.n}.html",
+    )
+
+
 def _card(card: Card, base_url: str) -> str:
     rows = "\n".join("<dt>" + label + "</dt><dd>" + value + "</dd>" for label, value in card.rows)
     text = LINK_TEXT.get(card.kind, DEFAULT_LINK_TEXT)
@@ -89,9 +114,14 @@ def _card(card: Card, base_url: str) -> str:
     )
 
 
-def build(cards: Sequence[Card], title: str, base_url: str) -> Page:
-    """The Page ``index.html``: the title as its one ``h1``, one sentence, one card per record."""
+def build(cards: Sequence[Card], title: str, base_url: str, spot: bool = False) -> Page:
+    """The Page ``index.html``: the title as its one ``h1``, one sentence, one card per record.
+
+    ``spot`` adds the link to ``spot.html`` (when the Site holds the spot the rabbit page).
+    """
     parts = ["<h1>" + h(title) + "</h1>", '<p class="rr-lede">' + h(ABOUT) + "</p>"]
     parts.extend(_card(card, base_url) for card in cards)
+    if spot:
+        parts.append('<p><a href="' + link(base_url, SPOT_NAME) + '">' + h("Spot the rabbit") + "</a></p>")
     parts.append('<p><a href="' + link(base_url, HOW_NAME) + '">' + h("How this was made") + "</a></p>")
     return Page(name="index.html", title=h(title), body="\n".join(parts))
