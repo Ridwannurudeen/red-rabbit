@@ -12,7 +12,7 @@ Not done yet:
 
 - The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
 - The five IDE exit-code trials of Guard Drill are not recorded. The map labels the IDE reading `per documentation, not confirmed`.
-- Nothing plants rabbits for you. You supply the diffs.
+- Rabbits come from you or from `plant`. You can supply the diffs, or let `python -m line plant` write them from a spec (it starts `kiro-cli` and costs credits).
 
 ## Layout
 
@@ -20,7 +20,7 @@ Not done yet:
 red-rabbit/
 +-- skeleton/            Engine, package `redrabbit`, with its tests (skeleton/tests)
 +-- apps/
-|   +-- line/            Application 1: the slice drill (README and one acceptance rabbit set)
+|   +-- line/            Application 1: the slice drill, package `line`, with its tests and acceptance folders
 |   +-- guarddrill/      Application 2: Guard Drill, package `guarddrill`, with its tests
 +-- .kiro/               Specs, steering, and Red Rabbit's own reviewer agent and guard hook
 +-- requirements-dev.txt
@@ -31,7 +31,7 @@ The engine never imports from `apps/`. Apps import from `redrabbit`. Every folde
 
 ## Install
 
-You need Python 3.12 and git. `requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. Red Rabbit itself uses only the standard library and runs from source, so put the engine and Guard Drill on `PYTHONPATH`.
+You need Python 3.12 and git. `requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. Red Rabbit itself uses only the standard library and runs from source, so put the engine and the two applications on `PYTHONPATH`.
 
 Windows 11 (PowerShell):
 
@@ -39,7 +39,7 @@ Windows 11 (PowerShell):
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-$env:PYTHONPATH = "$PWD\skeleton;$PWD\apps\guarddrill"
+$env:PYTHONPATH = "$PWD\skeleton;$PWD\apps\guarddrill;$PWD\apps\line"
 ```
 
 Linux:
@@ -48,7 +48,7 @@ Linux:
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-export PYTHONPATH="$PWD/skeleton:$PWD/apps/guarddrill"
+export PYTHONPATH="$PWD/skeleton:$PWD/apps/guarddrill:$PWD/apps/line"
 ```
 
 Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Windows Smart App Control blocks.
@@ -69,18 +69,28 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
 3. Run the drill.
 
    ```
-   python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder>
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
 
-   Optional flags: `--gates examples full reviewer` (default: all three), `--seeds 0`, `--reviewer-agent .kiro/agents/<name>.json`, `--kiro-cli <program> [<argument> ...]`. The `examples` and `full` gates need no Kiro. The `reviewer` gate starts `kiro-cli`, which needs a login and spends credits.
+   `python -m line` is the slice drill's own command line. `python -m redrabbit drill` takes the same options, runs the same engine code and gives the same exit codes, so existing scripts keep working. Optional flags: `--gates examples full reviewer` (default: all three), `--seeds 0`, `--reviewer-agent .kiro/agents/<name>.json`, `--kiro-cli <program> [<argument> ...]`, `--confirm-credits`. The `examples` and `full` gates need no Kiro. The `reviewer` gate starts `kiro-cli`, which needs a login and spends credits, so a drill that selects it (the default gates do) needs `--confirm-credits`. Without the flag the drill prints its plan and the credit gates, exits with code 2 and starts nothing. The second line above runs only the two test gates and needs no flag.
 
-   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished and the headcount passed, whatever the verdicts. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong and nothing was started.
+   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished and the headcount passed, whatever the verdicts. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong, or `--confirm-credits` is missing for a gate that spends credits, and nothing was started.
 
 4. Render the maps again from a stored record:
 
    ```
-   python -m redrabbit render --record <drill-record.json> --out <output folder>
+   python -m line render --record <drill-record.json> --out <output folder>
    ```
+
+5. Or let `plant` write the rabbits from the spec. Without `--confirm-credits` it prints the plan and exits with code 2 before it starts anything. With it, `plant` starts `kiro-cli` and costs credits.
+
+   ```
+   python -m line plant --repo <repo> --spec <spec folder> --out <new folder outside repo>
+   python -m line plant --repo <repo> --spec <spec folder> --out <new folder outside repo> --confirm-credits
+   ```
+
+   See `skeleton/redrabbit/planter/README.md` for the output folder and the other options (`--per-promise`, `--promise`, `--controls`, `--kiro-cli`).
 
 `python -m redrabbit replay <repo> <base_commit> <diff_folder> --out <record file>` is a lower-level command that replays stored diffs through the example and full-suite gates and writes only a drill record.
 
@@ -203,6 +213,7 @@ Verified in a live session, or not yet run. The Driver runs each trial by hand a
 ```
 python -m pytest skeleton/tests -q
 python -m pytest apps/guarddrill/tests -q
+python -m pytest apps/line/tests -q
 ```
 
 No test starts `kiro-cli`.

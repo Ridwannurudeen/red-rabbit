@@ -192,6 +192,8 @@ The Driver trials of Requirements 15.5 and 15.17 record which route worked, and 
 
 A Credit_Tool_Call is a call that would start `kiro-cli`: `drill` with `reviewer` among its gates (the default gate list includes it, so a bare `drill` call is one) and `plant`. A Credit_Tool_Call needs `confirm_credits` to be the JSON boolean `true`. The string `"true"`, `1` and a missing flag all give `NOT STARTED:`. The check sits after the type checks and before any file system check, so a refused call touches nothing (no folder, no child, no worktree).
 
+The decision "does this `drill` call spend credits" is not made in `linetools.py`. `_drill_is_credit` calls the Engine's Credit_Predicate `inputs.gates_spend_credits` (`slice` design, Requirement 17.1) on the `gates` argument, or on `DEFAULT_GATES` when `gates` is absent, so the command line and the tool share one rule and one test of it. The command line now refuses a credit gate without `--confirm-credits`, so the child of a confirmed credit call gets that flag: `_start_drill` passes `confirm_credits=v.get("confirm_credits") is True` to `drill_argv`, and the child is started with `--confirm-credits` exactly when the call carried the true Confirm_Flag (Requirement 4.17). Check 6 has already refused every credit call without it, so the child never sees the flag unconfirmed.
+
 There is no `kiro_cli`, `command`, `env` or `shell` property in any schema. `childcmd.py` never passes `--kiro-cli`, so the child uses its own default, the literal `kiro-cli` (Requirement 3.13). `additionalProperties: false` rejects any such argument by name.
 
 ### D6. `plant` is conditional (Requirement 5.1, 5.13, Open Design Question 4)
@@ -544,12 +546,12 @@ See D14 for the types and the lock contract and D12 for `stop_all`. `ChildRun` w
 ### childcmd.py
 
 ```python
-def drill_argv(repo, spec, rabbits, out, gates, seeds, reviewer_agent) -> list[str]: ...
+def drill_argv(repo, spec, rabbits, out, gates, seeds, reviewer_agent, confirm_credits=False) -> list[str]: ...
 def guard_argv(project, out, timeout, rules) -> list[str]: ...
-def plant_argv(repo, spec, out, per_promise, promise, controls) -> list[str]: ...
+def plant_argv(repo, spec, out, per_promise, promise, controls, confirm_credits=False) -> list[str]: ...
 ```
 
-Each returns a list that starts with `sys.executable, "-m", <module>, <subcommand>`, where every element is a `str` and every value is passed as its own element (`--gates examples full`, not `--gates "examples full"`). No element comes from a string that was split. There is no `--kiro-cli`. The `task` argument of `drill` is never passed to the child; it only drives the clean-tree check. A user value that starts with `-` can still not become a flag: every value follows its own flag name, and argparse reads the element after a flag that takes a value as the value, but a path starting with `-` is refused earlier because all paths are absolute (`repo`, `rabbits`, `out`, `reviewer_agent`) or resolved to an absolute path before use (`spec`).
+Each returns a list that starts with `sys.executable, "-m", <module>, <subcommand>`, where every element is a `str` and every value is passed as its own element (`--gates examples full`, not `--gates "examples full"`). No element comes from a string that was split. There is no `--kiro-cli`. `confirm_credits` true adds the valueless flag `--confirm-credits` (the `plant` child already gets it; the `drill` child gets it from Requirement 4.17). The `task` argument of `drill` is never passed to the child; it only drives the clean-tree check. A user value that starts with `-` can still not become a flag: every value follows its own flag name, and argparse reads the element after a flag that takes a value as the value, but a path starting with `-` is refused earlier because all paths are absolute (`repo`, `rabbits`, `out`, `reviewer_agent`) or resolved to an absolute path before use (`spec`).
 
 ### summary.py
 
@@ -880,9 +882,9 @@ Reflection on the prework: the argument checks of Requirement 3 (types, paths, `
 
 ### Property 2: `kiro-cli` is never started without `confirm_credits` true
 
-*For any* argument object of the tools `drill` and `plant` in which `confirm_credits` is not the JSON boolean `true` (absent, `false`, the string `"true"`, an integer, `null`, a list), and *for any* `gates` value that includes `reviewer` or is absent, the answer is a Tool_Error that starts with `NOT STARTED:`, the Stand_In `kiro-cli` on the test `PATH` records no launch, no child process is started, no worktree is created and no `out` folder is created. *For any* `guard_drill` call the Stand_In records no launch either, whatever `confirm_credits` holds.
+*For any* argument object of the tools `drill` and `plant` in which `confirm_credits` is not the JSON boolean `true` (absent, `false`, the string `"true"`, an integer, `null`, a list), and *for any* `gates` value that includes `reviewer` or is absent, the answer is a Tool_Error that starts with `NOT STARTED:`, the Stand_In `kiro-cli` on the test `PATH` records no launch, no child process is started, no worktree is created and no `out` folder is created. *For any* `guard_drill` call the Stand_In records no launch either, whatever `confirm_credits` holds. *For any* list of gate names (and for an absent `gates`), the Server treats the `drill` call as a Credit_Tool_Call exactly when `inputs.gates_spend_credits` is true for the same list, and *for any* `drill` call that passed check 6 with `confirm_credits` true and a credit gate, the child argument list holds `--confirm-credits`.
 
-**Validates: Requirements 4.1, 4.2, 4.3, 4.4, 5.12, 6.2**
+**Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.16, 4.17, 5.12, 6.2**
 
 ### Property 3: A bad request line never stops the Server
 

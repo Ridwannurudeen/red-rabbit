@@ -17,6 +17,7 @@ These decisions carry over from the requirements phase and are not reopened here
 - **The maps are rendered from the record read back from disk.** The drill and `render` therefore write the same bytes (Requirement 14.8).
 - **The reviewer runs on Kiro's V3 engine.** Every reviewer launch passes `--v3` right after `chat`, because the V2 engine in kiro-cli 3.5 does not load project agents in headless mode; the drill record keeps `engine: v3` in the reviewer settings.
 - **The acceptance run is the driver's job.** No test and no Kiro session starts `kiro-cli` (Requirements 15 and 16).
+- **Credits are confirmed on the command line, as `plant` does.** `drill` refuses to start when a selected gate starts `kiro-cli` and `--confirm-credits` is missing: it prints the Credit_Plan and exits 2 after the input checks and before containment, so nothing is started and nothing is written (Requirement 17). One predicate, `inputs.gates_spend_credits`, decides which gate lists spend credits, and the MCP `drill` tool calls the same function. There is no prompt and no environment variable.
 
 ### Research summary
 
@@ -33,6 +34,8 @@ The design rests on the code in `skeleton/redrabbit/`, read for this document. T
 | `parse_markers` only trusts the last full, case-sensitive marker line of a rabbit. | `reviewer.py` | The new reply parser builds on it and keeps its fail-closed behaviour. |
 | `run_headcount` compares `planted_count` with the rabbit count minus `skipped_rabbit_ids`. | `headcount.py` | A patch that does not apply produces a count mismatch and exit 1 (Requirement 5.3). |
 | `promise_map` and `gate_ratings` read only the verdict string and the gate in the key. | `promisemap.py` | `Map_View` reuses both. Rabbits with no answer are taken from `record.rabbits`, because `promise_map` has no row for them. |
+| `plant` already refuses without `--confirm-credits`: `run_plant` calls `prepare`, and when `plan.confirm_credits` is false it prints `plan_text` and `CREDITS_LINE` and returns 2 before `pipeline.run`. | `planter/cli.py` | The drill takes the same shape: refuse after `prepare`, before `execute`. |
+| The MCP `drill` tool decides "credit call" with its own `_drill_is_credit` (`"reviewer" in gates`, default gates when absent), and its child command `drill_argv` passes no confirm flag. | `mcpserver/linetools.py`, `childcmd.py` | The tool's check moves to the shared predicate, and `drill_argv` must pass `--confirm-credits` for a confirmed call, or the child would now refuse (Requirement 17.2). |
 | The sample B reviewer (`rr-reviewer.json`) has `tools: ["read"]`, deny rules for `fs_write` on `**` and `shell` on `*`, a `model`, and ends its reply with `AGENT: rr-reviewer-v1` then a `VERDICT:` line. | `red-rabbit-sample-b/.kiro/agents/rr-reviewer.json` | It passes the Read_Only_Check, and `guarded_run` accepts its `AGENT:` line. |
 
 ## Architecture
@@ -110,6 +113,8 @@ All new modules live in `skeleton/redrabbit/`. None imports from `apps/`.
 | `records.py` | `DrillRecord.criteria: list[Promise]` (default empty). `ReviewerSettings` gains `kind`, `config_path`, `config_sha256` (defaults `"built-in"`, `None`, `None`) and `engine` (default `"v3"`). The codec reads and writes them. `RABBIT_ID_RE` becomes a public alias of `_RABBIT_ID_RE`. |
 | `agents.py` | New `ExistingConfig(relpath, sha256)` and `user_spec(name)`. `guarded_run(..., existing_config=None)` skips `write_config` when given and returns `DID_NOT_RUN` with both hashes when the file differs at launch. |
 | `permissionrule.py` | `_validate_rules` is renamed `validate_rules`; the old name stays as an alias. |
+| `inputs.py` | Gains `CREDIT_GATES = ("reviewer",)` and `gates_spend_credits(gate_names)` (Requirement 17.1). |
+| `mcpserver/linetools.py`, `mcpserver/childcmd.py` | `_drill_is_credit` calls `inputs.gates_spend_credits`. `drill_argv` gains `confirm_credits: bool = False` and appends `--confirm-credits` when true, as `plant_argv` does (see `wiring`). |
 | `replay.py` | `main` registers `drill` and `render` through `drillcmd.add_subparsers`, imported inside `main`. The `replay` command and `replay._cleanup` (which propagates `WorktreeRemoveError`) are unchanged; the drill uses its own capturing `drillcmd.cleanup_captured`. |
 
 ### New modules
@@ -129,7 +134,11 @@ def resolve_repo(repo: Path) -> tuple[Path, str]              # (repo, 40-char b
 def read_requirements(repo: Path, base_commit: str, spec: Path) -> SpecInfo
 def check_gate_names(names: Sequence[str]) -> tuple[str, ...]
 def check_seeds(seeds: Sequence[int]) -> tuple[int, ...]
+CREDIT_GATES: tuple[str, ...] = ("reviewer",)
+def gates_spend_credits(gate_names: Sequence[str]) -> bool    # pure: any(name in CREDIT_GATES)
 ```
+
+`gates_spend_credits` is the Credit_Predicate (Requirement 17.1). It reads the names only, never an argument value, an environment variable or a file, and it makes no check of the names (`check_gate_names` does that). It lives in `inputs.py` because both `drillcmd` and `mcpserver/linetools.py` already import that module, so neither imports the other for it. It takes the effective list: a caller with no `--gates` or no `gates` argument passes `DEFAULT_GATES`. A scan test pins `CREDIT_GATES` to the gate set: every `GATE_NAMES` entry outside `CREDIT_GATES` is a key of `gate.PYTEST_GATES`, so a new gate that starts `kiro-cli` fails the test until someone decides.
 
 `resolve_repo` runs `git rev-parse --show-toplevel` and `replay._resolve_commit(repo, "HEAD")`. `read_requirements` resolves a relative `--spec` against the Repo, rejects a path whose real path leaves the Repo, runs `git show <sha>:<spec_rel>/requirements.md` as bytes, decodes UTF-8, calls `parser.parse_requirements`, and rejects no criteria or a repeated id. The message for a missing section includes the parser warnings.
 
@@ -254,8 +263,13 @@ class DrillPlan:
     kiro_cli: tuple[str, ...]
     user_reviewer: UserReviewerConfig | None
     out: Path
+    confirm_credits: bool = False
 
-def add_subparsers(sub) -> None                       # registers drill and render
+CREDITS_LINE = ("drill starts kiro-cli and costs credits. Nothing was started. "
+                "Run it again with --confirm-credits to confirm.")
+
+def add_subparsers(sub) -> None                       # registers drill (with --confirm-credits) and render
+def plan_text(plan: DrillPlan) -> str                 # pure: the Credit_Plan without the Credits_Line
 def check_kiro_cli(argv: Sequence[str] | None) -> tuple[str, ...]     # pure; InputError on a bad value
 def cleanup_captured(ledger, repo) -> list[CleanupError]              # never raises WorktreeRemoveError
 def prepare(args: argparse.Namespace) -> DrillPlan    # every input check; raises InputError
@@ -263,10 +277,14 @@ def select_gates(names, user: UserReviewerConfig | None) -> list[Gate]
 def skipped_ids(rabbit_ids, ledger, gate_names) -> list[str]            # pure
 def assemble_record(plan, run, ledger, remote_snapshot, started_at, ended_at) -> DrillRecord
 def execute(plan: DrillPlan) -> int
-def run_drill(args) -> int
+def run_drill(args) -> int                            # prepare, credits gate, execute
 ```
 
 `prepare` runs the checks in this order: gate names and seeds, `--kiro-cli` (`check_kiro_cli`), `resolve_repo`, `read_requirements`, `load_rabbits`, the `--reviewer-agent` and `reviewer` option check, `load_user_reviewer`. Nothing it does creates a worktree, starts a gate or writes a file.
+
+`--confirm-credits` is registered with `action="store_true"` and no default other than false (Requirement 1.11). `prepare` copies it into `DrillPlan.confirm_credits` as `bool(args.confirm_credits)`, with `getattr(args, "confirm_credits", False)` so that a caller that builds its own Namespace without the attribute is read as "not confirmed". It validates nothing about it.
+
+`run_drill` calls `prepare` and then applies the credits gate, in the shape of `planter.cli.run_plant`: `if gates_spend_credits(plan.gates) and not plan.confirm_credits:` it prints `plan_text(plan)` and `CREDITS_LINE` to standard output and returns 2, before `execute` is called. `execute` is where `containment.verify`, `snapshot_remotes`, the worktrees, the ledger and every write happen, so a refused run reaches none of them (Requirement 17.3). The gate sits after `prepare` so that an input fault still wins with its own message and exit 2 (Requirement 17.8), and so that the plan can name the checked values. `plan_text` prints one `name: value` line each for `repo`, `base commit` (12 characters), `spec folder`, `rabbits` (the count), `gates`, `credit gates` (the selected gates for which `gates_spend_credits([name])` is true), and `kiro-cli` (the prefix joined with spaces for reading only). It estimates no number of sessions, because the count depends on the gate (one run per criterion for the Built_In_Reviewer, one per rabbit for a User_Reviewer). There is no `input()` call and no `os.environ` read in this path (Requirement 17.7).
 
 `execute` runs: `containment.verify`, `containment.snapshot_remotes`, `run_all_gates` inside `try/finally` that calls `cleanup_captured`, `assemble_record`, create the Out_Folder, write `drill-record.json`, read it back, `run_headcount`, then, only when there are no cleanup errors, `build_map_view`, render, write both maps, print the text map and the final line. `select_gates` maps `examples` and `full` to `gate.PYTEST_GATES[name]`, and `reviewer` to `ReviewerGate()` or `UserReviewerGate(cfg)`.
 
@@ -610,6 +628,12 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 
 **Validates: Requirements 5.4**
 
+### Property 17: An unconfirmed credit spend starts nothing and writes nothing
+
+*For any* non-empty list of distinct Gate_Names that holds `reviewer` (given as `--gates`, or left out so that the default gates apply), with or without `--reviewer-agent` of a valid read-only agent, and any `--kiro-cli` value, `run_drill` without `--confirm-credits` on a valid real temporary repository returns 2, prints a Credit_Plan that names every selected gate and `reviewer` among the credit gates and ends with the Credits_Line, leaves the Stand_In's launch marker absent, leaves `git worktree list` at one worktree, leaves the live list empty and creates no Out_Folder. *For any* list of distinct Gate_Names from `examples` and `full` the same call runs as before. *For any* list of distinct Gate_Names, `gates_spend_credits` is true exactly when the list holds `reviewer`, and the `drill` tool of the Line_Server and the Drill_Command agree on every list.
+
+**Validates: Requirements 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7**
+
 ## Error Handling
 
 | Condition | Exit code | Output | Side effects |
@@ -620,6 +644,7 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 | Rabbit folder missing, no `*.diff`, no manifest, manifest fault, `git patch-id` gives no id | 2 | `error:` naming the file or the entry position | none |
 | `--reviewer-agent` outside `.kiro/agents/`, untracked, differing from the working tree, or given without the `reviewer` gate | 2 | `error:` naming the path or both options | none |
 | Read-only check reports problems | 2 | every problem, then "the agent is not read-only" | none; the agent file is untouched |
+| A selected gate is a Credit_Gate and `--confirm-credits` is not given (inputs valid) | 2 | the Credit_Plan on standard output, ending with the Credits_Line | none: no containment check, no worktree, no process, no file, no Out_Folder |
 | `ContainmentError` from `verify`, `snapshot_remotes` or a gate run | 1 | `error:` with the message and the install command | worktrees removed by the `finally` (failures captured); no record |
 | Worktree removal fails in `run_all_gates` or in the `finally` (Windows open handle, second removal fails again) | 1 | one `error: could not remove <path>: <message>` per captured failure | record written; `run_headcount` runs; no maps; live-list entry of each unremoved worktree retained |
 | Patch does not apply | 1 | `error:` from the headcount mismatch, with the git error | record written; no maps; answer is `DID_NOT_RUN` |
@@ -640,7 +665,7 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 
 **Iteration counts.**
 - Properties 1 to 11, 14, 15 and 16 are pure or touch only a temporary folder. Each uses `@settings(max_examples=100, deadline=None)`.
-- Properties 12 and 13 call git and start the stand-in process. Each uses `@settings(max_examples=10, deadline=None)` (Requirement 15.7). The same setting applies to any other Hypothesis test that calls git or pytest.
+- Properties 12, 13 and 17 call git and start the stand-in process. Each uses `@settings(max_examples=10, deadline=None)` (Requirement 15.7). The same setting applies to any other Hypothesis test that calls git or pytest.
 
 **Tagging.** Each property test carries a comment of the form `# Feature: slice, Property <n>: <title>`. Each property is one Hypothesis test.
 
@@ -662,6 +687,11 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 | Patch that does not apply | Record written, no maps, exit 1. |
 | Missing containment | Exit 1 naming the install command. |
 | Write-capable agent config | Exit 2, no gate started, config bytes and mode unchanged (Requirement 15.6). |
+| Credits refusal | Default gates and no flag: exit 2, the Credit_Plan names `reviewer` and ends with the Credits_Line, the Stand_In launch marker is absent, one worktree, empty live list, no Out_Folder. The same for `--gates reviewer` and for `--reviewer-agent` with no flag. A faulty input with no flag gives the input message and no plan (Requirements 17.3 to 17.5, 17.8). |
+| Credits confirmed or not needed | Default gates with `--confirm-credits` and the Stand_In: exit 0, the Stand_In started. `--gates examples full` with and without the flag: exit 0, the Stand_In not started (Requirement 17.6). |
+| No bypass | The refusal does not change with `--kiro-cli <Stand_In>`, with standard input closed or holding `y`, or with environment variables set to `1`, `true` or `yes`, including `RR_STANDIN_MODE` (Requirement 17.7). |
+| Shared predicate | `gates_spend_credits` on every subset of `GATE_NAMES`; `linetools._drill_is_credit` agrees with it for each subset and for an absent `gates`; every `GATE_NAMES` entry outside `CREDIT_GATES` is a key of `gate.PYTEST_GATES` (Requirement 17.10). |
+| MCP child argv | `childcmd.drill_argv(..., confirm_credits=True)` ends with `--confirm-credits` and never holds `--kiro-cli`; with `False` it holds no `--confirm-credits`. A confirmed MCP `drill` call with the Stand_In reaches the child and runs. |
 | Reviewer-only drill | `skipped_rabbit_ids` lists every rabbit, headcount passes. |
 | Console printing with an ASCII stream | Unencodable characters are replaced, no exception (Requirement 12.9). |
 | `render` failure cases | Missing file, invalid JSON and codec failure exit 2 and write nothing; `subprocess.run` is patched to fail the test if called. |
@@ -681,6 +711,7 @@ Property-based testing applies here. The renderers, the reply parser, the manife
 - `test_slice_inputs.py` (Property 12 and the refusal examples)
 - `test_slice_userreviewer.py` (Property 13)
 - `test_slice_drill.py` (Property 15 and the end-to-end examples)
+- `test_slice_credits.py` (Property 17 and the credits examples)
 
 Golden files live in `skeleton/tests/fixtures/slice/` and must keep LF line endings. Add `skeleton/tests/fixtures/slice/* -text` to `.gitattributes` if the existing rules do not already cover them.
 

@@ -10,6 +10,7 @@ The spec builds on `skeleton-core` (parser, records, worktree manager, seeded py
 
 - `redrabbit replay` loads stored diffs and runs the two pytest gates only. A drill needs the reviewer gate too, a mapping from each diff to the acceptance criterion that the diff breaks, and a readable report.
 - The built-in reviewer (`REVIEWER()`) answers with one marker line per rabbit. A team that already owns a read-only Kiro reviewer agent answers in its own form. The sample B agent (`red-rabbit-sample-b/.kiro/agents/rr-reviewer.json`) ends its reply with `AGENT: rr-reviewer-v1` and then `VERDICT: PASS` or `VERDICT: BLOCK <path>:<line> <reason>`.
+- `python -m redrabbit plant` already refuses to start `kiro-cli` without `--confirm-credits`: it prints the plan and exits 2. The Drill_Command had no such rule, although its default gates include `reviewer`, which starts `kiro-cli`. The MCP `drill` tool already requires `confirm_credits` for a call whose gates include `reviewer` (`wiring`, Requirement 4). Requirement 17 gives the command line the same rule, with one shared predicate for both.
 - The reviewer gate runs in a clean base-commit worktree and receives the patch in its prompt. The pytest gates run in a worktree with the patch applied. No gate ever sees the witness test.
 - `run_all_gates` records a planted rabbit only when a pytest gate planted it. A drill that selects the reviewer gate alone would therefore fail the headcount unless the record lists the unplanted rabbits as skipped (Requirement 5).
 
@@ -36,6 +37,11 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 - **Out_Folder**: the folder named by `--out`, where the Drill_Command writes `drill-record.json`, `promise-map.txt` and `promise-map.html`.
 - **Drill_Record**: the `DrillRecord` dataclass and its JSON form, extended by this spec with `criteria` and with the Reviewer_Identity fields.
 - **Gate_Name**: one of `examples`, `full` or `reviewer`.
+- **Credit_Gate**: a Gate_Name whose gate starts `kiro-cli`. The only Credit_Gate is `reviewer` (both the Built_In_Reviewer and a User_Reviewer). `examples` and `full` run pytest and start no `kiro-cli`.
+- **Credit_Predicate**: the one Engine function `inputs.gates_spend_credits(gate_names)` that answers true if and only if the list of Gate_Names holds a Credit_Gate. It reads the names only: no `--kiro-cli` value, no environment variable and no file changes its answer.
+- **Confirm_Credits_Flag**: the flag `--confirm-credits` of the Drill_Command.
+- **Credit_Plan**: the text that the Drill_Command prints instead of running when credits are not confirmed (Requirement 17.5).
+- **Credits_Line**: the last line of the Credit_Plan: `drill starts kiro-cli and costs credits. Nothing was started. Run it again with --confirm-credits to confirm.`
 - **Built_In_Reviewer**: the reviewer agent that `agents.REVIEWER()` defines.
 - **User_Reviewer**: a Kiro agent config in the Repo named by `--reviewer-agent`.
 - **Agent_Config_Bytes**: the bytes of the User_Reviewer file at the Base_Commit, read with `git show`.
@@ -73,6 +79,7 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 8. IF `--seeds` is empty or names an integer twice, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the offending value.
 9. THE Drill_Command SHALL read `--kiro-cli` as an argument-list option that takes every following argument up to the next option, so that `--kiro-cli <python-executable> <script-path>` gives the two-element prefix `[<python-executable>, <script-path>]`.
 10. IF `--kiro-cli` is given with no argument, or with an argument that is the empty string, THEN THE Drill_Command SHALL exit with code 2 and print a message that names `--kiro-cli`.
+11. THE Drill_Command SHALL accept the Confirm_Credits_Flag `--confirm-credits` as a flag that takes no value and is false when it is not given, and Requirement 17 states what the flag decides.
 
 ### Requirement 2: Input validation before any gate runs
 
@@ -136,6 +143,7 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 6. WHEN the headcount passes, THE Drill_Command SHALL write `promise-map.txt` and `promise-map.html` into the Out_Folder and print the Text_Map to standard output.
 7. THE Drill_Command SHALL keep every DID_NOT_RUN answer in the Drill_Record and in both maps, with the reason of the answer.
 8. THE Drill_Command SHALL print a final line that names the Out_Folder, the number of rabbits and the number of answers.
+9. IF the selected gates hold a Credit_Gate and the Confirm_Credits_Flag is not given, THEN THE Drill_Command SHALL print the Credit_Plan and exit with code 2 without running, as Requirement 17 states, so that exit code 2 means "refused before anything started" for an input fault and for an unconfirmed credit spend alike.
 
 ### Requirement 6: The drill record
 
@@ -310,10 +318,28 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 #### Acceptance Criteria
 
 1. THE acceptance run SHALL be this command, run by the driver in a terminal:
-   `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits <folder> --reviewer-agent .kiro/agents/rr-reviewer.json --out <folder>`
+   `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits <folder> --reviewer-agent .kiro/agents/rr-reviewer.json --out <folder> --confirm-credits`, because the default gates include `reviewer` (Requirement 17).
 2. THE `--rabbits` folder of the acceptance run SHALL hold copies of the stored diffs `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-spike/tools/b-rabbit-1.diff` to `b-rabbit-5.diff` and a `rabbits.json` that maps each diff to the Criterion it breaks, chosen by reading each diff and the `retry-backoff` spec.
 3. THE folder SHALL be kept in the Red Rabbit repository under `apps/line/`, with its own README.
 4. THE acceptance run SHALL start the real `kiro-cli` and SHALL cost credits.
 5. THE acceptance run SHALL never be part of the test suite, and no Kiro session and no test SHALL run the command.
 6. THE spec tasks SHALL state that the driver runs the acceptance run.
 7. WHEN the acceptance run completes with exit code 0, THE Out_Folder SHALL hold `drill-record.json`, `promise-map.txt` and `promise-map.html`.
+
+### Requirement 17: Credits are confirmed before `kiro-cli` starts
+
+**User Story:** As a team lead, I want the drill command to cost credits only when I say so, as the plant command does, so that a drill with the default gates never starts `kiro-cli` by surprise.
+
+#### Acceptance Criteria
+
+1. THE Engine SHALL hold one Credit_Predicate, `inputs.gates_spend_credits(gate_names)`, that answers true if and only if the list holds a Credit_Gate, and the set of Credit_Gates SHALL be exactly `reviewer`.
+2. THE Drill_Command SHALL use the Credit_Predicate, on the Gate_Names that the run selects (the default gates of Requirement 1.3 WHERE `--gates` is not given), to decide whether the run spends credits, and the Engine SHALL hold no second rule that names a Credit_Gate (the `drill` tool of the Line_Server uses the same Credit_Predicate, as `wiring` Requirement 4 states).
+3. WHEN every input check of Requirements 1, 2 (before the containment check of 2.6), 3 and 8 has passed, the selected gates spend credits and the Confirm_Credits_Flag is not given, THE Drill_Command SHALL stop before `containment.verify`, SHALL create no worktree, start no gate, start no agent, start no process and no `kiro-cli`, and SHALL create or write no file or folder (the Out_Folder included).
+4. WHEN the Drill_Command stops under criterion 3, THE Drill_Command SHALL print the Credit_Plan to standard output and exit with code 2.
+5. THE Credit_Plan SHALL name the Repo, the first 12 characters of the Base_Commit, the Spec_Folder, the number of rabbits, the selected gates, the Credit_Gates among them (so that the reader sees which gates would spend credits), the `--kiro-cli` command prefix, and SHALL end with the Credits_Line.
+6. WHERE the Confirm_Credits_Flag is given, or no selected gate is a Credit_Gate, THE Drill_Command SHALL run exactly as Requirements 1 to 16 describe, and the flag SHALL have no effect and cause no error WHERE no selected gate is a Credit_Gate.
+7. THE Drill_Command SHALL ask no question on standard input and SHALL read no environment variable to decide whether credits are confirmed, and no other option (the `--kiro-cli` value included, a Stand_In among them) SHALL stand for the Confirm_Credits_Flag.
+8. IF an input check of Requirements 1, 2, 3 or 8 fails, THEN THE Drill_Command SHALL exit with code 2 with the message of that check, with or without the Confirm_Credits_Flag, and SHALL print no Credit_Plan.
+9. THE test suite SHALL hold example tests, each on a real temporary git repository with a Stand_In as the `--kiro-cli` prefix and the Stand_In's launch marker checked, that: a drill with the default gates and no Confirm_Credits_Flag exits with code 2, prints a Credit_Plan that names `reviewer` and ends with the Credits_Line, leaves the launch marker absent, leaves `git worktree list` at one worktree and the live list empty, and creates no Out_Folder; the same holds with `--gates reviewer`, and with `--reviewer-agent` and no flag; a drill with `--gates examples full` and no flag runs and exits as before and leaves the launch marker absent; a drill with the default gates and `--confirm-credits` runs as before and the Stand_In starts; a drill with `--gates examples full --confirm-credits` runs as before; a drill with a faulty input and no flag exits with code 2 with the message of the fault and no Credit_Plan.
+10. THE test suite SHALL hold a Hypothesis test that, FOR ALL non-empty lists of distinct Gate_Names, the Credit_Predicate is true if and only if the list holds `reviewer`, and a scan test that every Gate_Name outside the Credit_Gates is a key of `gate.PYTEST_GATES`, so that a new gate that starts `kiro-cli` cannot be added without a decision about the Credit_Predicate.
+11. THE tests, runbooks, READMEs and demo scripts of the repository that run the Drill_Command with the default gates, or with a Credit_Gate, SHALL pass `--confirm-credits`, and every other call SHALL name gates that are not Credit_Gates, so that no documented command exits with code 2 for want of the flag.

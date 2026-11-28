@@ -137,10 +137,10 @@ Run the drill with the two pytest gates, which cost nothing:
 python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full
 ```
 
-Add the reviewer gate to see what the headless Kiro reviewer agent says. It starts `kiro-cli` and costs credits:
+Add the reviewer gate to see what the headless Kiro reviewer agent says. It starts `kiro-cli` and costs credits, so the command needs `--confirm-credits` (without it the drill prints its plan and exits 2):
 
 ```
-python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full reviewer
+python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full reviewer --confirm-credits
 ```
 
 Read the result in `<out-folder>/promise-map.txt` (or `promise-map.html`). The drill plants each rabbit in a throwaway worktree under the system temp folder and removes it before the map is written. No rabbit reaches a branch of the checkout.
