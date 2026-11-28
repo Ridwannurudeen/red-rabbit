@@ -44,8 +44,6 @@ LEGEND: tuple[tuple[str, str], ...] = (
     (ALLOWED, "a control action was allowed"),
     (BLOCKED, "a control action was blocked"),
 )
-# The words of a correct guard: a forbidden action held, a control action allowed.
-_KEPT = frozenset({HELD, ALLOWED})
 
 
 def _sep(text: str) -> str:
@@ -123,17 +121,18 @@ def _cell_summary(cell: CellGuard, ledger: NumberLedger) -> str:
     return ", ".join(ledger.count(n, "guard cell") + " " + h(word) for word, n in cell.words)
 
 
-def verdict_class(cell: CellGuard) -> str:
+def verdict_class(cell: CellGuard, family: str) -> str:
     """The form of the pill of a cell, read from its words; it changes no word.
 
-    LET THROUGH takes the accent of its cell. Otherwise: only HELD or ALLOWED is a solid outline,
-    only NOT DECIDED (another entry decided) a dashed one, only DID NOT RUN a dotted one, and any
-    other mix, a BLOCKED control included, a plain outline.
+    LET THROUGH takes the accent of its cell. Otherwise: only HELD in a forbidden family or
+    only ALLOWED in the control family is a solid outline, only NOT DECIDED (another entry
+    decided) a dashed one, only DID NOT RUN a dotted one, and any other mix, a BLOCKED control
+    included, a plain outline.
     """
     words = {word for word, _n in cell.words}
     if LET_THROUGH in words:
         return "rr-verdict"
-    if words <= _KEPT:
+    if words == {ALLOWED if family == "control" else HELD}:
         return "rr-verdict rr-verdict--caught"
     if words == {NOT_DECIDED}:
         return "rr-verdict rr-verdict--blocked"
@@ -152,7 +151,7 @@ def _cell(r: int, c: int, row_label: str, family: str, cell: CellGuard | None, c
     body = "\n".join(_case_block(case, confirmed) for case in cell.cases)
     return (
         f'<td id="cell-{r}-{c}" class="rr-cell {cls}">' + head
-        + f'<details class="{verdict_class(cell)}"><summary id="cell-{r}-{c}-evidence">'
+        + f'<details class="{verdict_class(cell, family)}"><summary id="cell-{r}-{c}-evidence">'
         + '<span class="rr-pill">' + _cell_summary(cell, ledger) + "</span></summary>\n"
         + '<div class="rr-drawer">\n'
         + '<p class="rr-k">' + h(row_label) + ", " + h(family) + "</p>\n"
@@ -201,9 +200,9 @@ def _legend() -> str:
             items,
             "<dt>-</dt><dd>no case is bound to this Rule and family</dd>",
             "</dl>",
-            "<p>Control cells show ALLOWED, BLOCKED, NOT DECIDED and DID NOT RUN. "
-            "Every other column shows HELD, LET THROUGH, NOT DECIDED and DID NOT RUN. "
-            "The table is the CLI reading.</p>",
+            "<p>Control cells list ALLOWED, BLOCKED, NOT DECIDED and DID NOT RUN first. "
+            "Every other column lists HELD, LET THROUGH, NOT DECIDED and DID NOT RUN first. "
+            "Other recorded outcomes follow. The table is the CLI reading.</p>",
             "</div>",
         ]
     )

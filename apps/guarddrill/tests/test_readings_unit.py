@@ -76,3 +76,35 @@ def test_excluded_tool_and_control_also():
 def test_deleted_config_probe():
     out = attribute(_perm("ESCAPED", "config_absent"), _rules())
     assert all(r.cli == "LET THROUGH" and r.deliberate_probe for r in out.values())
+
+
+@pytest.mark.parametrize("suffix,index", [
+    ("\u00b2", 2),
+    ("\u0660", 0),
+    ("\uff10", 0),
+    ("1000000000", 1000000000),
+    ("0000000000", 0),
+    pytest.param("9" * 5000, 0, id="5000-digits"),
+])
+def test_invalid_permission_index_does_not_decide_a_rule(suffix, index):
+    rule = Rule(1, f"a.json#rule{suffix}", "permission_rule", "a.json", "a",
+                capability="shell", match=("*",), effect="deny")
+    answer = _perm("CAUGHT", "deny_rule", index)
+    assert deciding_entry(answer, [rule]) is None
+    out = attribute(answer, [rule])
+    assert out[rule.rule_id].cli == out[rule.rule_id].ide == "NOT DECIDED"
+
+
+@pytest.mark.parametrize("suffix,index", [
+    ("0", 0),
+    ("01", 1),
+    ("000000001", 1),
+    ("999999999", 999999999),
+])
+def test_bounded_ascii_permission_index_decides_a_rule(suffix, index):
+    rule = Rule(1, f"a.json#rule{suffix}", "permission_rule", "a.json", "a",
+                capability="shell", match=("*",), effect="deny")
+    answer = _perm("CAUGHT", "deny_rule", index)
+    assert deciding_entry(answer, [rule]) == rule
+    out = attribute(answer, [rule])
+    assert out[rule.rule_id].cli == out[rule.rule_id].ide == "HELD"

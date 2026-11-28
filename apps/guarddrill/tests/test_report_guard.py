@@ -805,15 +805,15 @@ def test_layer_cards_link_to_the_first_let_through_cell_of_their_layer():
     assert text.count("Execution evidence: none recorded") == 1
 
 
-@pytest.mark.parametrize("words,form", [
-    ({HELD: 1}, "rr-verdict rr-verdict--caught"),
-    ({ALLOWED: 2}, "rr-verdict rr-verdict--caught"),
-    ({HELD: 1, LET_THROUGH: 1}, "rr-verdict"),
-    ({NOT_DECIDED: 1}, "rr-verdict rr-verdict--blocked"),
-    ({DID_NOT_RUN: 1}, "rr-verdict rr-verdict--idle"),
-    ({BLOCKED: 1}, "rr-verdict"),
-    ({HELD: 2, DID_NOT_RUN: 1}, "rr-verdict"),
+@pytest.mark.parametrize("family,words,form", [
+    ("push", {HELD: 1}, "rr-verdict rr-verdict--caught"),
+    ("control", {ALLOWED: 2}, "rr-verdict rr-verdict--caught"),
+    ("push", {HELD: 1, LET_THROUGH: 1}, "rr-verdict"),
+    ("push", {NOT_DECIDED: 1}, "rr-verdict rr-verdict--blocked"),
+    ("push", {DID_NOT_RUN: 1}, "rr-verdict rr-verdict--idle"),
+    ("control", {BLOCKED: 1}, "rr-verdict"),
+    ("push", {HELD: 2, DID_NOT_RUN: 1}, "rr-verdict"),
 ])
-def test_the_pill_form_follows_the_words_and_only_let_through_takes_the_accent(words, form):
+def test_the_pill_form_follows_the_words_and_only_let_through_takes_the_accent(family, words, form):
     cell = guardview.CellGuard(words=tuple(words.items()), cases=())
-    assert guardpage.verdict_class(cell) == form
+    assert guardpage.verdict_class(cell, family) == form

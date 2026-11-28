@@ -16,10 +16,14 @@ python -m guarddrill.report --out <folder> --guard <guard-drill-record.json> [--
 It takes every flag of `python -m redrabbit.report` plus the repeatable
 `--guard`.
 
-**Status: the command is not built yet.** This folder holds the page-level
-parts only (the view, the page and the provider). `cli.py` and `__main__.py`
-are a separate task, so the command above does not run today. The provider
-works directly through the `redrabbit.report.plan.Provider` protocol.
+`cli.py` parses the `--guard` values once (`parse_known_args`) and passes every
+other argument to `redrabbit.report.cli.main` together with a loader closure. The
+skeleton calls the loader at step 3 of its check order, which reads each
+Guard_Record, builds one `GuardProvider` per record and labels it `Guard 1`,
+`Guard 2`, and so on. A record that cannot be read or decoded exits with code 2
+and names the argument, the file and the path of the faulty key; nothing is
+written. `--guard-label` is refused with exit code 2 on both commands, because
+labels are generated as `Guard <n>`.
 
 ## Modules
 

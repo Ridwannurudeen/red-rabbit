@@ -107,7 +107,9 @@ def _rule_index_of(rule: Rule) -> int | None:
     if pos < 0:
         return None
     tail = rule.rule_id[pos + len(marker):]
-    return int(tail) if tail.isdigit() else None
+    if not 1 <= len(tail) <= 9 or not tail.isascii() or not tail.isdigit():
+        return None
+    return int(tail)
 
 
 def _is_excluded(rule: Rule) -> bool:
