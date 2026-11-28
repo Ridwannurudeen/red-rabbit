@@ -129,6 +129,43 @@ def test_both_gate_types_prepend_the_launcher_prefix():
         assert "[*context.launcher_prefix, *" in source
 
 
+# --------------------------------------------------------- one HOME per Label
+
+
+@pytest.mark.parametrize("same_home", [True, False])
+def test_the_install_and_drill_children_of_a_label_share_the_integrity_record(tmp_path, same_home):
+    """``cli._process_label`` gives the install child and the drill child one ``HOME``.
+
+    Install writes the git hooks' integrity record under that ``HOME`` and the drill's
+    ``containment.verify`` reads it there. A drill under another ``HOME`` would find no
+    record and refuse, so the shared ``HOME`` is what lets a Label run.
+    """
+    import os
+
+    repo = cs.build_working_repo(tmp_path, cs.valid_guard_files(), name="guards")
+    home = tmp_path / "C01-home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    install = subprocess.run(
+        [sys.executable, "-P", "-m", "guarddrill.census.drive", "install", "--project", str(repo)],
+        cwd=str(tmp_path), env=env, capture_output=True, encoding="utf-8", errors="replace")
+    assert install.returncode == 0, install.stderr
+    records = list((home / ".redrabbit" / "githook-integrity").iterdir())
+    assert len(records) == 1
+    drill_home = home if same_home else tmp_path / "other-home"
+    drill_home.mkdir(exist_ok=True)
+    check = subprocess.run(
+        [sys.executable, "-P", "-c",
+         "import sys; from pathlib import Path; from redrabbit import containment; "
+         "containment.verify(Path(sys.argv[1]))", str(repo)],
+        cwd=str(tmp_path), env={**env, "HOME": str(drill_home), "USERPROFILE": str(drill_home)},
+        capture_output=True, encoding="utf-8", errors="replace")
+    if same_home:
+        assert check.returncode == 0, check.stderr
+    else:
+        assert check.returncode != 0 and "integrity record missing" in check.stderr
+
+
 # --------------------------------------------------------- failed self-test: no execution
 
 

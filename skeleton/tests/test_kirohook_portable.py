@@ -82,14 +82,14 @@ def test_windows_form_is_relative_and_fails_closed():
         ".git/red-rabbit/heartbeat", windows=True)
     system = kirohook._system_dir(True)
     draw = ('(if not defined RR_NONCE (set RR_TRY=!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!& '
-            'mkdir .git\\red-rabbit\\heartbeat.!RR_TRY! >nul 2>nul&& set RR_NONCE=!RR_TRY!))& ')
+            'mkdir !RR_BASE!.!RR_TRY! >nul 2>nul&& set RR_NONCE=!RR_TRY!))& ')
     assert command == (
         f'{system}\\cmd.exe /d /v:on /c "set NoDefaultCurrentDirectoryInExePath=1& set RANDOM=& '
-        'set RR_STATUS=2& set RR_NONCE=& ' + draw * kirohook.NONCE_ATTEMPTS
+        'set RR_STATUS=2& set RR_NONCE=& set RR_BASE=.git\\red-rabbit\\heartbeat& ' + draw * kirohook.NONCE_ATTEMPTS
         + '(if not defined RR_NONCE exit /b 2)& '
-        'set RR_CLAIM=.git\\red-rabbit\\heartbeat.!RR_NONCE!& set RR_PROOF=!RR_CLAIM!\\proof& '
+        'set RR_CLAIM=!RR_BASE!.!RR_NONCE!& set RR_PROOF=!RR_CLAIM!\\proof& '
         '(if not exist .git\\red-rabbit\\python.cmd exit /b 2)& call .git\\red-rabbit\\python.cmd '
-        '-I skeleton/redrabbit/_guard.py kiro --portable --live-dir .git/red-rabbit/live '
+        '-I -S skeleton/redrabbit/_guard.py kiro --portable --live-dir .git/red-rabbit/live '
         '--heartbeat .git/red-rabbit/heartbeat --read-root . --nonce !RR_NONCE! --proof !RR_PROOF!& '
         f'(if errorlevel 17 if not errorlevel 18 if exist !RR_PROOF! {system}\\findstr.exe '
         '/x /l /c:!RR_NONCE! !RR_PROOF! >nul 2>nul&& set RR_STATUS=0)& '
@@ -105,7 +105,7 @@ def test_posix_form_is_relative_and_fails_closed():
         'nonce=$(/usr/bin/od -An -N16 -tu4 /dev/urandom) || exit 2; set -- $nonce; [ "$#" -eq 4 ] || exit 2; '
         "nonce=$1-$2-$3-$4; proof='.git/red-rabbit/heartbeat'.\"$nonce\".proof; "
         '[ ! -e "$proof" ] && [ ! -L "$proof" ] || exit 2; '
-        "./.git/red-rabbit/python3 -I skeleton/redrabbit/_guard.py kiro --portable --live-dir .git/red-rabbit/live "
+        "./.git/red-rabbit/python3 -I -S skeleton/redrabbit/_guard.py kiro --portable --live-dir .git/red-rabbit/live "
         '--heartbeat .git/red-rabbit/heartbeat --read-root . --nonce "$nonce" --proof "$proof"; status=$?; '
         'reply=; IFS= read -r reply < "$proof"; result=2; '
         '[ "$status" -eq 17 ] && [ "$reply" = "$nonce" ] && result=0; /bin/rm -f -- "$proof"; exit "$result"']

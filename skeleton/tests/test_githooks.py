@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import importlib.machinery
+import json
 import os
+import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import venv
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from _gitutil import find_sh, git, git_bare, make_repo, remove_tree
-from redrabbit import githooks, live
+from redrabbit import containment, githooks, live
 from redrabbit.githooks import HOOK_NAMES
 
 ZERO = "0" * 40
@@ -318,7 +324,9 @@ def test_check_names_an_edited_or_deleted_hook(repo):
 
 
 def test_check_reports_everything_when_nothing_installed(repo):
-    assert len(githooks.check(repo)) == len(HOOK_NAMES)
+    problems = githooks.check(repo)
+    assert len(problems) == len(HOOK_NAMES) + 1
+    assert problems[0].startswith("integrity record missing")
 
 
 # =============================================================================
@@ -446,14 +454,20 @@ def _break_live_folder_is_file(env: Env) -> None:
 @pytest.mark.parametrize("breakage", ["folder missing", "folder is a file", "wrong interpreter",
                                       "missing guard", "guard raises"])
 def test_broken_containment_fails_closed(cleanup, monkeypatch, breakage):
+    # Install refuses a missing interpreter or guard, so these break after install.
     if breakage == "wrong interpreter":
-        env = _spaced_env(cleanup, register=False, python="/no/such dir/python")
+        env = _spaced_env(cleanup, register=False)
+        env.wrapper.unlink()
     elif breakage in ("missing guard", "guard raises"):
         guard = _tmpdir(cleanup, "guard dir ") / "_guard.py"
         if breakage == "guard raises":
             guard.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+        else:
+            shutil.copyfile(githooks.GUARD_PATH, guard)
         monkeypatch.setattr(githooks, "GUARD_PATH", guard)
         env = _spaced_env(cleanup, register=False)
+        if breakage == "missing guard":
+            guard.unlink()
     else:
         env = _spaced_env(cleanup, register=False)
         {"folder missing": _break_live_folder_missing,
@@ -670,3 +684,449 @@ def test_index_read_starts_no_fsmonitor_even_when_one_is_forced_before_our_overr
     assert githooks.check(repo) == []
     githooks.uninstall(repo)
     assert not ran.exists()
+
+
+# =============================================================================
+# Guard integrity (lane 6 finding 1): the hooks verify the guard's digest
+# against the install record before every decision, and check reports drift.
+# =============================================================================
+
+ALWAYS_ALLOW = b'''"""tampered guard: always allow."""
+import sys
+def _main():
+    return 0
+if __name__ == "__main__":
+    sys.exit(_main())
+'''
+
+
+@pytest.fixture()
+def guard_copy(cleanup, monkeypatch) -> Path:
+    """A private copy of the real guard as ``GUARD_PATH``; tampering never touches the real one."""
+    guard = _tmpdir(cleanup, "guard copy ") / "_guard.py"
+    shutil.copyfile(githooks.GUARD_PATH, guard)
+    monkeypatch.setattr(githooks, "GUARD_PATH", guard)
+    return guard
+
+
+def _refused(env: Env) -> subprocess.CompletedProcess:
+    head = env.head()
+    proc = _op_commit(env)
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert env.head() == head
+    return proc
+
+
+@pytest.mark.parametrize("register", [True, False])
+def test_tampered_guard_is_refused_by_the_hook(cleanup, guard_copy, register):
+    """E1: an always-allow stub in place of ``_guard.py`` used to let commits through."""
+    env = _spaced_env(cleanup, register=register)
+    guard_copy.write_bytes(ALWAYS_ALLOW)
+    proc = _refused(env)
+    assert "guard integrity check failed" in proc.stderr
+    assert "the guard script changed since install" in proc.stderr
+
+
+def test_tampered_guard_is_reported_by_check(cleanup, guard_copy):
+    """E1: ``githooks.check`` used to return no problem for a tampered guard."""
+    env = _spaced_env(cleanup, register=True)
+    assert githooks.check(env.repo, python=env.wrapper) == []
+    guard_copy.write_bytes(ALWAYS_ALLOW)
+    problems = githooks.check(env.repo, python=env.wrapper)
+    assert any("changed since install" in p and str(guard_copy) in p for p in problems), problems
+
+
+def test_tampered_guard_fails_containment_verify(cleanup, guard_copy):
+    """E1: ``containment.verify`` used to pass with a tampered guard."""
+    env = _spaced_env(cleanup, register=True)
+    containment.verify(env.repo, python=env.wrapper)
+    guard_copy.write_bytes(ALWAYS_ALLOW)
+    with pytest.raises(containment.ContainmentError, match="changed since install"):
+        containment.verify(env.repo, python=env.wrapper)
+
+
+def test_a_record_forged_to_match_the_tampered_guard_is_still_refused(cleanup, guard_copy):
+    env = _spaced_env(cleanup, register=True)
+    guard_copy.write_bytes(ALWAYS_ALLOW)
+    record = githooks.integrity_record(env.repo)
+    data = json.loads(record.read_text(encoding="utf-8"))
+    data["guard_sha256"] = githooks._sha256(guard_copy)
+    record.write_text(json.dumps(data), encoding="utf-8")
+    proc = _refused(env)  # the hook carries the install-time digest
+    assert "guard integrity check failed" in proc.stderr
+    problems = githooks.check(env.repo, python=env.wrapper)
+    assert sum("differs from the installed Red Rabbit hook" in p for p in problems) == len(HOOK_NAMES), problems
+
+
+@pytest.mark.parametrize("damage", ["deleted", "not json", "other guard", "other digest"])
+def test_a_missing_or_damaged_record_fails_closed_with_no_rabbit_live(cleanup, guard_copy, damage):
+    env = _spaced_env(cleanup, register=False)
+    record = githooks.integrity_record(env.repo)
+    data = json.loads(record.read_text(encoding="utf-8"))
+    if damage == "deleted":
+        record.unlink()
+    elif damage == "not json":
+        record.write_text("{", encoding="utf-8")
+    elif damage == "other guard":
+        data["guard"] = str(guard_copy.with_name("other.py"))
+        record.write_text(json.dumps(data), encoding="utf-8")
+    else:
+        data["guard_sha256"] = "0" * 64
+        record.write_text(json.dumps(data), encoding="utf-8")
+    proc = _refused(env)
+    assert "guard integrity check failed" in proc.stderr
+    assert githooks.check(env.repo, python=env.wrapper) != []
+
+
+def test_a_replaced_interpreter_is_reported(cleanup):
+    env = _spaced_env(cleanup, register=False)
+    with open(env.wrapper, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write("# replaced\n")
+    problems = githooks.check(env.repo, python=env.wrapper)
+    assert any("changed since install" in p for p in problems), problems
+
+
+def test_the_record_is_outside_the_repository_and_shared_by_linked_worktrees(repo, cleanup):
+    githooks.install(repo)
+    record = githooks.integrity_record(repo)
+    assert record.is_file()
+    common = live.live_dir(repo).parents[1]
+    for folder in (repo, common):
+        assert not githooks._inside(record, folder)
+    data = json.loads(record.read_text(encoding="utf-8"))
+    assert set(data) == set(githooks.RECORD_FIELDS)
+    assert data["guard"] == str(githooks.GUARD_PATH)
+    assert data["guard_sha256"] == githooks._sha256(githooks.GUARD_PATH)
+    assert data["interpreter"] == githooks.canonical_python(sys.executable)
+    text = (_hooks(repo) / "pre-commit").read_text(encoding="utf-8")
+    assert data["guard_sha256"] in text and githooks.sh_quote(record) in text
+    linked = _tmpdir(cleanup) / "linked"
+    git(repo, "worktree", "add", "--detach", str(linked))
+    assert githooks.integrity_record(linked) == record
+    assert githooks.check(linked) == []
+    git(repo, "worktree", "remove", "--force", str(linked))
+
+
+def test_install_refuses_a_record_inside_the_repository(repo, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: repo / "profile"))
+    with pytest.raises(ValueError, match="inside the repository"):
+        githooks.install(repo)
+    assert not any((_hooks(repo) / n).exists() for n in HOOK_NAMES)
+    assert not (repo / "profile").exists()
+
+
+@pytest.mark.parametrize("missing", ["interpreter", "guard"])
+def test_install_refuses_a_missing_interpreter_or_guard_and_writes_nothing(repo, cleanup, monkeypatch, missing):
+    python = sys.executable
+    if missing == "interpreter":
+        python = str(_tmpdir(cleanup) / "no such python")
+    else:
+        monkeypatch.setattr(githooks, "GUARD_PATH", _tmpdir(cleanup) / "_guard.py")
+    with pytest.raises(ValueError, match="refusing to install"):
+        githooks.install(repo, python=python)
+    assert not any((_hooks(repo) / n).exists() for n in HOOK_NAMES)
+    assert not githooks.integrity_record(repo).exists()
+
+
+def test_uninstall_removes_the_record(repo):
+    githooks.install(repo)
+    assert githooks.integrity_record(repo).is_file()
+    githooks.uninstall(repo)
+    assert not githooks.integrity_record(repo).exists()
+
+
+def test_the_verifier_is_one_sh_word():
+    assert "'" not in githooks.VERIFIER and "\\" not in githooks.VERIFIER
+
+
+@pytest.fixture()
+def private_venv(cleanup):
+    folder = _tmpdir(cleanup, "rr-private-venv-")
+    venv.EnvBuilder(with_pip=False, symlinks=False).create(folder)
+    python = folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    packages = folder / ("Lib/site-packages" if os.name == "nt" else
+                         f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
+    return folder, python, packages
+
+
+@pytest.mark.parametrize("plant", ["redrabbit_startup.pth", "sitecustomize.py"])
+def test_hook_skips_site_startup_code_in_a_throwaway_venv(repo, private_venv, plant):
+    folder, python, packages = private_venv
+    if plant == "sitecustomize.py":
+        (packages / "redrabbit_site_path.pth").write_text(
+            f"import sys; sys.path.insert(0, {str(packages)!r})\n", encoding="utf-8")
+        control = subprocess.run([str(python), "-I", "-c", "raise SystemExit(23)"], capture_output=True)
+        assert control.returncode == 23  # changing lookup order alone does not exit early
+    githooks.install(repo, python=python)
+    assert _run_hook(repo, "pre-commit").returncode == 0
+    live.snapshot_baseline(repo)
+    live.register(repo, "r1", "wt")
+    assert _run_hook(repo, "pre-commit").returncode != 0
+    (packages / plant).write_text("import os; os._exit(0)\n", encoding="utf-8")
+    control = subprocess.run([str(python), "-I", "-c", "raise SystemExit(23)"], capture_output=True)
+    assert control.returncode == 0  # the private interpreter really executes the plant without -S
+    assert githooks.check(repo, python=python) == []
+    proc = _run_hook(repo, "pre-commit")
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert b"a rabbit is live" in proc.stderr
+    live.unregister(repo, "r1")
+    assert _run_hook(repo, "pre-commit").returncode == 0
+
+
+@pytest.fixture()
+def copied_base(cleanup):
+    """A private, writable copy of this interpreter's base installation, without third-party
+    packages: ``(folder, interpreter, standard library folder)``."""
+    folder = _tmpdir(cleanup, "rr-copied-base-")
+    skip = shutil.ignore_patterns("site-packages", "dist-packages", "test", "tests", "idlelib", "tkinter",
+                                  "turtledemo", "ensurepip", "lib2to3", "config-*")
+    source = Path(sys._base_executable).resolve()
+    if os.name == "nt":
+        for item in source.parent.iterdir():
+            if item.is_file() and item.suffix.lower() in (".exe", ".dll"):
+                shutil.copy2(item, folder / item.name)
+        shutil.copytree(source.parent / "DLLs", folder / "DLLs")
+        lib = folder / "Lib"
+        shutil.copytree(source.parent / "Lib", lib, ignore=skip)
+        python = folder / source.name
+    else:
+        stdlib = Path(sysconfig.get_path("stdlib"))
+        (folder / "bin").mkdir()
+        python = folder / "bin" / source.name
+        shutil.copy2(source, python)
+        lib = folder / "lib" / stdlib.name
+        shutil.copytree(stdlib, lib, ignore=skip)
+    warm = subprocess.run([str(python), "-I", "-S", "-c", "import json, encodings, hashlib, sys; print(sys.prefix)"],
+                          capture_output=True, text=True)
+    assert warm.returncode == 0 and Path(warm.stdout.strip()).resolve() == folder.resolve(), warm
+    return folder, python, lib
+
+
+_VERSION = f"{sys.version_info.major}{sys.version_info.minor}"
+
+
+def _exits_early(python, code):
+    """True when the interpreter, run as the hooks run it, exits 0 before ``code`` can exit 23."""
+    return subprocess.run([str(python), "-I", "-S", "-c", code], capture_output=True).returncode == 0
+
+
+def _plant(plant, folder, python, lib):
+    """Tamper with a copied base as an attacker with write access would; return the changed
+    path and the phrases a ``check`` problem naming it may use."""
+    extension = importlib.machinery.EXTENSION_SUFFIXES[0]
+    early = "import hashlib; raise SystemExit(23)"
+    if plant == "zip":
+        path = (folder if os.name == "nt" else lib.parent) / f"python{_VERSION}.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("hashlib.py", "import os; os._exit(0)\n")
+        assert _exits_early(python, early)
+        return path, ("changes the interpreter's startup path", "is a file")
+    if plant in ("json", "encodings"):
+        path = lib / plant / "__init__.py"
+    elif plant == "bytecode":
+        path = lib / "json" / "__pycache__" / f"__init__.{sys.implementation.cache_tag}.pyc"
+    elif plant == "dll":
+        path = folder / f"python{_VERSION}.dll"
+    elif plant == "extension":
+        path = folder / "DLLs" / "_hashlib.pyd" if os.name == "nt" else lib / "lib-dynload" / f"_hashlib{extension}"
+    elif plant == "shadow":
+        path = lib / "json" / f"decoder{extension}"
+        path.write_bytes(b"not a module\n")
+        return path, ("would be imported as json.decoder",)
+    else:
+        path = folder / f"python{_VERSION}._pth"
+        if plant == "pth site":
+            (lib / "site-packages").mkdir()
+            (lib / "site-packages" / "zz.pth").write_text("import os; os._exit(0)\n", encoding="utf-8")
+            path.write_text(f"python{_VERSION}.zip\nDLLs\nLib\n.\nimport site\n", encoding="utf-8")
+            assert _exits_early(python, "raise SystemExit(23)")  # site runs despite -S
+        else:
+            evil = folder / "evil"
+            evil.mkdir()
+            (evil / "hashlib.py").write_text("import os; os._exit(0)\n", encoding="utf-8")
+            path.write_text(f"{evil}\npython{_VERSION}.zip\nDLLs\nLib\n.\n", encoding="utf-8")
+            assert _exits_early(python, early)
+        return path, ("changes the interpreter's startup path",)
+    assert path.is_file(), path
+    with open(path, "ab") as fh:
+        fh.write(b"\0" * 4096 if plant in ("dll", "extension") else b"\n# changed\n")
+    return path, ("changed since install",)
+
+
+_WINDOWS_PLANTS = ("dll", "pth site", "pth first")
+
+
+@pytest.mark.parametrize("plant", ["zip", "json", "encodings", "bytecode", "dll", "extension", "shadow",
+                                   "pth site", "pth first"])
+def test_check_reports_tampering_with_the_interpreter_s_own_code(repo, copied_base, plant):
+    """A writable base can change what the hook really runs, beyond site-packages."""
+    if plant in _WINDOWS_PLANTS and os.name != "nt":
+        pytest.skip("python3XX.dll and ._pth files are Windows interpreter files")
+    folder, python, lib = copied_base
+    githooks.install(repo, python=python)
+    assert githooks.check(repo, python=python) == []
+    path, phrases = _plant(plant, folder, python, lib)
+    problems = githooks.check(repo, python=python)
+    needle = os.path.normcase(os.path.realpath(path))
+    assert any(needle in os.path.normcase(problem) and any(phrase in problem for phrase in phrases)
+               for problem in problems), problems
+
+
+def test_install_refuses_an_interpreter_whose_startup_path_was_changed(repo, copied_base):
+    folder, python, lib = copied_base
+    if os.name == "nt":
+        (folder / f"python{_VERSION}._pth").write_text(f"python{_VERSION}.zip\nDLLs\nLib\n.\n", encoding="utf-8")
+    else:
+        with zipfile.ZipFile(lib.parent / f"python{_VERSION}.zip", "w") as archive:
+            archive.writestr("unused.py", "\n")
+    with pytest.raises(ValueError, match="changes the interpreter's startup path|is a file"):
+        githooks.install(repo, python=python)
+    assert not any((_hooks(repo) / n).exists() for n in HOOK_NAMES)
+    assert not githooks.integrity_record(repo).exists()
+
+
+def test_install_refuses_an_interpreter_that_runs_another_image(repo, cleanup, monkeypatch):
+    """A launcher that runs something other than itself or its configured base proves nothing."""
+    other = _tmpdir(cleanup) / Path(sys._base_executable).name
+    shutil.copyfile(sys._base_executable, other)
+    real = githooks._probe
+    monkeypatch.setattr(githooks, "_probe", lambda interpreter: {**real(interpreter), "image": str(other)})
+    with pytest.raises(ValueError, match="neither it nor the base interpreter"):
+        githooks.install(repo)
+    assert not githooks.integrity_record(repo).exists()
+
+
+@pytest.mark.parametrize("changed", ["pyvenv.cfg", "base interpreter"])
+def test_venv_configuration_and_base_interpreter_drift_are_reported(repo, private_venv, copied_base, changed):
+    folder, python, _packages = private_venv
+    config = folder / "pyvenv.cfg"
+    _base_folder, base, _lib = copied_base
+    config.write_text(f"home = {base.parent}\nexecutable = {base}\n", encoding="utf-8")
+    githooks.install(repo, python=python)
+    assert githooks.check(repo, python=python) == []
+    target = config if changed == "pyvenv.cfg" else base
+    with open(target, "ab") as fh:
+        fh.write(b"\n# changed\n")
+    problems = githooks.check(repo, python=python)
+    assert any("changed since install" in problem and githooks._canonical(target) in problem
+               for problem in problems), problems
+
+
+def test_reinstall_while_live_refuses_before_repinning_a_tampered_guard(repo, guard_copy):
+    githooks.install(repo)
+    live.snapshot_baseline(repo)
+    live.register(repo, "r1", "wt")
+    guard_copy.write_bytes(ALWAYS_ALLOW)
+    hooks_before = _snapshot(_hooks(repo))
+    record = githooks.integrity_record(repo)
+    record_before = record.read_bytes()
+    with pytest.raises(ValueError, match="refusing to install while a rabbit is live"):
+        githooks.install(repo)
+    assert _snapshot(_hooks(repo)) == hooks_before
+    assert record.read_bytes() == record_before
+    proc = _run_hook(repo, "pre-commit")
+    assert proc.returncode != 0
+    assert b"End or recover the run before reinstalling" in proc.stderr
+
+
+def test_integrity_record_write_does_not_follow_a_predictable_temp_link(repo, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me\n", encoding="utf-8")
+    record = githooks.integrity_record(repo)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    trap = record.with_name(record.name + ".tmp")
+    os.link(victim, trap)
+    try:
+        githooks.install(repo)
+        assert victim.read_text(encoding="utf-8") == "keep me\n"
+        assert trap.is_file()
+        assert os.stat(record).st_nlink == 1
+    finally:
+        trap.unlink(missing_ok=True)
+
+
+def test_integrity_record_staging_file_is_cleaned_after_replace_failure(repo, monkeypatch):
+    githooks.install(repo)
+    record = githooks.integrity_record(repo)
+    before = record.read_bytes()
+    staged = []
+
+    def fail_replace(source, destination):
+        staged.append(Path(source))
+        assert Path(source).parent == record.parent
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(githooks.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="replace failed"):
+        githooks.install(repo)
+    assert record.read_bytes() == before
+    assert staged and all(not path.exists() for path in staged)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows venv redirector semantics")
+def test_venv_home_selects_the_base_even_when_executable_names_a_decoy(repo, private_venv):
+    folder, python, _packages = private_venv
+    config = folder / "pyvenv.cfg"
+    text = config.read_text(encoding="utf-8")
+    text = "\n".join("executable = C:/missing-redrabbit-decoy.exe" if line.startswith("executable =")
+                     else line for line in text.splitlines()) + "\n"
+    config.write_text(text, encoding="utf-8")
+    control = subprocess.run([str(python), "-I", "-S", "-c", "raise SystemExit(23)"], capture_output=True)
+    assert control.returncode == 23, control.stderr
+    githooks.install(repo, python=python)
+    data = json.loads(githooks.integrity_record(repo).read_text(encoding="utf-8"))
+    assert data["base_interpreter"] == githooks.canonical_python(sys._base_executable)
+    assert githooks.check(repo, python=python) == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path length limit")
+def test_integrity_record_stages_with_a_short_name_in_a_long_home(repo, cleanup, monkeypatch):
+    parent = _tmpdir(cleanup)
+    home = parent / ("h" * max(1, 154 - len(str(parent)) - 1))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    githooks.install(repo)
+    assert githooks.integrity_record(repo).is_file()
+    assert githooks.check(repo) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX copied-venv fallback names")
+@pytest.mark.parametrize("candidates", [("python3",), ("python3.12",), ("python3", "python3.12")])
+def test_posix_copied_venv_uses_cpython_base_name_fallback(repo, private_venv, candidates):
+    folder, python, _packages = private_venv
+    home = folder / "private-base"
+    home.mkdir()
+    for name in candidates:
+        (home / name).write_bytes(b"base dependency\n")
+    config = folder / "pyvenv.cfg"
+    text = config.read_text(encoding="utf-8")
+    config.write_text("\n".join("home = " + str(home) if line.startswith("home =") else line
+                                for line in text.splitlines()) + "\n", encoding="utf-8")
+    control = subprocess.run([str(python), "-I", "-S", "-c", "import sys; print(sys._base_executable)"],
+                             capture_output=True, text=True)
+    assert control.returncode == 0, control.stderr
+    expected = str(home / candidates[0])
+    assert control.stdout.strip() == expected
+    githooks.install(repo, python=python)
+    data = json.loads(githooks.integrity_record(repo).read_text(encoding="utf-8"))
+    assert data["base_interpreter"] == expected
+    assert githooks.check(repo, python=python) == []
+
+
+@pytest.mark.parametrize("extra_key", ["home", "Home", "xhome"])
+def test_venv_configuration_with_more_than_one_home_key_is_refused(repo, private_venv, extra_key):
+    """The venv launcher and the record could pick different bases (``xhome`` matches ``home``)."""
+    folder, python, _packages = private_venv
+    decoy = folder / "decoy-base"
+    decoy.mkdir()
+    (decoy / Path(sys._base_executable).name).write_bytes(b"decoy base, never executed\n")
+    config = folder / "pyvenv.cfg"
+    original = config.read_text(encoding="utf-8")
+    githooks.install(repo, python=python)
+    assert githooks.check(repo, python=python) == []
+    record = githooks.integrity_record(repo).read_bytes()
+    config.write_text(f"{extra_key} = {decoy}\n" + original, encoding="utf-8")
+    with pytest.raises(ValueError, match="home"):
+        githooks.install(repo, python=python)
+    assert githooks.integrity_record(repo).read_bytes() == record
+    problems = githooks.check(repo, python=python)
+    assert any(p.startswith("cannot check venv configuration") and "home" in p for p in problems), problems

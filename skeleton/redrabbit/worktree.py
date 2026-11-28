@@ -6,7 +6,9 @@ and never under OneDrive.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import json
 import shutil
 import stat
 import subprocess
@@ -14,6 +16,11 @@ import tempfile
 from pathlib import Path
 
 from redrabbit import _guard
+from redrabbit import live
+
+# The ownership ledger: one record per worktree a run created, in the user's home,
+# which a live agent cannot write (the Kiro guard refuses every write there).
+OWNER_DIR = (".redrabbit", "worktree-owners")
 
 
 class WorktreeError(OSError):
@@ -66,6 +73,12 @@ def _remove_tree(path: Path, *, root: Path | None = None) -> None:
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return _guard.run_git_write(args, str(cwd), config=("core.autocrlf=false",))
+
+
+def owner_record(path: Path | str) -> Path:
+    """The ledger record that names the run which created the worktree at ``path``."""
+    key = hashlib.sha256(_norm(path).encode("utf-8")).hexdigest()
+    return Path.home().joinpath(*OWNER_DIR, key + ".json")
 
 
 def _under_onedrive(path: Path) -> bool:
@@ -124,8 +137,13 @@ class WorktreeManager:
         path.rmdir()
         return path
 
-    def create(self, repo: Path, commit: str, path: Path | None = None) -> Path:
-        """Add a detached worktree at ``commit`` (no patch is applied; see :meth:`apply`)."""
+    def create(self, repo: Path, commit: str, path: Path | None = None, entry: str | None = None) -> Path:
+        """Add a detached worktree at ``commit`` (no patch is applied; see :meth:`apply`).
+
+        With ``entry``, the id of this process's live entry, the ownership ledger records
+        the worktree, the repository, that id and this runner's exact identity. Only
+        ``containment recover`` for that entry, after that runner is gone, removes it.
+        """
         repo = Path(repo)
         if path is None:
             path = self.allocate_path(repo)
@@ -153,6 +171,15 @@ class WorktreeManager:
                 except WorktreeRemoveError as removal_error:
                     raise removal_error from error
                 raise error
+            if entry is not None:
+                common = _guard.run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], str(repo))
+                if common.returncode != 0 or not common.stdout.strip():
+                    raise WorktreeError(f"cannot record ownership of worktree {path}: {common.stderr.strip()}")
+                record = owner_record(path)
+                record.parent.mkdir(parents=True, exist_ok=True)
+                with open(record, "x", encoding="utf-8") as fh:
+                    json.dump({"worktree": _norm(path), "common": _norm(common.stdout.strip()), "entry": entry,
+                               "pid": os.getpid(), "start": live.process_start(os.getpid())}, fh)
         except BaseException as exc:
             if not added:
                 try:
@@ -161,6 +188,26 @@ class WorktreeManager:
                     raise removal_error from exc
             raise
         return path
+
+    @staticmethod
+    def owner(repo: Path, path: Path) -> dict | None:
+        """The ledger record of the run that created ``path`` for ``repo``, or None.
+
+        None also when the record is unreadable or names another worktree or repository.
+        """
+        common = _guard.run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], str(repo))
+        if common.returncode != 0 or not common.stdout.strip():
+            return None
+        try:
+            data = live.read_json(owner_record(path))  # bounded, no FIFO or link: any user code can plant it
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(data, dict) or set(data) != {"worktree", "common", "entry", "pid", "start"}
+                or data["worktree"] != _norm(path) or data["common"] != _norm(common.stdout.strip())
+                or not isinstance(data["entry"], str) or type(data["pid"]) is not int
+                or type(data["start"]) is not int):
+            return None
+        return data
 
     @staticmethod
     def apply(worktree: Path, patch: str) -> None:
@@ -210,6 +257,7 @@ class WorktreeManager:
             if path.exists():
                 raise WorktreeRemoveError(f"could not remove {path}: repository unknown")
             self._active.discard(path)
+            owner_record(path).unlink(missing_ok=True)
             return
         problems: list[str] = []
         if path.exists():
@@ -239,3 +287,4 @@ class WorktreeManager:
         if problems:
             raise WorktreeRemoveError("; ".join(problems))
         self._active.discard(path)
+        owner_record(path).unlink(missing_ok=True)

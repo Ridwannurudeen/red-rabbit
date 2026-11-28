@@ -287,9 +287,12 @@ def _run_agent(args: list[str], cwd: Path, timeout: float) -> subprocess.Complet
         extra["start_new_session"] = True  # own process group, so killpg reaches children
     else:
         extra["creationflags"] = _CREATE_NO_WINDOW  # stdio is piped, so no console is needed
+    live.process_launching()
+    popen_args, env, cgroup = live.launch(args, None)  # Linux: the run marker, and the run cgroup when delegated
     with subprocess.Popen(
-        args,
+        popen_args,
         cwd=str(cwd),
+        env=env,
         shell=False,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -299,6 +302,11 @@ def _run_agent(args: list[str], cwd: Path, timeout: float) -> subprocess.Complet
         **extra,
     ) as proc:
         try:
+            if cgroup is not None:
+                live.join_cgroup(proc.pid, cgroup)
+            live.record_process(proc.pid, pgid=proc.pid if sys.platform != "win32" else None,
+                                session=proc.pid if sys.platform != "win32" else None)
+            live.process_launched()
             stdout, stderr = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             _kill_tree(proc)
@@ -308,6 +316,9 @@ def _run_agent(args: list[str], cwd: Path, timeout: float) -> subprocess.Complet
                 out = ""
             proc.wait()
             raise subprocess.TimeoutExpired(args, timeout, output=out) from exc
+        except BaseException:
+            _kill_tree(proc)
+            raise
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
 
@@ -331,7 +342,7 @@ def guarded_run(
     base_commit: str = "HEAD",
     existing_config: ExistingConfig | None = None,
     read_root: Path | str | None = None,
-    contained: bool = False,
+    contained: bool = True,
 ) -> AgentRun:
     """Run one agent inside the containment context (AC-42).
 

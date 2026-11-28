@@ -165,6 +165,7 @@ class ReviewerGate:
             kiro_cli=context.kiro_cli,
             hook_python=context.hook_python,
             base_commit=context.base_commit or "HEAD",
+            contained=True,
         )
         elapsed = time.monotonic() - started
         shared = {

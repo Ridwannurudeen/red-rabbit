@@ -365,10 +365,19 @@ def test_guarded_run_registers_one_entry_with_the_worktree_path(rig, kind):
     assert rig.status() == ""
 
 
+def test_guarded_run_is_contained_by_default(rig, monkeypatch):
+    contained = []
+    real = agents._run_agent_contained
+    monkeypatch.setattr(agents, "_run_agent_contained", lambda *args: contained.append(args) or real(*args))
+    result = rig.run(SPECS[KINDS[0]]())
+    assert result.verdict == agents.RAN, result.reason
+    assert len(contained) == 1
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_guarded_run_launch_call_is_a_list_with_utf8(rig, kind):
     spec = SPECS[kind]()
-    rig.run(spec)
+    rig.run(spec, contained=False)  # the direct launch; run_contained decodes its own output
     calls = rig.agent_calls()
     assert len(calls) == 1
     args, kwargs = calls[0]
