@@ -13,7 +13,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from redrabbit import githooks, live
+from redrabbit import _guard, githooks, live
 
 EXCLUDE_PATTERNS = (
     "/.kiro/agents/red-rabbit-*.json",
@@ -26,14 +26,7 @@ class ContainmentError(Exception):
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    return _guard.run_git(args, str(cwd))
 
 
 def install(repo: Path, python: Path | str = sys.executable) -> None:
@@ -91,6 +84,28 @@ def verify(repo: Path, python: Path | str = sys.executable) -> None:
 REMOTE_TIMEOUT_SECONDS = 30
 
 
+def _remote_url(repo: Path, name: str) -> str:
+    """The URL ``git ls-remote <name>`` contacts, a relative local path made absolute.
+
+    A relative local path resolves against the working tree top, as git resolves
+    it. Local means what git's ``url_is_local_not_ssh`` means: no colon, a slash
+    before the first colon, or a Windows drive.
+    """
+    proc = _git(["ls-remote", "--get-url", "--", name], repo)
+    url = proc.stdout.rstrip("\r\n")
+    if proc.returncode != 0 or not url:
+        raise ContainmentError(f"remote {name!r} has no URL: {proc.stderr.strip()}")
+    colon, slash = url.find(":"), url.find("/")
+    drive = sys.platform == "win32" and len(url) > 1 and url[1] == ":" and url[0].isalpha()
+    local = colon < 0 or 0 <= slash < colon or drive
+    if local and not drive and not url.startswith("~") and not os.path.isabs(url):
+        top = _git(["rev-parse", "--show-toplevel"], repo)
+        if top.returncode != 0 or not top.stdout.strip():
+            raise ContainmentError(f"remote {name!r}: cannot resolve {url!r}: {top.stderr.strip()}")
+        url = os.path.join(top.stdout.strip(), url)
+    return url
+
+
 def snapshot_remotes(
     repo: Path, names: Iterable[str] | None = None
 ) -> dict[str, dict[str, str]]:
@@ -100,6 +115,11 @@ def snapshot_remotes(
     naming a remote that cannot be queried. Known limit: only remotes configured
     in the repository are covered; a push by URL to an unconfigured repository
     cannot be detected locally.
+
+    Names and URLs come from repository config through hardened reads. The query
+    itself runs outside the repository (``_guard.run_git(transport=True)``), so
+    no repository config (``uploadpack``, ``vcs``, ``sshCommand``, credential
+    helpers, protocol policy) applies to it; ``--`` keeps an option-shaped URL a URL.
     """
     repo = Path(repo)
     listed = _git(["remote"], repo)
@@ -109,16 +129,9 @@ def snapshot_remotes(
     wanted = configured if names is None else sorted(set(names))
     snapshot: dict[str, dict[str, str]] = {}
     for name in wanted:
+        url = _remote_url(repo, name)
         try:
-            proc = subprocess.run(
-                ["git", "ls-remote", name],
-                cwd=str(repo),
-                shell=False,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=REMOTE_TIMEOUT_SECONDS,
-            )
+            proc = _guard.run_git(["ls-remote", "--", url], transport=True, timeout=REMOTE_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired as exc:
             raise ContainmentError(
                 f"remote {name!r} did not answer within {REMOTE_TIMEOUT_SECONDS} seconds"

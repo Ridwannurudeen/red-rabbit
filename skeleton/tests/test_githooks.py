@@ -595,3 +595,78 @@ def test_commit_from_powershell_in_spaced_path(cleanup, register):
     else:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert env.head() != head
+
+
+# =============================================================================
+# Hardened git calls: the hooks folder real git runs, ownership, fsmonitor.
+# =============================================================================
+
+
+@pytest.mark.parametrize("variable", ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"])
+def test_hooks_path_from_global_or_system_config_is_where_install_writes(repo, cleanup, monkeypatch, variable):
+    """The hardened reads skip system and global config, but the hooks folder must be the one git runs."""
+    folder = _tmpdir(cleanup, "rr-test-outer-hooks-")
+    config = _tmpdir(cleanup) / "gitconfig"
+    config.write_text(f"[core]\n\thooksPath = {folder.as_posix()}\n", encoding="utf-8")
+    monkeypatch.setenv(variable, str(config))
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+    assert _hooks(repo).resolve() == folder.resolve()
+    written = githooks.install(repo)
+    assert {p.parent.resolve() for p in written} == {folder.resolve()}
+    assert githooks.check(repo) == []
+    live.snapshot_baseline(repo)
+    live.register(repo, "r1", "wt")
+    head = git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "a.txt").write_text("changed\n", encoding="utf-8")
+    git(repo, "add", "a.txt")
+    assert git(repo, "commit", "-q", "-m", "c", check=False).returncode != 0
+    assert git(repo, "rev-parse", "HEAD").stdout.strip() == head
+
+
+@pytest.mark.parametrize("entry", ["exact", "*"])
+def test_repository_of_another_owner_is_refused_even_when_globally_trusted(repo, cleanup, monkeypatch, entry):
+    """No call passes ``safe.directory`` and the hardened reads skip the global one.
+
+    ``GIT_TEST_ASSUME_DIFFERENT_OWNER`` makes git treat the repository as owned
+    by someone else. Plain git trusts it through the global entry; install
+    refuses and writes nothing, and check reports a problem.
+    """
+    config = _tmpdir(cleanup) / "gitconfig"
+    value = repo.resolve().as_posix() if entry == "exact" else "*"
+    config.write_text(f"[safe]\n\tdirectory = {value}\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    assert git(repo, "rev-parse", "--show-toplevel", env={"GIT_CONFIG_GLOBAL": os.devnull},
+               check=False).returncode != 0
+    folder = _hooks(repo)
+    before = _snapshot(folder)
+    with pytest.raises((ValueError, OSError)):
+        githooks.install(repo)
+    assert _snapshot(folder) == before
+    assert not (repo / ".git" / "red-rabbit").exists()
+    assert githooks.check(repo) != []
+
+
+def test_index_read_starts_no_fsmonitor_even_when_one_is_forced_before_our_overrides(repo, cleanup, monkeypatch):
+    """``_tracked`` reads the index with ``ls-files``, and reading the index starts ``core.fsmonitor``.
+
+    The strict test profile masks a repository-config fsmonitor, so the hostile
+    value is appended to ``GIT_CONFIG_PARAMETERS`` instead. That beats every
+    config file, and only a later command-line ``-c`` beats it.
+    """
+    marks = _tmpdir(cleanup)
+    ran = marks / "fsmonitor.ran"
+    script = marks / "fsmonitor.sh"
+    script.write_text(f"#!/bin/sh\necho ran > '{ran.as_posix()}'\nexit 1\n", encoding="utf-8", newline="\n")
+    script.chmod(0o755)
+    inherited = os.environ.get("GIT_CONFIG_PARAMETERS", "")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", f"{inherited} 'core.fsmonitor={script.as_posix()}'".strip())
+    folder = repo / "tree-hooks"
+    git(repo, "config", "core.hooksPath", str(folder))
+    git(repo, "ls-files", "--error-unmatch", "--", str(folder / "pre-commit"), check=False)
+    assert ran.exists()
+    ran.unlink()
+    githooks.install(repo)
+    assert githooks.check(repo) == []
+    githooks.uninstall(repo)
+    assert not ran.exists()
