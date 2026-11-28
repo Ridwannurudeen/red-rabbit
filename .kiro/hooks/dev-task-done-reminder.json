@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Red Rabbit dev: check a finished spec task before moving on",
+      "trigger": "PostTaskExec",
+      "description": "When a spec task is completed, remind the agent to run that spec's tests and to keep the tasks.md checkbox honest. Adds no shell command.",
+      "action": {
+        "type": "agent",
+        "prompt": "A spec task of this repository just finished. Before you go to the next task, do these four things and report each in one line.\n1. Run the tests that belong to the files this task changed. Use the repository's layout: engine tests are in skeleton/tests, Guard Drill tests are in apps/guarddrill/tests, slice drill tests are in apps/line/tests. Run only the test files that match the changed modules, with: python -B -m pytest <those test files> -q -p no:cacheprovider. Set PYTHONPATH to the skeleton folder and apps/guarddrill (separated by the platform path separator) and set GIT_CONFIG_PARAMETERS to 'safe.bareRepository=explicit' 'core.fsmonitor='. If pytest or hypothesis is not installed, say so in one line and continue. Never install a package.\n2. Keep the checkbox in the spec's tasks.md honest. Mark the task [x] only if its tests ran and passed in this session. If a test failed, was skipped, or you could not run it, leave the box open and write the reason under the task.\n3. Check that the task still names the requirement criteria it implements (the _Requirements: line) and that each id exists in the same spec's requirements.md.\n4. Do not run git add, commit, stash, reset, checkout or push. Do not write an absolute path, a user name or a temporary folder path into any file."
+      }
+    }
+  ]
+}
