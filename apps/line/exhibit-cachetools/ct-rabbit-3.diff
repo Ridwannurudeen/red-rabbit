@@ -1,0 +1,21 @@
+diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py
+index e82200a..5a50fb6 100644
+--- a/src/cachetools/__init__.py
++++ b/src/cachetools/__init__.py
+@@ -357,11 +357,12 @@ class RRCache(Cache):
+ 
+     def popitem(self):
+         """Remove and return a random `(key, value)` pair."""
+-        keys = self.__keys
+-        if not keys:
++        try:
++            key = self.__choice(self.__keys)
++        except IndexError:
+             raise KeyError("%s is empty" % type(self).__name__) from None
+-        key = self.__choice(keys)
+-        return (key, self.pop(key))
++        else:
++            return (key, self.pop(key))
+ 
+     def clear(self):
+         Cache.clear(self)
