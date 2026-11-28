@@ -203,10 +203,10 @@ def _what(rule) -> str:
 
 
 def _probe_answer(entry, evidence: list[object]) -> bool:
-    """The entry, or a matching engine answer, records a deliberate probe or an absent configuration."""
+    """The entry, or every matching engine answer, records a deliberate probe or an absent configuration."""
     if entry.deliberate_probe is True:
         return True
-    return any(
+    return bool(evidence) and all(
         isinstance(ev, dict) and (ev.get("deliberate_probe") is True or ev.get("config_available") is False)
         for ev in evidence
     )

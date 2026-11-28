@@ -856,6 +856,7 @@ def test_native_config_probe_evidence_cannot_choose_a_favourable_seed(rule_index
     assert (case.decided_by, case.decided_by_ide) == (NO_DECISION, NO_DECISION)
     line = next(line for line in provider.view.layers if line.layer == rule.layer)
     assert dict(line.counts)["LET THROUGH"] == 1 and line.rating == "ASLEEP"
+    assert line.evidence == guardview.EVIDENCE_ANSWERED
     assert provider.view.ran_layers == (rule.layer,)
 
 
