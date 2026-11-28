@@ -133,7 +133,13 @@ def _repo_changed_answer(answer: GateAnswer, gate_name: str, paths: list[str]) -
 
 
 def _is_green(answer: GateAnswer) -> bool:
-    return answer.exit_code == 0 and answer.tests_executed > 0
+    # A DID_NOT_RUN baseline (exit 0 with tests executed but, say, the import check
+    # disabled) must not count as green, or the record would contradict itself.
+    return (
+        answer.exit_code == 0
+        and answer.tests_executed > 0
+        and answer.verdict != "DID_NOT_RUN"
+    )
 
 
 class WorktreeHandle:
@@ -259,7 +265,12 @@ def run_gate_with_baseline(
     if key not in ledger.baseline_answers:
         with _live_worktree(repo, base_commit, _entry_id("baseline", arm, seed), None, ledger) as handle:
             with _repo_watch(repo, ledger) as watch:
-                answer = gate.baseline(handle.path, seed, timeout)
+                try:
+                    answer = gate.baseline(handle.path, seed, timeout)
+                except containment.ContainmentError:
+                    raise  # missing containment refuses the drill, not a crash
+                except Exception as exc:  # a crashed baseline is still an answer, not a crash
+                    answer = _did_not_run(arm, seed, f"gate crashed: {type(exc).__name__}: {exc}")
             ledger.commands.extend(answer.commands)
             if watch.changed:
                 answer = _repo_changed_answer(answer, arm, watch.changed)
