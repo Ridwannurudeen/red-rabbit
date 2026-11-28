@@ -20,7 +20,6 @@ import dataclasses
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from redrabbit import containment, guardscratch, live
+from redrabbit import _guard, containment, guardscratch, live
 from redrabbit.drill import DrillLedger, run_all_gates
 from redrabbit.gateapi import GateContext
 from redrabbit.githookgate import GitHookGate
@@ -80,10 +79,7 @@ class DrillResult:
 
 
 def _git_out(args: list[str], cwd: Path) -> tuple[int, str]:
-    proc = subprocess.run(
-        ["git", *args], cwd=str(cwd), shell=False, capture_output=True,
-        encoding="utf-8", errors="replace", check=False,
-    )
+    proc = _guard.run_git(args, str(cwd))
     return proc.returncode, proc.stdout.strip()
 
 
@@ -211,8 +207,10 @@ def run_drill(
     except (ValueError, OSError, guardscratch.RepoStateError) as exc:
         return DrillResult(1, str(exc))
     files_sha = guardscratch.snapshot_sha256(files_before)
-    rc, head = _git_out(["rev-parse", "HEAD"], project)
-    head_commit = head if rc == 0 else ""
+    shown = _guard.run_git(["rev-parse", "HEAD"], str(project))
+    if isinstance(shown, _guard.GitRefused):
+        return DrillResult(1, f"cannot read HEAD: {shown.stderr.strip()}")
+    head_commit = shown.stdout.strip() if shown.returncode == 0 else ""
 
     # 2. discovery, catalogue, binding
     discovery = discover_fn(project, options.timeout)

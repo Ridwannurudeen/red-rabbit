@@ -608,7 +608,7 @@ def test_install_register_and_guard_git_calls_are_hardened(repo, monkeypatch):
             "1", os.devnull, "1")
         assert env.get("GIT_CONFIG_PARAMETERS") == os.environ.get("GIT_CONFIG_PARAMETERS")
         assert (env["GIT_NO_LAZY_FETCH"], env["GIT_ALLOW_PROTOCOL"], env["GIT_NO_REPLACE_OBJECTS"],
-                env["GIT_GRAFT_FILE"]) == ("1", "none", "1", os.devnull)
+                env["GIT_GRAFT_FILE"]) == ("1", "none", "1", os.path.join(hooks[0], "grafts"))
         assert (env["GIT_TRACE2"], env["GIT_TRACE2_PERF"], env["GIT_TRACE2_EVENT"]) == ("0", "0", "0")
         assert not [name for name in env if name.upper().startswith("GIT_TRACE") and not name.startswith("GIT_TRACE2")]
 
@@ -941,7 +941,9 @@ def test_repository_files_naming_a_network_path_stop_git_before_it_starts(repo, 
     _network_plants(repo, tmp_path, form)
     seen = _spy_filesystem(monkeypatch, UNC_HOST)
     proc = _guard.run_git(["rev-parse", "--git-common-dir"], str(repo))
-    assert proc.returncode == 128 and "network or device path" in proc.stderr, proc.stderr
+    # Any alternates file is refused before its contents are read (round 6b).
+    reason = "borrows objects" if form == "alternates" else "network or device path"
+    assert proc.returncode == 128 and reason in proc.stderr, proc.stderr
     live.snapshot_baseline(repo)
     with pytest.raises(live.LiveListError):
         live.register(repo, "r1", repo)

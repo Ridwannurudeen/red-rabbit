@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from redrabbit import _guard
+
 from guarddrill.model import Discovery, Finding, GuardFile, Rule
 
 GIT_HOOK_NAMES = ("pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push", "reference-transaction")
@@ -266,9 +268,8 @@ def _discover_agents(project: Path, rules: list[Rule], files: list[GuardFile], f
 
 
 def _run_git(project: Path, args: list[str], timeout: float) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=str(project), shell=False, capture_output=True,
-        encoding="utf-8", errors="replace", timeout=timeout)
+    # Protected: both reads must find the hooks folder real git runs (a global core.hooksPath too).
+    return _guard.run_git(args, str(project), protected=True, timeout=timeout)
 
 
 def _display_path(project: Path, path: Path) -> str:

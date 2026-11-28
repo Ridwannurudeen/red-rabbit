@@ -196,8 +196,16 @@ def test_discovery_writes_nothing_and_runs_only_named_git_commands(project, monk
     d = discover(project, 30)
     assert _tree(project) == before
     assert any(r.rule_id == "git:pre-commit" for r in d.rules)
-    assert seen == [["git", "config", "--get", "core.hooksPath"],
-                    ["git", "rev-parse", "--path-format=absolute", "--git-path", "hooks"]]
+    # Hardened git: ``git --no-pager`` and its ``-c`` overrides, then the named command.
+    commands = []
+    for argv in seen:
+        assert argv[:2] == ["git", "--no-pager"], argv
+        i = 2
+        while argv[i] == "-c":
+            i += 2
+        commands.append(argv[i:])
+    assert commands == [["config", "--get", "core.hooksPath"],
+                        ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]]
 
 
 def test_git_marker_hooks_and_user_partner():

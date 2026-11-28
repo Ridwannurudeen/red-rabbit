@@ -553,18 +553,32 @@ def test_each_metadata_git_call_closes_git_stdin_and_patch_id_keeps_its_input(wo
 
     monkeypatch.setattr(subprocess, "run", spy)
     top, sha = inputs.resolve_repo(repo)  # redrabbit.replay._git, twice
-    inputs.read_requirements(repo, sha, Path(SPEC))  # git show
+    inputs.read_requirements(repo, sha, Path(SPEC))  # git rev-parse, cat-file -s, cat-file blob
     (repo / SPEC / "tasks.md").write_text(TASKS.replace("- [ ]", "- [x]"), encoding="utf-8", newline="\n")
-    assert allowance.metadata_allowance(repo, SPEC, "1.1") is not None  # git status, git show
-    assert linetools._git_status_paths(top) == [f"{SPEC}/tasks.md"]  # git status
-    assert [argv[1] for argv, _ in calls] == ["rev-parse", "rev-parse", "show", "status", "show", "status"]
-    assert all(argv[0] == "git" and kw.get("stdin") == subprocess.DEVNULL for argv, kw in calls), calls
+    assert allowance.metadata_allowance(repo, SPEC, "1.1") is not None  # git status, ls-files, the blob
+    assert linetools._git_status_paths(top) == [f"{SPEC}/tasks.md"]  # git status, ls-files
+    # Each status first finds the gitlinks whose git dirs it checks and lists the filter
+    # drivers and config hooks it switches off, then the gitlinks whose folders it reads too.
+    status = ["rev-parse", "ls-files", "config", "rev-parse", "status", "ls-files"]
+    blob = ["rev-parse", "cat-file", "cat-file"]
+    assert [_subcommand(argv) for argv, _ in calls] == ["rev-parse", "rev-parse", *blob, *status, *blob, *status]
+    assert all(argv[:2] == ["git", "--no-pager"] and kw.get("stdin") == subprocess.DEVNULL
+               for argv, kw in calls), calls
 
     calls.clear()
     assert _patch_id(repo, DIFF, "x.diff")
     [(argv, kw)] = calls
-    assert argv == ["git", "patch-id", "--stable"] and kw["input"] == DIFF.encode("utf-8")
+    assert argv[:2] == ["git", "--no-pager"] and argv[-2:] == ["patch-id", "--stable"]
+    assert kw["input"] == DIFF.encode("utf-8")
     assert "stdin" not in kw  # the diff is the input: nothing else may be given as stdin
+
+
+def _subcommand(argv: list[str]) -> str:
+    """The git command of a hardened argv: the first word after ``git --no-pager`` and its ``-c`` pairs."""
+    i = 2
+    while argv[i] == "-c":
+        i += 2
+    return argv[i]
 
 
 def _call(client: McpClient, name: str, arguments: dict) -> str:
