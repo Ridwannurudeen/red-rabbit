@@ -252,6 +252,10 @@ The table shows the base form of each pattern. In `redact.py` each of the path p
 
 Idempotence: no token (`<path>`, `<email>`, `<credits>`) matches any pattern, and the two defusing replacements break the pattern that they match. Redaction runs on text, not on a path object, and has no state.
 
+Order: a string that the renderer normalises (a criterion text read by `text.criterion`, D24) is redacted as the original text, then normalised through the renderer, then redacted again, and only then escaped. The second pass catches private text that normalisation joins (a code span or a `**` delimiter that split it); the visible text is compared with its redaction as D24 says. A string that the renderer does not normalise is redacted and then escaped. Every pattern of `PATTERNS`, including the quoted forms, the e-mail scan and the credit patterns, runs in linear time in the length of the text: no pattern backtracks on a long unterminated quote, a long run of slashes or a long run of digits.
+
+Boundaries (Requirement 15.1): `posix_abs` also opens a path after a C0 control (U+0000 to U+001F), DEL (U+007F), a C1 control (U+0080 to U+009F) and U+FFFD, and keeps the closing-tag exception and the one-segment rule. A POSIX path with repeated leading slashes, and an `https:///` or `http:////` form, are redacted as one `<path>`; the `url` pattern defuses only a scheme that two slashes follow. Another scheme, and a `//host` form, also become `<path>`, because `//host/share` can be a UNC path.
+
 ### Text and the number ledger (`text.py`)
 
 ```python
