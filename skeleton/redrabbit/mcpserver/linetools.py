@@ -133,7 +133,7 @@ _DRILL_SHAPE = _Shape(DRILL_PROPERTIES, DRILL_REQUIRED)
 
 def _drill_is_credit(args: dict) -> bool:
     gates = args.get("gates")
-    return "reviewer" in (DEFAULT_GATES if gates is None else gates)
+    return inputs.gates_spend_credits(DEFAULT_GATES if gates is None else gates)
 
 
 def _drill_handler(ctx: ToolContext, arguments: dict) -> ToolResult:
@@ -221,6 +221,7 @@ def _start_drill(jobs: JobTable, ctx: ToolContext, v: dict, state: dict) -> Tool
     argv = childcmd.drill_argv(
         v["repo"], str(spec), rabbits, str(out),
         gates=v.get("gates"), seeds=v.get("seeds"), reviewer_agent=v.get("reviewer_agent"),
+        confirm_credits=v.get("confirm_credits") is True and _drill_is_credit(v),
     )
 
     def finish(i: JobInfo, exit_code: int, interrupted: bool, stderr_tail: str) -> JobResult:

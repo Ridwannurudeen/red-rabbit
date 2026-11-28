@@ -1871,6 +1871,151 @@ def test_p2_kiro_cli_never_starts_without_confirm_credits(credits, gates, out, r
         _p2_shutil.rmtree(made, ignore_errors=True)
 
 
+# Feature: wiring, Property 2: kiro-cli is never started without confirm_credits true
+# **Validates: Requirements 4.16, 4.17, 14.27**
+# The predicate agreement and the child flag (wiring task 7.1, slice Requirement 17): the
+# Server treats a drill call as a Credit_Tool_Call exactly when inputs.gates_spend_credits
+# is true, and the child of a confirmed credit call holds --confirm-credits.
+import itertools as _p2b_itertools
+import json as _p2b_json
+import threading as _p2b_threading
+import time as _p2b_time
+
+import pytest as _p2b_pytest
+
+from redrabbit import inputs as _p2b_inputs
+from redrabbit.mcpserver.childcmd import drill_argv as _p2b_drill_argv
+
+_P2B_GATE_LISTS = [None] + [
+    list(c)
+    for n in range(1, len(_p2b_inputs.GATE_NAMES) + 1)
+    for c in _p2b_itertools.permutations(_p2b_inputs.GATE_NAMES, n)
+]
+_P2B_CONFIRM = st.sampled_from(["absent", True, False, "true", 1, None])
+
+
+class _P2BChild:
+    """A stand-in child: it records nothing itself and ends when told to."""
+
+    pid = 1
+
+    def __init__(self) -> None:
+        self._done = _p2b_threading.Event()
+
+    def wait(self, timeout=None):
+        if not self._done.wait(timeout):
+            import subprocess as _sp
+
+            raise _sp.TimeoutExpired("stand-in", timeout)
+        return 0
+
+    def terminate_tree(self):
+        self._done.set()
+
+    def join_readers(self, timeout=None):
+        pass
+
+    def stderr_tail(self):
+        return ""
+
+    def stdout_tail(self):
+        return ""
+
+
+@_p2b_pytest.fixture(scope="module")
+def _p2b_repo():
+    here = _p2_Path(__file__).resolve().parent
+    if str(here) not in _p2_sys.path:
+        _p2_sys.path.insert(0, str(here))
+    from _gitutil import make_repo, remove_tree
+
+    repo, _sha = make_repo({
+        "mod.py": "VALUE = 1\n",
+        "spec/requirements.md": "# Requirements\n\n## Acceptance Criteria\n\n"
+                                "1. WHEN read THEN the system SHALL give 1\n",
+    })
+    side = _p2_Path(_p2_tempfile.mkdtemp(prefix="rr-p2b-"))
+    rabbits = side / "rabbits"
+    rabbits.mkdir()
+    (rabbits / "rabbit-1.diff").write_text(
+        "--- a/mod.py\n+++ b/mod.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n", encoding="utf-8")
+    (rabbits / "rabbits.json").write_text(_p2b_json.dumps({"rabbits": [
+        {"diff": "rabbit-1.diff", "criterion": "1", "description": "value becomes 2"}]}),
+        encoding="utf-8")
+    try:
+        yield repo, rabbits, side
+    finally:
+        remove_tree(repo)
+        _p2_shutil.rmtree(side, ignore_errors=True)
+
+
+@settings(max_examples=10, deadline=None)
+@given(gates=st.sampled_from(_P2B_GATE_LISTS), confirm=_P2B_CONFIRM)
+@example(gates=None, confirm=True)
+@example(gates=None, confirm="absent")
+@example(gates=["reviewer"], confirm=False)
+@example(gates=["examples", "full"], confirm=True)
+@example(gates=["examples"], confirm="absent")
+def test_p2_credit_decision_is_the_engine_predicate_and_the_child_gets_the_flag(
+    _p2b_repo, gates, confirm
+) -> None:
+    repo, rabbits, side = _p2b_repo
+    started: list[list[str]] = []
+    kids: list[_P2BChild] = []
+
+    def runner(argv):
+        started.append(list(argv))
+        kid = _P2BChild()
+        kids.append(kid)
+        return kid
+
+    jobs = JobTable(runner=runner)
+    server = _p2_linetools.build_line_server(jobs, version="0.0.0")
+    server.lifecycle = Lifecycle.READY
+    out = side / f"out-{len(_p2_os.listdir(side))}-{id(started)}"
+    args: dict = {"repo": str(repo), "spec": "spec", "rabbits": str(rabbits),
+                  "out": str(out), "wait_seconds": 0}
+    if gates is not None:
+        args["gates"] = gates
+    if confirm != "absent":
+        args["confirm_credits"] = confirm
+    selected = list(_p2_linetools.DEFAULT_GATES) if gates is None else gates
+    credit = _p2b_inputs.gates_spend_credits(selected)
+    assert _p2_linetools._drill_is_credit({} if gates is None else {"gates": gates}) is credit
+    try:
+        outcome = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": {"name": "drill", "arguments": args}})
+        from redrabbit.mcpserver.framework import ToolCall as _P2BToolCall
+
+        call = outcome.call  # as Server._submit does: a Job-starting tool gets a ticket
+        call = _P2BToolCall(call.request_id, call.spec, call.arguments, jobs.issue_ticket())
+        response = server.run_call(call)
+        result = response["result"]
+        if credit and confirm is not True:
+            assert result["isError"] is True
+            assert result["content"][0]["text"].startswith("NOT STARTED:")
+            assert started == [] and not out.exists()
+        else:
+            assert result["isError"] is False, result["content"][0]["text"]
+            assert len(started) == 1
+            argv = started[0]
+            assert argv[1:4] == ["-m", "redrabbit", "drill"]
+            assert "--kiro-cli" not in argv
+            # The flag exactly for a confirmed credit call; any other child as before.
+            assert ("--confirm-credits" in argv) is credit
+            expected = _p2b_drill_argv(
+                str(repo), argv[argv.index("--spec") + 1], str(rabbits), str(out),
+                gates=gates, seeds=None, reviewer_agent=None, confirm_credits=credit)
+            assert argv == expected
+    finally:
+        for kid in kids:
+            kid.terminate_tree()
+        deadline = _p2b_time.monotonic() + 10
+        while jobs.live_children() and _p2b_time.monotonic() < deadline:
+            _p2b_time.sleep(0.02)
+        assert jobs.live_children() == 0
+
+
 # ---------------------------------------------------------------------------
 # Property 8: `out` inside the Repo is always refused (task 2.12)
 # ---------------------------------------------------------------------------

@@ -41,7 +41,7 @@ Out of scope: any change to the gates, to the rabbit format, to the Guard Drill 
 - **Tool_Error**: a `tools/call` result whose `isError` is true and whose `content` holds one text item that explains the fault in one or more plain lines. A Tool_Error never holds a Python traceback.
 - **Protocol_Error**: a JSON-RPC 2.0 error response (an object with `error.code` and `error.message`).
 - **Confirm_Flag**: the boolean tool argument `confirm_credits`.
-- **Credit_Tool_Call**: a `tools/call` that would start `kiro-cli`. These are: `drill` whose `gates` include `reviewer`, and `plant`.
+- **Credit_Tool_Call**: a `tools/call` that would start `kiro-cli`. These are: `drill` whose gate list spends credits as the Engine's Credit_Predicate `inputs.gates_spend_credits` decides (today: the list holds `reviewer`), and `plant`.
 - **Job**: one drill that a Server started as a contained child process, with a Job_Id, a state and a result.
 - **Job_Id**: a string of 32 lowercase hexadecimal characters that the Server created.
 - **Job_State**: `running`, `done` or `failed`.
@@ -157,6 +157,8 @@ Out of scope: any change to the gates, to the rabbit format, to the Guard Drill 
 13. IF a change in `tasks.md` is anything other than the one checkbox transition of criterion 12 (another line, another task, another checkbox state, a staged rename, an untracked or deleted file), or `task` is absent, THEN THE Server SHALL give no allowance and SHALL answer with the `NOT STARTED:` Tool_Error of criterion 10.
 14. THE start tool and the status tool SHALL include in every answer that holds a `job_id` the field `metadata_only_allowance`, which is an object with the members `path` and `task` WHEN the allowance of criterion 12 was used and is `null` otherwise.
 15. THE drilled code SHALL be the code at `HEAD` (the Base_Commit), so that the allowance changes the code under drill in no way, and the Line_Power documentation SHALL state that the implementation changes of a task have to be committed before the task is marked complete, because the Post_Task_Hook fires after the mark and a commit after completion comes too late.
+16. THE Server SHALL decide that a `drill` call is a Credit_Tool_Call with the Engine's Credit_Predicate `inputs.gates_spend_credits` (`slice` Requirement 17), applied to the `gates` argument, or to the default gates WHERE `gates` is absent, and SHALL hold no second rule that names a gate that starts `kiro-cli`, so that the tool and the Drill_Command cannot disagree about which gate lists spend credits.
+17. WHEN a `drill` call is a Credit_Tool_Call and its Confirm_Flag is true, THE Server SHALL start the child with the flag `--confirm-credits` in its argument list, because the Drill_Command refuses a Credit_Gate without that flag and exits with code 2 (`slice` Requirement 17), and THE Server SHALL start the child of a `drill` call that is not a Credit_Tool_Call exactly as before.
 
 ### Requirement 5: The Line tools
 
@@ -346,6 +348,7 @@ Out of scope: any change to the gates, to the rabbit format, to the Guard Drill 
 24. THE test suite SHALL hold tests for the Job_Table: concurrent starts from several threads register at most one Job (Requirement 7.13); a status reader sees only `running` or a complete result (7.14); a worker queued or validating when shutdown begins starts no child and answers `NOT STARTED: server stopping`; end of file leaves no child running, including a child that was registered while shutdown began (7.15, 7.16); every finished Job stays answerable after more than 20 Jobs (7.6); the `out` and Record_Path fields are present while a Job runs (7.11).
 25. THE test suite SHALL hold example tests for the Metadata_Only_Allowance: the one checkbox transition from `[ ]` and from `[-]` to `[x]` is allowed and shows in `metadata_only_allowance`; a second changed line, another task's checkbox, another dirty path, an untracked file and a missing `task` each give `NOT STARTED:`.
 26. THE test suite SHALL hold a test that no start mode of a Server writes anything but Protocol_Lines to standard output, and that a Handshake_Probe against each Server lists exactly its own tools.
+27. THE test suite SHALL hold example tests for the credits rule of the child: `childcmd.drill_argv` with `confirm_credits` true holds `--confirm-credits` and no `--kiro-cli`, and without it holds no `--confirm-credits`; a `drill` call with the default gates, `confirm_credits` true and a Stand_In `kiro-cli` on the test `PATH` starts the child, the child does not exit with code 2 for want of the flag, and the Stand_In records its launch; and, FOR ALL subsets of the Gate_Names and for an absent `gates`, the Server's credit decision equals `inputs.gates_spend_credits` of the same list.
 
 ### Requirement 15: The Driver trials
 

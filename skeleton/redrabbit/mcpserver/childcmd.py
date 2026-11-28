@@ -20,6 +20,7 @@ def drill_argv(
     gates: Optional[Sequence[str]] = None,
     seeds: Optional[Sequence[int]] = None,
     reviewer_agent: Optional[str] = None,
+    confirm_credits: bool = False,
 ) -> list[str]:
     argv = [
         sys.executable, "-m", "redrabbit", "drill",
@@ -31,6 +32,8 @@ def drill_argv(
         argv += ["--seeds", *[str(int(s)) for s in seeds]]
     if reviewer_agent:
         argv += ["--reviewer-agent", str(reviewer_agent)]
+    if confirm_credits:
+        argv.append("--confirm-credits")
     return argv
 
 

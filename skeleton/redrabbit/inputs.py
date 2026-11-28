@@ -16,6 +16,17 @@ from redrabbit.parser import parse_requirements
 from redrabbit.records import Promise
 
 GATE_NAMES = ("examples", "full", "reviewer")
+# The gates that start kiro-cli and so cost credits. The one place that names them.
+CREDIT_GATES: tuple[str, ...] = ("reviewer",)
+
+
+def gates_spend_credits(gate_names: Sequence[str]) -> bool:
+    """True when the gate list holds a gate that starts kiro-cli.
+
+    Pure: it reads the names only, never an option value, an environment variable or a
+    file, and it checks no name (``check_gate_names`` does that).
+    """
+    return any(name in CREDIT_GATES for name in gate_names)
 
 
 class InputError(ValueError):

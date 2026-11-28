@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "redrabbit-line"
+version = "0.1.0"
+description = "Line: the Slice Drill application of Red Rabbit"
+requires-python = ">=3.12"
+dependencies = ["redrabbit"]
+
+[tool.setuptools.packages.find]
+include = ["line*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

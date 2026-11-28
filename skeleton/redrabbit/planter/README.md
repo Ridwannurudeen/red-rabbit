@@ -77,4 +77,6 @@ A control is a diff the drill must catch (loud) or must not block (clean). It is
 python -m redrabbit drill --rabbits <Out_Folder>/controls --repo <repo> --spec <spec folder> --out <folder>
 ```
 
+This second command needs `--confirm-credits` when it uses the default gates, because the `reviewer` gate starts `kiro-cli` and costs credits; without the flag it prints the plan and exits 2 before it starts anything. With `--gates examples full` it runs with no credits and needs no flag.
+
 A loud row should read `caught` in every gate column. A clean row should read `escaped` in every gate column. A gate that disagrees is the finding: it missed a loud bug or blocked a clean change. The markers of a control are the folder `controls/`, the id prefix `ctl-` (`ctl-loud-1`, `ctl-clean-1`) and the description prefix `control ` (`control loud: ...`, `control clean: ...`). The drill prints one notice line after the map when any rabbit id starts with `ctl-`.

@@ -1,8 +1,9 @@
 """Stand-ins for the MCP server tests. No test starts the real kiro-cli.
 
-- kiro_standin_dir: a folder holding a fake `kiro-cli` (and `kiro-cli.cmd` on
-  Windows). Every launch appends one line to a marker file, so a test can assert
-  that nothing was launched by checking that the marker is absent.
+- kiro_standin_dir: a folder holding a fake `kiro-cli` (`kiro-cli.exe` on
+  Windows, where a bare name starts only an .exe). Every launch appends one line to
+  a marker file, so a test can assert that nothing was launched by checking that the
+  marker is absent.
 - write_slow_child: a script that prints on both streams, spawns a heartbeat
   grandchild that touches a marker file every 0.2 seconds, then sleeps. A test
   that ends the child tree checks that the heartbeat stops.
@@ -11,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import sys
 from pathlib import Path
@@ -18,11 +20,12 @@ from pathlib import Path
 HEARTBEAT_SECONDS = 0.2
 
 _KIRO_BODY = '''\
-import sys
+import os, sys
 with open({marker!r}, "a", encoding="utf-8") as fh:
     fh.write(" ".join(sys.argv[1:]) + "\\n")
 sys.stdout.write("kiro-cli stand-in\\n")
-sys.exit(0)
+sys.stdout.flush()
+os._exit(0)
 '''
 
 _HEARTBEAT_BODY = '''\
@@ -63,7 +66,20 @@ def kiro_standin_dir(folder: Path, marker: Path) -> Path:
     _write(script, _KIRO_BODY.format(marker=str(marker)))
     py = sys.executable
     if os.name == "nt":
-        _write(folder / "kiro-cli.cmd", f'@echo off\r\n"{py}" "{script}" %*\r\n'.replace("\r\n", "\n"))
+        # A copy of the signed python.exe named kiro-cli.exe. Its kiro-cli._pth file
+        # puts it in isolated mode with a site-packages of its own, where a .pth line
+        # runs the script before the interpreter reads "chat" as a script name.
+        base = Path(sys.base_prefix)
+        shutil.copyfile(base / "python.exe", folder / "kiro-cli.exe")
+        for dll in base.glob("*.dll"):
+            shutil.copyfile(dll, folder / dll.name)
+        zipped = base / f"python{sys.version_info[0]}{sys.version_info[1]}.zip"
+        paths = [str(zipped), str(base / "DLLs"), str(base / "Lib"), "import site", ""]
+        _write(folder / "kiro-cli._pth", "\n".join(paths))
+        site_packages = folder / "Lib" / "site-packages"
+        site_packages.mkdir(parents=True)
+        run = f"import runpy, sys; sys.argv[:] = sys.orig_argv; runpy.run_path({str(script)!r})"
+        _write(site_packages / "kiro_standin.pth", run + "\n")
     else:
         sh = folder / "kiro-cli"
         _write(sh, f'#!/bin/sh\nexec "{py}" "{script}" "$@"\n')
