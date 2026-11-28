@@ -151,7 +151,10 @@ def test_b1_vector_c_a_tree_pytest_main_never_runs(tmp_path):
     }
     word, detail, answer = gate_one(tmp_path, files)
     assert not marked(fake_main), "the tree's pytest package was imported"
-    assert marked(ran) and word == "caught", (word, detail, answer.reason)
+    # The import check sees that the tree's held ``pytest`` resolves to the pinned one outside
+    # the worktree and refuses the run: no escape, and no evidence either way.
+    assert word == "no evidence", (word, detail, answer.reason)
+    assert "'pytest'" in answer.reason and "outside the worktree" in answer.reason, answer.reason
 
 
 # --- BLOCKER-3: PYTEST_* variables, an inherited PYTHONPATH and the tree's addopts --------------

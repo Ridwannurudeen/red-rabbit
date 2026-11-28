@@ -42,8 +42,6 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from redrabbit.planter.rules import is_test_path
-
 __all__ = [
     "PLUGIN_PREFIX",
     "ImportCheck",
@@ -342,6 +340,10 @@ def held_module_paths(roots: list[Path]) -> set[str]:
     are case-folded with ``/`` separators, so a package ``pkg`` matches
     ``pkg/__init__.py`` and a module ``pkg`` matches ``pkg.py``.
     """
+    # Imported here, not at module level: ``redrabbit`` imports the gate, and the Hardener's
+    # pure modules must import with the planter hidden (test_harden_caps).
+    from redrabbit.planter.rules import is_test_path
+
     held: set[str] = set()
     for root in roots:
         for dirpath, dirnames, filenames in os.walk(root):
@@ -441,8 +443,22 @@ class ImportCheck:
         )
 
 
-def prepare(scratch: Path, worktree: Path, roots: list[Path]) -> ImportCheck | None:
+def prepare(
+    scratch: Path,
+    worktree: Path,
+    roots: list[Path],
+    *,
+    plugin_dir: Path | None = None,
+    report_dir: Path | None = None,
+) -> ImportCheck | None:
     """Write the plugin and its settings under ``scratch``; None when there is nothing to check.
+
+    ``plugin_dir`` and ``report_dir`` (the isolated gate, design H14) put the plugin and its
+    settings straight into ``plugin_dir`` (the judge folder: on the child's ``sys.path``,
+    readable but not writable by the sandboxed process, so a collect-phase body cannot
+    replace the plugin before the run phase) and the report into ``report_dir`` (the
+    scratch, the one folder that process may write). The gate then loads the plugin with
+    ``-p`` instead of ``PYTEST_PLUGINS``, which the isolated child never reads.
 
     The plugin is copied under a random module name and given a random report path, so a
     project cannot shadow the plugin with a fixed-named module of its own nor pre-create
@@ -455,10 +471,12 @@ def prepare(scratch: Path, worktree: Path, roots: list[Path]) -> ImportCheck | N
     held = held_module_paths(roots)
     if not packages and not declared and not held:
         return None
-    plugin_dir = Path(scratch) / "importcheck"
-    plugin_dir.mkdir(parents=True, exist_ok=True)
+    if plugin_dir is None:
+        plugin_dir = Path(scratch) / "importcheck"
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+    plugin_dir = Path(plugin_dir)
     plugin = f"{PLUGIN_PREFIX}_{secrets.token_hex(6)}"
-    report = plugin_dir / f"report-{secrets.token_hex(6)}.json"
+    report = Path(report_dir or plugin_dir) / f"report-{secrets.token_hex(6)}.json"
     shutil.copyfile(_PLUGIN_SOURCE, plugin_dir / f"{plugin}.py")
     check = ImportCheck(plugin_dir=plugin_dir, report=report, plugin=plugin)
     settings = {

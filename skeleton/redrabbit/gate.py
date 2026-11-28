@@ -17,13 +17,18 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from redrabbit import importcheck
 from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.procguard import ContainError, run_contained
 from redrabbit.gateapi import GateContext, did_not_run
 from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer, SeedWarning, excerpt
+
+if TYPE_CHECKING:
+    from redrabbit.hardener.isolation import ProofIsolation
 
 __all__ = [
     "SeededPytestGate",
@@ -38,6 +43,7 @@ __all__ = [
 ARMS = ("examples", "full")
 
 _NODE_ID = re.compile(r"^\S+\.py::\S.*$")
+_READ_LIMIT = 64 * 1024 * 1024  # bytes of a judge record or junit file that an isolated run reads
 
 
 def verdict_for(exit_code: int | None, tests_executed: int) -> str:
@@ -86,12 +92,17 @@ def _import_roots(worktree: Path) -> list[Path]:
     return roots
 
 def _normalise_node_id(node_id: str) -> str:
-    """Rewrite a pytest node id in JUnit ``classname.name`` form."""
-    head, *rest = node_id.split("::")
+    """Rewrite a pytest node id in JUnit ``classname.name`` form.
+
+    The parameter part (from the first ``[``) is kept as it is, as pytest's junit report keeps it,
+    so a parameter id that holds ``::`` is not rewritten.
+    """
+    names = node_id.split("[", 1)[0]
+    head, *rest = names.split("::")
     if head.endswith(".py"):
         head = head[:-3]
     head = head.replace("\\", "/").replace("/", ".")
-    return ".".join([head, *rest])
+    return ".".join([head, *rest]) + node_id[len(names):]
 
 
 # ---------------------------------------------------------------------------
@@ -179,8 +190,15 @@ def scan_source(source: str, rel_path: str, conftest: bool = False) -> list[Seed
 # ---------------------------------------------------------------------------
 
 
+class _IsolationWrapError(Exception):
+    pass
+
+
 class SeededPytestGate:
     """Runs pytest with a fixed Hypothesis seed against one worktree."""
+
+    def __init__(self, isolation: ProofIsolation | None = None):
+        self.isolation = isolation
 
     def run(
         self,
@@ -188,59 +206,177 @@ class SeededPytestGate:
         arm: str,
         seed: int,
         timeout: float | None = None,
+        *,
+        node_ids: Sequence[str] = (),
     ) -> GateAnswer:
+        """Run the arm. ``node_ids`` (H14, only with an isolation) makes both commands target
+        ``<worktree>/<node id>`` for each id instead of ``<worktree>``. With exactly one id the run
+        command also carries ``--rr-judge-one``: the child process is a One_Id_Run, and its exit
+        status (0, 1 or 97) is the answer."""
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}; expected one of {ARMS}")
+        if node_ids and self.isolation is None:
+            raise ValueError("node_ids needs a proof isolation")
+        return self._execute(worktree, arm, seed, timeout, tuple(node_ids), False)
+
+    def collect(
+        self,
+        worktree: Path,
+        arm: str,
+        seed: int,
+        timeout: float | None = None,
+    ) -> GateAnswer:
+        """Run only the collect command of ``run`` (H14, only with an isolation), with the same
+        flags, environment and wrapping. No test body runs. The answer is ``DID_NOT_RUN`` with
+        the reason ``collect only``; its ``exit_code`` is that of the collect process and its
+        ``detail`` holds ``judge`` and ``selected_test_ids``."""
+        if arm not in ARMS:
+            raise ValueError(f"unknown arm {arm!r}; expected one of {ARMS}")
+        if self.isolation is None:
+            raise ValueError("collect needs a proof isolation")
+        return self._execute(worktree, arm, seed, timeout, (), True)
+
+    def _read_judge(self, phase: str) -> str:
+        """The judge record of a phase, read from the scratch after the process ended. A missing
+        file gives an empty text, which ``collection.parse_judge_record`` reads as incomplete."""
+        from redrabbit.hardener.isolation import judge_out_path
+        from redrabbit.hardener.proofarea import ProofAreaError, read_regular
+
+        # The scratch is writable by the sandboxed process: a link, a FIFO or a huge file there is
+        # refused (``read_regular``: lstat, no-follow, non-blocking, byte limit), never followed.
+        try:
+            data = read_regular(judge_out_path(self.isolation.scratch, phase),  # type: ignore[union-attr]
+                                limit=_READ_LIMIT)
+        except ProofAreaError:
+            return ""
+        # the newlines of a text-mode read, as before the refusals: CR LF and CR become LF
+        return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+    def _execute(
+        self,
+        worktree: Path,
+        arm: str,
+        seed: int,
+        timeout: float | None,
+        node_ids: tuple[str, ...],
+        collect_only: bool,
+    ) -> GateAnswer:
         worktree = Path(worktree)
         started = time.perf_counter()
         arm_flags = ["-m", "not hypothesis"] if arm == "examples" else []
+        if node_ids:
+            targets = []
+            for node_id in node_ids:
+                head, sep, tail = str(node_id).partition("::")
+                targets.append(str(worktree / head) + sep + tail)
+        else:
+            targets = [str(worktree)]
 
         collect_cmd = [
             sys.executable, "-m", "pytest", "--collect-only", "-q",
-            f"--hypothesis-seed={seed}", *arm_flags, str(worktree),
+            f"--hypothesis-seed={seed}", *arm_flags, *targets,
         ]
-        fd, junit_name = tempfile.mkstemp(prefix="redrabbit-junit-", suffix=".xml")
-        os.close(fd)
-        junit = Path(junit_name)
-        run_cmd = [
-            sys.executable, "-m", "pytest",
-            f"--hypothesis-seed={seed}", f"--junitxml={junit}", *arm_flags, str(worktree),
-        ]
-
-        scratch = Path(tempfile.mkdtemp(prefix="redrabbit-gateenv-"))
-        env = build_gate_env(os.environ, scratch)
-        pin_cwd(env, worktree)
-
+        junit: Path | None = None
+        scratch: Path | None = None
         commands: list[list[str]] = [collect_cmd]
         durations: list[float] = []
         selected_ids: list[str] = []
+        executed_ids: list[str] = []
         exit_code: int | None = None
         executed = 0
         failing: list[str] = []
         run_stdout = ""
         run_stderr = ""
         reason = ""
+        judge_texts = ["", ""]
+        collect_exit: int | None = None
         check: importcheck.ImportCheck | None = None
+        ran = False
+        refusals: dict[bool, str] = {}
         try:
-            # The static half reads the project's configuration; it runs inside the
-            # ``try``/``finally`` so a hostile file still lets the scratch folder and
-            # junit file be removed (the readers themselves fail closed, but this keeps
-            # any other surprise from leaking them).
+            try:
+                fd, junit_name = tempfile.mkstemp(
+                    prefix="redrabbit-junit-", suffix=".xml",
+                    dir=self.isolation.scratch if self.isolation is not None else None,
+                )
+            except Exception as exc:
+                if self.isolation is None:
+                    raise
+                raise _IsolationWrapError(str(exc)) from exc
+            os.close(fd)
+            junit = Path(junit_name)
+            # H14: a run of exactly one id is a One_Id_Run. Its exit status is the answer, so the
+            # plugin must turn a 0 without exactly one passed call into 97 (``--rr-judge-one``).
+            one_id = ["--rr-judge-one"] if len(node_ids) == 1 else []
+            run_cmd = [
+                sys.executable, "-m", "pytest", *one_id,
+                f"--hypothesis-seed={seed}", f"--junitxml={junit}", *arm_flags, *targets,
+            ]
+            try:
+                scratch = Path(tempfile.mkdtemp(
+                    prefix="redrabbit-gateenv-",
+                    dir=self.isolation.private if self.isolation is not None else None,
+                ))
+            except Exception as exc:
+                if self.isolation is None:
+                    raise
+                raise _IsolationWrapError(str(exc)) from exc
+            env = build_gate_env(os.environ, scratch)
+            pin_cwd(env, worktree)
+            if self.isolation is not None:
+                try:
+                    env = self.isolation.adjust_env(env)
+                except Exception as exc:
+                    raise _IsolationWrapError(str(exc)) from exc
+            # The static half of the import check reads the project's configuration; it runs
+            # inside the ``try``/``finally`` so a hostile file still lets the scratch folder and
+            # junit file be removed (the readers themselves fail closed).
             roots = _import_roots(worktree.resolve())
             import_paths = [str(p) for p in roots]
-            check = importcheck.prepare(scratch, worktree.resolve(), roots)
-            if check is not None:
-                import_paths.append(str(check.plugin_dir))
-                env["PYTEST_PLUGINS"] = importcheck.with_plugin(
-                    env.get("PYTEST_PLUGINS"), check.plugin
-                )
-            if env.get("PYTHONPATH"):
-                import_paths.append(env["PYTHONPATH"])
+            if self.isolation is not None:
+                # H14 (fix round 1, BLOCKER-3): the judge folder, then the import roots, and
+                # nothing inherited. The bootstrapper reads this variable after it has pinned pytest
+                # and the judge plugin (the interpreter ignores it under -I).
+                try:
+                    judge = str(self.isolation.judge)
+                except Exception as exc:
+                    raise _IsolationWrapError(str(exc)) from exc
+                import_paths = [judge, *import_paths]
+                # The isolated child reads no PYTEST_PLUGINS and no inherited PYTHONPATH, so the
+                # import check is carried explicitly: its plugin and settings go into the judge
+                # folder (first on the child's sys.path, never writable by it), its report into
+                # the scratch, and both commands load it with -p before any conftest is imported.
+                try:
+                    check = importcheck.prepare(
+                        self.isolation.scratch, worktree.resolve(), roots,
+                        plugin_dir=Path(judge), report_dir=self.isolation.scratch,
+                    )
+                except Exception as exc:
+                    raise _IsolationWrapError(f"import check: {exc}") from exc
+                if check is not None:
+                    collect_cmd = [*collect_cmd[:3], "-p", check.plugin, *collect_cmd[3:]]
+                    run_cmd = [*run_cmd[:3], "-p", check.plugin, *run_cmd[3:]]
+            else:
+                check = importcheck.prepare(scratch, worktree.resolve(), roots)
+                if check is not None:
+                    import_paths.append(str(check.plugin_dir))
+                    env["PYTEST_PLUGINS"] = importcheck.with_plugin(
+                        env.get("PYTEST_PLUGINS"), check.plugin
+                    )
+                if env.get("PYTHONPATH"):
+                    import_paths.append(env["PYTHONPATH"])
             env["PYTHONPATH"] = os.pathsep.join(import_paths)
-
+            if self.isolation is not None:
+                try:
+                    collect_cmd = self.isolation.wrap_command(collect_cmd, "collect")
+                except Exception as exc:
+                    raise _IsolationWrapError(str(exc)) from exc
+                commands[0] = collect_cmd
             t0 = time.perf_counter()
             collected = self._invoke(collect_cmd, worktree, env, timeout)
             durations.append(time.perf_counter() - t0)
+            if self.isolation is not None:
+                judge_texts[0] = self._read_judge("collect")
             if collected is None:
                 reason = "collect timed out"
             else:
@@ -249,40 +385,108 @@ class SeededPytestGate:
                     for line in collected.stdout.splitlines()
                     if _NODE_ID.match(line.strip())
                 ]
-                commands.append(run_cmd)
-                if check is not None:
-                    check.reset()
-                t1 = time.perf_counter()
-                finished = self._invoke(run_cmd, worktree, env, timeout)
-                durations.append(time.perf_counter() - t1)
-                if finished is None:
-                    reason = "run timed out"
-                else:
-                    exit_code = finished.returncode
-                    run_stdout = finished.stdout or ""
-                    run_stderr = finished.stderr or ""
-                    executed, failing = self._read_junit(junit, selected_ids)
+                if self.isolation is not None:
+                    from redrabbit.hardener.collection import selected_node_ids
+
+                    collect_exit = collected.returncode
+                    judge_ids = list(selected_node_ids(judge_texts[0]))
+                    if judge_ids != selected_ids:
+                        reason = "collection output differs from the judge record"
+                    selected_ids = judge_ids
+                    if collect_only:
+                        exit_code = collect_exit
+                        reason = reason or "collect only"
+                    elif collect_exit != 0:
+                        reason = reason or f"pytest exited with code {collect_exit} in the collect phase"
+                if not reason:
+                    if self.isolation is not None:
+                        try:
+                            run_cmd = self.isolation.wrap_command(run_cmd, "run")
+                        except Exception as exc:
+                            raise _IsolationWrapError(str(exc)) from exc
+                    commands.append(run_cmd)
                     if check is not None:
-                        judged = verdict_for(exit_code, executed) != "DID_NOT_RUN"
-                        reason = check.refusal(judged)
+                        check.reset()
+                    t1 = time.perf_counter()
+                    finished = self._invoke(run_cmd, worktree, env, timeout)
+                    durations.append(time.perf_counter() - t1)
+                    if self.isolation is not None:
+                        judge_texts[1] = self._read_judge("run")
+                    if finished is None:
+                        reason = "run timed out"
+                    else:
+                        ran = True
+                        exit_code = finished.returncode
+                        run_stdout = finished.stdout or ""
+                        run_stderr = finished.stderr or ""
+                        if self.isolation is None:
+                            executed, failing = self._read_junit(junit, selected_ids)
+                        else:
+                            executed, failing, executed_ids = self._read_junit_evidence(junit, selected_ids)
+        except _IsolationWrapError as exc:
+            exit_code, executed, failing = None, 0, []
+            reason = f"proof isolation compromised: {exc}"
         except ContainError as exc:
             # Something escaped the container, or it could not be set up: no answer.
             exit_code, executed, failing = None, 0, []
             reason = f"containment failed: {exc}"
         finally:
-            try:
-                junit.unlink()
-            except OSError:
-                pass
-            shutil.rmtree(scratch, ignore_errors=True)
+            # The report lives in the scratch folder (or beside the isolated plugin), so it is
+            # read here, before the cleanup below removes it. Both answers are kept because
+            # whether a missing report refuses depends on the verdict, computed afterwards.
+            if check is not None and (ran or collect_exit not in (None, 0)):
+                refusals = {judged: check.refusal(judged) for judged in (False, True)}
+            if junit is not None:
+                try:
+                    junit.unlink()
+                except OSError:
+                    pass
+            if scratch is not None:
+                shutil.rmtree(scratch, ignore_errors=True)
+            if check is not None and self.isolation is not None:
+                for leftover in (check.plugin_dir / f"{check.plugin}.py",
+                                 check.plugin_dir / f"{check.plugin}.json", check.report):
+                    try:
+                        leftover.unlink()
+                    except OSError:
+                        pass
 
         warnings = self._scan(worktree, selected_ids)
-        verdict = "DID_NOT_RUN" if reason else verdict_for(exit_code, executed)
+        verdict = verdict_for(exit_code, executed)
+        if self.isolation is not None and verdict == "ESCAPED" and failing:
+            # H14 (fix round 1, BLOCKER-2): the judge's status says no test failed and the junit
+            # file names failures. Neither is believed.
+            verdict = "DID_NOT_RUN"
+            reason = "result cross-check failed: exit status 0 with failing tests in the junit file"
+        if refusals:
+            # The import check only ever vetoes: a run whose project imports resolved outside the
+            # worktree (or that did not report) is DID_NOT_RUN; an isolated collect phase that it
+            # stopped is read too, so the reason names the import. It runs after the exit-status
+            # verdict and never changes the exit code or the judge records (H14: only the status
+            # grants; ``proofs._answer`` reads a DID_NOT_RUN per-id run as no evidence).
+            refusal = refusals[verdict != "DID_NOT_RUN"]
+            if refusal:
+                verdict, reason = "DID_NOT_RUN", refusal
         if verdict == "DID_NOT_RUN" and not reason:
-            if exit_code is not None and 2 <= exit_code <= 5:
+            if self.isolation is not None and exit_code not in (None, 0, 1):
+                reason = f"pytest exited with code {exit_code}"
+            elif exit_code is not None and 2 <= exit_code <= 5:
                 reason = f"pytest exited with code {exit_code}"
             else:
                 reason = "no tests executed"
+        detail = {
+            "seed": seed,
+            "arm": arm,
+            "tests_selected": len(selected_ids),
+            "tests_executed": executed,
+            "failing_test_ids": failing,
+            "warnings": [{"test_id": w.test_id, "reason": w.reason} for w in warnings],
+        }
+        if self.isolation is not None:
+            detail["executed_test_ids"] = executed_ids
+            detail["selected_test_ids"] = selected_ids
+            detail["judge"] = judge_texts  # [collect phase, run phase] record text (H14)
+            detail["collect_exit_code"] = collect_exit
         return GateAnswer(
             verdict=verdict,  # type: ignore[arg-type]
             gate=arm,
@@ -293,14 +497,7 @@ class SeededPytestGate:
             stdout_excerpt=excerpt(run_stdout),
             stderr_excerpt=excerpt(run_stderr),
             reason=reason if verdict == "DID_NOT_RUN" else "",
-            detail={
-                "seed": seed,
-                "arm": arm,
-                "tests_selected": len(selected_ids),
-                "tests_executed": executed,
-                "failing_test_ids": failing,
-                "warnings": [{"test_id": w.test_id, "reason": w.reason} for w in warnings],
-            },
+            detail=detail,
         )
 
     @staticmethod
@@ -334,6 +531,37 @@ class SeededPytestGate:
                 joined = f"{classname}.{name}" if classname else name
                 failing.append(by_name.get(joined, joined))
         return executed, failing
+
+    @staticmethod
+    def _read_junit_evidence(junit: Path, collected_ids: list[str]) -> tuple[int, list[str], list[str]]:
+        cases = SeededPytestGate._junit_cases(junit, collected_ids)
+        return (len(cases), [node_id for node_id, failed in cases if failed],
+                [node_id for node_id, _ in cases])
+
+    @staticmethod
+    def _junit_cases(junit: Path, collected_ids: list[str]) -> list[tuple[str, bool]]:
+        from redrabbit.hardener.proofarea import ProofAreaError, read_regular
+
+        try:
+            root = ET.fromstring(read_regular(junit, limit=_READ_LIMIT))
+        except (ET.ParseError, ProofAreaError):
+            return []
+        by_name: dict[str, set[str]] = {}
+        for node_id in collected_ids:
+            by_name.setdefault(_normalise_node_id(node_id), set()).add(node_id)
+        cases: list[tuple[str, bool]] = []
+        for case in root.iter("testcase"):
+            if case.find("skipped") is not None:
+                continue
+            classname = case.get("classname") or ""
+            name = case.get("name") or ""
+            joined = f"{classname}.{name}" if classname else name
+            candidates = set(by_name.get(joined, ()))
+            for match in re.finditer(r"\.", joined):
+                candidates.update(by_name.get(joined[match.end():], ()))
+            node_id = next(iter(candidates)) if len(candidates) == 1 and joined in by_name else joined
+            cases.append((node_id, case.find("failure") is not None or case.find("error") is not None))
+        return cases
 
     @staticmethod
     def _scan(worktree: Path, selected_ids: list[str]) -> list[SeedWarning]:
