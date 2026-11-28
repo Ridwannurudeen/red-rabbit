@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from redrabbit import live
+from redrabbit import _guard, live
 
 HOOK_NAMES = (
     "pre-commit",
@@ -26,15 +26,9 @@ USER_SUFFIX = ".redrabbit-user"
 GUARD_PATH = Path(__file__).resolve().with_name("_guard.py")
 
 
-def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+def _git(args: list[str], cwd: Path, protected: bool = False) -> subprocess.CompletedProcess:
+    """Hardened git; ``protected`` for the two reads that must see the real ``core.hooksPath``."""
+    return _guard.run_git(args, str(cwd), protected=protected)
 
 
 def sh_quote(path: Path | str) -> str:
@@ -48,7 +42,7 @@ def sh_quote(path: Path | str) -> str:
 
 def hooks_dir(repo: Path) -> Path:
     """Effective hooks folder: ``git rev-parse --git-path hooks``, absolute."""
-    proc = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], Path(repo))
+    proc = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], Path(repo), protected=True)
     out = proc.stdout.strip()
     if proc.returncode != 0 or not out:
         raise ValueError(f"cannot find the hooks folder of {repo}: {proc.stderr.strip()}")
@@ -96,7 +90,7 @@ def _expected(repo: Path, name: str, python: Path | str) -> str:
 
 
 def _hooks_path_config(repo: Path) -> str | None:
-    proc = _git(["config", "--get", "core.hooksPath"], Path(repo))
+    proc = _git(["config", "--get", "core.hooksPath"], Path(repo), protected=True)
     value = proc.stdout.strip()
     return value if proc.returncode == 0 and value else None
 

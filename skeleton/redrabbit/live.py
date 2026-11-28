@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
+from redrabbit import _guard
+
 LIVE_SUBPATH = ("red-rabbit", "live")
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 ID_RE = re.compile(ID_PATTERN)
@@ -37,14 +39,7 @@ class LiveState(NamedTuple):
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    return _guard.run_git(args, str(cwd))
 
 
 def _check_id(rabbit_id: object) -> str:
@@ -90,8 +85,22 @@ def _entry_path(repo: Path, rabbit_id: str) -> Path:
 
 
 def register(repo: Path, rabbit_id: str, worktree: Path | str) -> Path:
-    """Create ``<id>.live`` exclusively. Raises ``LiveListError`` on a clash or bad id."""
-    path = _entry_path(repo, rabbit_id)
+    """Create ``<id>.live`` exclusively. Raises ``LiveListError`` on a clash or bad id.
+
+    A portable Kiro hook install whose launcher, guard or hook file no longer
+    matches its integrity record, or that git is redirected away from, also
+    raises, before any entry exists. For a portable install the entry goes to
+    ``<root>/.git/red-rabbit/live``, the folder its hook reads, not where git points.
+    """
+    _check_id(rabbit_id)
+    from redrabbit import kirohook
+
+    try:
+        root = kirohook.verify_integrity(Path(repo))
+    except (OSError, ValueError, TypeError) as exc:
+        raise LiveListError(f"hook integrity check failed: {exc}") from exc
+    folder = live_dir(repo) if root is None else root.joinpath(".git", *LIVE_SUBPATH)
+    path = folder / f"{rabbit_id}{SUFFIX}"
     body = {
         "id": rabbit_id,
         "worktree": str(worktree),

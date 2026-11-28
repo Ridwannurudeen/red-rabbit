@@ -168,6 +168,87 @@ def test_known_gap_push_by_url_to_unconfigured_remote_is_not_seen(two_remotes):
         remove_tree(stranger)
 
 # ---------------------------------------------------------------------------
+# Remote snapshots read no repository config that runs a program
+# ---------------------------------------------------------------------------
+
+import os
+
+from _gitutil import git
+
+
+def _marker_script(marks: Path, name: str) -> str:
+    path = marks / f"{name}.sh"
+    path.write_text(f"#!/bin/sh\necho ran > '{(marks / name).as_posix()}.ran'\nexit 0\n",
+                    encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    return path.as_posix()
+
+
+def _plant_remote_config(repo: Path, marks: Path) -> tuple[Path, str]:
+    """A bare remote ``origin`` plus config that starts a program when ``ls-remote`` reads it.
+
+    ``origin`` gets an ``uploadpack``; a second remote is named like an option
+    (``--upload-pack=<script>``); ``rewritten`` is redirected by ``insteadOf`` to
+    an ``ext::`` command, with ``ext`` allowed. Returns the bare folder and the
+    option-shaped remote name.
+    """
+    marks.mkdir(exist_ok=True)
+    bare = Path(tempfile.mkdtemp(prefix="rr-test-remote-"))
+    git(bare, "clone", "-q", "--bare", str(repo), str(bare))
+    git(repo, "remote", "add", "origin", str(bare))
+    option = f"--upload-pack={_marker_script(marks, 'option-remote')}"
+    text = (
+        f'[remote "origin"]\n\tuploadpack = {_marker_script(marks, "uploadpack")}\n'
+        f'[remote "{option}"]\n\turl = {bare.as_posix()}\n'
+        '[remote "rewritten"]\n\turl = rrext:\n'
+        f'[url "ext::sh -c touch% {(marks / "ext.ran").as_posix()}"]\n\tinsteadOf = rrext:\n'
+        '[protocol "ext"]\n\tallow = always\n'
+    )
+    with open(repo / ".git" / "config", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return bare, option
+
+
+def _ran(marks: Path) -> list[str]:
+    return sorted(path.stem for path in marks.glob("*.ran"))
+
+
+def test_planted_remote_config_is_live_for_plain_git(repo, tmp_path):
+    marks = tmp_path / "marks"
+    bare, option = _plant_remote_config(repo, marks)
+    try:
+        for name in ("origin", option, "rewritten"):
+            git(repo, "ls-remote", name, check=False)
+        assert {"uploadpack", "option-remote", "ext"} <= set(_ran(marks)), _ran(marks)
+    finally:
+        remove_tree(bare)
+
+
+def test_snapshot_runs_no_planted_remote_config(repo, tmp_path):
+    marks = tmp_path / "marks"
+    bare, option = _plant_remote_config(repo, marks)
+    try:
+        sha = git(repo, "rev-parse", "HEAD").stdout.strip()
+        snapshot = containment.snapshot_remotes(repo, names=["origin", option])
+        assert set(snapshot) == {"origin", option}
+        assert snapshot["origin"] == snapshot[option] and sha in snapshot["origin"].values()
+        with pytest.raises(ContainmentError, match="rewritten"):
+            containment.snapshot_remotes(repo, names=["rewritten"])
+        with pytest.raises(ContainmentError):
+            containment.snapshot_remotes(repo)
+        assert _ran(marks) == []
+    finally:
+        remove_tree(bare)
+
+
+def test_relative_local_remote_url_resolves_against_the_working_tree(two_remotes):
+    repo, bares, _ = two_remotes
+    _git_in(repo, "remote", "add", "rel", os.path.relpath(bares[0], repo))
+    snapshot = containment.snapshot_remotes(repo)
+    assert snapshot["rel"] == snapshot["origin"] != {}
+
+
+# ---------------------------------------------------------------------------
 # Drill and replay wiring (task 8.1)
 # ---------------------------------------------------------------------------
 

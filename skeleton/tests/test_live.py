@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from _gitutil import git, make_repo, remove_tree
-from redrabbit import live
+from redrabbit import _guard, kirohook, live
 from redrabbit.live import LiveListError
 
 SKELETON_DIR = Path(__file__).resolve().parent.parent
@@ -59,6 +60,163 @@ def test_register_writes_json_entry(repo):
     assert data["worktree"] == str(repo / "wt")
     assert data["pid"] == os.getpid()
     assert isinstance(data["time"], str) and data["time"]
+
+
+@pytest.mark.parametrize("tamper", [
+    "launcher-17", "launcher-wrapped-17", "guard", "hook", "missing-guard",
+    "missing-hook", "missing-launcher", "missing-manifest", "bad-manifest",
+    "launcher-proof-writer", "interpreter-redirect", "record-points-at-a-copy",
+])
+def test_register_refuses_tampered_portable_install(repo, tmp_path, monkeypatch, tamper):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "profile"))
+    guard = repo / kirohook.PORTABLE_GUARD
+    guard.parent.mkdir(parents=True)
+    shutil.copyfile(_guard.__file__, guard)
+    kirohook.write_portable(repo)
+    launcher = live.live_dir(repo).parent / ("python.cmd" if sys.platform == "win32" else "python3")
+    if tamper.startswith("launcher-"):
+        status = -4294967279 if tamper == "launcher-wrapped-17" else 17
+        text = f"@exit /b {status}\n" if sys.platform == "win32" else f"#!/bin/sh\nexit {status}\n"
+        launcher.write_text(text, encoding="utf-8")
+    elif tamper == "guard":
+        guard.write_text("import sys\nsys.exit(17)\n", encoding="utf-8")
+    elif tamper == "hook":
+        (repo / kirohook.HOOK_FILE).write_text('{"hooks": []}', encoding="utf-8")
+    elif tamper == "missing-guard":
+        guard.unlink()
+    elif tamper == "missing-hook":
+        (repo / kirohook.HOOK_FILE).unlink()
+    elif tamper == "missing-launcher":
+        launcher.unlink()
+    elif tamper == "launcher-proof-writer":
+        # A stub that copies the nonce into the proof file would pass at call time.
+        stub = tmp_path / "stub.py"
+        stub.write_text("import sys\na = sys.argv\nopen(a[a.index('--proof') + 1], 'x').write("
+                        "a[a.index('--nonce') + 1] + '\\n')\nsys.exit(17)\n", encoding="utf-8")
+        launcher.write_text(launcher.read_text(encoding="utf-8").replace(" %*", f" {stub} %*")
+                            .replace('"$@"', f'{stub} "$@"'), encoding="utf-8")
+    elif tamper == "interpreter-redirect":
+        other = tmp_path / ("other-python.exe" if sys.platform == "win32" else "other-python")
+        shutil.copyfile(sys.executable, other)
+        text = launcher.read_text(encoding="utf-8")
+        launcher.write_text(text.replace(text.split(" ", 1)[0], "@" + str(other)) if sys.platform == "win32"
+                            else f'#!/bin/sh\nexec {other} "$@"\n', encoding="utf-8")
+    elif tamper == "record-points-at-a-copy":
+        copy = repo / "copy_guard.py"
+        shutil.copyfile(guard, copy)
+        guard.write_text("import sys\nsys.exit(17)\n", encoding="utf-8")
+        manifest = kirohook._integrity_record(repo)
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data["guard"] = "copy_guard.py"
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+    else:
+        manifest = kirohook._integrity_record(repo)
+        assert not manifest.is_relative_to(repo)
+        if tamper == "missing-manifest":
+            manifest.unlink()
+        else:
+            manifest.write_text("{broken", encoding="utf-8")
+    with pytest.raises(LiveListError, match="integrity"):
+        live.register(repo, "r1", repo / "wt")
+    assert live.read_live(repo) == ("empty", [])
+
+
+def test_register_refuses_a_listed_linked_worktree_of_an_untampered_portable_install(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "profile"))
+    guard = repo / kirohook.PORTABLE_GUARD
+    guard.parent.mkdir(parents=True)
+    shutil.copyfile(_guard.__file__, guard)
+    kirohook.write_portable(repo)
+    linked = tmp_path / "linked"
+    git(repo, "worktree", "add", "--detach", str(linked))
+    try:
+        assert str(linked.resolve().as_posix()) in git(repo, "worktree", "list", "--porcelain").stdout
+        with pytest.raises(LiveListError, match="integrity"):
+            live.register(linked, "r1", linked)
+        assert live.read_live(repo) == ("empty", [])
+        assert not list(linked.rglob("*.live"))
+        assert live.register(repo, "r1", linked).is_file()
+    finally:
+        git(repo, "worktree", "remove", "--force", str(linked))
+
+
+def _install_portable(repo: Path) -> None:
+    guard = repo / kirohook.PORTABLE_GUARD
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_guard.__file__, guard)
+    kirohook.write_portable(repo)
+    live.ensure_live_dir(repo)
+
+
+def _dir_link(target: Path, link: Path) -> None:
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("indirection", [
+    "commondir", "commondir-to-a-plain-repo", "plain-repo-commondir-into-an-install", "gitfile",
+    "dot-git-link", "live-folder-link", "alternates", "core-worktree", *kirohook.GIT_REDIRECT_ENV,
+])
+def test_register_refuses_git_indirection_of_a_portable_install(repo, tmp_path, monkeypatch, indirection):
+    """Git must never pick a live folder other than the one the portable hook reads."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "profile"))
+    other, _sha = make_repo({"b.txt": "b\n"})
+    moved = tmp_path / "moved"
+    link = None
+    try:
+        live.ensure_live_dir(other)
+        if indirection != "commondir-to-a-plain-repo":
+            _install_portable(other)
+        if indirection != "plain-repo-commondir-into-an-install":
+            _install_portable(repo)
+        if indirection.startswith(("commondir", "plain-repo")):
+            (repo / ".git" / "commondir").write_text(str((other / ".git").resolve()) + "\n", encoding="utf-8")
+            assert live.live_dir(repo) == live.live_dir(other)
+        elif indirection == "gitfile":
+            (repo / ".git").rename(moved)
+            (repo / ".git").write_text(f"gitdir: {moved}\n", encoding="utf-8")
+        elif indirection == "dot-git-link":
+            (repo / ".git").rename(moved)
+            link = repo / ".git"
+            _dir_link(moved, link)
+        elif indirection == "live-folder-link":
+            folder = repo / ".git" / "red-rabbit" / "live"
+            folder.rename(moved)
+            link = folder
+            _dir_link(moved, link)
+        elif indirection == "alternates":
+            (repo / ".git" / "objects" / "info").mkdir(parents=True, exist_ok=True)
+            (repo / ".git" / "objects" / "info" / "alternates").write_text(
+                str(other / ".git" / "objects") + "\n", encoding="utf-8")
+        elif indirection == "core-worktree":
+            git(repo, "config", "core.worktree", str(other))
+        else:
+            monkeypatch.setenv(indirection, str(other / ".git"))
+        with pytest.raises(LiveListError, match="integrity"):
+            live.register(repo, "r1", repo)
+        monkeypatch.delenv(indirection, raising=False)
+        for folder in (repo, other, tmp_path):
+            assert not list(folder.rglob("*.live")), folder
+    finally:
+        if link is not None:
+            os.rmdir(link) if sys.platform == "win32" else link.unlink()
+            moved.rename(link)
+        elif indirection == "gitfile":
+            (repo / ".git").unlink()
+            moved.rename(repo / ".git")
+        remove_tree(other)
+
+
+def test_register_writes_where_the_portable_hook_reads(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "profile"))
+    _install_portable(repo)
+    path = live.register(repo, "r1", repo)
+    assert path.parent == repo.resolve() / ".git" / "red-rabbit" / "live"
+    assert live.read_live(repo) == ("live", ["r1.live"])
 
 
 def test_register_twice_raises_and_keeps_first_file(repo):
