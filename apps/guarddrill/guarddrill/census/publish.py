@@ -76,6 +76,7 @@ _VOCABULARY = frozenset(
     | set(PLATFORMS)
     | set(BACKENDS)
     | set(SELF_TESTS)
+    | {"required", "opt-out"}
     | {CENSUS_TRUSTED_PATH, LAUNCHER_TRANSLATION_NOTE}
 )
 
@@ -88,7 +89,7 @@ _AGG_INTS = (
 _FIXED_KEYS = frozenset(
     {
         "version", "started", "ended", "platform", "python_version", "git_version",
-        "isolation", "backend", "self_test", "list_sha256", "constants", "partial",
+        "isolation", "backend", "self_test", "landlock", "mode", "abi", "list_sha256", "constants", "partial",
         "listed", "unselected", "aggregate", "labels", "label", "state", "reasons",
         "layers", "classes", "named_failure_classes", "findings", "commitment",
         "did_not_run_by_reason", "drilled_with_reason", "by_class", "named",
@@ -114,6 +115,13 @@ class ViewError(ValueError):
 # --- Schema --------------------------------------------------------------------
 
 _INT, _BOOL, _STR, _SCALAR = "int", "bool", "str", "scalar"
+
+
+class _Optional:
+    """A key of an object schema that may be absent (an old record has no Landlock field)."""
+
+    def __init__(self, sub) -> None:
+        self.sub = sub
 
 
 def _map(sub):
@@ -152,7 +160,8 @@ _VIEW_SCHEMA = {
     "platform": _STR,
     "python_version": _STR,
     "git_version": _STR,
-    "isolation": {"backend": _STR, "self_test": _STR},
+    "isolation": {"backend": _STR, "self_test": _STR,
+                  "landlock": _Optional({"mode": _STR, "abi": _INT})},
     "list_sha256": _STR,
     "constants": _map(_SCALAR),
     "partial": _BOOL,
@@ -174,13 +183,15 @@ def _check(value, schema, path: str) -> None:
         if not isinstance(value, dict):
             raise ViewError(path, "must be an object")
         for key in schema:
-            if key not in value:
+            if key not in value and not isinstance(schema[key], _Optional):
                 raise ViewError(_join(path, key), "missing key")
         for key in value:
             if key not in schema:
                 raise ViewError(_join(path, key), "unknown key")
         for key, sub in schema.items():
-            _check(value[key], sub, _join(path, key))
+            if key not in value:
+                continue
+            _check(value[key], sub.sub if isinstance(sub, _Optional) else sub, _join(path, key))
     elif schema == _INT:
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ViewError(path, "must be a non-negative integer")
@@ -268,6 +279,22 @@ def _constants(raw: dict) -> dict:
     return out
 
 
+OPT_OUT_LINE = "landlock: not applied (opt-out, kernel without landlock)"
+
+
+def _isolation_view(isolation: dict, backend, self_test) -> dict:
+    out = {
+        "backend": backend if backend in BACKENDS else "none",
+        "self_test": self_test if self_test in SELF_TESTS else "unavailable",
+    }
+    held = isolation.get("landlock")
+    if isinstance(held, dict):
+        mode, abi = held.get("mode"), held.get("abi")
+        if mode in ("required", "opt-out") and type(abi) is int and abi >= 0:
+            out["landlock"] = {"mode": mode, "abi": abi}
+    return out
+
+
 def build_view(rec: CensusRecord) -> dict:
     """Compute the Published_View from the Census_Record alone."""
     if not isinstance(rec, CensusRecord):
@@ -300,10 +327,7 @@ def build_view(rec: CensusRecord) -> dict:
         "platform": rec.platform if rec.platform in PLATFORMS else "other",
         "python_version": rec.python_version,
         "git_version": rec.git_version,
-        "isolation": {
-            "backend": backend if backend in BACKENDS else "none",
-            "self_test": self_test if self_test in SELF_TESTS else "unavailable",
-        },
+        "isolation": _isolation_view(rec.isolation, backend, self_test),
         "list_sha256": rec.list_sha256,
         "constants": _constants(rec.constants),
         "partial": rec.partial,
@@ -387,6 +411,8 @@ def render_table(view: dict) -> str:
         f"Selected Labels: {agg['selected']}. Drilled: {agg['drilled']}. "
         f"DID NOT RUN: {agg['did_not_run']}."
     )
+    if view["isolation"].get("landlock", {}).get("mode") == "opt-out":
+        out.append(OPT_OUT_LINE)
     if view["partial"]:
         out.append(
             f"Listed: {agg['listed']}. Selected: {agg['selected']}. "

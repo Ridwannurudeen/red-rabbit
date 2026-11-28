@@ -18,6 +18,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from guarddrill.census import sandbox
+from guarddrill.linuxiso import landlock, supervisor
 
 from _census_support import BwrapObserver, home_folder, make_protected_stand_ins
 
@@ -80,6 +81,30 @@ def test_bwrap_unshares_everything(home_tmp):
     without = [a for a in argv if a != "--unshare-all"]
     reason = _judge(lay, without)
     assert reason is not None and "--unshare-all" in reason
+
+
+def test_opt_out_drops_proc(home_tmp):
+    lay = _layout(home_tmp)
+    base = lambda cwd, command: _observe(lay)
+    required = supervisor.make_path_builder(base, {}, "required")(str(lay.cwd), ["true"])
+    opt_out = supervisor.make_path_builder(base, {}, "opt-out")(str(lay.cwd), ["true"])
+    index = required.index("--proc")
+    assert required[index:index + 2] == ["--proc", "/proc"]
+    assert opt_out == required[:index] + required[index + 2:]
+    assert "--unshare-all" in opt_out
+
+
+@pytest.mark.parametrize("abi", range(7))
+@pytest.mark.parametrize("requested", ["required", "opt-out"])
+def test_unshare_all_stays_for_every_abi(home_tmp, abi, requested):
+    decision = landlock.decide(abi, requested)
+    if decision == "refuse":
+        return
+    lay = _layout(home_tmp)
+    mode = "opt-out" if decision == "opt-out" else "required"
+    build = supervisor.make_path_builder(lambda cwd, command: _observe(lay), {}, mode)
+    argv = build(str(lay.cwd), ["true"])
+    assert sandbox.parse_bwrap(argv).unshare_all
 
 
 def test_only_the_scratch_folder_is_writable(home_tmp):

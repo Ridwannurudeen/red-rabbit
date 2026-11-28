@@ -325,15 +325,44 @@ _CONTROL = _object(
 _ISOLATION_REQUIRED = _object({"backend": _str, "self_test": _one_of(SELF_TESTS), "platform": _str})
 
 
+def _LANDLOCK(v: Any, p: str) -> Any:
+    """``isolation.landlock``: mode and abi, and (when applied) the handled and missing features."""
+    if not isinstance(v, dict):
+        raise _fail(p, "an object", v)
+    out = _object({"mode": _one_of(("required", "opt-out")), "abi": _int})(
+        {k: v[k] for k in ("mode", "abi") if k in v}, p)
+    for key in v:
+        if key not in ("mode", "abi", "handled", "not_supported", "covered_by"):
+            raise RecordError(f"{p}.{key}", "is not a key of the landlock object")
+    for key in ("handled", "not_supported"):
+        if key in v:
+            out[key] = _list_of(_str)(v[key], f"{p}.{key}")
+    if "covered_by" in v:
+        covered = v["covered_by"]
+        if not isinstance(covered, dict):
+            raise _fail(f"{p}.covered_by", "an object", covered)
+        out["covered_by"] = {_str(k, f"{p}.covered_by"): _str(x, f"{p}.covered_by.{k}")
+                             for k, x in covered.items()}
+    return out
+
+
+_SECCOMP = _object({"arch": _str, "denied": _list_of(_str)})
+_BRIDGE = _object({"records": _int, "sha256": _str})
+_ISOLATION_OPTIONAL = {"self_test_reason": _str, "landlock": _LANDLOCK, "seccomp": _SECCOMP,
+                       "bridge": _BRIDGE}
+
+
 def _ISOLATION(v: Any, p: str) -> Any:
-    """The isolation object. ``self_test_reason`` is optional so older records still load."""
-    if isinstance(v, dict) and "self_test_reason" in v:
-        _str(v["self_test_reason"], f"{p}.self_test_reason")
-        rest = {k: x for k, x in v.items() if k != "self_test_reason"}
-        out = _ISOLATION_REQUIRED(rest, p)
-        out["self_test_reason"] = v["self_test_reason"]
-        return out
-    return _ISOLATION_REQUIRED(v, p)
+    """The isolation object. The reason and the layer objects (``landlock``, ``seccomp``,
+    ``bridge``) are optional so older records still load."""
+    if not isinstance(v, dict):
+        return _ISOLATION_REQUIRED(v, p)
+    rest = {k: x for k, x in v.items() if k not in _ISOLATION_OPTIONAL}
+    out = _ISOLATION_REQUIRED(rest, p)
+    for key, check in _ISOLATION_OPTIONAL.items():
+        if key in v:
+            out[key] = check(v[key], f"{p}.{key}")
+    return out
 
 
 _IDE_TRIALS = _object(

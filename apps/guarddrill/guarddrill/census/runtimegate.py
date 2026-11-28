@@ -21,7 +21,11 @@ the receipt the supervisor launcher published before returning the answer to the
   output and execution evidence cleared, before the runner builds ratings or records.
 
 The untrusted command cannot forge a receipt: the directory is never a sandbox bind and the
-supervisor keeps every receipt and status descriptor to itself.
+supervisor keeps every receipt, status and Bridge descriptor to itself. A completion receipt
+must also carry the SHA-256 of the validated Bridge stream; a receipt without it is not
+trusted. When the supervisor refused the launch it recorded a reason from a closed list
+(a Bridge refusal, a refused isolation step, Landlock required but unavailable, ...); the
+gate repeats that reason in its DID_NOT_RUN answer.
 """
 
 from __future__ import annotations
@@ -37,6 +41,13 @@ from guarddrill.census import sandbox
 from guarddrill.census.policy import LaunchPolicy
 
 DNR_REASON = "the trusted census boundary did not confirm an accepted guard run"
+# Reasons the supervisor may record. Anything else is replaced by DNR_REASON.
+SUPERVISOR_REASONS = (
+    "bridge refused: ", "bridge over the size cap", "bridge incomplete",
+    "isolation step refused", "landlock required but unavailable", "payload over the size cap",
+    "payload unreadable", "isolation supervisor deadline exceeded",
+    "exit record differs from the status exit", "module digest mismatch",
+)
 NO_SANDBOX_REASON = "no isolation launcher prefix was available, so the guard command was not run"
 
 
@@ -91,6 +102,8 @@ class ReceiptGate:
         identity = receipt_mod.make_identity(self.name, str(getattr(rabbit, "rabbit_id", "")))
         prefix = policy_mod.argv_prefix_with_receipt(
             self._policy, self._python, receipt_dir, nonce, identity)
+        if context.timeout is not None:
+            prefix = (*prefix[:-1], "--timeout", format(context.timeout, "g"), "--")
         inner_context = dataclasses.replace(context, launcher_prefix=prefix)
         try:
             answer = self._inner.run(inner_context, rabbit)
@@ -110,12 +123,16 @@ class ReceiptGate:
         if not launched and not runtime_refusal:
             # With no attempt marker, a deleted config or deliberate probe keeps its answer.
             return answer
-        got = receipt_mod.read_completed(receipt_dir, nonce, self._digest, identity)
+        got = receipt_mod.read_completed(receipt_dir, nonce, self._digest, identity,
+                                         require_bridge=True)
         if (answer.verdict != "DID_NOT_RUN" and got is not None
                 and got.terminal_exit == answer.exit_code):
             # A completion receipt cannot override a refusal from scratch finalization.
             return answer
-        return _force_did_not_run(answer, DNR_REASON)
+        why = receipt_mod.read_failed_reason(receipt_dir, nonce, self._digest, identity)
+        if why is not None and not why.startswith(SUPERVISOR_REASONS):
+            why = None
+        return _force_did_not_run(answer, why or DNR_REASON)
 
 
 def build_gates(policy: LaunchPolicy, hook_gate, permission_gate, git_hook_gate,

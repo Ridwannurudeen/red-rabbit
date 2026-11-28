@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import tempfile
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ from pathlib import Path
 RECEIPT_VERSION = 1
 MAX_RECEIPT_BYTES = 4096
 MAX_IDENTITY_BYTES = 256
+MAX_REASON_BYTES = 300
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 COMPLETED_NAME = "receipt.completed"
 _TMP_NAME = "receipt.tmp"
 STATUS_COMPLETED = "completed"
@@ -53,6 +56,7 @@ class Receipt:
     identity: str
     terminal_exit: int | None
     startup_seen: bool
+    bridge_sha256: str | None = None
 
 
 def make_nonce() -> str:
@@ -87,7 +91,8 @@ def new_receipt_dir(base: Path | str) -> Path:
 
 
 def publish(receipt_dir: Path | str, nonce: str, digest: str, identity: str, status: str,
-            terminal_exit: int | None, startup_seen: bool) -> None:
+            terminal_exit: int | None, startup_seen: bool, bridge_sha256: str | None = None,
+            reason: str = "") -> None:
     """Write a bounded receipt and publish it atomically and exclusively (supervisor side).
 
     The temporary file is created with ``O_EXCL``/``O_NOFOLLOW`` and then linked onto the
@@ -103,6 +108,8 @@ def publish(receipt_dir: Path | str, nonce: str, digest: str, identity: str, sta
         "identity": identity,
         "terminal_exit": terminal_exit,
         "startup_seen": bool(startup_seen),
+        "bridge_sha256": bridge_sha256,
+        "reason": reason[:MAX_REASON_BYTES],
     }
     raw = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(raw) > MAX_RECEIPT_BYTES:
@@ -149,7 +156,7 @@ def _directory_ok(path: str) -> bool:
 
 
 def read_completed(receipt_dir: Path | str, expected_nonce: str, expected_digest: str,
-                   expected_identity: str) -> Receipt | None:
+                   expected_identity: str, require_bridge: bool = False) -> Receipt | None:
     """Read and strictly validate the completion receipt (adapter side).
 
     Returns the ``Receipt`` only for a regular, owner-owned, bounded, well-formed file in an
@@ -198,5 +205,50 @@ def read_completed(receipt_dir: Path | str, expected_nonce: str, expected_digest
         return None
     if data.get("startup_seen") is not True:
         return None
+    bridge_digest = data.get("bridge_sha256")
+    if bridge_digest is not None and (not isinstance(bridge_digest, str)
+                                      or _HEX64.fullmatch(bridge_digest) is None):
+        return None
+    if require_bridge and bridge_digest is None:
+        return None
     return Receipt(STATUS_COMPLETED, expected_nonce, expected_digest, expected_identity,
-                   terminal, True)
+                   terminal, True, bridge_digest)
+
+
+def read_failed_reason(receipt_dir: Path | str, expected_nonce: str, expected_digest: str,
+                       expected_identity: str) -> str | None:
+    """The reason a supervisor recorded when it refused a launch, or None.
+
+    The receipt must pass the same checks as a completion (owner-only directory, regular
+    file, bounded, nonce, policy digest and identity) and must have the status ``failed``.
+    """
+    if not _directory_ok(str(receipt_dir)):
+        return None
+    path = os.path.join(str(receipt_dir), COMPLETED_NAME)
+    try:
+        fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_RECEIPT_BYTES:
+            return None
+        if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_nlink != 1):
+            return None
+        raw = os.read(fd, MAX_RECEIPT_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != RECEIPT_VERSION:
+        return None
+    if data.get("status") != STATUS_FAILED or data.get("nonce") != expected_nonce:
+        return None
+    if data.get("policy_digest") != expected_digest or data.get("identity") != expected_identity:
+        return None
+    reason = data.get("reason")
+    return reason if isinstance(reason, str) and reason else None

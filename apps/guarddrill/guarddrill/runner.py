@@ -174,7 +174,17 @@ def _cleanup_live(project: Path) -> str | None:
         return f"live list could not be cleaned: {type(exc).__name__}: {exc}"
 
 
-def _make_context(project: Path, timeout: float, prefix: tuple[str, ...]) -> GateContext:
+def _make_context(project: Path, timeout: float, prefix: tuple[str, ...], *,
+                  credential_env: Sequence[str] = ()) -> GateContext:
+    plain = (len(prefix) >= 5 and prefix[1] == str(isolation.ISOLATE_PATH)
+             and prefix[2:4] == ("--backend", isolation.BACKEND_BWRAP))
+    census = len(prefix) >= 5 and prefix[1:4] == ("-P", "-m", "guarddrill.census.launcher")
+    if prefix[-1:] == ("--",) and (plain or census):
+        options = ["--timeout", format(timeout, "g")]
+        if plain:
+            for name in credential_env:
+                options.extend(("--credential-env", name))
+        prefix = (*prefix[:-1], *options, "--")
     if "launcher_prefix" in GateContext.__dataclass_fields__:
         return GateContext(guard_root=project, timeout=timeout, launcher_prefix=prefix)
     return GateContext(guard_root=project, timeout=timeout)
@@ -261,7 +271,7 @@ def run_drill(
     answers: dict = {}
     run_error: DrillResult | None = None
     live_problem: str | None = None
-    context = _make_context(project, options.timeout, prefix)
+    context = _make_context(project, options.timeout, prefix, credential_env=options.credential_env)
     try:
         with credentials.credential_env(options.credential_env):
             try:

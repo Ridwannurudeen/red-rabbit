@@ -147,7 +147,8 @@ def _decide(tmp_path, answer, write, identity=IDENT):
     nonce = "nonce-xyz"
     if write is not None:
         status, terminal, startup = write
-        receipt_mod.publish(d, nonce, gate._digest, IDENT, status, terminal, startup)
+        # A completion carries the SHA-256 of the validated Bridge stream (Requirement 6.8).
+        receipt_mod.publish(d, nonce, gate._digest, IDENT, status, terminal, startup, "a" * 64)
     return gate._decide(answer, d, nonce, identity)
 
 
@@ -281,7 +282,7 @@ class _LauncherSim:
             receipt_mod.publish(
                 pfx[pfx.index("--receipt-dir") + 1], pfx[pfx.index("--receipt-nonce") + 1],
                 receipt_mod.policy_digest(pfx[pfx.index("--policy-json") + 1]),
-                pfx[pfx.index("--receipt-identity") + 1], status, terminal, startup)
+                pfx[pfx.index("--receipt-identity") + 1], status, terminal, startup, "a" * 64)
         return _answer(self._verdict, self._exit, self._launched)
 
 

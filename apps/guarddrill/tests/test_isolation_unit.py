@@ -207,4 +207,7 @@ def test_launcher_and_canary_import_nothing_from_guarddrill():
             if isinstance(node, ast.Import):
                 assert not any(a.name.split(".")[0] == "guarddrill" for a in node.names)
             if isinstance(node, ast.ImportFrom):
-                assert (node.module or "").split(".")[0] != "guarddrill"
+                module = node.module or ""
+                if name == "isolate.py" and module == "guarddrill.linuxiso":
+                    continue  # the bwrap branch loads the shared supervisor (linux-isolation, entry 20)
+                assert module.split(".")[0] != "guarddrill"
