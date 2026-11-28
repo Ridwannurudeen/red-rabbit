@@ -218,6 +218,7 @@ class UserReviewerGate:
                 hook_python=context.hook_python,
                 base_commit=context.base_commit or "HEAD",
                 existing_config=existing,
+                contained=True,
             )
             elapsed = time.monotonic() - started
             common = dict(

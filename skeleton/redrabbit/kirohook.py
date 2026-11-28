@@ -14,9 +14,10 @@ import os
 import shlex
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
-from redrabbit import _guard, containment, live
+from redrabbit import _guard, containment, githooks, live
 from redrabbit.githooks import GUARD_PATH, sh_quote
 
 HOOK_FILE = ".kiro/hooks/red-rabbit-guard.json"
@@ -113,16 +114,16 @@ def _wrap_command(words: list[str], heartbeat: str, windows: bool) -> str:
     if windows:
         system = _system_dir(True)
         base = heartbeat.replace("/", "\\")
-        claim = base + ".!RR_TRY!"
         draw = ("(if not defined RR_NONCE (set RR_TRY=!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!-!RANDOM!& "
-                f"mkdir {claim} >nul 2>nul&& set RR_NONCE=!RR_TRY!))& ")
+                "mkdir !RR_BASE!.!RR_TRY! >nul 2>nul&& set RR_NONCE=!RR_TRY!))& ")
         # cmd runs everything after ``if cond (...)`` on one line as part of that
         # ``if``, so every ``if`` sits inside its own parentheses.
         inner = (
             "set NoDefaultCurrentDirectoryInExePath=1& set RANDOM=& set RR_STATUS=2& set RR_NONCE=& "
+            f"set RR_BASE={base}& "
             + draw * NONCE_ATTEMPTS
             + "(if not defined RR_NONCE exit /b 2)& "
-            f"set RR_CLAIM={base}.!RR_NONCE!& set RR_PROOF=!RR_CLAIM!\\proof& "
+            "set RR_CLAIM=!RR_BASE!.!RR_NONCE!& set RR_PROOF=!RR_CLAIM!\\proof& "
             + " ".join(words) + " --nonce !RR_NONCE! --proof !RR_PROOF!& "
             f"(if errorlevel 17 if not errorlevel 18 if exist !RR_PROOF! {system}\\findstr.exe "
             "/x /l /c:!RR_NONCE! !RR_PROOF! >nul 2>nul&& set RR_STATUS=0)& "
@@ -139,7 +140,7 @@ def _wrap_command(words: list[str], heartbeat: str, windows: bool) -> str:
         '[ "$status" -eq 17 ] && [ "$reply" = "$nonce" ] && result=0; '
         '/bin/rm -f -- "$proof"; exit "$result"'
     )
-    return "/bin/sh -c " + sh_quote(inner)
+    return "/bin/sh -c " + shlex.quote(inner)
 
 def build_command(
     python: Path | str,
@@ -150,17 +151,23 @@ def build_command(
     read_root: Path | str | None = None,
 ) -> str:
     """The fail-closed wrapper: ``sh -c`` on Linux, ``cmd /d /c`` on Windows."""
-    parts = [python, "-I", guard, "kiro", "--live-dir", live_dir, "--heartbeat", heartbeat]
-    literal = {1, 3, 4, 6}  # -I, kiro, flags
+    for value in (python, guard, live_dir, heartbeat, write_root, read_root):
+        if any(c in str(value) for c in "\r\n"):
+            raise ValueError(f"path contains a newline: {str(value)!r}")
+    record = githooks.integrity_record_for_common(Path(live_dir).parents[1])
+    digest = githooks._sha256(guard)
+    encoded = zlib.compress(githooks.VERIFIER.encode("utf-8")).hex()
+    bootstrap = "exec(__import__('zlib').decompress(bytes.fromhex('" + encoded + "')))"
+    parts = [python, "-I", "-S", "-c", bootstrap, record, guard, digest, "kiro",
+             "--live-dir", live_dir, "--heartbeat", heartbeat]
+    literal = {1, 2, 3, 7, 8, 9, 11}
     for flag, root in (("--write-root", write_root), ("--read-root", read_root)):
         if root is not None:
             literal.add(len(parts))
             parts += [flag, root]
-    for value in parts:
-        if any(c in str(value) for c in "\r\n"):
-            raise ValueError(f"path contains a newline: {str(value)!r}")
     if sys.platform == "win32":
-        words = [str(v) if i in literal else _win_arg(v) for i, v in enumerate(parts)]
+        words = [bootstrap.replace("(", "^(").replace(")", "^)") if i == 4 else
+                 str(v) if i in literal else _win_arg(v) for i, v in enumerate(parts)]
         return _wrap_command(words, _win_arg(heartbeat), True)
     words = [str(v) if i in literal else sh_quote(v) for i, v in enumerate(parts)]
     return _wrap_command(words, str(heartbeat), False)
@@ -271,11 +278,11 @@ def build_portable_command(
     launcher = f"{live_dir.rsplit('/', 1)[0]}/{python}"
     if windows:
         program = launcher.replace("/", "\\") + ".cmd"
-        words = ["call", program, "-I", guard, "kiro", "--portable", "--live-dir", live_dir, "--heartbeat", heartbeat,
+        words = ["call", program, "-I", "-S", guard, "kiro", "--portable", "--live-dir", live_dir, "--heartbeat", heartbeat,
                  "--read-root", "."]
         words = [f"(if not exist {program} exit /b 2)&", *words]
         return _wrap_command(words, heartbeat, True)
-    words = ["./" + launcher, "-I", guard, "kiro", "--portable", "--live-dir", live_dir, "--heartbeat", heartbeat,
+    words = ["./" + launcher, "-I", "-S", guard, "kiro", "--portable", "--live-dir", live_dir, "--heartbeat", heartbeat,
              "--read-root", "."]
     return _wrap_command(words, heartbeat, False)
 

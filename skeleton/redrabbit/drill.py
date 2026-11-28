@@ -176,7 +176,7 @@ def _live_worktree(
         live.register(repo, entry_id, path)
         registered = True
         created = True  # from here a partial create may leave something behind
-        manager.create(repo, base_commit, path)
+        manager.create(repo, base_commit, path, entry=entry_id)
         ledger.worktree_paths.append(str(path))
         if patch is not None:
             manager.apply(path, patch)

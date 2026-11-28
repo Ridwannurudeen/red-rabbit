@@ -291,7 +291,8 @@ def _containment_problems(repo: Path, drill: DrillRecord) -> list[str]:
     if state.state == "unreadable":
         problems.append("live list unreadable: " + "; ".join(state.items))
     elif state.state == "live":
-        problems.append("live list not empty: " + ", ".join(state.items))
+        problems.append("live list not empty: " + ", ".join(state.items) + ". If no run is active, a crashed "
+                        f"run left them; clear them with: python -m redrabbit containment recover {repo}")
     try:
         containment.verify(repo)
     except containment.ContainmentError as exc:
