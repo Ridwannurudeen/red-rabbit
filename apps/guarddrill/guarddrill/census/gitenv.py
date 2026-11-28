@@ -16,7 +16,25 @@ from pathlib import Path
 
 from guarddrill.census import CENSUS_TRUSTED_PATH
 
-GIT_ENV_KEYS = frozenset(
+# The one fixed trusted Git config the census reasserts wherever Git runs: refuse a bare
+# repository reached by discovery (walking up from the working directory), while still
+# honouring an explicit ``--git-dir``/``GIT_DIR``. It is a FIXED policy, never an inherited
+# ``GIT_CONFIG_*`` entry. Verified against real git 2.43: discovery of a bare repository
+# exits 128 "cannot use bare repository ... (safe.bareRepository is 'explicit')", an
+# explicit ``--git-dir`` or ``GIT_DIR`` works, and a non-bare repository is unaffected.
+#
+# Fresh Git and child environments carry only the fixed config triple. The child dispatch
+# reasserts it before the unmodified Engine runs Git; the startup gate accepts only that
+# exact tuple. ``run_bounded`` also adds the constant argv policy for direct Git calls,
+# and ``launcher.build_sandbox_env`` reasserts it for sandboxed commands.
+SAFE_BARE_ARGS: tuple[str, ...] = ("-c", "safe.bareRepository=explicit")
+SAFE_BARE_GIT_CONFIG: dict[str, str] = {
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "safe.bareRepository",
+    "GIT_CONFIG_VALUE_0": "explicit",
+}
+
+GIT_ENV_KEYS = frozenset(SAFE_BARE_GIT_CONFIG) | frozenset(
     {
         "PATH",
         "HOME",
@@ -35,6 +53,32 @@ GIT_ENV_KEYS = frozenset(
 )
 
 CHILD_ENV_KEYS = GIT_ENV_KEYS | {"PYTHONPATH", "PYTHONNOUSERSITE"}
+
+
+def _is_git_config_name(name: str) -> bool:
+    upper = name.upper()
+    return (upper in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+            or upper.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")))
+
+
+def apply_safe_bare(environ) -> None:
+    """Set exactly the fixed safe.bareRepository policy in ``environ``, in place.
+
+    Every other ``GIT_CONFIG_*`` entry is removed first, so nothing inherited is forwarded.
+    Used by a census child on its own fresh environment before the Engine runs any Git.
+    """
+    for name in [k for k in environ if _is_git_config_name(k)]:
+        del environ[name]
+    for name, value in SAFE_BARE_GIT_CONFIG.items():
+        environ[name] = value
+
+
+def with_safe_bare(argv: list[str]) -> list[str]:
+    """``argv`` with ``SAFE_BARE_ARGS`` after the program when the program is ``git``."""
+    items = list(argv)
+    if items and os.path.basename(str(items[0])).lower() in ("git", "git.exe"):
+        return [items[0], *SAFE_BARE_ARGS, *items[1:]]
+    return items
 
 
 class ScanTimeout(Exception):
@@ -56,7 +100,11 @@ class Deadline:
 
 
 def git_env(label_home: Path, label_tmp: Path) -> dict[str, str]:
-    """Environment of a Git call, built fresh. Never reads ``os.environ``."""
+    """Environment of a Git call, built fresh. Never reads ``os.environ``.
+
+    Global and system config are denied (both set to the null device), and only the fixed
+    safe.bareRepository config tuple is supplied, never inherited config entries.
+    """
     return {
         "PATH": CENSUS_TRUSTED_PATH,
         "HOME": str(label_home),
@@ -71,6 +119,7 @@ def git_env(label_home: Path, label_tmp: Path) -> dict[str, str]:
         "GIT_LFS_SKIP_SMUDGE": "1",
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_PAGER": "cat",
+        **SAFE_BARE_GIT_CONFIG,
     }
 
 
@@ -142,8 +191,9 @@ def run_bounded(
 
     The child gets its own process group. On timeout the whole process tree is
     killed and the result says so. Output beyond ``max_output`` characters per
-    stream is cut and flagged.
+    stream is cut and flagged. A ``git`` call gets the fixed ``SAFE_BARE_ARGS``.
     """
+    argv = with_safe_bare(argv)
     kwargs: dict = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP

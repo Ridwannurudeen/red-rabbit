@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -148,7 +149,11 @@ def run_self_test(backend: str | None, platform: str | None = None) -> Isolation
     if backend is None:
         return IsolationState(None, SELF_TEST_UNAVAILABLE, plat, ())
     prefix = launcher_prefix(backend)
-    root = Path(tempfile.mkdtemp(prefix="guarddrill-selftest-"))
+    try:
+        root = Path(tempfile.mkdtemp(prefix="guarddrill-selftest-", dir=os.environ.get("TMPDIR") or None))
+    except OSError as error:
+        return IsolationState(backend, SELF_TEST_FAILED, plat, prefix,
+                              _clean_reason("cannot set up the self-test: %s" % error))
     listener: socket.socket | None = None
     try:
         scratch = root / "scratch"

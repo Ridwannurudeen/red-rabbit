@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from guarddrill import isolate
+from guarddrill.census.gitenv import SAFE_BARE_GIT_CONFIG
 
 WRITABLE_OPTIONS = frozenset({"--bind", "--bind-try", "--dev-bind", "--dev-bind-try"})
 READONLY_OPTIONS = frozenset({"--ro-bind", "--ro-bind-try"})
@@ -139,11 +140,16 @@ def _overlaps(path: str, root: str) -> bool:
     return _inside(path, root) or _inside(root, path)
 
 
-def protected_locations(work: Path, out: Path, repo_root: Path,
-                        environ: Mapping[str, str], current_label: Path | None = None
-                        ) -> list[Path]:
-    """Every Protected_Location. ``current_label`` is the one Label folder in use."""
-    found: list[str] = []
+def _role_split(work: Path, out: Path, repo_root: Path, environ: Mapping[str, str],
+                current_label: Path | None) -> tuple[list[str], list[str], list[str]]:
+    """The Protected_Locations by role: (hard roots, Work ancestors, other-Label folders).
+
+    Hard roots are every home folder (environment, ``Path.home()`` and the password
+    database) with its credential and configuration folders, the folder of
+    ``SSH_AUTH_SOCK``, the Red Rabbit checkout and the Private_Folder. A Work ancestor is
+    protected because it holds the Work_Folder, whatever else it holds.
+    """
+    hard: list[str] = []
     homes: list[str] = []
     if environ.get("HOME"):
         homes.append(environ["HOME"])
@@ -159,20 +165,22 @@ def protected_locations(work: Path, out: Path, repo_root: Path,
         pass
     for home in homes:
         real = _real(home)
-        found.append(real)
+        hard.append(real)
         for sub in (".git-credentials", ".gitconfig", ".config/git", ".config", ".ssh", ".aws"):
-            found.append(posixpath.join(real, sub))
+            hard.append(posixpath.join(real, sub))
     sock = environ.get("SSH_AUTH_SOCK")
     if sock:
-        found.append(_real(posixpath.dirname(sock.replace("\\", "/")) or "/"))
-    found.append(_real(repo_root))
-    found.append(_real(out))
+        hard.append(_real(posixpath.dirname(sock.replace("\\", "/")) or "/"))
+    hard.append(_real(repo_root))
+    hard.append(_real(out))
+    ancestors: list[str] = []
     work_real = _real(work)
     parent = posixpath.dirname(work_real)
     while parent and parent != work_real:
         if parent != "/":
-            found.append(parent)
+            ancestors.append(parent)
         work_real, parent = parent, posixpath.dirname(parent)
+    labels: list[str] = []
     work_path = Path(work)
     keep = _real(current_label) if current_label is not None else None
     try:
@@ -180,17 +188,43 @@ def protected_locations(work: Path, out: Path, repo_root: Path,
             for child in work_path.iterdir():
                 real = _real(child)
                 if real != keep and child.is_dir():
-                    found.append(real)
+                    labels.append(real)
     except OSError:
         pass
+    return hard, ancestors, labels
+
+
+def _unique(items: Sequence[str]) -> list[Path]:
     unique: list[Path] = []
     seen: set[str] = set()
-    for item in found:
+    for item in items:
         if item and item not in seen:
             seen.add(item)
             unique.append(Path(item))
     return unique
 
+
+def protected_locations(work: Path, out: Path, repo_root: Path,
+                        environ: Mapping[str, str], current_label: Path | None = None
+                        ) -> list[Path]:
+    """Every Protected_Location. ``current_label`` is the one Label folder in use."""
+    hard, ancestors, labels = _role_split(work, out, repo_root, environ, current_label)
+    return _unique([*hard, *ancestors, *labels])
+
+
+def ancestor_only_locations(work: Path, out: Path, repo_root: Path,
+                            environ: Mapping[str, str], current_label: Path | None = None
+                            ) -> list[Path]:
+    """The Work ancestors that are protected for no other reason.
+
+    A folder that is also a home, a credential or configuration folder, the folder of
+    ``SSH_AUTH_SOCK``, the checkout, the Private_Folder or another Label's folder holds a
+    second role and is left out: it stays a hard Protected_Location. The test is equality
+    with a hard root, never containment.
+    """
+    hard, ancestors, labels = _role_split(work, out, repo_root, environ, current_label)
+    other_roles = set(hard) | set(labels)
+    return _unique([a for a in ancestors if a not in other_roles])
 
 def _protected_strings(protected: Sequence[object]) -> list[str]:
     return [_norm(p) for p in protected]
@@ -203,10 +237,28 @@ def _is_credential(name: str) -> bool:
 def check_argv(parsed: ParsedBwrap, label_folder: Path | str, protected: Sequence[object],
                host_tmp: Path | str, env: Mapping[str, str],
                census_env: Mapping[str, str], *,
-               trusted_import_root: Path | str | None = None) -> str | None:
-    """Return a refusal reason, or None when the allowlist of Requirement 3.9 holds."""
+               trusted_import_root: Path | str | None = None,
+               scratch_roots: Sequence[object] = (),
+               ancestor_only: Sequence[object] = ()) -> str | None:
+    """Return a refusal reason, or None when the allowlist of Requirement 3.9 holds.
+
+    ``scratch_roots`` are the folders of the current Label that the sandbox binds (the probe's
+    working and temporary folders). ``ancestor_only`` are the Protected_Locations that are
+    protected only because they hold the Work_Folder (``ancestor_only_locations``). A bind
+    source inside a scratch root is not refused for lying inside an ancestor-only root, and
+    for no other reason. Once ``scratch_roots`` is given, every bind source that equals or lies
+    inside the Label folder must also lie inside one of them, whether or not an ancestor
+    protects the Label folder, and an invalid declaration (a root that is empty, equals the
+    Label folder or lies outside it) is refused. Both arguments default to empty: ``ancestor_only``
+    then excuses nothing, and a caller that declares no scratch roots gets no Work check.
+    """
     label = _norm(label_folder)
     prot = _protected_strings(protected)
+    ancestors = {_norm(p) for p in ancestor_only}
+    scratch = [_norm(p) for p in scratch_roots]
+    # only a folder below the Label folder counts: never the Work_Folder, "/" or anything outside
+    if any(not s or s == label or not _inside(s, label) for s in scratch):
+        return "a declared scratch folder is not a folder inside the Label folder"
     if not parsed.unshare_all:
         return "the bwrap argument list lacks --unshare-all"
     host_tmps = {_norm(host_tmp)}
@@ -226,8 +278,14 @@ def check_argv(parsed: ParsedBwrap, label_folder: Path | str, protected: Sequenc
                 if tmp != "/" and _inside(source, tmp):
                     return "bind source %s is inside a host temporary folder" % source
         for root in prot:
-            if _overlaps(source, root):
-                return "bind source %s overlaps the protected location %s" % (source, root)
+            if not _overlaps(source, root):
+                continue
+            if root in ancestors and any(
+                    _inside(source, s) and _inside(s, root) for s in scratch):
+                continue  # inside the Label's own scratch folder, and the root is only an ancestor
+            return "bind source %s overlaps the protected location %s" % (source, root)
+        if scratch and _inside(source, label) and not any(_inside(source, s) for s in scratch):
+            return "bind source %s is inside the Label folder but outside its scratch folders" % source
     if "/tmp" not in parsed.tmpfs:
         return "/tmp is not a private tmpfs"
     return _check_env(env, census_env, trusted_import_root)
@@ -235,8 +293,11 @@ def check_argv(parsed: ParsedBwrap, label_folder: Path | str, protected: Sequenc
 
 def _check_env(env: Mapping[str, str], census_env: Mapping[str, str],
                trusted_import_root: Path | str | None) -> str | None:
+    fixed_config = all(env.get(k) == v for k, v in SAFE_BARE_GIT_CONFIG.items())
     for name in env:
         if _is_credential(name):
+            if fixed_config and name in SAFE_BARE_GIT_CONFIG:
+                continue
             return "the sandbox environment holds the variable %s" % name
     if "HOME" in env and env["HOME"] == census_env.get("HOME") and env["HOME"]:
         return "HOME of the sandbox is the HOME of the census process"
@@ -244,6 +305,8 @@ def _check_env(env: Mapping[str, str], census_env: Mapping[str, str],
              if census_env.get(k)}
     taken |= {v for k, v in census_env.items() if _is_credential(k) and v}
     for name, value in env.items():
+        if name in SAFE_BARE_GIT_CONFIG:
+            continue
         if name == "PYTHONPATH" and trusted_import_root is not None:
             if _norm(value) != _norm(trusted_import_root):
                 return "PYTHONPATH of the sandbox is not the Trusted_Import_Root"
@@ -257,7 +320,7 @@ def check_interpreter_prefix(protected: Sequence[object],
                              build: Callable[..., list[str]] = isolate.build_bwrap_command
                              ) -> str | None:
     """Refuse when a read-only interpreter bind touches a Protected_Location."""
-    probe = build("/census-probe-cwd", ["true"], None)
+    probe = build("/census-probe-cwd", ["true"])
     prot = _protected_strings(protected)
     try:
         parsed = parse_bwrap(probe)

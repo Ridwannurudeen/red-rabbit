@@ -62,14 +62,14 @@ def test_plan_prefix_property(counts, cap):
 
 
 def test_drill_argv_exact():
-    argv = drive.build_drill_argv(Path("C"), Path("O"), ["r1", "r2"], ["r3"])
+    argv = drive.build_drill_argv(Path("C"), Path("O"), ["r1", "r2"], ["r3"], "{}")
     assert argv == [
-        sys.executable, "-P", "-m", "guarddrill", "drill", "--project", "C",
-        "--out", "O", "--timeout", "10", "--rule", "r1", "--rule", "r2",
+        sys.executable, "-P", "-m", "guarddrill.census.drive", "drill", "--project", "C",
+        "--out", "O", "--timeout", "10", "--policy-json", "{}", "--rule", "r1", "--rule", "r2",
     ]
     assert "--credential-env" not in argv
-    plain = drive.build_drill_argv(Path("C"), Path("O"), ["r1"], [])
-    assert "--rule" not in plain
+    plain = drive.build_drill_argv(Path("C"), Path("O"), ["r1"], [], "{}")
+    assert "--rule" not in plain and plain[-2:] == ["--policy-json", "{}"]
 
 
 # ---- run_precount -------------------------------------------------------------
@@ -140,13 +140,15 @@ def test_drill_child_real_process_kill():
 # ---- precount_main / dispatch ---------------------------------------------------
 
 
-def test_precount_main_bad_args(capsys):
+def test_precount_main_bad_args(capsys, monkeypatch):
+    monkeypatch.setattr(drive.os, "environ", dict(drive.os.environ))
     assert drive.precount_main([]) == 2
     assert drive.main(["precount"]) == 2
     assert capsys.readouterr().out == ""
 
 
-def test_precount_main_prints_one_json_line(capsys):
+def test_precount_main_prints_one_json_line(capsys, monkeypatch):
+    monkeypatch.setattr(drive.os, "environ", dict(drive.os.environ))
     with tempfile.TemporaryDirectory() as d:
         hooks = Path(d) / ".kiro" / "hooks"
         hooks.mkdir(parents=True)

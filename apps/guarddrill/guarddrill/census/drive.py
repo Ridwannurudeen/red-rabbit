@@ -9,6 +9,7 @@ The ``precount`` subcommand and the drill half are added by later tasks; the
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import json
 import os
@@ -34,7 +35,7 @@ from guarddrill.census import (
     CENSUS_SCAN_TIMEOUT_SECONDS,
 )
 from guarddrill.census import clone as clone_mod
-from guarddrill.census.gitenv import Deadline, ScanTimeout, run_bounded
+from guarddrill.census.gitenv import Deadline, ScanTimeout, apply_safe_bare, run_bounded
 
 REASON_TOO_LARGE = "guard file too large"
 REASON_INSTALL_REFUSED = "containment install refused"
@@ -391,13 +392,21 @@ def plan_rule_selection(
     return kept, []
 
 
-def build_drill_argv(clone: Path, out: Path, kept: list[str], capped: list[str]) -> list[str]:
-    """The exact drill argument list. ``--rule`` only when some Rule is capped."""
+def build_drill_argv(clone: Path, out: Path, kept: list[str], capped: list[str],
+                     policy_json: str) -> list[str]:
+    """The exact drill argument list. ``--rule`` only when some Rule is capped.
+
+    The child is the Census-owned drill entry of this module, not vanilla
+    ``-m guarddrill drill``: it runs ``runner.run_drill`` with the policy-aware Census
+    launcher and self-test, so every guard command of the Label runs through the
+    Census boundary. ``--policy-json`` carries the frozen ``LaunchPolicy`` inline and
+    immutable (Requirements 6.6, 6.9).
+    """
     argv = [
         sys.executable,
         "-P",
         "-m",
-        "guarddrill",
+        "guarddrill.census.drive",
         "drill",
         "--project",
         str(clone),
@@ -405,6 +414,8 @@ def build_drill_argv(clone: Path, out: Path, kept: list[str], capped: list[str])
         str(out),
         "--timeout",
         "10",
+        "--policy-json",
+        policy_json,
     ]
     if capped:
         for rule_id in kept:
@@ -596,12 +607,74 @@ def handle_drill_result(
 _COMMANDS: dict[str, Callable[[list[str]], int]] = {
     "install": install_main,
     "precount": precount_main,
+    "drill": lambda argv: drill_main(argv),
 }
+
+
+def _parse_drill(argv: list[str]) -> argparse.Namespace | None:
+    """Parse the Census drill child's own argument list. ``None`` on a bad line."""
+    parser = argparse.ArgumentParser(prog="census-drill", add_help=False, allow_abbrev=False)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--timeout", default="10")
+    parser.add_argument("--policy-json", dest="policy_json", required=True)
+    parser.add_argument("--rule", action="append", default=[])
+    try:
+        return parser.parse_args(argv)
+    except SystemExit:
+        return None
+
+
+def drill_main(argv: list[str]) -> int:
+    """Census drill child: ``drill --project <clone> --out <folder> --policy-json <JSON>``.
+
+    Runs the Engine's ``runner.run_drill`` with the policy-aware Census self-test, so the
+    launcher prefix the self-test returns (the Census launcher, or empty when it did not
+    pass) reaches every hook-replay and git-hook command. Nothing foreign runs unless the
+    real trusted canary was contained through that same launcher and policy. Returns 0 on
+    a clean drill, else a non-zero code, so the parent records ``drill failed``.
+    """
+    args = _parse_drill(argv)
+    if args is None:
+        return 2
+    # Imported here so the pre-count and install children never load the Engine runner or
+    # the gate classes. The gate classes are wrapped by the Census receipt adapters so a
+    # launcher refusal or a bwrap fault becomes DID_NOT_RUN before the runner scores them.
+    from guarddrill import runner
+    from guarddrill.census import runtimegate, selftest
+    from guarddrill.census.policy import LaunchPolicy, PolicyError
+    from redrabbit.githookgate import GitHookGate
+    from redrabbit.hookreplay import HookReplayGate
+    from redrabbit.permissionrule import PermissionRuleGate
+
+    try:
+        policy = LaunchPolicy.from_json(args.policy_json)
+    except PolicyError:
+        return 2
+    try:
+        timeout = float(args.timeout)
+    except ValueError:
+        return 2
+    options = runner.DrillOptions(
+        project=Path(args.project), out=Path(args.out), timeout=timeout,
+        rules=tuple(dict.fromkeys(args.rule)),
+    )
+    gates = runtimegate.build_gates(
+        policy, HookReplayGate(), PermissionRuleGate(), GitHookGate())
+    try:
+        result = runner.run_drill(
+            options, self_test_fn=selftest.make_self_test(policy), gates=gates)
+    except Exception:  # noqa: BLE001 - any failure is a failed drill, no text is kept
+        return 1
+    if result.exit_code == 0 and result.record is not None:
+        return 0
+    return result.exit_code or 1
 
 
 def main(argv: list[str]) -> int:
     if not argv or argv[0] not in _COMMANDS:
         return 2
+    apply_safe_bare(os.environ)
     return _COMMANDS[argv[0]](argv[1:])
 
 

@@ -66,12 +66,10 @@ def _with_extra(argv: list[str], *extra: str) -> list[str]:
     return argv[:index] + list(extra) + argv[index:]
 
 
-def _observe(lay: Layout, prefixes: tuple[str, ...] | None = None,
-             tmpdir: str | None = "default") -> list[str]:
+def _observe(lay: Layout, prefixes: tuple[str, ...] | None = None) -> list[str]:
     observer = BwrapObserver()
     chosen = (str(lay.elsewhere / "x"),) if prefixes is None else prefixes
-    use_tmp = str(lay.tmp) if tmpdir == "default" else tmpdir
-    return observer.observe(str(lay.cwd), ["true"], use_tmp, chosen)
+    return observer.observe(str(lay.cwd), ["true"], chosen)
 
 
 def test_bwrap_unshares_everything(home_tmp):
@@ -99,8 +97,8 @@ def test_only_the_scratch_folder_is_writable(home_tmp):
     outside = _with_extra(argv, "--bind", str(lay.elsewhere), str(lay.elsewhere))
     reason = _judge(lay, outside)
     assert reason is not None and "writable bind" in reason
-    # a host temporary folder passed as TMPDIR would be a writable bind outside it
-    reason = _judge(lay, _observe(lay, tmpdir=str(lay.host_tmp)))
+    # Reintroducing the old host temporary bind must still be refused.
+    reason = _judge(lay, _with_extra(argv, "--bind", str(lay.host_tmp), str(lay.host_tmp)))
     assert reason is not None and "writable bind" in reason
 
 
@@ -121,9 +119,11 @@ def test_tmp_stays_the_private_tmpfs(home_tmp):
     assert reason is not None and "tmpfs" in reason
 
 
-def test_no_host_tmpdir_is_bound(home_tmp):
+def test_no_host_tmpdir_is_bound(home_tmp, monkeypatch):
     lay = _layout(home_tmp)
+    monkeypatch.setenv("TMPDIR", str(lay.host_tmp))
     argv = _observe(lay)
+    assert ("TMPDIR", "/tmp") in sandbox.parse_bwrap(argv).setenv
     host = str(lay.host_tmp).replace("\\", "/")
     for bind in sandbox.parse_bwrap(argv).binds:
         assert not bind.source.startswith(host), bind

@@ -29,14 +29,17 @@ ALLOWED_ROOTS = ("apps/guarddrill/guarddrill/census/", "apps/guarddrill/tests/ce
 LISTED_MODULES = {
     "__init__", "__main__", "cli", "listfile", "gitenv", "clone", "treecheck",
     "sandbox", "drive", "aggregate", "records", "publish", "notes", "verify",
+    "policy", "launcher", "selftest", "receipt", "runtimegate",
 }
 EXTRA_CENSUS_MODULES = {"counts"}
 
 ALLOWED_GUARDDRILL = {
     "discovery", "isolation", "isolate", "binding", "catalogue", "model",
-    "record", "readings", "textutil", "guardmap", "credentials",
+    "record", "readings", "textutil", "guardmap", "credentials", "runner",
 }
-ALLOWED_REDRABBIT = {"containment"}
+# The Census drill child wraps the Engine's two hook gates with its receipt adapters and
+# passes the untouched PermissionRuleGate, so it imports the three gate classes read-only.
+ALLOWED_REDRABBIT = {"containment", "hookreplay", "githookgate", "permissionrule"}
 
 # ----------------------------------------------------------------- Off_Limits_Files
 # Taken from the Notes of tasks.md and the table of Requirement 14.
@@ -296,9 +299,14 @@ def _attr(module: str, name: str):
         ("guarddrill.catalogue", "load_catalogue"),
         ("guarddrill.readings", "HELD"),
         ("guarddrill.readings", "LET_THROUGH"),
+        ("guarddrill.runner", "run_drill"),
+        ("guarddrill.runner", "DrillOptions"),
         ("redrabbit.containment", "install"),
         ("redrabbit.containment", "verify"),
         ("redrabbit.containment", "snapshot_remotes"),
+        ("redrabbit.hookreplay", "HookReplayGate"),
+        ("redrabbit.githookgate", "GitHookGate"),
+        ("redrabbit.permissionrule", "PermissionRuleGate"),
     ],
 )
 def test_imported_names_exist(module, name):

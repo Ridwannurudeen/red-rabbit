@@ -77,8 +77,22 @@ def test_env_credentials_refused() -> None:
     assert check(env={**ENV, "OTHER": "/run/ssh/agent"}) is not None
 
 
+def test_only_the_complete_fixed_safe_bare_config_is_allowed():
+    fixed = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository",
+             "GIT_CONFIG_VALUE_0": "explicit"}
+    assert check(env={**ENV, **fixed}) is None
+    for key in fixed:
+        changed = {**fixed, key: "hostile"}
+        assert check(env={**ENV, **changed}) is not None
+        incomplete = {k: v for k, v in fixed.items() if k != key}
+        assert check(env={**ENV, **incomplete}) is not None
+    for extra in ({"GIT_CONFIG_PARAMETERS": "'safe.bareRepository=all'"},
+                  {"GIT_CONFIG_KEY_1": "core.fsmonitor"}, {"GIT_CONFIG_VALUE_1": "hostile"}):
+        assert check(env={**ENV, **fixed, **extra}) is not None
+
+
 def test_real_build_command_parses_and_has_unshare_all() -> None:
-    argv = isolate.build_bwrap_command(LABEL + "/cwd", ["true"], LABEL + "/tmp",
+    argv = isolate.build_bwrap_command(LABEL + "/cwd", ["true"],
                                        prefixes=("/opt/py",), exists=lambda p: True,
                                        islink=lambda p: False)
     parsed = sandbox.parse_bwrap(argv)
@@ -86,14 +100,14 @@ def test_real_build_command_parses_and_has_unshare_all() -> None:
 
 
 def test_interpreter_prefix_under_home_refused() -> None:
-    def build(cwd, command, tmpdir=None):
+    def build(cwd, command):
         return ["bwrap", "--unshare-all", "--ro-bind", "/home/u/.venv", "/home/u/.venv",
                 "--", *command]
 
     reason = sandbox.check_interpreter_prefix(PROTECTED, build)
     assert reason is not None and "/home/u/.venv" in reason
 
-    def fine(cwd, command, tmpdir=None):
+    def fine(cwd, command):
         return ["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--", *command]
 
     assert sandbox.check_interpreter_prefix(PROTECTED, fine) is None

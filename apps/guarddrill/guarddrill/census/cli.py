@@ -32,6 +32,7 @@ from guarddrill.census import (
     REPOSITORY_STATE_DRILLED,
     drive,
     gitenv,
+    policy,
     publish,
     records,
     sandbox,
@@ -206,18 +207,18 @@ def real_gate(
     home = args.work / (label + "-home")
     import_root = gitenv.trusted_import_root()
     child = gitenv.child_env(home, tmp, import_root)
-    probe_tmp = str(tmp)
-    exists = lambda p: True if str(p) == probe_tmp else os.path.exists(p)  # noqa: E731
-    argv = build(str(cwd), ["true"], probe_tmp, exists=exists)
+    argv = build(str(cwd), ["true"])
     root = repo_root if repo_root is not None else _repo_root()
     protected = protected_fn(args.work, args.out, root, env_in)
+    ancestors = sandbox.ancestor_only_locations(args.work, args.out, root, env_in)
     try:
         parsed = sandbox.parse_bwrap(argv)
     except sandbox.SandboxParseError as error:
         return refuse("cannot judge the bwrap argument list: %s" % error, backend)
     problem = sandbox.check_argv(
         parsed, args.work, protected, Path(tempdir_of(env_in)),
-        child, env_in, trusted_import_root=import_root)
+        child, env_in, trusted_import_root=import_root,
+        scratch_roots=(cwd, tmp), ancestor_only=ancestors)
     if problem:
         return refuse(problem, backend)
     problem = prefix_check(protected)
@@ -298,7 +299,14 @@ def _process_label(label: str, entry, tr, args: CensusArgs, cloner, runner, env,
         tr.add_reason("case cap")
     folder = args.out / "private" / "records" / label
     folder.mkdir(parents=True, exist_ok=True)
-    argv = drive.build_drill_argv(dirs.clone, folder, kept, capped)
+    # Freeze the launch policy from the original census environment (real home, SSH
+    # socket, credential folders), before any child HOME sanitation. The drill child
+    # carries it to the Census launcher and self-test; it is never rebuilt from the
+    # sanitised child HOME.
+    pol = policy.build_policy(
+        label, args.work, args.out, _repo_root(), dict(os.environ),
+        host_tmp=tempdir_of(dict(os.environ)), import_root=import_root)
+    argv = drive.build_drill_argv(dirs.clone, folder, kept, capped, pol.to_json())
     child = runner(argv, dirs.cwd, env, deadline)
     outcome = drive.handle_drill_result(child, label, args.out, tr.copying_allowed)
     if not outcome.ok:

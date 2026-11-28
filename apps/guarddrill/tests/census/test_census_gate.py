@@ -91,18 +91,18 @@ class Stages:
                     work, out, quota, _stat(devs), lambda p: SimpleNamespace(total=total))
             return None
 
-        def build(cwd, command, tmpdir=None, **_):
+        def build(cwd, command):
             calls.append("build")
             argv = ["bwrap", "--die-with-parent", "--unshare-all", "--tmpfs", "/tmp"]
             if fail == "argv":
                 argv.remove("--unshare-all")
-            return [*argv, "--bind", cwd, cwd, "--bind", tmpdir, tmpdir, "--chdir", cwd,
+            return [*argv, "--bind", cwd, cwd, "--chdir", cwd,
                     "--", *command]
 
         def prefix_check(protected):
             calls.append("interp")
 
-            def exposing(cwd, command, tmpdir=None):
+            def exposing(cwd, command):
                 return ["bwrap", "--unshare-all", "--ro-bind", "/home/u/.venv", "/home/u/.venv",
                         "--", *command]
 
@@ -122,7 +122,7 @@ class Stages:
                     environ={"HOME": "/home/u", "TMPDIR": "/host-tmp"}, repo_root=Path("/repo"))
 
 
-def _clean_build(cwd, command, tmpdir=None):
+def _clean_build(cwd, command):
     return ["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--", *command]
 
 

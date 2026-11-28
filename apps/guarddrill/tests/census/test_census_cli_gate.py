@@ -141,12 +141,12 @@ class Fakes:
             self.calls.append("scratch")
             return "scratch refused" if self.fail == "scratch" else None
 
-        def build(cwd, command, tmpdir=None, **_):
+        def build(cwd, command):
             self.calls.append("build")
             argv = ["bwrap", "--die-with-parent", "--unshare-all", "--tmpfs", "/tmp"]
             if self.fail == "argv":
                 argv.remove("--unshare-all")
-            return [*argv, "--bind", cwd, cwd, "--bind", tmpdir, tmpdir, "--chdir", cwd,
+            return [*argv, "--bind", cwd, cwd, "--chdir", cwd,
                     "--", *command]
 
         def interp(protected):

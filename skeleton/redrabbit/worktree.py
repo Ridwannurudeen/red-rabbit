@@ -30,18 +30,36 @@ def _norm(path: Path | str) -> str:
     return os.path.normcase(os.path.realpath(str(path))).replace("\\", "/")
 
 
-def _clear_readonly_and_retry(func, path, _exc) -> None:
-    """``shutil.rmtree`` onexc handler: clear the read-only bit (Windows) and retry."""
+def _retry_readonly(func, path: Path | str, exc: OSError, root: Path) -> None:
+    if os.name != "nt" or not isinstance(exc, PermissionError) or func not in (os.unlink, os.rmdir):
+        raise exc
+    path = Path(os.path.abspath(path))
+    root = Path(os.path.abspath(root))
+    if root not in path.parents:
+        raise exc
+    entry = root
+    for part in ("", *path.relative_to(root).parts):
+        entry = entry / part
+        info = entry.lstat()
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or (entry != path and not stat.S_ISDIR(info.st_mode))):
+            raise exc
+    if ((func is os.unlink and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1))
+            or (func is os.rmdir and not stat.S_ISDIR(info.st_mode))
+            or not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_READONLY):
+        raise exc
+    os.chmod(path, info.st_mode | stat.S_IWRITE)
+    func(path)
+
+
+def _remove_tree(path: Path, *, root: Path | None = None) -> None:
+    owned_root = path if root is None else root
     try:
-        os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
-        func(path)
-    except OSError:
-        pass
-
-
-def _remove_tree(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path, onexc=_clear_readonly_and_retry)
+        if path.exists():
+            shutil.rmtree(path, onexc=lambda func, entry, exc: _retry_readonly(func, entry, exc, owned_root))
+    except OSError as exc:
+        raise WorktreeRemoveError(f"could not remove {path}: {exc}") from exc
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -134,9 +152,12 @@ class WorktreeManager:
             added = True
             self._repos[path] = repo
             self._active.add(path)
-        except BaseException:
+        except BaseException as exc:
             if not added:
-                _remove_tree(path)
+                try:
+                    _remove_tree(path)
+                except WorktreeRemoveError as removal_error:
+                    raise removal_error from exc
             raise
         return path
 

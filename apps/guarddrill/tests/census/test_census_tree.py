@@ -173,7 +173,8 @@ def _traversal_source(root: Path, kind: str):
     run_git(["update-ref", "refs/heads/main", sha], work, env=env)
     bare = root / "raw-bare"
     run_git(["clone", "-q", "--bare", str(work), str(bare)], root, env=env)
-    run_git(["config", "--local", "uploadpack.allowAnySHA1InWant", "true"], bare, env=env)
+    run_git(["--git-dir=" + str(bare), "config", "--local", "uploadpack.allowAnySHA1InWant", "true"],
+            bare, env=env)
     return bare, sha
 
 

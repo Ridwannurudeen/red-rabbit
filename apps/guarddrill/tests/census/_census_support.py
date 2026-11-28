@@ -189,6 +189,7 @@ def builder_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env.update(_IDENTITY)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_CONFIG_PARAMETERS"] = "'safe.bareRepository=explicit' 'core.fsmonitor='"
     if extra:
         env.update(extra)
     return env
@@ -261,7 +262,8 @@ def build_source(root: Path, items: Iterable[Item], *, name: str = "src") -> Sou
     git(["update-ref", "refs/heads/main", sha], work, env=env)
     bare = root / (name + "-bare")
     git(["clone", "-q", "--bare", str(work), str(bare)], root, env=env)
-    git(["config", "--local", "uploadpack.allowAnySHA1InWant", "true"], bare, env=env)
+    git(["--git-dir=" + str(bare), "config", "--local", "uploadpack.allowAnySHA1InWant", "true"],
+        bare, env=env)
     return Source(work=work, bare=bare, sha=sha)
 
 
@@ -908,10 +910,10 @@ class BwrapObserver:
     def _exists(self, path: str) -> bool:
         return os.path.exists(path) if self._existing is None else path in self._existing
 
-    def observe(self, cwd: str, command: list[str], tmpdir: str | None = None,
+    def observe(self, cwd: str, command: list[str],
                 prefixes: tuple[str, ...] | None = None) -> list[str]:
         argv = isolate.build_bwrap_command(
-            cwd, command, tmpdir, prefixes, exists=self._exists, islink=lambda _p: False,
+            cwd, command, prefixes, exists=self._exists, islink=lambda _p: False,
             readlink=lambda p: p)
         self.calls.append(list(argv))
         return argv

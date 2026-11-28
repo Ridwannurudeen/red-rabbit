@@ -24,7 +24,7 @@ def root():
 
 def test_source_builder_makes_real_commit_with_plumbing_only_entries(root):
     src = sup.build_source(root, sup.tree_symlinks() + sup.tree_gitlinks()[1:])
-    listing = sup.git(["ls-tree", "-r", src.sha], src.bare)
+    listing = sup.git(["--git-dir=" + str(src.bare), "ls-tree", "-r", src.sha], src.bare)
     assert "120000" in listing and "160000" in listing
     assert len(src.sha) == 40
 
@@ -76,7 +76,7 @@ def test_spawn_recorder_blocks_popen(monkeypatch):
 
 def test_bwrap_observer_records_and_runs_nothing(root):
     obs = sup.BwrapObserver(existing=["/usr", "/bin"])
-    argv = obs.observe(str(root), ["true"], tmpdir=None, prefixes=())
+    argv = obs.observe(str(root), ["true"], prefixes=())
     assert argv[0] == "bwrap" and "--unshare-all" in argv
     assert obs.calls == [argv]
 
@@ -109,7 +109,7 @@ def test_fixtures_are_recorded_with_reasons_and_shaped(root):
 def test_attack_source_and_alternates_hardlink_builders(root):
     script = sup.marker_script(root, sup.Marker(root))
     src = sup.attack_source(root, script)
-    assert sup.git(["cat-file", "-t", src.sha], src.bare) == "commit"
+    assert sup.git(["--git-dir=" + str(src.bare), "cat-file", "-t", src.sha], src.bare) == "commit"
     clone = root / "c"
     (clone / ".git" / "objects").mkdir(parents=True)
     assert sup.add_alternates(clone, root).is_file()

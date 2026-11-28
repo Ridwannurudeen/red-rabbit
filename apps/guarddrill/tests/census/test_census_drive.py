@@ -220,7 +220,7 @@ def test_install_and_drill_use_the_same_interpreter(tmp_path):
         return BoundedResult(0, "", "", False, False)
 
     drive.prepare(dirs, make_entry(), terminal(), {}, None, run=spy, prove=lambda d: None)
-    drill = drive.build_drill_argv(dirs.clone, tmp_path / "o", [], [])
+    drill = drive.build_drill_argv(dirs.clone, tmp_path / "o", [], [], "{}")
     assert seen[0][0] == drill[0] == sys.executable
     assert seen[0][1] == drill[1] == "-P"
     source = inspect.getsource(drive.install_main)
@@ -316,7 +316,7 @@ def test_rule_plan_is_a_prefix_property(counts, cap):
     kept, capped = drive.plan_rule_selection(rules, cap)
     assert kept + capped == [r for r, _ in rules]
     assert sum(n for r, n in rules if r in kept) <= cap
-    argv = drive.build_drill_argv(Path("C"), Path("O"), kept, capped)
+    argv = drive.build_drill_argv(Path("C"), Path("O"), kept, capped, "{}")
     assert ("--rule" in argv) == bool(capped and kept)
 
 
@@ -335,11 +335,16 @@ def test_drill_argv_is_exact(tmp_path, monkeypatch):
     _args, runner, _tr = run_label(tmp_path, monkeypatch, [("r1", 1)])
     argv, cwd, env, _deadline = runner.calls[0]
     work, out = tmp_path / "work", tmp_path / "out"
-    assert argv == [sys.executable, "-P", "-m", "guarddrill", "drill", "--project",
-                    str(work / "C01-clone"), "--out", str(out / "private" / "records" / "C01"),
-                    "--timeout", "10"]
+    assert argv[:11] == [sys.executable, "-P", "-m", "guarddrill.census.drive", "drill",
+                         "--project", str(work / "C01-clone"), "--out",
+                         str(out / "private" / "records" / "C01"), "--timeout", "10"]
     assert "--credential-env" not in argv and "--rule" not in argv
-    capped = drive.build_drill_argv(Path("C"), Path("O"), ["a", "b"], ["c"])
+    # The frozen launch policy travels inline and immutable on the child's argument list.
+    assert argv[11] == "--policy-json"
+    from guarddrill.census.policy import LaunchPolicy
+    carried = LaunchPolicy.from_json(argv[12])
+    assert carried.label == "C01"
+    capped = drive.build_drill_argv(Path("C"), Path("O"), ["a", "b"], ["c"], "{}")
     assert capped[-4:] == ["--rule", "a", "--rule", "b"]
 
 
@@ -410,16 +415,17 @@ def test_secret_environment_variable_never_reaches_a_hook(tmp_path, monkeypatch)
 def test_child_env_is_the_allowlist_only(tmp_path, monkeypatch):
     dirs = make_clone_dirs(tmp_path, create=True)
     script = marker_script(tmp_path, Marker(tmp_path))
-    for key, value in attack_environment(script, base={}).items():
-        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(os, "environ", attack_environment(script))
     env = gitenv.child_env(dirs.home, dirs.tmp, gitenv.trusted_import_root())
     assert set(env) == set(gitenv.CHILD_ENV_KEYS)
-    assert not (set(INHERITED_GIT_VARIABLES) - {"GIT_PAGER"}) & set(env)
+    assert not (set(INHERITED_GIT_VARIABLES) - {"GIT_PAGER"}
+                - set(gitenv.SAFE_BARE_GIT_CONFIG)) & set(env)
     assert env["GIT_PAGER"] == "cat"  # the census value, not the inherited one
     assert env["PYTHONNOUSERSITE"] == "1"
     assert env["PYTHONPATH"] == str(gitenv.trusted_import_root())
     assert env["HOME"] == str(dirs.home) and env["TMPDIR"] == str(dirs.tmp)
-    assert not [k for k in env if k.startswith(("LD_", "GIT_CONFIG_KEY", "GIT_CONFIG_VALUE"))]
+    assert {k: v for k, v in env.items() if k.startswith(("LD_", "GIT_CONFIG_KEY", "GIT_CONFIG_VALUE"))
+            or k == "GIT_CONFIG_COUNT"} == gitenv.SAFE_BARE_GIT_CONFIG
 
 
 def test_trusted_import_root_is_outside_work_and_clone(tmp_path):
@@ -654,4 +660,3 @@ def test_hook_result_without_bwrap_passed_is_did_not_run(tmp_path, monkeypatch):
     assert (tmp_path / "private" / "records" / "C01.json").is_file()
     again = handle(tmp_path, monkeypatch, guard_record(entries), copying_allowed=False)
     assert again.ok and not (tmp_path / "private" / "records" / "C01.json").exists()
-

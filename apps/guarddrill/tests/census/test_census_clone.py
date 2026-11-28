@@ -52,6 +52,7 @@ from guarddrill.census.gitenv import (
     BoundedResult,
     Deadline,
     GIT_ENV_KEYS,
+    SAFE_BARE_GIT_CONFIG,
     child_env,
     git_env,
     run_bounded,
@@ -138,10 +139,45 @@ def real_git_in(dirs, args: list[str]) -> BoundedResult:
 
 
 def set_attack_environment(monkeypatch, script: Path) -> None:
+    synthetic = dict(os.environ)
     for key, value in attack_environment(script, base={}).items():
         if key in ("PYTHONPATH", "LD_PRELOAD"):
             continue
-        monkeypatch.setenv(key, value)
+        synthetic[key] = value
+    monkeypatch.setattr(os, "environ", synthetic)
+
+
+def clone_under_attack(world, source) -> None:
+    code = r'''
+import sys
+from pathlib import Path
+root, work, bare, sha = sys.argv[1:]
+sys.path[:0] = [str(Path(root) / "skeleton"), str(Path(root) / "apps/guarddrill"),
+                str(Path(root) / "apps/guarddrill/tests/census")]
+from _census_support import fake_cloner, make_clone_dirs, make_entry
+from guarddrill.census.gitenv import git_env, run_bounded
+work = Path(work)
+dirs = make_clone_dirs(work)
+entry = make_entry(sha=sha)
+result = fake_cloner({entry.url: Path(bare)})(entry, work, dirs)
+assert result.ok, result.reasons
+assert (dirs.clone / "readme.txt").is_file()
+env = git_env(dirs.home, dirs.tmp)
+check = run_bounded(["git", "config", "--local", "--get", "core.fsmonitor"], dirs.clone, env, 60)
+assert check.returncode == 0 and check.stdout.strip() == "false"
+for tool in ("log", "diff", "show"):
+    assert run_bounded(["git", tool, "-1"], dirs.clone, env, 60).returncode == 0
+'''
+    env = attack_environment(world.script)
+    env["GIT_CONFIG_PARAMETERS"] = " ".join(filter(None, (
+        os.environ.get("GIT_CONFIG_PARAMETERS", ""), env["GIT_CONFIG_PARAMETERS"],
+        "'safe.bareRepository=explicit'")))
+    env.pop("LD_PRELOAD", None)
+    repo = Path(__file__).resolve().parents[4]
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(repo), str(world.work), str(source.bare), source.sha],
+        cwd=world.root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
 
 
 class FakeTR:
@@ -227,30 +263,29 @@ def test_fsmonitor_cannot_run(world, monkeypatch):
     assert not world.marker.hit
 
 
-def test_injected_git_config_count_cannot_run(world, monkeypatch):
-    set_attack_environment(monkeypatch, world.script)
+def test_injected_git_config_count_cannot_run(world):
     source = build_files_source(world.root, PLAIN)
-    result = world.clone(source)
-    assert result.ok, result.reasons
+    clone_under_attack(world, source)
     assert not world.marker.hit
     assert real_git_in(world.dirs, ["config", "--local", "--get", "core.fsmonitor"]).stdout.strip() == "false"
     env = git_env(world.dirs.home, world.dirs.tmp)
-    assert not any(k.startswith("GIT_CONFIG_KEY") or k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
-                   for k in env)
+    assert {k: v for k, v in env.items() if k.startswith(("GIT_CONFIG_KEY", "GIT_CONFIG_VALUE"))
+            or k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")} == SAFE_BARE_GIT_CONFIG
 
 
 def test_inherited_git_helper_variables_cannot_run(world, monkeypatch):
+    source = build_files_source(world.root, PLAIN)
     set_attack_environment(monkeypatch, world.script)
     env = git_env(world.dirs.home, world.dirs.tmp)
     assert set(env) == set(GIT_ENV_KEYS)
     for name in INHERITED_GIT_VARIABLES:
-        if name in ("GIT_PAGER",):
+        if name in SAFE_BARE_GIT_CONFIG:
+            assert env[name] == SAFE_BARE_GIT_CONFIG[name]
+        elif name == "GIT_PAGER":
             assert env[name] == "cat"
         else:
             assert name not in env
-    source = build_files_source(world.root, PLAIN)
-    result = world.clone(source)
-    assert result.ok, result.reasons
+    clone_under_attack(world, source)
     assert not world.marker.hit
     for tool in ("log", "diff", "show"):
         real_git_in(world.dirs, [tool, "-1"])

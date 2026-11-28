@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -417,3 +419,208 @@ def test_remove_failure_raises_and_keeps_the_live_entry(repo):
         if path.exists():
             mgr.remove(path)
         remove_tree(parent)
+
+
+def test_remove_unknown_repository_reports_cleanup_error(tmp_path, monkeypatch):
+    from redrabbit import worktree
+
+    path = tmp_path / "worktree"
+    path.mkdir()
+    denied = PermissionError("removal denied")
+
+    def refuse(*args, **kwargs):
+        raise denied
+
+    mgr = WorktreeManager()
+    mgr._active.add(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(worktree.shutil, "rmtree", refuse)
+        with pytest.raises(WorktreeRemoveError, match="removal denied") as exc:
+            mgr.remove(path)
+    assert exc.value.__cause__ is denied
+    assert path.exists()
+    assert path in mgr._active
+
+
+def test_failed_create_preserves_git_error_when_cleanup_also_fails(tmp_path, monkeypatch):
+    from redrabbit import worktree
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    path = tmp_path / "worktree"
+    denied = PermissionError("cleanup denied")
+
+    def fail_add(args, cwd):
+        path.mkdir()
+        return subprocess.CompletedProcess(args, 128, "", "original git add failure")
+
+    def refuse(*args, **kwargs):
+        raise denied
+
+    monkeypatch.setattr(worktree, "_git", fail_add)
+    monkeypatch.setattr(worktree.shutil, "rmtree", refuse)
+    with pytest.raises(WorktreeRemoveError, match="cleanup denied") as exc:
+        WorktreeManager().create(repo, "missing", path)
+    assert isinstance(exc.value.__cause__, WorktreeError)
+    assert "original git add failure" in str(exc.value.__cause__)
+    assert exc.value.__context__ is denied
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows read-only attributes")
+def test_remove_readonly_file_changes_only_the_failed_entry(tmp_path, monkeypatch):
+    from redrabbit import worktree
+
+    path = tmp_path / "worktree"
+    nested = path / "nested"
+    nested.mkdir(parents=True)
+    readonly = nested / "readonly.txt"
+    readonly.write_text("remove", encoding="utf-8")
+    (nested / "normal.txt").write_text("remove", encoding="utf-8")
+    readonly.chmod(stat.S_IREAD)
+    mode = readonly.lstat().st_mode
+    real_chmod = os.chmod
+    calls = []
+
+    def chmod(entry, new_mode):
+        calls.append((Path(entry), new_mode))
+        real_chmod(entry, new_mode)
+
+    monkeypatch.setattr(worktree.os, "chmod", chmod)
+    WorktreeManager().remove(path)
+    assert not path.exists()
+    assert calls == [(readonly, mode | stat.S_IWRITE)]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows junctions")
+@pytest.mark.parametrize("failed_entry", ["link", "link/readonly.txt", "outside", "root"])
+def test_remove_retry_never_chmods_external_or_reparse_entries(tmp_path, monkeypatch, failed_entry):
+    import _winapi
+    from redrabbit import worktree
+
+    external = tmp_path / "external"
+    external.mkdir()
+    payload = external / "readonly.txt"
+    payload.write_text("keep", encoding="utf-8")
+    payload.chmod(stat.S_IREAD)
+    before = payload.lstat().st_mode
+    path = tmp_path / "worktree"
+    path.mkdir()
+    link = path / "link"
+    _winapi.CreateJunction(str(external), str(link))
+    target = {"link": link, "link/readonly.txt": link / payload.name,
+              "outside": payload, "root": path}[failed_entry]
+    denied = PermissionError("removal denied")
+
+    def rmtree(folder, *, onexc=None):
+        if onexc is None:
+            raise denied
+        onexc(os.rmdir if target.is_dir() else os.unlink, str(target), denied)
+
+    def chmod(*args, **kwargs):
+        pytest.fail("removal must not chmod external or reparse entries")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(worktree.shutil, "rmtree", rmtree)
+            patch.setattr(worktree.os, "chmod", chmod)
+            with pytest.raises(WorktreeRemoveError) as exc:
+                WorktreeManager().remove(path)
+        assert exc.value.__cause__ is denied
+        assert payload.lstat().st_mode == before
+        assert payload.read_text(encoding="utf-8") == "keep"
+        assert link.is_junction()
+    finally:
+        os.rmdir(link)
+        payload.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows read-only attributes")
+def test_remove_readonly_hardlink_preserves_external_target(tmp_path, monkeypatch):
+    from redrabbit import worktree
+
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    path = tmp_path / "worktree"
+    path.mkdir()
+    shared = path / "shared.txt"
+    os.link(outside, shared)
+    outside.chmod(stat.S_IREAD)
+    mode = outside.lstat().st_mode
+
+    def chmod(*args, **kwargs):
+        pytest.fail("removal must not chmod an external hardlink")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(worktree.os, "chmod", chmod)
+            with pytest.raises(WorktreeRemoveError) as exc:
+                WorktreeManager().remove(path)
+        assert isinstance(exc.value.__cause__, PermissionError)
+        assert outside.lstat().st_mode == mode
+        assert outside.read_text(encoding="utf-8") == "keep"
+    finally:
+        outside.chmod(stat.S_IREAD | stat.S_IWRITE)
+        shared.unlink()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX directory permissions")
+@pytest.mark.parametrize("mode", [0, 0o500])
+def test_remove_restricted_subtree_fails_cleanly_without_chmod(tmp_path, mode):
+    if os.geteuid() == 0:
+        pytest.skip("running as root: directory permissions do not prevent deletion")
+    path = tmp_path / "worktree"
+    restricted = path / "restricted"
+    restricted.mkdir(parents=True)
+    payload = restricted / "payload.txt"
+    payload.write_text("keep", encoding="utf-8")
+    payload_mode = stat.S_IMODE(payload.stat().st_mode)
+    restricted.chmod(mode)
+    mgr = WorktreeManager()
+    mgr._active.add(path)
+    try:
+        with pytest.raises(WorktreeRemoveError):
+            mgr.remove(path)
+        assert path in mgr._active
+        assert stat.S_IMODE(restricted.stat().st_mode) == mode
+        restricted.chmod(0o700)
+        assert payload.read_text(encoding="utf-8") == "keep"
+        assert stat.S_IMODE(payload.stat().st_mode) == payload_mode
+    finally:
+        restricted.chmod(0o700)
+        remove_tree(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX symlink permissions")
+@pytest.mark.parametrize("top_level", [False, True])
+def test_remove_symlink_preserves_external_permissions(tmp_path, top_level):
+    external = tmp_path / "external"
+    external.mkdir()
+    payload = external / "payload.txt"
+    payload.write_text("keep", encoding="utf-8")
+    payload.chmod(0o400)
+    external.chmod(0o500)
+    path = tmp_path / "worktree"
+    if top_level:
+        path.symlink_to(external, target_is_directory=True)
+    else:
+        path.mkdir()
+        (path / "directory-link").symlink_to(external, target_is_directory=True)
+        (path / "file-link").symlink_to(payload)
+    try:
+        if top_level:
+            with pytest.raises(WorktreeRemoveError):
+                WorktreeManager().remove(path)
+            assert path.is_symlink()
+        else:
+            WorktreeManager().remove(path)
+            assert not path.exists()
+        assert stat.S_IMODE(external.stat().st_mode) == 0o500
+        assert stat.S_IMODE(payload.stat().st_mode) == 0o400
+        assert payload.read_text(encoding="utf-8") == "keep"
+    finally:
+        external.chmod(0o700)
+        payload.chmod(0o600)
+        if path.is_symlink():
+            path.unlink()
+        elif path.exists():
+            remove_tree(path)

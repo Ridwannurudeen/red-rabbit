@@ -6,10 +6,9 @@
   where the host is not Linux or has no ``bwrap``.
 * The three other tests never skip and run on every host.
 
-The hook is started with the argument list ``isolate.build_bwrap_command`` returns and the
-controlled child environment of ``gitenv.child_env``, which is the launcher and the
-environment a guard command receives in the census. The mount point of the Scratch_Mount
-is not reproduced here (a test cannot mount); the gate checks for it elsewhere.
+The hook and the trusted canary run through the actual Census policy-aware launcher and
+the controlled child environment of ``gitenv.child_env``. The required WSL run supplies
+the private bounded scratch mount; this test also runs on other configured Linux hosts.
 
 This module never imports the non-executing ``BwrapObserver``.
 """
@@ -19,16 +18,18 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
 
-from guarddrill import isolate, isolation
-from guarddrill.census import cli, gitenv
+from guarddrill import isolation
+from guarddrill.census import cli, gitenv, policy, selftest
 
 from _census_support import (
     LoopbackListener,
@@ -82,16 +83,25 @@ def _sha(path: Path) -> str:
 
 
 def test_hostile_hook_is_contained(monkeypatch) -> None:
-    require_real_bwrap()
+    if not is_bwrap_host():
+        require_real_bwrap()
     monkeypatch.setenv(SECRET_NAME, SECRET_VALUE)
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/stand-in-agent/agent.sock")
-    root = make_temp_root("census-contain-")
+    parent = "/run" if os.environ.get("CENSUS_REQUIRE_BWRAP") == "1" else "/var/tmp"
+    root = Path(tempfile.mkdtemp(prefix="census-contain-", dir=parent))
     try:
         stand = make_protected_stand_ins(root)
-        scratch = root / "scratch"
-        home, tmp = scratch / "C01-home", scratch / "C01-tmp"
+        work = root / "work"
+        scratch = work / "C01-cwd"
+        home, tmp = work / "C01-home", work / "C01-tmp"
         for folder in (scratch, home, tmp):
             folder.mkdir(parents=True, exist_ok=True)
+        pol = policy.build_policy(
+            "C01", work, root / "stand-in-private", root / "stand-in-checkout",
+            {"HOME": str(stand.home), "SSH_AUTH_SOCK": str(root / "stand-in-agent/agent.sock")},
+            host_tmp=tempfile.gettempdir(), import_root=gitenv.trusted_import_root())
+        monkeypatch.setenv("TMPDIR", str(tmp))
+        require_real_bwrap(self_test=selftest.make_self_test(pol))
         outside = Path("/usr/census-written-by-hook.txt")  # read-only in the sandbox
         child_marker = Marker(root / "stand-in-outside", "child-marker.txt")
         child_marker.path.parent.mkdir(parents=True, exist_ok=True)
@@ -109,8 +119,7 @@ def test_hostile_hook_is_contained(monkeypatch) -> None:
             }
             script = scratch / "hostile.py"
             script.write_text(hostile_hook_script(config), encoding="utf-8", newline="\n")
-            argv = isolate.build_bwrap_command(str(scratch), [sys.executable, "-P", str(script)],
-                                               str(tmp))
+            argv = [*policy.argv_prefix(pol, sys.executable), sys.executable, "-P", str(script)]
             env = gitenv.child_env(home, tmp, gitenv.trusted_import_root())
             done = subprocess.run(argv, cwd=str(scratch), env=env, capture_output=True,
                                   encoding="utf-8", errors="replace", timeout=90)

@@ -328,7 +328,7 @@ def test_a_run_starts_only_the_git_version_probe_and_no_network_connection(root,
     args = cli.parse_args(argv_for(root))
     assert run(args) == 0
     recorder, network = quiet
-    assert [s.argv for s in recorder.spawns] == [["git", "--version"]]
+    assert [s.argv for s in recorder.spawns] == [["git", "-c", "safe.bareRepository=explicit", "--version"]]
     assert not network
 
 
