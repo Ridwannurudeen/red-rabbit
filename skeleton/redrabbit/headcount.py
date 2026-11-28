@@ -7,14 +7,13 @@ was red) equals the planted counter.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from redrabbit import containment, guardscratch, live, procguard
+from redrabbit import _guard, containment, guardscratch, live, procguard
 from redrabbit.records import CodeRabbit, DrillRecord
 
 # Word for word the guarantee of containment AC-41; the README quotes it unchanged.
@@ -47,25 +46,20 @@ class HeadcountReport:
     rabbit_refs: list[tuple[str, str]]
 
 
-def _git(
-    args: list[str], cwd: Path, env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        env=env,
-    )
+def _answered(proc: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
+    """``proc``, unless the guard refused it: a refusal is no answer, so it raises ``HeadcountError``."""
+    if isinstance(proc, _guard.GitRefused):
+        raise HeadcountError(f"headcount failed: git {' '.join(proc.args[1:])} was {proc.stderr.strip()}")
+    return proc
+
+
+def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    return _answered(_guard.run_git(args, str(cwd)))
 
 
 def _registered_worktrees(repo: Path) -> set[Path]:
-    proc = _git(["worktree", "list", "--porcelain"], repo)
+    proc = _checked(["worktree", "list", "--porcelain"], repo, "worktree list")
     found: set[Path] = set()
-    if proc.returncode != 0:
-        return found
     for line in proc.stdout.splitlines():
         if line.startswith("worktree "):
             found.add(Path(line[len("worktree "):]).resolve())
@@ -225,21 +219,27 @@ def _matching_rabbits(repo: Path, commit: str, patch_files: list[tuple[str, Path
     """Return rabbit ids whose patch applies in reverse against the tree of ``commit``.
 
     ``commit`` may also name a tree (``AUTO_MERGE``); ``<tree>^{tree}`` is the tree itself.
+    Only ``apply`` exit 1 (the patch does not apply) is a miss: a tree that cannot be
+    read, any other exit and every guard refusal raise ``HeadcountError``.
     """
     matches: list[str] = []
     # A private directory holds the index, so no other process can claim its name.
     with tempfile.TemporaryDirectory(prefix="redrabbit-index-") as index_dir:
-        env = dict(os.environ)
-        env["GIT_INDEX_FILE"] = str(Path(index_dir) / "index")
-        read = _git(["read-tree", f"{commit}^{{tree}}"], repo, env=env)
+        index = str(Path(index_dir) / "index")
+        read = _answered(_guard.run_git_write(["read-tree", f"{commit}^{{tree}}"], str(repo), index_file=index))
         if read.returncode != 0:
-            return matches
+            raise HeadcountError(f"headcount failed: cannot read the tree of {commit}: {read.stderr.strip()}")
         for rabbit_id, patch_file in patch_files:
-            check = _git(
-                ["apply", "--cached", "--check", "-R", str(patch_file)], repo, env=env
-            )
+            check = _answered(_guard.run_git_write(
+                ["apply", "--cached", "--check", "-R", str(patch_file)], str(repo), index_file=index
+            ))
             if check.returncode == 0:
                 matches.append(rabbit_id)
+            elif check.returncode != 1:
+                raise HeadcountError(
+                    f"headcount failed: git apply --check of rabbit {rabbit_id} against {commit} exited "
+                    f"{check.returncode}: {check.stderr.strip()}"
+                )
     return matches
 
 
@@ -291,7 +291,8 @@ def _containment_problems(repo: Path, drill: DrillRecord) -> list[str]:
     if state.state == "unreadable":
         problems.append("live list unreadable: " + "; ".join(state.items))
     elif state.state == "live":
-        problems.append("live list not empty: " + ", ".join(state.items))
+        problems.append("live list not empty: " + ", ".join(state.items) + ". If no run is active, a crashed "
+                        f"run left them; clear them with: python -m redrabbit containment recover {repo}")
     try:
         containment.verify(repo)
     except containment.ContainmentError as exc:

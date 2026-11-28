@@ -12,7 +12,7 @@ Not done yet:
 
 - The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
 - The five IDE exit-code trials of Guard Drill are not recorded. The map labels the IDE reading `per documentation, not confirmed`.
-- Nothing plants rabbits for you. You supply the diffs.
+- Rabbits come from you or from `plant`. You can supply the diffs, or let `python -m line plant` write them from a spec (it starts `kiro-cli` and costs credits).
 
 ## Layout
 
@@ -20,7 +20,7 @@ Not done yet:
 red-rabbit/
 +-- skeleton/            Engine, package `redrabbit`, with its tests (skeleton/tests)
 +-- apps/
-|   +-- line/            Application 1: the slice drill (README and one acceptance rabbit set)
+|   +-- line/            Application 1: the slice drill, package `line`, with its tests and acceptance folders
 |   +-- guarddrill/      Application 2: Guard Drill, package `guarddrill`, with its tests
 +-- .kiro/               Specs, steering, and Red Rabbit's own reviewer agent and guard hook
 +-- requirements-dev.txt
@@ -31,7 +31,7 @@ The engine never imports from `apps/`. Apps import from `redrabbit`. Every folde
 
 ## Install
 
-You need Python 3.12 and git. `requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. Red Rabbit itself uses only the standard library and runs from source, so put the engine and Guard Drill on `PYTHONPATH`.
+You need Python 3.12 and git. `requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. Red Rabbit itself uses only the standard library and runs from source, so put the engine and the two applications on `PYTHONPATH`.
 
 Windows 11 (PowerShell):
 
@@ -39,7 +39,7 @@ Windows 11 (PowerShell):
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
-$env:PYTHONPATH = "$PWD\skeleton;$PWD\apps\guarddrill"
+$env:PYTHONPATH = "$PWD\skeleton;$PWD\apps\guarddrill;$PWD\apps\line"
 ```
 
 Linux:
@@ -48,7 +48,7 @@ Linux:
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-export PYTHONPATH="$PWD/skeleton:$PWD/apps/guarddrill"
+export PYTHONPATH="$PWD/skeleton:$PWD/apps/guarddrill:$PWD/apps/line"
 ```
 
 Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Windows Smart App Control blocks.
@@ -61,6 +61,8 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
    python -m redrabbit containment install <repo>
    ```
 
+   Install records the guard script's sha256, the interpreter and its sha256 in `~/.redrabbit/githook-integrity/`, outside the repository. For a virtual environment it also records and hashes `pyvenv.cfg` and the base interpreter named by its one `home` key; a configuration with a second `home` or any other key containing "home" (such as `xhome`) is refused, because the venv launcher could pick another base. Install then runs the interpreter with the hooks' flags and records what it really executes: the image, its `sys.path`, and the sha256 of every file it loads for the verifier, the guard and the Kiro bootstrap's `zlib` (each module and its cached bytecode, `python3XX.dll` or the mapped shared libraries, and on Windows every `.dll` and `.pyd` in the interpreter's folders). It refuses an interpreter with a `._pth` file or a `python*.zip` beside it or on its path, a file that would be imported in place of a recorded module, or an image that is neither the interpreter nor its configured base. Each git hook and each agent's Kiro hook checks the guard against that record and a pinned digest before every decision, and refuses on any mismatch or a missing record, also with no rabbit live; every drill's containment check compares all of it too, rehashing the interpreter's files before it runs the interpreter again. The interpreter starts with `-I -S`, so site-packages `.pth` files and `sitecustomize.py` cannot run first. A hook does not rehash the interpreter itself: a change made while a rabbit is live is found by the next containment check, not by that hook. Modules that the standard library imports lazily, inside a function, are not recorded and remain trusted. Keep the interpreter where the agent cannot write: code planted in its own files runs before any hook can check it. After changing the guard, interpreter or virtual environment configuration, end or recover the run before installing again; install refuses while a rabbit is live.
+
 2. Prepare three inputs.
    - A spec folder in `<repo>`, committed at HEAD, whose `requirements.md` has a `## Acceptance Criteria` section.
    - A rabbit folder with `rabbits.json` and one `*.diff` per rabbit. Each entry in `rabbits.json` gives `diff`, `criterion` and `description`. `apps/line/acceptance-sample-b` is an example.
@@ -69,22 +71,32 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
 3. Run the drill.
 
    ```
-   python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder>
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
 
-   Optional flags: `--gates examples full reviewer` (default: all three), `--seeds 0`, `--reviewer-agent .kiro/agents/<name>.json`, `--kiro-cli <program> [<argument> ...]`. The `examples` and `full` gates need no Kiro. The `reviewer` gate starts `kiro-cli`, which needs a login and spends credits.
+   `python -m line` is the slice drill's own command line. `python -m redrabbit drill` takes the same options, runs the same engine code and gives the same exit codes, so existing scripts keep working. Optional flags: `--gates examples full reviewer` (default: all three), `--seeds 0`, `--reviewer-agent .kiro/agents/<name>.json`, `--kiro-cli <program> [<argument> ...]`, `--confirm-credits`. The `examples` and `full` gates need no Kiro. The `reviewer` gate starts `kiro-cli`, which needs a login and spends credits, so a drill that selects it (the default gates do) needs `--confirm-credits`. Without the flag the drill prints its plan and the credit gates, exits with code 2 and starts nothing. The second line above runs only the two test gates and needs no flag.
 
-   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished and the headcount passed, whatever the verdicts. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong and nothing was started.
+   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished and the headcount passed, whatever the verdicts. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong, or `--confirm-credits` is missing for a gate that spends credits, and nothing was started.
 
 4. Render the maps again from a stored record:
 
    ```
-   python -m redrabbit render --record <drill-record.json> --out <output folder>
+   python -m line render --record <drill-record.json> --out <output folder>
    ```
+
+5. Or let `plant` write the rabbits from the spec. Without `--confirm-credits` it prints the plan and exits with code 2 before it starts anything. With it, `plant` starts `kiro-cli` and costs credits.
+
+   ```
+   python -m line plant --repo <repo> --spec <spec folder> --out <new folder outside repo>
+   python -m line plant --repo <repo> --spec <spec folder> --out <new folder outside repo> --confirm-credits
+   ```
+
+   See `skeleton/redrabbit/planter/README.md` for the output folder and the other options (`--per-promise`, `--promise`, `--controls`, `--kiro-cli`).
 
 `python -m redrabbit replay <repo> <base_commit> <diff_folder> --out <record file>` is a lower-level command that replays stored diffs through the example and full-suite gates and writes only a drill record.
 
-If a drill stops and leaves an entry in the live list, a human clears it with `python -m redrabbit live list <repo>` and `python -m redrabbit live remove <repo> <id>`. `python -m redrabbit containment uninstall <repo>` removes containment.
+If a drill stops and leaves an entry in the live list, the next headcount refuses and names `python -m redrabbit containment recover <repo>`. A human runs it: recovery requires the exact registering process identity, all recorded children and Windows jobs, and the process groups and sessions the run created to be gone. The engine records each process the run starts, including one that double-forked so that the engine adopted it. On Linux every run process also inherits the runner's marker in `RR_LIVE_RUN`, and when cgroup v2 is delegated to the user (for example under `systemd-run --user --scope`) it runs in a per-run cgroup. Recovery then refuses while that cgroup holds a process, or while any process of the user that started after the runner has its working directory under the worktree or carries the marker; processes of other users and processes older than the runner are not read, and a group or session the runner inherited from the terminal does not count. A worktree is removed only by the entry that its ownership record in `~/.redrabbit/worktree-owners/` names, with the same runner identity, when git lists it for the repository, it is a `redrabbit-wt-*` worktree directly in the system temp folder, no other entry naming it may still be running, and on Windows no process holds it (Windows refuses to rename a folder in use). Recovery also deletes the staging files an interrupted entry update left behind. It leaves and names anything it cannot prove safe. Entries and ownership records are read only as small regular files (no FIFO, device or symbolic link, at most 8 MiB), a run cgroup path must stay below `/sys/fs/cgroup` part by part (no `..`), and an entry that cannot be read or checked is left and named while the others are still recovered. A run process that leaves the run cgroup, drops its environment and changes directory before the engine records it is not found after a crash, so every recovery that clears an entry ends with a note saying so. A human inspects those entries with `python -m redrabbit live list <repo>` before using `python -m redrabbit live remove <repo> <id>`. `python -m redrabbit containment uninstall <repo>` removes containment.
 
 ## Run Guard Drill
 
@@ -203,9 +215,14 @@ Verified in a live session, or not yet run. The Driver runs each trial by hand a
 ```
 python -m pytest skeleton/tests -q
 python -m pytest apps/guarddrill/tests -q
+python -m pytest apps/line/tests -q
 ```
 
 No test starts `kiro-cli`.
+
+### CI
+GitHub Actions runs Python 3.12 in four shards each on Linux, Windows and macOS, plus privacy/output scans.
+Linux checks bubblewrap isolation; Windows omits native AppContainer/ACL cases; macOS runs portable tests. Hypothesis seed: `20261125`.
 
 ## Licence
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -96,6 +98,39 @@ def test_git_repo_has_containment(git_repo):
     from redrabbit import containment
 
     containment.verify(git_repo)
+
+
+@pytest.mark.parametrize("explicit_home", [False, True], ids=["inherited", "explicit"])
+def test_child_installs_keep_integrity_records_in_scratch_home(
+    tmp_folder, _scratch_integrity_records, explicit_home
+):
+    repo = _support.make_git_repo(tmp_folder, install_containment=False)
+    home = _scratch_integrity_records / "home"
+    env = None
+    if explicit_home:
+        home = tmp_folder / "explicit-home"
+        home.mkdir()
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    code = (
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "from redrabbit import containment, githooks\n"
+        "repo, home = map(Path, sys.argv[1:])\n"
+        "assert Path.home() == home, 'child did not inherit the scratch home'\n"
+        "assert os.environ['HOME'] == os.environ['USERPROFILE'] == str(home)\n"
+        "containment.install(repo)\n"
+        "containment.verify(repo)\n"
+        "path = githooks.integrity_record(repo)\n"
+        "assert path.parent == home / '.redrabbit' / 'githook-integrity'\n"
+        "assert path.is_file()\n"
+        "print(json.dumps(str(path)))\n"
+    )
+    child = subprocess.run(
+        [sys.executable, "-B", "-c", code, str(repo), str(home)], env=env,
+        capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+    )
+    assert child.returncode == 0, child.stdout + child.stderr
+    assert Path(json.loads(child.stdout)).is_file()
 
 
 def test_standins_and_sentinel(tmp_folder, sentinel_kiro_cli):

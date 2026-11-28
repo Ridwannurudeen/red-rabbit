@@ -11,6 +11,10 @@ is handed the roots it should freeze, so the one place that knows the real roots
 parent gate) stays the only place that reads them. The launcher never reconstructs a
 root from a sanitised child HOME; it uses this policy and nothing else.
 
+Version 2 adds the field ``landlock`` (``required`` or ``opt-out``). The one opt-out is
+carried here and nowhere else: the launcher reads it from this policy only, so no environment
+variable or file can turn it on. A version 1 policy is refused.
+
 Pure, standard library only, and the comparisons are on normalised POSIX strings, so
 the module imports and runs on any host (the launcher itself is Linux-only).
 """
@@ -25,7 +29,8 @@ from pathlib import Path
 
 from guarddrill.census import sandbox
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
+LANDLOCK_MODES = ("required", "opt-out")
 
 # Bounds on the policy JSON. The parent builds the policy, so these are defence in
 # depth: a value outside them is a programming error and fails closed.
@@ -35,7 +40,7 @@ MAX_STRING_BYTES = 4096
 
 _LABEL_RE = re.compile(r"^C\d{2,3}$")
 _FIELDS = ("version", "label", "work", "scratch_roots", "protected",
-           "ancestor_only", "host_tmp", "home", "import_root")
+           "ancestor_only", "host_tmp", "home", "import_root", "landlock")
 _LIST_FIELDS = ("scratch_roots", "protected", "ancestor_only")
 _STR_FIELDS = ("label", "work", "host_tmp", "home", "import_root")
 
@@ -71,6 +76,7 @@ class LaunchPolicy:
     host_tmp: str
     home: str
     import_root: str
+    landlock: str = "required"
 
     def to_json(self) -> str:
         data = {
@@ -83,6 +89,7 @@ class LaunchPolicy:
             "host_tmp": self.host_tmp,
             "home": self.home,
             "import_root": self.import_root,
+            "landlock": self.landlock,
         }
         text = json.dumps(data, sort_keys=True, separators=(",", ":"))
         if len(text.encode("utf-8")) > MAX_POLICY_BYTES:
@@ -111,6 +118,8 @@ class LaunchPolicy:
             raise PolicyError("the launch policy is missing keys: %s" % ", ".join(sorted(missing)))
         if data["version"] != POLICY_VERSION:
             raise PolicyError("the launch policy version is not %d" % POLICY_VERSION)
+        if data["landlock"] not in LANDLOCK_MODES:
+            raise PolicyError("the launch policy landlock mode is not required or opt-out")
         label = data["label"]
         if not isinstance(label, str) or _LABEL_RE.fullmatch(label) is None:
             raise PolicyError("the launch policy label is not a Label")
@@ -139,7 +148,7 @@ class LaunchPolicy:
             version=POLICY_VERSION, label=label, work=data["work"],
             scratch_roots=lists["scratch_roots"], protected=lists["protected"],
             ancestor_only=lists["ancestor_only"], host_tmp=data["host_tmp"],
-            home=data["home"], import_root=data["import_root"],
+            home=data["home"], import_root=data["import_root"], landlock=data["landlock"],
         )
         policy._check_shape()
         return policy
@@ -180,6 +189,7 @@ def build_policy(
     host_tmp: Path | str,
     import_root: Path | str,
     home: Path | str | None = None,
+    landlock: str = "required",
 ) -> LaunchPolicy:
     """Freeze the launch policy for ``label`` from the *original* roots.
 
@@ -191,6 +201,8 @@ def build_policy(
     """
     if _LABEL_RE.fullmatch(label) is None:
         raise PolicyError("not a Label: %r" % label)
+    if landlock not in LANDLOCK_MODES:
+        raise PolicyError("the landlock mode is not required or opt-out: %r" % (landlock,))
     work_path = Path(work)
     # Hard roots and Work ancestors only. The current Label's own folders already exist
     # when the policy is frozen, so the Work-content scan of ``protected_locations`` would
@@ -215,6 +227,7 @@ def build_policy(
         host_tmp=_canon(host_tmp),
         home=_canon(home_path),
         import_root=_canon(import_root),
+        landlock=landlock,
     )
     policy._check_shape()
     return policy

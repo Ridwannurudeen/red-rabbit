@@ -22,6 +22,7 @@ from redrabbit.inputs import (
     SpecInfo,
     check_gate_names,
     check_seeds,
+    gates_spend_credits,
     read_requirements,
     resolve_repo,
 )
@@ -38,6 +39,10 @@ DEFAULT_GATES = ["examples", "full", "reviewer"]
 RECORD_NAME = "drill-record.json"
 TEXT_NAME = "promise-map.txt"
 HTML_NAME = "promise-map.html"
+CREDITS_LINE = (
+    "drill starts kiro-cli and costs credits. Nothing was started. "
+    "Run it again with --confirm-credits to confirm."
+)
 CONTROLS_NOTICE = (
     "controls run: a loud control should read caught and a clean control should read "
     "escaped in every gate column."
@@ -87,6 +92,7 @@ class DrillPlan:
     user_reviewer: UserReviewerConfig | None = None
     not_tested: dict[str, str] = field(default_factory=dict)
     notices: tuple[str, ...] = ()
+    confirm_credits: bool = False
 
 @dataclass(frozen=True)
 class CleanupError:
@@ -104,6 +110,7 @@ def add_subparsers(sub) -> None:
     dp.add_argument("--seeds", type=int, nargs="+", default=[0])
     dp.add_argument("--reviewer-agent", type=Path, default=None)
     dp.add_argument("--kiro-cli", nargs="+", default=["kiro-cli"])
+    dp.add_argument("--confirm-credits", action="store_true")
     rp = sub.add_parser("render", help="render the maps again from a drill record")
     rp.add_argument("--record", type=Path, required=True)
     rp.add_argument("--out", type=Path, required=True)
@@ -145,7 +152,23 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
         user_reviewer=user,
         not_tested=dict(loaded.not_tested),
         notices=tuple(loaded.notices),
+        confirm_credits=bool(getattr(args, "confirm_credits", False)),
     )
+
+
+def plan_text(plan: DrillPlan) -> str:
+    """The Credit_Plan without the Credits_Line. Pure."""
+    credit_gates = [g for g in plan.gates if gates_spend_credits([g])]
+    lines = [
+        f"repo: {plan.repo}",
+        f"base commit: {plan.base_commit[:12]}",
+        f"spec folder: {plan.spec_folder}",
+        f"rabbits: {len(plan.rabbits)}",
+        f"gates: {' '.join(plan.gates)}",
+        f"credit gates: {' '.join(credit_gates)}",
+        f"kiro-cli: {' '.join(plan.kiro_cli)}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def select_gates(plan: DrillPlan) -> list:
@@ -322,6 +345,10 @@ def execute(plan: DrillPlan) -> int:
 def run_drill(args: argparse.Namespace) -> int:
     try:
         plan = prepare(args)
+        if gates_spend_credits(plan.gates) and not plan.confirm_credits:
+            print(plan_text(plan), end="")
+            print(CREDITS_LINE)
+            return 2
         return execute(plan)
     except InputError as exc:
         _err(str(exc))

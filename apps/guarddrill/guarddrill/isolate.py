@@ -1,22 +1,31 @@
 """Isolation launcher: runs a hook command inside an isolation backend.
 
 Usage: isolate.py --backend bwrap|appcontainer -- <program> [args...]
+The bwrap backend also accepts --landlock-mode opt-out, --timeout SECONDS and repeated
+--credential-env NAME options before --.
 
-Standard library only; imports nothing from guarddrill. The current directory
-is the scratch copy and is the only writable folder. Standard input, output and
-error pass through, and the exit code of the hook is returned unchanged. The
-hook arguments travel as an argument list: no shell, no eval, and the payload
-(which arrives on standard input) never touches this launcher's command line.
-Launcher failures exit with 125, never with 2 (the "held" exit code).
+Standard library only. The ``appcontainer`` branch (Windows) imports nothing from
+guarddrill. The ``bwrap`` branch adds its own package root to ``sys.path`` and calls the
+shared supervisor (``guarddrill.linuxiso.supervisor``), the same code that the census
+launcher uses: the guest shim applies Landlock and seccomp, the guard command runs with pipes
+of its own, and its output comes back as Bridge records. The current directory is the scratch
+copy and is the only writable folder (with the private /tmp). The payload on standard input
+reaches the hook through the standard input of the process the shim starts, the standard
+output and error of the hook are replayed to this launcher's own, and the exit code of the
+hook is returned unchanged. The hook arguments travel as an argument list: no shell, no eval,
+and the payload never touches this launcher's command line. Launcher failures exit with 125,
+never with 2 (the "held" exit code).
 """
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
 import sys
 import time
+import types
 
 LAUNCHER_FAILURE = 125
 # Every external call made while setting up or tearing down the AppContainer is bounded.
@@ -100,15 +109,39 @@ def build_bwrap_command(cwd: str, command: list[str],
     return argv
 
 
-def run_bwrap(command: list[str]) -> int:
-    if shutil.which("bwrap") is None:
+def run_bwrap(command: list[str], *, mode: str = "required", withhold=(), on_records=None,
+              credential_env: tuple[str, ...] = (), timeout: float | None = None) -> int:
+    """Run ``command`` in ``bwrap`` through the shared supervisor (plain policy).
+
+    ``mode`` defaults to required and the census preflight can select opt-out. ``withhold`` and
+    ``on_records`` are for tests that drive this function from Python.
+    """
+    bwrap = shutil.which("bwrap")
+    if bwrap is None:
         return _fail("bwrap not found")
-    argv = build_bwrap_command(os.getcwd(), command)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
     try:
-        os.execvp("bwrap", argv)
-    except OSError as error:
-        return _fail("cannot start bwrap: %s" % error)
-    return LAUNCHER_FAILURE  # not reached
+        from guarddrill.linuxiso import receivers, supervisor
+    except ImportError as error:
+        return _fail("cannot load the shared supervisor: %s" % error)
+    roots = (*READ_ONLY_SYSTEM, os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix),
+             os.path.realpath(os.getcwd()))
+    try:
+        env = receivers.plain_environment(os.environ, credential_env, roots)
+    except ValueError as error:
+        return _fail(str(error))
+
+    def builder(policy, guest_command, cwd, data_fds, mode):
+        path_builder = supervisor.make_path_builder(build_bwrap_command, data_fds, mode)
+        argv = path_builder(os.path.realpath(cwd), guest_command)
+        return supervisor.Built(argv=argv, options=argv[1:], fds=[], env=env)
+
+    plain = types.SimpleNamespace(landlock=mode, scratch_roots=(os.getcwd(),))
+    return supervisor.run(plain, command, os.getcwd(), None, builder=builder,
+                          withhold=tuple(withhold), on_records=on_records, bwrap=bwrap,
+                          timeout=timeout)
 
 
 # ---------------------------------------------------------------- Windows
@@ -345,14 +378,51 @@ def parse_args(argv: list[str]) -> tuple[str, list[str]] | None:
 
 def main(argv: list[str]) -> int:
     parsed = parse_args(argv)
-    if parsed is None:
-        return _fail("usage: isolate.py --backend NAME -- COMMAND [ARGS...]")
-    backend, command = parsed
-    if backend == "bwrap":
-        return run_bwrap(command)
-    if backend == "appcontainer":
-        return run_appcontainer(command)
-    return _fail("unknown backend: %s" % backend)
+    if parsed is not None:
+        backend, command = parsed
+        if backend == "bwrap":
+            return run_bwrap(command)
+        if backend == "appcontainer":
+            return run_appcontainer(command)
+        return _fail("unknown backend: %s" % backend)
+    usage = "usage: isolate.py --backend NAME [OPTIONS] -- COMMAND [ARGS...]"
+    if argv[:2] != ["--backend", "bwrap"]:
+        return _fail(usage)
+    mode = "required"
+    timeout = None
+    credential_env: list[str] = []
+    seen: set[str] = set()
+    index = 2
+    while index < len(argv) and argv[index] != "--":
+        if index + 1 >= len(argv):
+            return _fail(usage)
+        option, value = argv[index:index + 2]
+        if option in seen and option != "--credential-env":
+            return _fail(usage)
+        seen.add(option)
+        if option == "--landlock-mode" and value in ("required", "opt-out"):
+            mode = value
+        elif option == "--timeout":
+            try:
+                timeout = float(value)
+            except ValueError:
+                return _fail("invalid isolation timeout")
+            if not math.isfinite(timeout) or not 0 < timeout <= 3600:
+                return _fail("invalid isolation timeout")
+        elif (option == "--credential-env" and value.isascii() and value.isidentifier()
+              and len(value) <= 128):
+            credential_env.append(value)
+        else:
+            return _fail(usage)
+        index += 2
+    if index >= len(argv) - 1 or argv[index] != "--":
+        return _fail(usage)
+    options = {"mode": mode}
+    if timeout is not None:
+        options["timeout"] = timeout
+    if credential_env:
+        options["credential_env"] = tuple(credential_env)
+    return run_bwrap(argv[index + 1:], **options)
 
 
 def _exit(code: int) -> None:

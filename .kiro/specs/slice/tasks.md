@@ -8,6 +8,8 @@ All code is Python 3.12 with the standard library, `pytest` and `hypothesis==6.1
 
 Hypothesis settings follow the design: Properties 12 and 13 call git and the stand-in process, so they use `@settings(max_examples=10, deadline=None)`. All other property tests (including Property 16) are pure or touch only a temporary folder and use `@settings(max_examples=100, deadline=None)`. Any other Hypothesis test that calls git or pytest also uses `max_examples=10, deadline=None`. Each property test carries the comment `# Feature: slice, Property <n>: <title>`.
 
+Group 7 (added later) gives `drill` the same `--confirm-credits` rule as `plant`: one shared predicate, the refusal path in `drillcmd.run_drill`, the MCP child and tool aligned with it, every caller updated, and the tests (Requirement 17). Tasks 1 to 6 were written before that rule; where the Driver command of task 6.2 changes, it says so.
+
 The six open points at the end of the design are implemented where they appear below:
 
 1. Agent name capped at 100 characters: task 2.2.
@@ -308,14 +310,52 @@ The six open points at the end of the design are implemented where they appear b
 
   - [ ] 6.2 Acceptance run (driver action, not part of the test suite)
     - The driver runs this in a terminal, with the Red Rabbit `.venv` Python and containment installed. The Kiro session does not run it, no test runs it, it starts the real `kiro-cli` and it costs credits:
-      `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b`
+      `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --confirm-credits`
+    - The command needs `--confirm-credits` because the default gates include `reviewer`; without it the drill prints the Credit_Plan and exits 2 (Requirement 17). Run this task only after group 7.
     - Expected: exit code 0, and the Out_Folder holds `drill-record.json`, `promise-map.txt` and `promise-map.html`
-    - _Requirements: 16.1, 16.4, 16.5, 16.6, 16.7_
+    - _Requirements: 16.1, 16.4, 16.5, 16.6, 16.7, 17.11_
+
+- [x] 7. Credit confirmation for the drill command
+  - [x] 7.1 Add the shared Credit_Predicate to `skeleton/redrabbit/inputs.py`
+    - Add `CREDIT_GATES = ("reviewer",)` and the pure `gates_spend_credits(gate_names) -> bool` (true when any name is in `CREDIT_GATES`). It reads the names only: no argument value, no environment variable, no file. It checks no name; `check_gate_names` still does that.
+    - Write no second place that names `reviewer` as the credit gate.
+    - _Requirements: 17.1, 17.2_
+
+  - [x] 7.2 Add the flag and the refusal path to `skeleton/redrabbit/drillcmd.py`
+    - Register `--confirm-credits` (`store_true`, no value) in `add_subparsers`; add `confirm_credits: bool = False` to `DrillPlan` and fill it in `prepare` with `bool(getattr(args, "confirm_credits", False))`.
+    - Add `CREDITS_LINE` (exactly `drill starts kiro-cli and costs credits. Nothing was started. Run it again with --confirm-credits to confirm.`) and the pure `plan_text(plan)` (repo, base commit first 12 characters, spec folder, rabbit count, gates, credit gates, `--kiro-cli` prefix).
+    - In `run_drill`, after `prepare` and before `execute`: when `gates_spend_credits(plan.gates)` and not `plan.confirm_credits`, print `plan_text(plan)` and `CREDITS_LINE` to standard output and return 2. Input faults still return 2 with their own message and no plan. Call no `input()`, read no environment variable, and create no worktree, process, file or folder on this path; `containment.verify` is not called.
+    - Leave `execute`, `select_gates` and the record unchanged.
+    - _Requirements: 1.11, 5.9, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8_
+
+  - [x] 7.3 Check that the MCP `drill` tool uses the Credit_Predicate and passes the flag to its child
+    - The edit itself belongs to the `wiring` spec, task 7.1, because `mcpserver/linetools.py` and `mcpserver/childcmd.py` are modules of that spec (`_drill_is_credit` calls `inputs.gates_spend_credits`, and `drill_argv` appends `--confirm-credits` for a confirmed call). This task adds no edit of its own. It is done when `wiring` task 7.1 is done, and it has to be done before the drill command refuses in a released build: without it every confirmed MCP `drill` call with the `reviewer` gate would exit 2 in its child.
+    - Verify by running `skeleton/tests/test_mcp_credits.py` and `test_mcp_linetools.py` after tasks 7.1 and 7.2 and `wiring` task 7.1.
+    - _Requirements: 17.2_
+
+  - [x] 7.4 Update every caller of the drill command
+    - Find every caller with a search of the repository (tests, runbooks, READMEs, demo scripts, docs), not from this list alone. Known at the time of writing, and owned by this task: the engine tests that run the real drill command with the default gates or `reviewer` (`skeleton/tests/_slice_world.py`, `test_slice_drill.py`, `test_mcp_linetools.py` where its real child runs reviewer gates, `test_mcp_git_stdin.py`), `skeleton/README.md` and the root `README.md`. The callers that other specs own are updated by those specs: `test_plant_pipeline.py` (the drill step), `skeleton/redrabbit/planter/README.md` and the planter acceptance runbook by `planter` task 5.6; `apps/line/` tests, READMEs, the exhibit and `docs/driver-trials.md` (trial T5) by `line-app` group 6; the MCP tool's child by `wiring` task 7.1.
+    - Each call that uses the default gates or `reviewer` passes `--confirm-credits` (a test passes it together with its Stand_In; the Stand_In does not stand for the flag); each call that needs no `kiro-cli` names `--gates examples full` instead.
+    - Document `--confirm-credits` and exit code 2 for the refusal in `skeleton/README.md` (arguments, exit codes), next to the `plant` rule.
+    - _Requirements: 1.11, 16.1, 17.11_
+
+  - [x] 7.5 Write the credits tests
+    - Create `skeleton/tests/test_slice_credits.py` with real temporary repositories under the system temp directory and the `VERDICT_STANDIN`; no test starts `kiro-cli`.
+    - **Property 17: An unconfirmed credit spend starts nothing and writes nothing** with `@settings(max_examples=10, deadline=None)` (it calls git); the predicate half (every list of distinct gate names, `linetools._drill_is_credit` agrees) is pure and runs at 100 examples.
+    - Example tests of Requirement 17.9: default gates with no flag (exit 2, Credit_Plan names `reviewer`, ends with the Credits_Line, launch marker absent, one worktree, empty live list, no Out_Folder); `--gates reviewer`; `--reviewer-agent` with no flag; `--gates examples full` without the flag (runs, marker absent); default gates with the flag (runs, Stand_In started); `--gates examples full --confirm-credits`; a faulty input with no flag (the input message, no plan); no bypass (standard input closed or `y`, environment variables `1`, `true`, `yes`, `--kiro-cli <Stand_In>`).
+    - Scan test: every `GATE_NAMES` entry outside `CREDIT_GATES` is a key of `gate.PYTEST_GATES`; no `input(` call and no `os.environ` or `getenv` use in `drillcmd.py`'s credits path.
+    - Add to `test_mcp_jobs.py` or `test_mcp_credits.py` the `drill_argv` cases of the design's test table.
+    - **Validates: Requirements 17.1 to 17.10**
+    - _Requirements: 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9, 17.10_
+
+  - [x] 7.6 Checkpoint - Ensure all tests pass
+    - Run `skeleton/tests/test_slice_credits.py`, `test_slice_drill.py`, `test_slice_inputs.py`, `test_plant_pipeline.py`, `test_plant_drillcmd.py`, `test_mcp_*.py` and `apps/line/tests`. Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
 
 - Every property test is its own sub-task and carries its property number and the requirement clauses it validates. Test sub-tasks are not postfixed with `*` because Requirement 15.8 makes the suite hold the Hypothesis tests of `design.md`.
 - Property 12 and Property 13 call git and start the stand-in, so they use `max_examples=10, deadline=None`. The other properties use `max_examples=100, deadline=None`.
+- Group 7 changes `skeleton/` and is the engine half of the credits rule. The `wiring` spec (group 7), the `planter` spec (task 5.6) and the `line-app` spec (group 6) hold the parts that follow from it and run after tasks 7.1 and 7.2. Task 7.3 is a check of the `wiring` task 7.1, which edits the two MCP modules.
 - Task 6.2 is the only task that starts real `kiro-cli`. It is run by the driver, never by the Kiro session, never by the test suite.
 - This workflow only creates the plan. Start implementation by opening `tasks.md` and choosing "Start task".
 
@@ -338,7 +378,11 @@ The six open points at the end of the design are implemented where they appear b
     { "id": 11, "tasks": ["5.6", "5.7", "5.8"] },
     { "id": 12, "tasks": ["5.9"] },
     { "id": 13, "tasks": ["6.1"] },
-    { "id": 14, "tasks": ["6.2"] }
+    { "id": 14, "tasks": ["7.1"] },
+    { "id": 15, "tasks": ["7.2", "7.3"] },
+    { "id": 16, "tasks": ["7.4", "7.5"] },
+    { "id": 17, "tasks": ["7.6"] },
+    { "id": 18, "tasks": ["6.2"] }
   ]
 }
 ```

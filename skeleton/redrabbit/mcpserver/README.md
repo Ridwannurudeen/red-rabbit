@@ -33,6 +33,10 @@ Rules of `drill`:
 - The default gates include `reviewer`, which starts `kiro-cli` and costs credits. Such
   a call needs `confirm_credits` to be the JSON boolean `true`, else the answer is
   `NOT STARTED:` and nothing is created. Leave `reviewer` out of `gates` to run free.
+  The tool decides "costs credits" with the engine's `inputs.gates_spend_credits`, the
+  same predicate the drill command line uses, and a confirmed call starts its child with
+  `--confirm-credits`, because `python -m redrabbit drill` refuses such a gate list
+  without that flag.
 - `criteria` keeps only the matching entries of `rabbits.json` in a temporary
   Rabbit_Folder, removed when the Job ends. Ids are checked against the
   Requirements_File at `HEAD`. If no rabbit names any of them the answer is

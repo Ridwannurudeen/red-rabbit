@@ -199,3 +199,137 @@ def test_containment_and_githooks_git_calls_are_hardened(portable_repo, monkeypa
             "1", os.devnull, "1")
     assert {"config", "rev-parse", "remote", "ls-remote"} <= commands
     assert sum(argv[-len(read):] == read for read in _PROTECTED_READS for argv, _ in calls) >= 2
+
+
+
+# ---------------------------------------------------------------- containment recover
+
+import json
+import tempfile
+from datetime import datetime
+
+from redrabbit.worktree import WorktreeManager
+
+
+def _dead_pid() -> int:
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+def _entry(repo: Path, rabbit_id: str, worktree: Path | str, pid: int, when: datetime | None = None) -> Path:
+    path = live.register(repo, rabbit_id, worktree)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["pid"] = pid
+    data["pgid"] = pid
+    data["session"] = pid
+    if when is not None:
+        data["time"] = when.isoformat()
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def installed(repo):
+    containment.install(repo)
+    return repo
+
+
+def _recover(repo: Path, capsys) -> tuple[int, str]:
+    code = containment.main(["recover", str(repo)])
+    out = capsys.readouterr()
+    return code, out.out + out.err
+
+
+# A runner that makes its worktree the way the drill does, then dies without cleaning up.
+_DYING_RUN = """
+import os, sys
+from pathlib import Path
+from redrabbit import drill
+repo, base, ready, name = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), sys.argv[4]
+with drill._live_worktree(repo, base, name, None, drill.DrillLedger()) as handle:
+    ready.write_text(str(handle.path), encoding="utf-8")
+    os._exit(0)
+"""
+
+
+def _dead_run_worktree(repo: Path, base: str, name: str) -> Path:
+    ready = Path(tempfile.mkdtemp(prefix="rr-ready-")) / "path"
+    try:
+        subprocess.run([sys.executable, "-c", _DYING_RUN, str(repo), base, str(ready), name], check=True)
+        return Path(ready.read_text(encoding="utf-8"))
+    finally:
+        remove_tree(ready.parent)
+
+
+def test_recover_with_an_empty_list_does_nothing(installed, capsys):
+    code, text = _recover(installed, capsys)
+    assert code == 0 and "nothing to recover" in text
+
+
+def test_recover_leaves_an_entry_whose_process_runs(installed, capsys):
+    path = live.register(installed, "running-r1", "nowhere")  # this process: alive
+    code, text = _recover(installed, capsys)
+    assert code == 1 and "may still be running" in text
+    assert path.is_file()
+
+
+def test_recover_removes_a_stale_entry_whose_worktree_is_gone(installed, capsys):
+    live.snapshot_baseline(installed)
+    worktree = Path(tempfile.gettempdir()) / "redrabbit-wt-gone0000"
+    _entry(installed, "gone-r1", worktree, _dead_pid())
+    code, text = _recover(installed, capsys)
+    assert code == 0 and "recovered gone-r1" in text
+    assert live.read_live(installed).state == "empty"
+    assert not live.baseline_path(installed).exists()
+
+
+def test_recover_removes_only_a_worktree_red_rabbit_allocated(installed, capsys):
+    head = git(installed, "rev-parse", "HEAD").stdout.strip()
+    manager = WorktreeManager()
+    ours = _dead_run_worktree(installed, head, "ours-r1")  # allocate_path: redrabbit-wt-* in the temp folder
+    user_parent = Path(tempfile.mkdtemp(prefix="rr-user-"))
+    user = user_parent / "redrabbit-wt-mine"
+    git(installed, "worktree", "add", "--detach", str(user), head)
+    scratch = Path(tempfile.mkdtemp(prefix="redrabbit-wt-"))  # in temp, named like ours, but no worktree
+    try:
+        dead = _dead_pid()
+        _entry(installed, "user-r1", user, dead)
+        _entry(installed, "scratch-r1", scratch, dead)
+        (live.live_dir(installed) / "stray.txt").write_text("x", encoding="utf-8")
+        code, text = _recover(installed, capsys)
+        assert code == 1
+        assert "recovered ours-r1: removed the worktree" in text
+        assert not ours.exists()
+        assert "user-r1" in text and "did not allocate" in text and user.is_dir()
+        assert "scratch-r1" in text and "not a worktree" in text and scratch.is_dir()
+        assert "stray.txt: not a live entry" in text
+        assert live.read_live(installed).items == ["scratch-r1.live", "stray.txt", "user-r1.live"]
+    finally:
+        if ours.exists():
+            manager.remove(ours, installed)
+        git(installed, "worktree", "remove", "--force", str(user), check=False)
+        remove_tree(user_parent)
+        remove_tree(scratch)
+
+
+def test_recover_leaves_an_unreadable_entry(installed, capsys):
+    path = live.register(installed, "bad-r1", "nowhere")
+    path.write_text("{", encoding="utf-8")
+    code, text = _recover(installed, capsys)
+    assert code == 1 and "entry unreadable" in text and path.is_file()
+
+
+def test_recover_on_a_reused_pid(installed, capsys):
+    """A live pid with a different exact creation identity is stale on both platforms."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        path = _entry(installed, "reused-r1", "nowhere", child.pid)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["process_start"] = live.process_start(child.pid) + 1
+        path.write_text(json.dumps(data), encoding="utf-8")
+        code, text = _recover(installed, capsys)
+    finally:
+        child.kill()
+        child.wait()
+    assert code == 0 and "recovered reused-r1" in text

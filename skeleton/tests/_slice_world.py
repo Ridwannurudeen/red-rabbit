@@ -74,13 +74,17 @@ class World:
         with open(self.rabbits / f"{name}.diff", "w", encoding="utf-8", newline="") as fh:
             fh.write(diff)
 
-    def argv(self, *extra: str, agent: bool = True) -> list[str]:
+    def argv(self, *extra: str, agent: bool = True, confirm: bool = True) -> list[str]:
+        """The drill command line. ``confirm`` adds ``--confirm-credits``: the Stand_In plays
+        ``kiro-cli`` but does not stand for the flag (slice Requirement 17)."""
         base = [
             "drill", "--repo", str(self.repo), "--spec", "specs/s",
             "--rabbits", str(self.rabbits), "--out", str(self.out),
         ]
         if agent:
             base += ["--reviewer-agent", AGENT_REL]
+        if confirm:
+            base.append("--confirm-credits")
         base += ["--kiro-cli", sys.executable, str(self.standin)]
         return base + list(extra)
 

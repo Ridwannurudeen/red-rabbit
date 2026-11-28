@@ -14,6 +14,7 @@ from redrabbit.inputs import InputError
 
 KINDS = ("drill", "harden", "guard")
 OUTSIDE = "held outside the repository"
+MAX_SOURCE_BYTES = 64 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -42,12 +43,23 @@ def work_tree_root(path: Path) -> Path | None:
 
 
 def repo_relative(path: Path) -> str | None:
-    """``path`` below its working tree root, joined with ``/``; None outside every tree."""
-    resolved = Path(path).resolve()
-    root = work_tree_root(resolved)
+    """The resolved path within its input working tree, joined with ``/``; else None."""
+    absolute = Path(path).absolute()
+    folder = absolute if absolute.is_dir() else absolute.parent
+    root = None
+    crossed_link = False
+    for candidate in (folder, *folder.parents):
+        if os.path.lexists(candidate / ".git") and (root is None or crossed_link):
+            root = candidate
+            crossed_link = False
+        if candidate.is_symlink() or candidate.is_junction():
+            crossed_link = True
     if root is None:
         return None
-    return resolved.relative_to(root).as_posix()
+    try:
+        return absolute.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
 
 
 def read_source(kind: str, path: Path) -> SourceFile:
@@ -56,7 +68,12 @@ def read_source(kind: str, path: Path) -> SourceFile:
         raise ValueError(f"unknown source kind {kind!r}")
     path = Path(path)
     try:
-        data = path.read_bytes()
+        if path.stat().st_size > MAX_SOURCE_BYTES:
+            raise InputError(f"--{kind} {path.name}: exceeds {MAX_SOURCE_BYTES} byte source limit")
+        with path.open("rb") as stream:
+            data = stream.read(MAX_SOURCE_BYTES + 1)
+        if len(data) > MAX_SOURCE_BYTES:
+            raise InputError(f"--{kind} {path.name}: exceeds {MAX_SOURCE_BYTES} byte source limit")
     except OSError as exc:
         raise InputError(f"--{kind} {path.name}: cannot read: {exc.strerror or exc}") from exc
     relative = repo_relative(path)

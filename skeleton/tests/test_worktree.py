@@ -113,15 +113,17 @@ def test_context_manager_removes_worktrees(repo):
     assert not path.exists()
 
 
-def test_missing_commit_raises_with_stderr(repo):
+def test_missing_commit_raises_with_stderr(repo, tmp_path, monkeypatch):
     r, _ = repo
-    before = set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*"))
+    # A private temp folder, so a parallel run's worktrees never show up here.
+    private = tmp_path / "temp"
+    private.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(private))
     with pytest.raises(WorktreeError) as exc:
         WorktreeManager().create(r, "0" * 40)
     message = str(exc.value).lower()
     assert "invalid reference" in message or "not a valid" in message or "fatal" in message
-    after = set(Path(tempfile.gettempdir()).glob("redrabbit-wt-*"))
-    assert after == before
+    assert list(private.glob("redrabbit-wt-*")) == []
 
 
 def test_failed_patch_raises_and_cleans_up(repo):
@@ -181,7 +183,9 @@ def test_patch_bytes_are_piped_to_git_apply_unchanged(repo, monkeypatch):
     mgr.remove(path)
     assert len(applies) == 1
     call = applies[0]
-    assert call["argv"] == ["git", "-c", "core.autocrlf=false", "apply"]
+    argv = call["argv"]
+    assert argv[:2] == ["git", "--no-pager"] and argv[-1] == "apply"
+    assert argv[2:4] == ["-c", "core.autocrlf=false"]  # first, so no hardening value can be undone by it
     assert call["input"] == patch.encode("utf-8")
     assert call["text"] is False
     assert Path(call["cwd"]) == path

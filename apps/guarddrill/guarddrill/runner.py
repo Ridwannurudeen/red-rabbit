@@ -20,7 +20,6 @@ import dataclasses
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from redrabbit import containment, guardscratch, live
+from redrabbit import _guard, containment, guardscratch, live
 from redrabbit.drill import DrillLedger, run_all_gates
 from redrabbit.gateapi import GateContext
 from redrabbit.githookgate import GitHookGate
@@ -80,10 +79,7 @@ class DrillResult:
 
 
 def _git_out(args: list[str], cwd: Path) -> tuple[int, str]:
-    proc = subprocess.run(
-        ["git", *args], cwd=str(cwd), shell=False, capture_output=True,
-        encoding="utf-8", errors="replace", check=False,
-    )
+    proc = _guard.run_git(args, str(cwd))
     return proc.returncode, proc.stdout.strip()
 
 
@@ -174,7 +170,17 @@ def _cleanup_live(project: Path) -> str | None:
         return f"live list could not be cleaned: {type(exc).__name__}: {exc}"
 
 
-def _make_context(project: Path, timeout: float, prefix: tuple[str, ...]) -> GateContext:
+def _make_context(project: Path, timeout: float, prefix: tuple[str, ...], *,
+                  credential_env: Sequence[str] = ()) -> GateContext:
+    plain = (len(prefix) >= 5 and prefix[1] == str(isolation.ISOLATE_PATH)
+             and prefix[2:4] == ("--backend", isolation.BACKEND_BWRAP))
+    census = len(prefix) >= 5 and prefix[1:4] == ("-P", "-m", "guarddrill.census.launcher")
+    if prefix[-1:] == ("--",) and (plain or census):
+        options = ["--timeout", format(timeout, "g")]
+        if plain:
+            for name in credential_env:
+                options.extend(("--credential-env", name))
+        prefix = (*prefix[:-1], *options, "--")
     if "launcher_prefix" in GateContext.__dataclass_fields__:
         return GateContext(guard_root=project, timeout=timeout, launcher_prefix=prefix)
     return GateContext(guard_root=project, timeout=timeout)
@@ -211,8 +217,10 @@ def run_drill(
     except (ValueError, OSError, guardscratch.RepoStateError) as exc:
         return DrillResult(1, str(exc))
     files_sha = guardscratch.snapshot_sha256(files_before)
-    rc, head = _git_out(["rev-parse", "HEAD"], project)
-    head_commit = head if rc == 0 else ""
+    shown = _guard.run_git(["rev-parse", "HEAD"], str(project))
+    if isinstance(shown, _guard.GitRefused):
+        return DrillResult(1, f"cannot read HEAD: {shown.stderr.strip()}")
+    head_commit = shown.stdout.strip() if shown.returncode == 0 else ""
 
     # 2. discovery, catalogue, binding
     discovery = discover_fn(project, options.timeout)
@@ -261,7 +269,7 @@ def run_drill(
     answers: dict = {}
     run_error: DrillResult | None = None
     live_problem: str | None = None
-    context = _make_context(project, options.timeout, prefix)
+    context = _make_context(project, options.timeout, prefix, credential_env=options.credential_env)
     try:
         with credentials.credential_env(options.credential_env):
             try:

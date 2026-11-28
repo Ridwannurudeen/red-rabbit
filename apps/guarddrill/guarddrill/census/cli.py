@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from guarddrill import isolate, isolation
+from guarddrill.linuxiso import landlock
 from guarddrill.census import (
     CENSUS_GIT_OP_TIMEOUT_SECONDS,
     CENSUS_REPO_WALL_CLOCK_SECONDS,
@@ -56,6 +57,7 @@ class CensusArgs:
     out: Path
     only: tuple[str, ...]
     census_list: CensusList | None = None
+    allow_no_landlock: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class GateResult:
     self_test: str
     platform: str
     self_test_reason: str = ""
+    landlock_mode: str = "required"  # the mode the run uses (the policy carries it)
+    landlock_abi: int = -1  # -1: not measured
 
 
 IsolationGate = Callable[[CensusArgs], GateResult]
@@ -89,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", required=True, help="Private_Folder for the outputs")
     parser.add_argument("--only", action="append", default=[], metavar="LABEL",
                         help="drill only this Label (repeatable)")
+    parser.add_argument("--allow-no-landlock", dest="allow_no_landlock", action="store_true",
+                        default=False,
+                        help="run on a kernel without Landlock (ignored where Landlock exists); "
+                             "recorded in every output")
     return parser
 
 
@@ -153,7 +161,7 @@ def parse_args(argv: Sequence[str]) -> CensusArgs:
     problem = check_folders(work, out)
     if problem:
         raise UsageError(problem)
-    return CensusArgs(list_path, work, out, tuple(ns.only), census_list)
+    return CensusArgs(list_path, work, out, tuple(ns.only), census_list, bool(ns.allow_no_landlock))
 
 
 # ---------------------------------------------------------------- the gate
@@ -161,6 +169,13 @@ def parse_args(argv: Sequence[str]) -> CensusArgs:
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[4]
+
+
+def detect_landlock_abi() -> int:
+    """The Landlock ABI of this host, or -1 where it cannot be measured (not Linux)."""
+    if sys.platform != "linux":
+        return -1
+    return landlock.detect_abi()
 
 
 def real_gate(
@@ -172,7 +187,8 @@ def real_gate(
     scratch_fn: Callable[..., str | None] = sandbox.check_scratch_mount,
     build: Callable[..., list[str]] = isolate.build_bwrap_command,
     prefix_check: Callable[..., str | None] = sandbox.check_interpreter_prefix,
-    self_test_fn: Callable[[str | None], Any] = isolation.run_self_test,
+    self_test_fn: Callable[..., Any] = isolation.run_self_test,
+    landlock_abi_fn: Callable[[], int] = lambda: detect_landlock_abi(),
     protected_fn: Callable[..., list[Path]] = sandbox.protected_locations,
     environ: dict[str, str] | None = None,
     repo_root: Path | None = None,
@@ -224,13 +240,29 @@ def real_gate(
     problem = prefix_check(protected)
     if problem:
         return refuse(problem, backend)
+    try:
+        abi = landlock_abi_fn()
+    except landlock.LandlockError as error:
+        return refuse("landlock could not be detected: %s" % error, backend)
+    mode = "required"
+    if abi < 0:
+        mode = "required"  # not measured here: the launcher judges it on the run host
+    elif abi == 0 and args.allow_no_landlock:
+        mode = "opt-out"
+    elif abi == 0:
+        return refuse("landlock required but unavailable", backend)
+    elif args.allow_no_landlock:
+        print("isolate: --allow-no-landlock ignored, landlock is available (ABI %d)" % abi,
+              file=sys.stderr)
 
-    state = self_test_fn(isolation.BACKEND_BWRAP)
+    state = (self_test_fn(isolation.BACKEND_BWRAP, landlock_mode=mode)
+             if mode == "opt-out" else self_test_fn(isolation.BACKEND_BWRAP))
     if state.self_test != isolation.SELF_TEST_PASSED:
         return GateResult(False, "the isolation self-test did not pass: %s"
                           % (state.self_test_reason or state.self_test),
-                          backend, state.self_test, platform, state.self_test_reason)
-    return GateResult(True, "", backend, state.self_test, platform, state.self_test_reason)
+                          backend, state.self_test, platform, state.self_test_reason, mode, abi)
+    return GateResult(True, "", backend, state.self_test, platform, state.self_test_reason,
+                      mode, abi)
 
 
 def tempdir_of(environ: dict[str, str]) -> str:
@@ -267,7 +299,7 @@ def _constants() -> dict:
 
 
 def _process_label(label: str, entry, tr, args: CensusArgs, cloner, runner, env,
-                   import_root: Path) -> None:
+                   import_root: Path, landlock_mode: str = "required") -> None:
     """Clone, prepare, pre-count, plan, drill and count one Label. Appends reasons to ``tr``."""
     work = args.work
     dirs = CloneDirs(
@@ -305,7 +337,8 @@ def _process_label(label: str, entry, tr, args: CensusArgs, cloner, runner, env,
     # sanitised child HOME.
     pol = policy.build_policy(
         label, args.work, args.out, _repo_root(), dict(os.environ),
-        host_tmp=tempdir_of(dict(os.environ)), import_root=import_root)
+        host_tmp=tempdir_of(dict(os.environ)), import_root=import_root,
+        landlock=landlock_mode)
     argv = drive.build_drill_argv(dirs.clone, folder, kept, capped, pol.to_json())
     child = runner(argv, dirs.cwd, env, deadline)
     outcome = drive.handle_drill_result(child, label, args.out, tr.copying_allowed)
@@ -313,6 +346,16 @@ def _process_label(label: str, entry, tr, args: CensusArgs, cloner, runner, env,
         tr.add_reason(outcome.reason or "other")
         return
     tr.set_counts(outcome.counts)
+
+
+def _isolation_object(result) -> dict:
+    """The ``isolation`` object of the Census_Record: backend, self-test, platform, Landlock."""
+    out = {"backend": result.backend or "none", "self_test": result.self_test,
+           "platform": result.platform}
+    abi = getattr(result, "landlock_abi", -1)
+    if abi >= 0:
+        out["landlock"] = {"mode": getattr(result, "landlock_mode", "required"), "abi": abi}
+    return out
 
 
 def run_census(args: CensusArgs, *, cloner: Any = real_cloner, gate: IsolationGate = real_gate,
@@ -348,7 +391,8 @@ def run_census(args: CensusArgs, *, cloner: Any = real_cloner, gate: IsolationGa
         try:
             env = gitenv.child_env(args.work / (label + "-home"), args.work / (label + "-tmp"),
                                    import_root)
-            _process_label(label, entry, tr, args, cloner, runner, env, import_root)
+            _process_label(label, entry, tr, args, cloner, runner, env, import_root,
+                           getattr(result, "landlock_mode", "required"))
         except Exception:  # noqa: BLE001 - one Label never stops the loop
             tr.add_reason("other")
         finally:
@@ -369,8 +413,7 @@ def run_census(args: CensusArgs, *, cloner: Any = real_cloner, gate: IsolationGa
         version=records.RECORD_VERSION, started=started, ended=_utc_now(),
         platform=result.platform, python_version=platform_mod.python_version(),
         git_version=_git_version(args.work),
-        isolation={"backend": result.backend or "none", "self_test": result.self_test,
-                   "platform": result.platform},
+        isolation=_isolation_object(result),
         list_sha256=hashlib.sha256(list_bytes).hexdigest(), salt=salt, constants=_constants(),
         listed=len(entries), partial=bool(args.only), unselected=unselected, labels=terminals)
     record_path = args.out / "census-record.json"

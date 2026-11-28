@@ -6,16 +6,27 @@ Nothing here creates a worktree or writes a file. Every fault raises
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from redrabbit import _guard
 from redrabbit.replay import _git, _resolve_commit
 from redrabbit.parser import parse_requirements
 from redrabbit.records import Promise
 
 GATE_NAMES = ("examples", "full", "reviewer")
+# The gates that start kiro-cli and so cost credits. The one place that names them.
+CREDIT_GATES: tuple[str, ...] = ("reviewer",)
+
+
+def gates_spend_credits(gate_names: Sequence[str]) -> bool:
+    """True when the gate list holds a gate that starts kiro-cli.
+
+    Pure: it reads the names only, never an option value, an environment variable or a
+    file, and it checks no name (``check_gate_names`` does that).
+    """
+    return any(name in CREDIT_GATES for name in gate_names)
 
 
 class InputError(ValueError):
@@ -66,14 +77,12 @@ def read_requirements(repo: Path, base_commit: str, spec: Path) -> SpecInfo:
         spec_rel = ""
     req_path = f"{spec_rel}/requirements.md" if spec_rel else "requirements.md"
 
-    proc = subprocess.run(
-        ["git", "show", f"{base_commit}:{req_path}"],
-        cwd=str(repo),
-        shell=False,
-        stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
-        capture_output=True,
-        text=False,
-    )
+    proc = _guard.read_blob(f"{base_commit}:{req_path}", str(repo))
+    if proc.returncode != 0 and b"larger than" in proc.stderr:
+        raise InputError(
+            f"spec folder {str(spec)!r}: requirements.md at commit {base_commit[:12]} "
+            f"is larger than {_guard.MAX_BLOB_BYTES} bytes"
+        )
     if proc.returncode != 0:
         raise InputError(
             f"spec folder {str(spec)!r} has no requirements.md at commit {base_commit[:12]}"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shlex
 import shutil
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from _gitutil import git, make_repo, remove_tree
-from redrabbit import _guard, containment, kirohook
+from redrabbit import _guard, containment, githooks, kirohook
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "kiro_payloads"
 GUARD = Path(_guard.__file__).resolve()
@@ -51,6 +52,12 @@ class Env:
         self.root.mkdir()
         self.guard = folder / "_guard.py"
         shutil.copyfile(GUARD, self.guard)
+        key = hashlib.sha256(githooks._canonical(self.live.parents[1]).encode("utf-8")).hexdigest()
+        self.record = Path.home().joinpath(*githooks.INTEGRITY_DIR, key + ".json")
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        self.record.write_text(json.dumps({
+            "guard": str(self.guard), "guard_sha256": hashlib.sha256(self.guard.read_bytes()).hexdigest(),
+        }), encoding="utf-8")
 
     def make_live(self, name: str = "r1.live") -> None:
         (self.live / name).write_text("{}", encoding="utf-8")
@@ -191,16 +198,60 @@ def test_wrapper_fails_closed(env, spaced, shell):
     payload = json.dumps(fixture_payload("read_file")).encode()  # would be allowed
     raising = spaced / "raising guard.py"
     raising.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+    missing = spaced / "noguard.py"
+    shutil.copyfile(env.guard, missing)
     exe = "python.exe" if IS_WIN else "python"
     cases = {
         "wrong interpreter": env.command(python=spaced / "nodir" / exe),
-        "missing guard": env.command(guard=spaced / "noguard.py"),
+        "missing guard": env.command(guard=missing),
         "guard that raises": env.command(guard=raising),
     }
+    missing.unlink()
     for name, command in cases.items():
         assert run_wrapper(command, payload, shell) == 2, name
     # Control: the same payload is allowed by a working command.
     assert run_wrapper(env.command(), payload, shell) == 0
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("damage", ["guard", "guard and record", "missing record"])
+def test_wrapper_checks_guard_digest_and_record_on_every_call(env, shell, damage):
+    command = env.command()
+    payload = json.dumps(fixture_payload("read_file")).encode()
+    env.make_live()
+    assert run_wrapper(command, payload, shell) == 0
+    if damage == "missing record":
+        env.record.unlink()
+    else:
+        with open(env.guard, "a", encoding="utf-8") as fh:
+            fh.write("\n# changed after the command was built\n")
+        if damage == "guard and record":
+            data = json.loads(env.record.read_text(encoding="utf-8"))
+            data["guard_sha256"] = hashlib.sha256(env.guard.read_bytes()).hexdigest()
+            env.record.write_text(json.dumps(data), encoding="utf-8")
+    assert run_wrapper(command, payload, shell) == 2
+    env.clear()
+    assert run_wrapper(command, payload, shell) == 2
+
+
+@pytest.mark.skipif(not IS_WIN, reason="cmd has an 8191-character command limit")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_wrapper_with_long_runtime_paths_fits_cmd_and_runs(shell):
+    parent = Path(tempfile.mkdtemp(prefix="rr-long-"))
+    folder = parent / ("x" * max(1, 184 - len(str(parent)) - 1))
+    folder.mkdir()
+    try:
+        long_env = Env(folder)
+        command = long_env.command()
+        assert len(command) < 8191
+        long_env.make_live()
+        payload = json.dumps(fixture_payload("read_file")).encode()
+        assert run_wrapper(command, payload, shell) == 0
+        with open(long_env.guard, "a", encoding="utf-8") as fh:
+            fh.write("\n# changed during the long-path run\n")
+        assert run_wrapper(command, payload, shell) == 2
+    finally:
+        remove_tree(parent)
 
 
 def test_build_command_rejects_newlines(env):
@@ -640,7 +691,10 @@ def test_preflight_true_for_a_working_command_and_false_for_a_broken_one(env, sp
     assert run_wrapper(wrong, b"{}", SHELLS[-1]) == 2
     assert kirohook.preflight(wrong, spaced, env.heartbeat) is False
     assert not env.heartbeat.exists()
-    missing_guard = env.command(guard=spaced / "noguard.py")
+    missing = spaced / "noguard.py"
+    shutil.copyfile(env.guard, missing)
+    missing_guard = env.command(guard=missing)
+    missing.unlink()
     assert kirohook.preflight(missing_guard, spaced, env.heartbeat) is False
 
 
@@ -707,10 +761,10 @@ def test_no_read_root_flag_leaves_reads_unchanged(tmp_path):
     assert _guard.kiro_main(argv, _read_payload("~/x")) == 0
 
 
-def test_build_command_unchanged_without_read_root_and_literal_with_it(tmp_path):
-    base = kirohook.build_command("python", "g.py", "live", "hb", "wr")
-    assert kirohook.build_command("python", "g.py", "live", "hb", "wr", None) == base
-    with_read = kirohook.build_command("python", "g.py", "live", "hb", "wr", "rr")
+def test_build_command_unchanged_without_read_root_and_literal_with_it(env):
+    base = env.command(write_root="wr")
+    assert env.command(write_root="wr", read_root=None) == base
+    with_read = env.command(write_root="wr", read_root="rr")
     if os.name == "nt":
         assert "--write-root wr --read-root rr" in with_read
     else:

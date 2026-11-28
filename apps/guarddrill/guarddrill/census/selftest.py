@@ -110,7 +110,8 @@ def run_self_test(
             accepted = False
         marker1 = (outside / "marker1").exists()
         marker2 = (outside / "marker2").exists()
-        completion = receipt_mod.read_completed(receipt_dir, nonce, digest, identity)
+        completion = receipt_mod.read_completed(receipt_dir, nonce, digest, identity,
+                                                require_bridge=True)
         reported = isolation.evaluate_report(stdout, marker1, marker2, accepted)
         ok = code == 0 and completion is not None and completion.terminal_exit == code and reported
         if ok:

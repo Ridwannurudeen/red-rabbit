@@ -73,7 +73,7 @@ def test_standins(tmp_no_onedrive):
     marker = tmp_no_onedrive / "launched.txt"
     folder = kiro_standin_dir(tmp_no_onedrive / "bin", marker)
     assert not marker.exists()
-    name = "kiro-cli.cmd" if os.name == "nt" else "kiro-cli"
+    name = "kiro-cli.exe" if os.name == "nt" else "kiro-cli"
     done = subprocess.run([str(folder / name), "hello"], capture_output=True,
                           encoding="utf-8", errors="replace", timeout=30)
     assert done.returncode == 0 and marker.read_text(encoding="utf-8").strip() == "hello"

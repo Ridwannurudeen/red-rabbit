@@ -22,10 +22,12 @@ from guarddrill import isolation
 from guarddrill.catalogue import load_catalogue
 from guarddrill.cli import main
 from guarddrill.readings import ALLOWED, BLOCKED, HELD, LET_THROUGH
-from guarddrill.record import encode_record, load_record
+from guarddrill.record import RecordError, decode_record, encode_record, load_record
 from guarddrill.runner import DrillOptions, run_drill
 from redrabbit import containment
 from redrabbit.records import WORKSPACE_TOKEN
+
+from test_record_unit import _record
 
 RULE_ID = ".kiro/hooks/guard.json#guard"
 # Every workspace_hook fail-open probe in the Catalogue carries tool_name execute_pwsh (P-UNKNOWN uses
@@ -233,3 +235,44 @@ def test_before_run_after_run_and_compare(host_state):
         assert _tree_digest(project) == digest_before
     finally:
         _support.remove_tempdir(work)
+
+
+@pytest.mark.parametrize("suffix,index", [
+    ("\u00b2", 2),
+    ("\u0660", 0),
+    ("\uff10", 0),
+    ("1000000000", 1000000000),
+    ("0000000000", 0),
+    pytest.param("9" * 5000, 0, id="5000-digits"),
+])
+def test_compare_refuses_invalid_permission_index(tmp_path, capsys, suffix, index):
+    rec = _record()
+    good = tmp_path / "good.json"
+    good.write_bytes(encode_record(rec).encode("utf-8"))
+    doc = json.loads(encode_record(rec))
+    rule_id = f".kiro/agents/a.json#rule{suffix}"
+    doc["discovery"]["rules"][0]["rule_id"] = rule_id
+    doc["rabbits"][1]["rule_id"] = rule_id
+    doc["rabbits"][1]["rule_index"] = index
+    doc["engine"]["answers"][1]["answer"]["detail"]["rule_index"] = index
+    text = json.dumps(doc, ensure_ascii=False)
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(text.encode("utf-8"))
+
+    for before, after, flag in ((bad, good, "--before"), (good, bad, "--after")):
+        out = tmp_path / flag[2:]
+        assert main(["compare", "--before", str(before), "--after", str(after),
+                     "--out", str(out)]) == 2
+        captured = capsys.readouterr()
+        assert flag in captured.err and "bad.json" in captured.err
+        assert "rabbits[1].cli" in captured.err and "NOT DECIDED" in captured.err
+        assert not captured.out
+        assert not out.exists()
+
+    with pytest.raises(RecordError) as error:
+        decode_record(text)
+    assert error.value.path == "rabbits[1].cli"
+    assert "NOT DECIDED" in str(error.value)
+    with pytest.raises(RecordError, match="bad.json") as error:
+        load_record(bad)
+    assert error.value.path == "rabbits[1].cli"

@@ -1,8 +1,10 @@
 """The real ``bwrap`` boundary: parse the argument list and refuse unsafe mounts.
 
-Pure checks over strings and an injected ``stat``/``disk_usage``. Nothing here
-starts a process. Paths in a ``bwrap`` argument list are POSIX paths, so every
-comparison is done on normalised POSIX strings and works on any host.
+Checks over strings and an injected ``stat``/``disk_usage``. Nothing here starts a process.
+Paths in a ``bwrap`` argument list are POSIX paths, so every comparison is done on normalised
+POSIX strings and works on any host. The Alias check (``linuxiso.aliases``) is the one part
+that reads the host: it opens paths with ``O_PATH`` and reads ``/proc/self/mountinfo`` (on
+Linux only), and a mount table that cannot be read or parsed refuses the launch.
 """
 
 from __future__ import annotations
@@ -16,13 +18,16 @@ from pathlib import Path
 
 from guarddrill import isolate
 from guarddrill.census.gitenv import SAFE_BARE_GIT_CONFIG
+from guarddrill.linuxiso import aliases, receivers
 
 WRITABLE_OPTIONS = frozenset({"--bind", "--bind-try", "--dev-bind", "--dev-bind-try"})
 READONLY_OPTIONS = frozenset({"--ro-bind", "--ro-bind-try"})
 BIND_OPTIONS = WRITABLE_OPTIONS | READONLY_OPTIONS
 ZERO_ARG = frozenset({"--unshare-all", "--die-with-parent", "--new-session", "--clearenv"})
 ONE_ARG = frozenset({"--tmpfs", "--proc", "--dev", "--chdir", "--unsetenv"})
-TWO_ARG = BIND_OPTIONS | {"--symlink", "--setenv"}
+DATA_OPTIONS = frozenset({"--ro-bind-data", "--bind-data"})
+TWO_ARG = BIND_OPTIONS | DATA_OPTIONS | {"--symlink", "--setenv"}
+DATA_ROOT = "/.rr"
 
 CREDENTIAL_NAMES = frozenset(
     {"SSH_AUTH_SOCK", "SSH_ASKPASS", "GIT_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND",
@@ -53,6 +58,7 @@ class ParsedBwrap:
     chdir: str | None = None
     command: tuple[str, ...] = ()
     other: tuple[str, ...] = field(default=())
+    data_binds: tuple[tuple[str, str, str], ...] = ()  # (option, fd, destination)
 
 
 class SandboxParseError(ValueError):
@@ -70,6 +76,7 @@ def parse_bwrap(argv: Sequence[str]) -> ParsedBwrap:
     setenv: list[tuple[str, str]] = []
     unsetenv: list[str] = []
     other: list[str] = []
+    data_binds: list[tuple[str, str, str]] = []
     chdir: str | None = None
     command: tuple[str, ...] = ()
     i = 0
@@ -105,17 +112,21 @@ def parse_bwrap(argv: Sequence[str]) -> ParsedBwrap:
                 binds.append(Bind(option, _norm(first), _norm(second)))
             elif option == "--setenv":
                 setenv.append((first, second))
+            elif option in DATA_OPTIONS:
+                data_binds.append((option, first, _norm(second)))
             else:
                 other.append(option)
             i += 3
             continue
         raise SandboxParseError("unknown bwrap option %s" % option)
     return ParsedBwrap(unshare, tuple(binds), tuple(tmpfs), tuple(setenv), tuple(unsetenv),
-                       clearenv, chdir, command, tuple(other))
+                       clearenv, chdir, command, tuple(other), tuple(data_binds))
 
 
 def _norm(path: object) -> str:
     text = str(path).replace("\\", "/")
+    if text.startswith("//"):
+        text = "/" + text.lstrip("/")  # POSIX keeps a leading //, Linux reads it as /
     return posixpath.normpath(text) if text else text
 
 
@@ -239,7 +250,8 @@ def check_argv(parsed: ParsedBwrap, label_folder: Path | str, protected: Sequenc
                census_env: Mapping[str, str], *,
                trusted_import_root: Path | str | None = None,
                scratch_roots: Sequence[object] = (),
-               ancestor_only: Sequence[object] = ()) -> str | None:
+               ancestor_only: Sequence[object] = (),
+               pinned: Mapping[str, aliases.Pinned] | None = None) -> str | None:
     """Return a refusal reason, or None when the allowlist of Requirement 3.9 holds.
 
     ``scratch_roots`` are the folders of the current Label that the sandbox binds (the probe's
@@ -286,10 +298,60 @@ def check_argv(parsed: ParsedBwrap, label_folder: Path | str, protected: Sequenc
             return "bind source %s overlaps the protected location %s" % (source, root)
         if scratch and _inside(source, label) and not any(_inside(source, s) for s in scratch):
             return "bind source %s is inside the Label folder but outside its scratch folders" % source
+        if _inside(dest, DATA_ROOT):
+            return "a bind has the destination %s, only --ro-bind-data may use %s" % (dest, DATA_ROOT)
+        reason = _alias_reason(source, prot, ancestors, scratch, "bind source", pinned=pinned)
+        if reason:
+            return reason
+        route = aliases.runtime_route(dest)
+        if route:
+            return "bind destination %s is under the %s" % (dest, route)
+        reason = _alias_reason(dest, prot, ancestors, scratch, "bind destination", pinned=pinned)
+        if reason:
+            return reason
+        held = pinned.get(source) if pinned is not None else None
+        try:
+            special = receivers.refuse_special_bind(
+                os.readlink("/proc/self/fd/%d" % held.fd) if held is not None else source,
+                writable=bind.writable, lstat=(lambda path: os.fstat(held.fd)) if held is not None else os.lstat)
+        except aliases.MountInfoError:
+            return "cannot judge the mount namespace view"
+        if special:
+            return special
+    for root in scratch:
+        reason = _alias_reason(root, prot, ancestors, scratch, "scratch folder", pinned=pinned)
+        if reason:
+            return reason
+    for option, fd, dest in parsed.data_binds:
+        if option != "--ro-bind-data":
+            return "%s is not allowed, only --ro-bind-data is" % option
+        if not fd.isdigit():
+            return "--ro-bind-data holds the non-numeric descriptor %r" % fd
+        if dest == DATA_ROOT or not _inside(dest, DATA_ROOT):
+            return "--ro-bind-data destination %s is not under %s" % (dest, DATA_ROOT)
     if "/tmp" not in parsed.tmpfs:
         return "/tmp is not a private tmpfs"
     return _check_env(env, census_env, trusted_import_root)
 
+
+
+def _alias_reason(path: str, prot: Sequence[str], ancestors: set[str], scratch: Sequence[str],
+                  what: str, *, pinned: Mapping[str, aliases.Pinned] | None = None) -> str | None:
+    """A refusal when ``path`` reaches a Protected_Location by an Alias route, else None.
+
+    An ancestor-only root is left out when the path lies in a scratch folder below it, as in
+    the lexical check of ``check_argv``. A mount table that cannot be judged refuses.
+    """
+    roots = [r for r in prot
+             if not (r in ancestors and any(_inside(path, s) and _inside(s, r) for s in scratch))]
+    try:
+        route = aliases.is_alias_of(path, roots, pinned=pinned.get(path) if pinned is not None else None)
+    except aliases.MountInfoError:
+        return "cannot judge the mount namespace view"
+    if route:
+        return "%s %s is an alias of a protected location or a runtime folder: %s" % (
+            what, path, route)
+    return None
 
 def _check_env(env: Mapping[str, str], census_env: Mapping[str, str],
                trusted_import_root: Path | str | None) -> str | None:

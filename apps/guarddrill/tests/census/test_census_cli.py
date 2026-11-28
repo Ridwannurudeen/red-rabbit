@@ -121,6 +121,12 @@ def test_only_is_optional_and_repeatable(root) -> None:
     assert cli.parse_args(argv_for(root)).only == ()
 
 
+def test_allow_no_landlock_option(root) -> None:
+    argv = argv_for(root)
+    assert cli.parse_args(argv).allow_no_landlock is False
+    assert cli.parse_args([*argv, "--allow-no-landlock"]).allow_no_landlock is True
+
+
 # ----------------------------------------------------------------------------- 2.3, 2.5
 
 

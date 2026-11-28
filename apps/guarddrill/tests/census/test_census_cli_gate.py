@@ -8,6 +8,7 @@ from __future__ import annotations
 import inspect
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -177,6 +178,67 @@ def test_gate_passes_and_runs_self_test_last(home_tmp) -> None:
     assert result.ok and result.backend == "bwrap" and result.self_test == "passed"
     assert fakes.calls[-1] == "selftest"
     assert not fakes.work.exists() and not fakes.out.exists()
+
+
+def test_gate_abi_zero_requires_an_explicit_opt_out(home_tmp) -> None:
+    fakes = Fakes(home_tmp)
+    result = cli.real_gate(fakes.args, **fakes.kwargs(), landlock_abi_fn=lambda: 0)
+    assert not result.ok and result.reason == "landlock required but unavailable"
+    assert "selftest" not in fakes.calls
+
+
+def test_gate_abi_zero_self_test_uses_the_opt_out_mode(home_tmp) -> None:
+    fakes = Fakes(home_tmp)
+    fakes.args = replace(fakes.args, allow_no_landlock=True)
+    kwargs = fakes.kwargs()
+    observed = []
+
+    def selftest(backend, *, landlock_mode="required"):
+        observed.append((backend, landlock_mode))
+        state = "passed" if landlock_mode == "opt-out" else "failed"
+        return SimpleNamespace(self_test=state, self_test_reason="wrong mode" if state == "failed" else "")
+
+    kwargs["self_test_fn"] = selftest
+    result = cli.real_gate(fakes.args, **kwargs, landlock_abi_fn=lambda: 0)
+    assert result.ok and result.landlock_mode == "opt-out" and result.landlock_abi == 0
+    assert observed == [("bwrap", "opt-out")]
+
+
+def test_opt_out_self_test_prefix_selects_the_opt_out_mode(monkeypatch) -> None:
+    from guarddrill import isolate, isolation
+    seen = []
+    monkeypatch.setattr(isolate, "run_bwrap", lambda command, *, mode="required":
+                        seen.append((command, mode)) or 0)
+
+    def run(argv, cwd, timeout):
+        assert isolate.main(argv[2:]) == 0
+        report = {attempt: "failed" for attempt in isolation.ATTEMPTS}
+        return json.dumps(report), "", 0, False
+
+    monkeypatch.setattr(isolation, "run_bounded", run)
+    state = isolation.run_self_test("bwrap", "linux", landlock_mode="opt-out")
+    assert state.self_test == "passed"
+    assert len(seen) == 1 and seen[0][1] == "opt-out"
+
+
+def test_self_test_mode_option_rejects_unknown_modes_and_backends(monkeypatch) -> None:
+    from guarddrill import isolate
+    seen = []
+    monkeypatch.setattr(isolate, "run_bwrap", lambda *args, **kwargs: seen.append(args) or 0)
+    monkeypatch.setattr(isolate, "run_appcontainer", lambda *args: seen.append(args) or 0)
+    for argv in (["--backend", "bwrap", "--landlock-mode", "unknown", "--", "true"],
+                 ["--backend", "appcontainer", "--landlock-mode", "opt-out", "--", "true"],
+                 ["--backend", "bwrap", "--landlock-mode", "opt-out", "--"]):
+        assert isolate.main(argv) == isolate.LAUNCHER_FAILURE
+    assert seen == []
+
+
+def test_gate_ignores_opt_out_when_landlock_is_available(home_tmp, capsys) -> None:
+    fakes = Fakes(home_tmp)
+    fakes.args = replace(fakes.args, allow_no_landlock=True)
+    result = cli.real_gate(fakes.args, **fakes.kwargs(), landlock_abi_fn=lambda: 3)
+    assert result.ok and result.landlock_mode == "required" and result.landlock_abi == 3
+    assert "ignored, landlock is available (ABI 3)" in capsys.readouterr().err
 
 
 def test_refuses_off_linux(home_tmp) -> None:

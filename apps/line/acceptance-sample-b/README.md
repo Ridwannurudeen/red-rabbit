@@ -19,4 +19,12 @@ Each diff was read against `.kiro/specs/retry-backoff/requirements.md`.
 
 ## Running it
 
-The same folder serves as `--rabbits` and `--out`. The driver starts the acceptance run (task 6.2). It starts the real `kiro-cli` and costs credits. No test runs it.
+The same folder serves as `--rabbits` and `--out`. The driver starts the acceptance run (task 6.2). It starts the real `kiro-cli` and costs credits. No test runs it. Its drill command line uses the default gates, which include `reviewer`, so it carries `--confirm-credits`; without the flag the drill prints its plan and exits 2 before it starts anything:
+
+```
+python -m redrabbit drill --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --rabbits apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out apps/line/acceptance-sample-b --confirm-credits
+```
+
+## Checking the set
+
+`python -m line acceptance set` checks this folder without git and without starting any process: `rabbits.json` against the diff files and the criteria of `drill-record.json`, LF line endings, the recorded rabbit ids and patches against the diff files, and `planted_count`. `python -m line acceptance commands` prints the drill command line for this set.

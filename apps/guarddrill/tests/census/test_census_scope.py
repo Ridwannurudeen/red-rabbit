@@ -36,6 +36,7 @@ EXTRA_CENSUS_MODULES = {"counts"}
 ALLOWED_GUARDDRILL = {
     "discovery", "isolation", "isolate", "binding", "catalogue", "model",
     "record", "readings", "textutil", "guardmap", "credentials", "runner",
+    "linuxiso",  # the Linux isolation package (spec linux-isolation, Requirement 14.1)
 }
 # The Census drill child wraps the Engine's two hook gates with its receipt adapters and
 # passes the untouched PermissionRuleGate, so it imports the three gate classes read-only.
@@ -208,7 +209,7 @@ def test_census_layout_is_new_modules_in_the_new_folders():
 
 def test_census_test_files_are_census_named():
     for p in CENSUS_TESTS.glob("test_*.py"):
-        assert p.name.startswith("test_census_") or p.name == "test_listfile.py", p.name
+        assert (p.name.startswith(("test_census_", "test_prop_")) or p.name == "test_listfile.py"), p.name
 
 
 # --------------------------------------------------------------- import allowlist

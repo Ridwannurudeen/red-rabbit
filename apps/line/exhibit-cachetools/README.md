@@ -40,7 +40,7 @@ Each diff is a minimal edit that puts back the shipped behaviour on the fixed co
 - `ct-rabbit-3.diff`: `RRCache.popitem` calls `choice` on the key list and translates `IndexError`, with no empty check first.
 - `ct-rabbit-4.diff`: `_wrapper` ends with `functools.update_wrapper(wrapper, func)`, which copies the inner wrapper's `__dict__` over the attributes just set.
 
-All four rabbits are expected **CAUGHT** by both pytest gates at the pinned commit. These are predictions from reading the existing upstream tests with git, not measured drill results:
+All four rabbits are expected **CAUGHT** by both pytest gates at the pinned commit. The table below names the existing upstream regression that catches each one, read with git; the contained drill in "What was and was not checked" confirmed all four:
 
 | Rabbit | Existing upstream regression | Why it should catch the rabbit |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ git clone https://github.com/tkem/cachetools "<cachetools-checkout>"
 git -C "<cachetools-checkout>" checkout eba200635273fe45b67e669b84cb45f995b27c24
 ```
 
-cachetools uses a `src` layout. Until the engine adds `src` import roots itself, commit this pytest configuration together with the spec so pytest resolves `src` relative to each mutated worktree:
+cachetools uses a `src` layout. The engine puts each mutated worktree's `src` on the gate's import path itself (read from `[tool.setuptools] package-dir` in `pyproject.toml`), and a gate refuses with DID NOT RUN a run in which a project module whose code the worktree holds is imported, in the test process, from outside the worktree, so this pytest configuration is optional with the current engine. That check runs in the test process only: imports in a child process a test starts itself are not seen, and neither is in-process tampering with the plugin's own state. An older engine that does not add `src` needs it: commit it together with the spec so pytest resolves `src` relative to each mutated worktree:
 
 ```ini
 [pytest]
@@ -125,7 +125,7 @@ The setup commit is made in the throwaway checkout only. Before the drill, check
 python -c "import pathlib, sys; root = pathlib.Path(sys.argv[1]).resolve(); sys.path.insert(0, str(root / 'src')); import cachetools; path = pathlib.Path(cachetools.__file__).resolve(); assert path.is_relative_to(root / 'src'), path; print(path)" "<cachetools-checkout>"
 ```
 
-The one-line check supplies `src` only to its own Python process. Keep the shell's `PYTHONPATH` pointed at the Red Rabbit folders; pointing it at the original checkout's `src` would risk testing unmutated code. The committed `pytest.ini` supplies the mutated worktree's `src` during the gates.
+The one-line check supplies `src` only to its own Python process. Keep the shell's `PYTHONPATH` pointed at the Red Rabbit folders; pointing it at the original checkout's `src` would risk testing unmutated code. During the gates the engine (and the committed `pytest.ini`, when present) supplies the mutated worktree's `src`.
 
 ```
 python -m redrabbit containment install "<cachetools-checkout>"
@@ -137,10 +137,10 @@ Run the drill with the two pytest gates, which cost nothing:
 python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full
 ```
 
-Add the reviewer gate to see what the headless Kiro reviewer agent says. It starts `kiro-cli` and costs credits:
+Add the reviewer gate to see what the headless Kiro reviewer agent says. It starts `kiro-cli` and costs credits, so the command needs `--confirm-credits` (without it the drill prints its plan and exits 2):
 
 ```
-python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full reviewer
+python -m redrabbit drill --repo "<cachetools-checkout>" --spec .kiro/specs/cachetools-docs --rabbits apps/line/exhibit-cachetools --out "<out-folder>" --gates examples full reviewer --confirm-credits
 ```
 
 Read the result in `<out-folder>/promise-map.txt` (or `promise-map.html`). The drill plants each rabbit in a throwaway worktree under the system temp folder and removes it before the map is written. No rabbit reaches a branch of the checkout.
@@ -148,5 +148,7 @@ Read the result in `<out-folder>/promise-map.txt` (or `promise-map.html`). The d
 ## What was and was not checked
 
 - The test in `../tests/test_exhibit_cachetools.py` checks the spec, the manifest, the diffs and the absence of local paths. It does not run the drill, cachetools code or cachetools tests.
-- No cachetools code, cachetools tests or drill was run for this exhibit. The four CAUGHT expectations above come from inspecting the pinned upstream regressions with git; an actual contained drill must confirm them. The runbook commands, including the import check, were not executed here.
+- A contained drill ran on the fixed tree with bwrap and no network: `drill-20261128T154905Z`. Both baselines (examples and full) ran green at 360 of 360 tests executed, and all four rabbits were CAUGHT in both gates (4 of 4 examples, 4 of 4 full, 0 escaped, 0 did not run); each gate was rated AWAKE.
+- The corresponding control on commit `10672ca` (the same run without the `src`-import fix, and without a `pytest.ini`) gave DID NOT RUN for every answer: its baselines hit collection errors, so the `src`-import fix is what made the suite runnable.
+- That drill ran without a `pytest.ini`, so the runbook above — which commits a `pytest.ini` — has not been run as written.
 - The criteria are written from the documentation sentences. This folder holds no held-out witness tests. The answers of the gates come only from a drill run, and the run needs the cachetools test suite to be runnable by the checkout's own pytest.
