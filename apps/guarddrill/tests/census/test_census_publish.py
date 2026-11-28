@@ -136,6 +136,18 @@ def test_table_shape_and_determinism():
         assert needle in table
 
 
+def test_opt_out_line_is_published(tmp_path):
+    record = _record()
+    record.isolation["landlock"] = {"mode": "opt-out", "abi": 0}
+    view = build_view(record)
+    json_path, table_path = write_published(tmp_path / "published", view)
+    assert decode_view(json_path.read_bytes())["isolation"]["landlock"] == {
+        "mode": "opt-out", "abi": 0}
+    assert "landlock: not applied (opt-out, kernel without landlock)" in table_path.read_text()
+    record.isolation["landlock"] = {"mode": "required", "abi": 3}
+    assert "landlock: not applied" not in render_table(build_view(record))
+
+
 def test_write_published_writes_exactly_two_files(tmp_path):
     view = build_view(_record())
     folder = tmp_path / "published"

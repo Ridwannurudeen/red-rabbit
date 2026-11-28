@@ -167,7 +167,7 @@ class _LauncherSim:
             receipt_mod.publish(
                 pfx[pfx.index("--receipt-dir") + 1], pfx[pfx.index("--receipt-nonce") + 1],
                 receipt_mod.policy_digest(policy_json),
-                pfx[pfx.index("--receipt-identity") + 1], *self._write)
+                pfx[pfx.index("--receipt-identity") + 1], *self._write, "a" * 64)
         return GateAnswer(
             verdict=self._verdict, gate=self.name, exit_code=self._exit,
             commands=[["CENSUS-GUARD-COMMAND", "CENSUS-GUARD-ARG"]],
@@ -338,7 +338,7 @@ def test_real_gate_finalization_records_require_trusted_completion(
                 prefix[prefix.index("--receipt-dir") + 1],
                 prefix[prefix.index("--receipt-nonce") + 1],
                 receipt_mod.policy_digest(prefix[prefix.index("--policy-json") + 1]),
-                prefix[prefix.index("--receipt-identity") + 1], *write)
+                prefix[prefix.index("--receipt-identity") + 1], *write, "a" * 64)
         if trigger == "contain-error":
             raise ContainError("CENSUS-GUARD-CONTAIN-ERROR")
         return done

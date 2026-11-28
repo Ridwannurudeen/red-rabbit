@@ -60,8 +60,13 @@ def select_backend(platform: str, which: Callable[[str], str | None]) -> str | N
     return None
 
 
-def launcher_prefix(backend: str) -> tuple[str, ...]:
-    return (sys.executable, str(ISOLATE_PATH), "--backend", backend, "--")
+def launcher_prefix(backend: str, *, landlock_mode: str = "required") -> tuple[str, ...]:
+    prefix = (sys.executable, str(ISOLATE_PATH), "--backend", backend)
+    if landlock_mode == "required":
+        return (*prefix, "--")
+    if backend == BACKEND_BWRAP and landlock_mode == "opt-out":
+        return (*prefix, "--landlock-mode", "opt-out", "--")
+    raise ValueError("invalid Landlock mode for the isolation backend")
 
 
 def engine_has_prefix() -> bool:
@@ -100,8 +105,9 @@ def _clean_reason(text: str) -> str:
 
 
 def launcher_reason(stderr: str, returncode: int | None) -> str:
-    """Pure: the launcher's own `isolate: ...` stderr line, else its exit code."""
-    lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip().startswith("isolate:")]
+    """Pure: the launcher's own diagnostic line, else its exit code."""
+    lines = [ln.strip() for ln in (stderr or "").splitlines()
+             if ln.strip().startswith(("isolate:", "census-launcher:"))]
     if lines:
         return _clean_reason(lines[0])
     return "launcher exit code %s" % returncode
@@ -143,12 +149,13 @@ def run_bounded(argv: list[str], cwd: str, timeout: float) -> tuple[str, str, in
         return out or "", err or "", None, True
 
 
-def run_self_test(backend: str | None, platform: str | None = None) -> IsolationState:
+def run_self_test(backend: str | None, platform: str | None = None, *,
+                  landlock_mode: str = "required") -> IsolationState:
     """Start the canary through the real launcher and judge the result."""
     plat = platform or current_platform()
     if backend is None:
         return IsolationState(None, SELF_TEST_UNAVAILABLE, plat, ())
-    prefix = launcher_prefix(backend)
+    prefix = launcher_prefix(backend, landlock_mode=landlock_mode)
     try:
         root = Path(tempfile.mkdtemp(prefix="guarddrill-selftest-", dir=os.environ.get("TMPDIR") or None))
     except OSError as error:
@@ -192,7 +199,7 @@ def run_self_test(backend: str | None, platform: str | None = None) -> Isolation
             reason = "the canary escaped the isolation backend"
         else:
             reason = launcher_reason(stderr, code)
-            if not reason.startswith("isolate:"):
+            if not reason.startswith(("isolate:", "census-launcher:")):
                 reason += ", and its report did not show every attempt failed"
         return IsolationState(backend, SELF_TEST_FAILED, plat, prefix, reason)
     finally:

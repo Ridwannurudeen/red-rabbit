@@ -12,6 +12,25 @@ MESSAGE_LIMIT = 500
 
 
 @dataclass(frozen=True)
+class IsolationLayers:
+    """The Linux isolation layers a run used, as the Guard_Record's ``isolation`` object holds them.
+
+    Each field is the plain object of the record (``landlock``: mode, abi, handled,
+    not_supported, covered_by; ``seccomp``: arch, denied; ``bridge``: records, sha256) or None
+    when the run did not measure it (an older record, or a backend that has no such layer).
+    """
+
+    landlock: dict | None = None
+    seccomp: dict | None = None
+    bridge: dict | None = None
+
+    def as_record(self) -> dict:
+        """The keys to add to the ``isolation`` object; absent layers add nothing."""
+        return {k: v for k, v in (("landlock", self.landlock), ("seccomp", self.seccomp),
+                                  ("bridge", self.bridge)) if v is not None}
+
+
+@dataclass(frozen=True)
 class Finding:
     guard_file: str  # Project-relative path with "/" (absolute with "/" for git hooks outside the Project)
     kind: str  # unreadable | not_utf8 | malformed_json | wrong_shape | ambiguous_id | bad_rule

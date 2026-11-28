@@ -328,12 +328,12 @@ def test_other_label_folder_is_refused_and_the_current_probe_is_accepted(
 
 # ---------------------------------------------------------------- top-level Work: no ancestor to lean on
 
-RUN = PurePosixPath("/run")
+RUN = PurePosixPath("/cwork")
 RUN_OUT = PurePosixPath("/var/tmp/private")
 RUN_REPO = PurePosixPath("/srv/repo")
 RUN_ENVIRON = {"HOME": "/home/drill", "TMPDIR": "/tmp"}
-RUN_SOURCES = ("/run", "/run/C02-cwd", "/run/arbitrary", "/run/C01-clone", "/run/C01-cwdx",
-               "/run/C01-cwd/../C02-cwd")
+RUN_SOURCES = ("/cwork", "/cwork/C02-cwd", "/cwork/arbitrary", "/cwork/C01-clone", "/cwork/C01-cwdx",
+               "/cwork/C01-cwd/../C02-cwd")
 
 
 def run_judge(argv):
@@ -343,7 +343,7 @@ def run_judge(argv):
 def test_top_level_work_has_no_ancestor_to_protect_it() -> None:
     got = {sandbox._norm(p) for p in sandbox.protected_locations(
         RUN, RUN_OUT, RUN_REPO, RUN_ENVIRON)}
-    assert "/run" not in got
+    assert "/cwork" not in got
     assert sandbox.ancestor_only_locations(RUN, RUN_OUT, RUN_REPO, RUN_ENVIRON) == []
 
 
@@ -351,8 +351,8 @@ def test_top_level_work_probe_and_scratch_descendants_are_accepted() -> None:
     base = probe_argv(work=RUN)
     assert run_judge(base) is None
     for option in ("--bind", "--ro-bind"):
-        for source in ("/run/C01-cwd", "/run/C01-cwd/inner/deeper", "/run/C01-tmp",
-                       "/run/C01-tmp/inner"):
+        for source in ("/cwork/C01-cwd", "/cwork/C01-cwd/inner/deeper", "/cwork/C01-tmp",
+                       "/cwork/C01-tmp/inner"):
             assert run_judge(with_extra(base, option, source, source)) is None, (option, source)
 
 
@@ -363,8 +363,8 @@ def test_top_level_work_binds_outside_the_scratch_roots_are_refused(option, sour
     """The folders need not exist: the decision is on the path alone."""
     for argv in (
             with_extra(probe_argv(work=RUN), option, source, source),
-            ["bwrap", "--unshare-all", "--tmpfs", "/tmp", "--bind", "/run/C01-cwd",
-             "/run/C01-cwd", option, source, source, "--", "true"]):
+            ["bwrap", "--unshare-all", "--tmpfs", "/tmp", "--bind", "/cwork/C01-cwd",
+             "/cwork/C01-cwd", option, source, source, "--", "true"]):
         reason = run_judge(argv)
         assert reason is not None, (option, source)
 

@@ -45,6 +45,24 @@ def _require_bwrap() -> None:
 
 _PYTHON = sys.executable
 
+_FD_SCAN = r'''
+import errno, os, resource
+def open_extra_fds():
+    limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if limit == resource.RLIM_INFINITY:
+        raise RuntimeError('cannot scan an unlimited descriptor range')
+    found = []
+    for fd in range(3, limit):
+        try:
+            os.fstat(fd)
+        except OSError as error:
+            if error.errno != errno.EBADF:
+                raise
+        else:
+            found.append(fd)
+    return found
+'''
+
 
 @pytest.fixture
 def base():
@@ -134,6 +152,16 @@ def test_isolation_selftest_passes_with_host_tmpdir(base, monkeypatch):
     assert list(host_tmp.iterdir()) == []
 
 
+def test_isolation_selftest_runs_with_opt_out_mode(base, monkeypatch):
+    host_tmp = base / "host-tmp"
+    host_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(host_tmp))
+    state = isolation.run_self_test("bwrap", "linux", landlock_mode="opt-out")
+    assert state.self_test == isolation.SELF_TEST_PASSED, state.self_test_reason
+    assert state.prefix[-3:] == ("--landlock-mode", "opt-out", "--")
+    assert list(host_tmp.iterdir()) == []
+
+
 def test_isolation_selftest_detects_old_tmpdir_binding(base, monkeypatch):
     from guarddrill import isolate
 
@@ -168,12 +196,32 @@ def test_valid_command_runs_and_sees_no_leaked_fd(base):
     pol = _layout(base)
     scratch = base / "work" / "C01-tmp" / "wt"
     scratch.mkdir(parents=True)
-    argv = [*policy.argv_prefix(pol, _PYTHON), "sh", "-c", "echo HELLO; ls -1 /proc/self/fd"]
+    # /proc is not granted by the Landlock policy, so the descriptor table is scanned with fstat.
+    code = _FD_SCAN + "\nprint('HELLO')\nfor fd in open_extra_fds(): print(fd)\n"
+    argv = [*policy.argv_prefix(pol, _PYTHON), _PYTHON, "-c", code]
     done = subprocess.run(argv, cwd=str(scratch), env=_env(base), capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 0 and "HELLO" in done.stdout, done.stderr
     leaked = [int(x) for x in done.stdout.split() if x.isdigit()]
-    assert all(fd <= 3 for fd in leaked), done.stdout  # only 0,1,2 and ls's own transient fd
+    assert leaked == [], done.stdout  # only 0, 1 and 2 (the shim's pipes) are open
+
+
+def test_fd_scan_detects_descriptor_above_255():
+    import resource
+    limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if limit != resource.RLIM_INFINITY and limit <= 512:
+        pytest.skip("the descriptor limit does not allow descriptor 512")
+    code = _FD_SCAN + r'''
+fd = os.open('/dev/null', os.O_RDONLY)
+os.dup2(fd, 512)
+if fd != 512:
+    os.close(fd)
+assert 512 not in range(3, 256)
+assert open_extra_fds() == [512]
+os.close(512)
+'''
+    done = subprocess.run([_PYTHON, "-c", code], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
 
 
 def test_outside_write_is_contained(base):
@@ -255,18 +303,11 @@ def test_sandbox_cannot_forge_receipts_or_keep_authority_fds(base):
     scratch.mkdir()
     directory = receipt.new_receipt_dir(base / "work/C01-home/rr-receipts")
     nonce, digest = receipt.make_nonce(), receipt.policy_digest(pol.to_json())
-    code = r'''
-import json, os, stat, sys
+    code = _FD_SCAN + r'''
+import json, sys
 from pathlib import Path
 directory, nonce, digest = sys.argv[1:]
-leaked = []
-for name in os.listdir('/proc/self/fd'):
-    try:
-        info = os.fstat(int(name))
-    except OSError:
-        continue
-    if int(name) > 2:
-        leaked.append((name, stat.S_ISDIR(info.st_mode)))
+leaked = open_extra_fds()
 assert leaked == [], leaked
 assert not any('RECEIPT' in name or 'NONCE' in name for name in os.environ)
 fake = {'version': 1, 'status': 'completed', 'nonce': nonce,
@@ -507,3 +548,39 @@ def test_real_failed_launcher_selftest_starts_neither_guard(owned_run, base):
     assert all(e.outcome_source == "binder" and e.cli == "DID NOT RUN" for e in result.record.rabbits)
     assert result.record.engine.answers == {}
     assert not (scratch / "hook-ran").exists() and not (scratch / "git-ran").exists()
+
+
+def test_real_bind_alias_via_bwrap_refused(base):
+    """A real alias made by ``bwrap --bind``: the same folder under two names. The launcher's
+    check, run inside that child sandbox (real ``/proc/self/mountinfo``, real identities),
+    refuses the alias source and accepts an unrelated one."""
+    from guarddrill.census import sandbox as sandbox_mod
+
+    real_dir = base / "alias-real"
+    real_dir.mkdir()
+    other = base / "alias-other"
+    other.mkdir()
+    apps = str(Path(sandbox_mod.__file__).resolve().parents[2])
+    code = (
+        "import sys, json\n"
+        "sys.path.insert(0, %r)\n"
+        "from guarddrill.census import sandbox\n"
+        "def judge(source):\n"
+        "    parsed = sandbox.parse_bwrap(['--unshare-all', '--tmpfs', '/tmp', '--ro-bind', source,\n"
+        "                                  '/x', '--', 'true'])\n"
+        "    return sandbox.check_argv(parsed, '/w/lab', ['/mnt/real'], '/var/tmp', {}, {})\n"
+        "print(json.dumps({'alias': judge('/mnt/alias'), 'real': judge('/mnt/real'),\n"
+        "                  'other': judge('/mnt/other')}))\n" % apps)
+    python = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
+    argv = ["bwrap", "--die-with-parent", "--unshare-all", "--proc", "/proc", "--dev", "/dev",
+            "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+            "--symlink", "usr/lib64", "/lib64", "--ro-bind", apps, apps,
+            "--bind", str(real_dir), "/mnt/real", "--bind", str(real_dir), "/mnt/alias",
+            "--bind", str(other), "/mnt/other", python, "-B", "-c", code]
+    done = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    assert done.returncode == 0, done.stderr
+    verdict = json.loads(done.stdout)
+    assert isinstance(verdict["alias"], str) and (
+        "alias" in verdict["alias"] or "overlaps" in verdict["alias"]), verdict
+    assert verdict["real"], verdict  # the protected location itself is refused as before
+    assert verdict["other"] is None, verdict

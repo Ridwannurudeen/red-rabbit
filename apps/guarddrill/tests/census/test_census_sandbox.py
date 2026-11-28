@@ -166,3 +166,71 @@ def test_parse_never_raises_other_than_parse_error(items) -> None:
         sandbox.parse_bwrap(["bwrap", *items])
     except sandbox.SandboxParseError:
         pass
+
+
+# ------------------------------------------------------------------ receivers and data binds
+
+
+def _with_bind(option: str, source: str, dest: str) -> list[str]:
+    return GOOD[:-2] + [option, source, dest] + GOOD[-2:]
+
+
+def test_socket_binds_and_socket_variables_refused() -> None:
+    import socket as socket_mod
+    import sys
+    import tempfile
+
+    if sys.platform != "linux":
+        pytest.skip("a unix socket file needs Linux")
+    with tempfile.TemporaryDirectory(prefix="rrsock-", dir="/tmp") as short_dir:
+        path = Path(short_dir) / "agent.sock"
+        with socket_mod.socket(socket_mod.AF_UNIX) as server:
+            server.bind(str(path))
+            reason = check(_with_bind("--ro-bind", str(path), "/agent"),
+                           census_env={}, host_tmp="/var/tmp")
+            assert reason and "socket" in reason
+    # the variables that name a socket are never kept (receivers.scrub_environment)
+    from guarddrill.linuxiso import receivers
+    from types import SimpleNamespace
+
+    policy = SimpleNamespace(scratch_roots=("/s",), home="/h", import_root="/i")
+    env = receivers.scrub_environment(
+        {"SSH_AUTH_SOCK": "/x", "DBUS_SESSION_BUS_ADDRESS": "x", "XDG_RUNTIME_DIR": "/run/user/1",
+         "WAYLAND_DISPLAY": "w", "DISPLAY": ":0", "GPG_AGENT_INFO": "x", "DOCKER_HOST": "x",
+         "CONTAINER_HOST": "x", "MY_SOCK": "x", "MY_SOCKET": "x", "MY_ADDRESS": "x"}, policy)
+    assert set(env) <= {"HOME", "PYTHONPATH", "PYTHONNOUSERSITE", "TMPDIR", "GIT_CONFIG_NOSYSTEM",
+                        "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_TERMINAL_PROMPT"}
+
+
+@pytest.mark.parametrize("folder", ["/dev/shm", "/dev/shm/seg"])
+def test_dev_shm_bind_refused(folder: str) -> None:
+    assert "/dev/shm" in check(_with_bind("--bind", LABEL + "/cwd", folder))
+    assert "/dev/shm" in check(_with_bind("--ro-bind", folder, "/shm"))
+
+
+@pytest.mark.parametrize("folder", ["/dev/mqueue", "/dev/mqueue/q"])
+def test_mqueue_bind_refused(folder: str) -> None:
+    assert "/dev/mqueue" in check(_with_bind("--bind", LABEL + "/cwd", folder))
+    assert "/dev/mqueue" in check(_with_bind("--ro-bind", folder, "/mq"))
+
+
+@pytest.mark.parametrize("folder", ["/sys", "/sys/fs/cgroup", "/sys/fs/cgroup/user.slice"])
+def test_sys_bind_refused(folder: str) -> None:
+    assert "/sys" in check(_with_bind("--ro-bind", folder, "/cg"))
+    assert "/sys" in check(_with_bind("--ro-bind", "/usr", folder))
+
+
+def test_ro_bind_data_is_allowed_only_under_rr() -> None:
+    assert check(_with_bind("--ro-bind-data", "7", "/.rr/guest.py")) is None
+    assert check(_with_bind("--ro-bind-data", "7", "/.rr/deep/er")) is None
+    for dest in ("/etc/passwd", "/.rr", "/data", "/.rr-other/x"):
+        assert check(_with_bind("--ro-bind-data", "7", dest)), dest
+    assert "only --ro-bind-data" in check(_with_bind("--bind-data", "7", "/.rr/x"))
+    assert check(_with_bind("--ro-bind-data", "x", "/.rr/x"))
+    # the parser knows both options (arity 3) and still fails closed on any other unknown option
+    parsed = sandbox.parse_bwrap(_with_bind("--ro-bind-data", "7", "/.rr/x"))
+    assert parsed.data_binds == (("--ro-bind-data", "7", "/.rr/x"),)
+    with pytest.raises(sandbox.SandboxParseError):
+        sandbox.parse_bwrap(_with_bind("--ro-bind-data-x", "7", "/.rr/x"))
+    # a path bind may not use /.rr
+    assert check(_with_bind("--ro-bind", "/opt/py", "/.rr/payload"))

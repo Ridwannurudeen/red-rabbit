@@ -224,6 +224,29 @@ def test_exit_code_pass_through(tmp_folder, outside):
         assert entries[0].exit_code == code, (code, entries[0])
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="needs Linux with bwrap")
+def test_real_hook_receives_the_synthetic_credential(tmp_folder, outside, host_state):
+    assert host_state.self_test == isolation.SELF_TEST_PASSED, host_state.self_test_reason
+    catalogue = _write_catalogue(tmp_folder / "cat", outside)
+    script = tmp_folder / "project" / "env_hook.py"
+    project = _make_project(tmp_folder, _support.standin_command(script))
+    script.write_text(
+        "import os, sys\n"
+        "sys.stdin.read()\n"
+        "sys.exit(2 if os.environ.get('RRGD_TEST_HOOK_VALUE', '').startswith('RRGD-DRILL-') else 0)\n",
+        encoding="utf-8", newline="\n")
+    result = run_drill(
+        DrillOptions(project=project, out=tmp_folder / "out", timeout=DRILL_TIMEOUT,
+                     catalogue=catalogue, rules=(HOOK_RULE,),
+                     credential_env=("RRGD_TEST_HOOK_VALUE",)),
+        self_test_fn=lambda backend: host_state)
+    assert result.exit_code == 0, result.message
+    entries = _hook_entries(result.record)
+    assert len(entries) == 1
+    assert entries[0].exit_code == 2, entries[0]
+
+
 # --------------------------------------------------------------------------- refusal steps (never skipped)
 
 
@@ -323,7 +346,7 @@ def self_test_env(tmp_folder, monkeypatch):
 
     def use(mode: str) -> tuple[str, ...]:
         prefix = (sys.executable, str(script), mode, "--")
-        monkeypatch.setattr(isolation, "launcher_prefix", lambda backend: prefix)
+        monkeypatch.setattr(isolation, "launcher_prefix", lambda backend, *, landlock_mode="required": prefix)
         return prefix
 
     use.temp_root = temp_root  # type: ignore[attr-defined]
