@@ -10,7 +10,8 @@ from _report_g3 import OPS_PATH, ops_text, spot_drill_dict, write_rabbit_folder
 from _report_support import drill_record_bytes, make_repo, temp_folder
 from redrabbit import _guard
 from redrabbit.report import cli, gitblob
-from test_report_g3_include_fixes import SLACK, TIMEOUT, _append_config, _capture, _default, _no_git, _spot, _timed
+from test_report_g3_include_fixes import (SLACK, TIMEOUT, _append_config, _capture, _default, _no_git, _spot,
+                                          _spot_published, _timed, _trusted_read)
 
 ROUTES = {"capture": _capture, "default": _default}
 # Back-edges git never follows, which the checks follow first: a plain ``path`` of any section,
@@ -42,6 +43,9 @@ def _reverse_order_dag(tmp, back_section, width, depth):
 @pytest.mark.parametrize("edge", sorted(BACK_EDGES))
 def test_an_include_tree_visited_leaf_first_is_still_counted_in_full(tmp, monkeypatch, edge, route):
     repo = _reverse_order_dag(tmp, *BACK_EDGES[edge])
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
+        return
     _no_git(monkeypatch)
     outcome, elapsed = _timed(lambda: ROUTES[route](repo, 30))
     assert isinstance(outcome, _guard.GitRefused), outcome
@@ -54,8 +58,7 @@ def test_an_include_tree_visited_leaf_first_cannot_hold_spot(tmp, monkeypatch, c
     repo = _reverse_order_dag(tmp, *BACK_EDGES[edge])
     code, elapsed, out = _spot(tmp, repo, monkeypatch)
     assert elapsed <= TIMEOUT + SLACK, f"{elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_an_include_loop_is_counted_as_deep_as_git_follows_it(tmp, monkeypatch):
@@ -64,8 +67,9 @@ def test_an_include_loop_is_counted_as_deep_as_git_follows_it(tmp, monkeypatch):
     (repo.path / ".git/a.cfg").write_text("[include]\n" + "\tpath = b.cfg\n" * 2, encoding="ascii", newline="\n")
     (repo.path / ".git/b.cfg").write_text("[include]\n" + "\tpath = a.cfg\n" * 2, encoding="ascii", newline="\n")
     _append_config(repo, '[includeIf "gitdir:NEVER_MATCHES_XYZ/"]\n\tpath = a.cfg\n')
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
     _no_git(monkeypatch)
-    done = _capture(repo, 5)
+    done = _default(repo, 5)
     assert isinstance(done, _guard.GitRefused), done
     assert f"more than {_guard.MAX_GIT_INCLUDES} includes" in done.stderr
 
@@ -93,6 +97,9 @@ def _worktree_flood(tmp, count=12):
 @pytest.mark.parametrize("route", sorted(ROUTES))
 def test_a_worktree_gitdir_flood_is_refused_within_the_timeout(tmp, monkeypatch, route):
     repo = _worktree_flood(tmp)
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
+        return
     _no_git(monkeypatch)
     outcome, elapsed = _timed(lambda: ROUTES[route](repo, TIMEOUT))
     assert elapsed <= TIMEOUT + SLACK, f"{elapsed:.2f}s"
@@ -103,8 +110,7 @@ def test_a_worktree_gitdir_flood_cannot_hold_spot_past_its_timeout(tmp, monkeypa
     repo = _worktree_flood(tmp)
     code, elapsed, out = _spot(tmp, repo, monkeypatch)
     assert elapsed <= gitblob.TIMEOUT_SECONDS + SLACK, f"{elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_every_walk_of_one_path_is_charged_to_the_scan(tmp, monkeypatch):

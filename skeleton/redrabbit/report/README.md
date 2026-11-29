@@ -36,6 +36,9 @@ requesting its content by full object id through `_guard.run_git`.
 Every read opts into `_guard.run_git(max_output_bytes=...)`, which scrubs
 inherited `GIT_*` overrides, checks the repository's own `.git` entry, and
 enforces the shared hook, fsmonitor, replacement-object and transport policy.
+Git runs in a git dir written for each read, with only the repository's
+validated object store, so no config, ref or worktree file of `--repo`
+reaches it; the object format follows the commit id's length.
 Only exact object queries run; filters and textconv are never requested.
 Metadata is capped at 131072 bytes and blob content at 2000000 bytes. The
 size check precedes the content read, which captures at most its cap plus

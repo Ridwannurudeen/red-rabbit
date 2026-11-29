@@ -127,9 +127,7 @@ def test_gitblob_checks_actual_blob_type_before_size_or_content(tmp, monkeypatch
 
     def guarded(args, cwd=None, **kwargs):
         calls.append(args)
-        if args == ["rev-parse", "--show-toplevel"]:
-            stdout = str(repo)
-        elif args == ["cat-file", "-t", commit]:
+        if args == ["cat-file", "-t", commit]:
             stdout = "commit\n"
         elif args[0] == "ls-tree":
             stdout = f"100644 blob {blob}\tfile.py\0"
@@ -178,9 +176,7 @@ def test_gitblob_read_protocol_caps_bytes_and_validates_the_commit_once(tmp, mon
     def guarded(args, cwd=None, **kwargs):
         calls.append(args)
         assert cwd == str(repo) and kwargs["timeout"] == gitblob.TIMEOUT_SECONDS
-        if args == ["rev-parse", "--show-toplevel"]:
-            stdout = str(repo)
-        elif args == ["cat-file", "-t", commit]:
+        if args == ["cat-file", "-t", commit]:
             stdout = "commit\n"
         elif args[0] == "ls-tree":
             assert args[3] == commit

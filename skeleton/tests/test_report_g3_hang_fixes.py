@@ -12,6 +12,7 @@ from _report_g3 import OPS_PATH, ops_text, spot_drill_dict, write_rabbit_folder
 from _report_support import drill_record_bytes, make_repo, temp_folder
 from redrabbit import _guard
 from redrabbit.report import cli, gitblob
+from test_report_g3_include_fixes import _spot_published, _trusted_read, _trusted_reads
 
 TIMEOUT = 1.0
 SLACK = 1.0
@@ -151,37 +152,42 @@ def _spot(tmp, repo):
 
 
 @pytest.mark.parametrize("layout", sorted(LAYOUTS))
-def test_a_hostile_layout_is_refused_within_the_capture_timeout(tmp, monkeypatch, layout):
+def test_a_hostile_layout_is_read_within_the_capture_timeout(tmp, monkeypatch, layout):
     repo = LAYOUTS[layout](tmp, monkeypatch)
-    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started on a hostile layout"))
-    outcome, elapsed = _timed(lambda: _cat_file(repo, TIMEOUT))
-    assert elapsed <= TIMEOUT + SLACK, f"{layout}: {elapsed:.2f}s"
-    assert isinstance(outcome, _guard.GitRefused), outcome
-    assert outcome.returncode == 128 and outcome.stdout == ""
-    assert outcome.stderr.startswith("red-rabbit: refused: ")
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
 
 
 @pytest.mark.parametrize("layout", sorted(LAYOUTS))
 def test_a_hostile_layout_cannot_hold_spot_past_the_blob_timeout(tmp, monkeypatch, capsys, layout):
     repo = LAYOUTS[layout](tmp, monkeypatch)
     monkeypatch.setattr(gitblob, "TIMEOUT_SECONDS", TIMEOUT)
+    _trusted_reads(monkeypatch, repo.path)
     code, elapsed, out = _spot(tmp, repo)
     assert elapsed <= TIMEOUT + SLACK, f"{layout}: {elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 @pytest.mark.parametrize("layout", ["junction config", "worktree flood", "included worktree flood"])
 def test_worktree_values_cannot_hold_spot_past_the_default_blob_timeout(tmp, monkeypatch, capsys, layout):
     repo = LAYOUTS[layout](tmp, monkeypatch)
+    _trusted_reads(monkeypatch, repo.path)
     code, elapsed, out = _spot(tmp, repo)
     assert elapsed <= gitblob.TIMEOUT_SECONDS + SLACK, f"{layout}: {elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_no_timeout_still_bounds_the_checks_before_git(tmp, monkeypatch):
-    repo = _slow_modules(tmp, monkeypatch)
+    """Each object-store entry the checks look at is made to cost a tenth of a second of the check clock."""
+    repo = make_repo(tmp, {OPS_PATH: ops_text()})
+    skew = [0.0]
+    real_monotonic, real_linked = time.monotonic, _guard._linked
+
+    def slow(info):
+        skew[0] += 0.1
+        return real_linked(info)
+
+    monkeypatch.setattr(time, "monotonic", lambda: real_monotonic() + skew[0])
+    monkeypatch.setattr(_guard, "_linked", slow)
     monkeypatch.setattr(_guard, "GIT_TIMEOUT_SECONDS", TIMEOUT, raising=False)
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started past the default limit"))
     outcome, elapsed = _timed(lambda: _cat_file(repo, None))
@@ -193,8 +199,9 @@ def test_no_timeout_still_bounds_the_checks_before_git(tmp, monkeypatch):
 def test_a_network_worktree_value_is_still_refused(tmp, monkeypatch):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     _append_config(repo, "[core]\n\tworktree = //server/share/tree\n")
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
     monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started on a network worktree"))
-    done = _cat_file(repo, 5)
+    done = _guard.run_git(["cat-file", "-t", repo.base_commit], str(repo.path), timeout=5)
     assert done.returncode == 128 and done.stdout == ""
     assert "network or device path" in done.stderr
 
@@ -213,10 +220,8 @@ def test_ordinary_submodule_and_sizeable_configs_stay_readable(tmp):
     assert gitblob.read_blob(repo.path, repo.base_commit, OPS_PATH) == ops_text()
 
 
-def test_config_text_above_the_capture_limit_is_refused_before_it_is_parsed(tmp, monkeypatch):
+def test_the_capture_never_parses_the_repository_config(tmp, monkeypatch):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
-    _append_config(repo, "[s]\n\tk = " + "x" * _guard.MAX_CAPTURE_CONFIG_CHARS + "\n")
-    monkeypatch.setattr(_guard, "_config_pairs", lambda text: pytest.fail("parsed an oversized config"))
-    done = _cat_file(repo, 5)
-    assert isinstance(done, _guard.GitRefused)
-    assert str(_guard.MAX_CAPTURE_CONFIG_CHARS) in done.stderr
+    _append_config(repo, "[s]\n\tk = " + "x" * 262_144 + "\n")
+    monkeypatch.setattr(_guard, "_config_pairs", lambda text: pytest.fail("parsed the repository config"))
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")

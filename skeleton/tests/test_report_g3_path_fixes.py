@@ -12,7 +12,7 @@ from _report_support import make_repo, run_git, temp_folder
 from redrabbit import _guard
 from redrabbit.report import gitblob
 from test_report_g3_include_fixes import (FLOODS, NETWORK_INCLUDE, SLACK, TIMEOUT, _append_config, _capture,
-                                          _default, _no_git, _spot, _timed)
+                                          _default, _no_git, _spot, _spot_published, _timed, _trusted_read)
 
 PLACELESS = {"drive-relative": "{drive}evil", "root-relative slash": "/evil", "root-relative backslash": "\\evil"}
 windows_only = pytest.mark.skipif(os.name != "nt", reason="drive-relative and driveless paths are Windows forms")
@@ -54,6 +54,9 @@ def _placeless_refused(monkeypatch, route, repo):
 def test_a_worktree_that_depends_on_the_current_drive_or_folder_is_refused(tmp, monkeypatch, route, form):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     _append_config(repo, f"[core]\n\tworktree = {_escaped(_form(repo, form))}\n")
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+        return
     assert "depends on the current drive or folder" in _refused_before_git(monkeypatch, route, repo)
 
 
@@ -96,6 +99,9 @@ def test_a_git_dir_path_that_depends_on_the_current_drive_or_folder_is_refused(t
     else:
         (repo.path / ".git/worktrees/x").mkdir(parents=True)
         (repo.path / ".git/worktrees/x/gitdir").write_text(value + "\n", encoding="ascii", newline="\n")
+    if (route, place) == ("capture", "worktrees gitdir"):
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+        return
     _placeless_refused(monkeypatch, route, repo)
 
 
@@ -135,6 +141,9 @@ def _include_tree(repo, width, depth):
 def test_includes_git_would_follow_past_the_limit_are_refused(tmp, monkeypatch, route):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     _include_tree(repo, 6, 4)
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
+        return
     outcome, elapsed = _timed(lambda: _refused_before_git(monkeypatch, route, repo))
     assert f"more than {_guard.MAX_GIT_INCLUDES} includes" in outcome
     assert elapsed <= TIMEOUT + SLACK
@@ -145,6 +154,9 @@ def test_one_include_line_repeated_past_the_limit_is_refused(tmp, monkeypatch, r
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     (repo.path / ".git/one.cfg").write_text("[user]\n\tname = x\n", encoding="ascii", newline="\n")
     _append_config(repo, "[include]\n" + "\tpath = one.cfg\n" * (_guard.MAX_GIT_INCLUDES + 1))
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+        return
     assert f"more than {_guard.MAX_GIT_INCLUDES} includes" in _refused_before_git(monkeypatch, route, repo)
 
 
@@ -160,12 +172,12 @@ def test_the_junction_include_flood_cannot_hold_spot_near_the_default_blob_timeo
     repo = FLOODS["junction alias flood"](tmp, network=False)
     code, elapsed, out = _spot(tmp, repo, monkeypatch)
     assert elapsed <= TIMEOUT + SLACK, f"{elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_a_network_include_is_still_named(tmp, monkeypatch):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     (repo.path / ".git/net.cfg").write_text(NETWORK_INCLUDE, encoding="ascii", newline="\n")
     _append_config(repo, "[include]\n\tpath = net.cfg\n")
-    assert "network or device path" in _refused_before_git(monkeypatch, "capture", repo)
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+    assert "network or device path" in _refused_before_git(monkeypatch, "default", repo)

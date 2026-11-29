@@ -50,14 +50,11 @@ class BlobReader:
             return
         try:
             marker = self.repo / ".git"
-            if _guard.reaches_network(str(self.repo)) or _guard.reaches_network(str(marker)) or not marker.exists():
+            scan = _guard._Scan(TIMEOUT_SECONDS)
+            scan.deadline = self.deadline
+            if scan.reach(str(self.repo)) or scan.reach(str(marker)) or not marker.exists():
                 return
             self.repo = self.repo.absolute()
-            top = _guard.run_git(["rev-parse", "--show-toplevel"], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                 max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
-            if top.returncode != 0 or Path(top.stdout.strip()).resolve() != self.repo.resolve():
-                return
-            self.repo = self.repo.resolve()
             kind = _guard.run_git(["cat-file", "-t", base_commit], str(self.repo), timeout=TIMEOUT_SECONDS,
                                   max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
             if kind.returncode == 0 and kind.stdout.strip() == "commit":
@@ -81,7 +78,8 @@ class BlobReader:
             if separator != "\t" or name != path or len(fields) != 3:
                 return None
             mode, kind, oid = fields
-            if mode not in ("100644", "100755") or kind != "blob" or _COMMIT.fullmatch(oid) is None:
+            if mode not in ("100644", "100755") or kind != "blob" or len(oid) != len(self.commit) \
+                    or _COMMIT.fullmatch(oid) is None:
                 return None
             actual = _guard.run_git(["cat-file", "-t", oid], str(self.repo), timeout=TIMEOUT_SECONDS,
                                     max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)

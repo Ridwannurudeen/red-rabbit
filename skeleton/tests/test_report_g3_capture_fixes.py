@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -69,17 +70,15 @@ def test_bounded_report_reads_scrub_git_overrides_without_mutating_the_environme
     assert dict(os.environ) == before
     assert calls
     for env in calls:
-        assert env["GIT_DIR"] == str(first.path / ".git")
-        assert env["GIT_COMMON_DIR"] == str(first.path / ".git")
-        assert env["GIT_WORK_TREE"] == str(first.path)
-        for key in ("GIT_OBJECT_DIRECTORY",
+        assert not Path(env["GIT_DIR"]).is_relative_to(tmp)
+        assert Path(env["GIT_OBJECT_DIRECTORY"]) == first.path / ".git/objects"
+        for key in ("GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES",
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
                     "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_EXEC_PATH", "GIT_TRACE",
                     "GIT_LITERAL_PATHSPECS", "GIT_REPLACE_REF_BASE"):
             assert key not in env
         assert env["GIT_NO_LAZY_FETCH"] == "1"
         assert env["GIT_ALLOW_PROTOCOL"] in ("", "none")
-        assert env["GIT_CEILING_DIRECTORIES"] == str(first.path.parent)
     assert not (tmp / "trace-ran").exists()
 
 

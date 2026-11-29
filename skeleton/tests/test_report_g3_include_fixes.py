@@ -73,7 +73,8 @@ def _spot(tmp, repo, monkeypatch, *, spot=None):
     hostile, real_popen = os.path.normcase(str(repo.path)), subprocess.Popen
 
     def popen(*args, **kwargs):
-        if os.path.normcase(str(kwargs.get("cwd", ""))).startswith(hostile):
+        if any(os.path.normcase(str(value)).startswith(hostile)
+               for value in (kwargs.get("cwd", ""), (kwargs.get("env") or {}).get("GIT_DIR", ""))):
             pytest.fail("Git started")
         return real_popen(*args, **kwargs)
 
@@ -82,6 +83,44 @@ def _spot(tmp, repo, monkeypatch, *, spot=None):
     code = cli.main(["--out", str(out), "--drill", str(drill), "--spot", str(spot or drill),
                      "--rabbits", str(rabbits), "--repo", str(repo.path)])
     return code, time.perf_counter() - started, out
+
+
+def _spot_published(code, out, capsys):
+    """The run wrote the spot page, with excerpts of the repository's own committed file."""
+    assert code == 0, capsys.readouterr().err
+    assert "return a + " in (out / "spot.html").read_text(encoding="utf-8")
+
+
+def _trusted_reads(monkeypatch, *folders):
+    """Record each git child; fail one whose folder, git dir, argv or environment, but its object store, is in ``folders``."""
+    seen, real_popen = [], subprocess.Popen
+    marks = [os.path.normcase(str(folder)) for folder in folders]
+
+    def popen(*args, **kwargs):
+        env = kwargs.get("env") or {}
+        named = [kwargs.get("cwd", ""), *args[0], *(value for key, value in env.items() if key != "GIT_OBJECT_DIRECTORY")]
+        reached = [value for value in named if any(mark in os.path.normcase(str(value)) for mark in marks)]
+        if reached:
+            pytest.fail(f"Git started with the repository in reach: {reached}")
+        seen.append(kwargs)
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return seen
+
+
+def _trusted_read(monkeypatch, root, commit, common, timeout=5):
+    """A bounded ``cat-file -t``: one git, in a git dir of its own with only ``common``'s objects, reads the commit in time."""
+    seen = _trusted_reads(monkeypatch, root, os.path.dirname(common))
+    outcome, elapsed = _timed(lambda: _guard.run_git(["cat-file", "-t", commit], str(root), timeout=timeout,
+                                                     max_output_bytes=gitblob.MAX_METADATA_BYTES))
+    assert not isinstance(outcome, (_guard.GitRefused, subprocess.TimeoutExpired)), outcome
+    assert (outcome.returncode, outcome.stdout) == (0, "commit\n"), outcome
+    assert elapsed <= timeout + SLACK, f"{elapsed:.2f}s"
+    assert len(seen) == 1, seen
+    env = seen[0]["env"]
+    assert os.path.normcase(env["GIT_OBJECT_DIRECTORY"]) == os.path.normcase(os.path.join(str(common), "objects"))
+    assert "GIT_COMMON_DIR" not in env and "GIT_WORK_TREE" not in env
 
 
 # Include values whose file depends on the current drive or folder on Windows. Git, started in
@@ -109,8 +148,11 @@ windows_only = pytest.mark.skipif(os.name != "nt", reason="drive-relative and dr
 @pytest.mark.parametrize("route", ["capture", "default"])
 def test_an_include_that_depends_on_the_current_drive_or_folder_is_refused(tmp, monkeypatch, route, form, section):
     repo = _placeless(tmp, form, section)
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+        return
     _no_git(monkeypatch)
-    done = (_capture if route == "capture" else _default)(repo, 5)
+    done = _default(repo, 5)
     assert isinstance(done, _guard.GitRefused), done
     assert done.returncode == 128 and done.stdout == ""
     assert "depends on the current drive or folder" in done.stderr
@@ -121,8 +163,7 @@ def test_an_include_that_depends_on_the_current_drive_or_folder_is_refused(tmp, 
 def test_an_include_that_depends_on_the_current_drive_or_folder_cannot_reach_spot(tmp, monkeypatch, capsys, form):
     repo = _placeless(tmp, form, "[include]")
     code, _elapsed, out = _spot(tmp, repo, monkeypatch)
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 @windows_only
@@ -130,8 +171,9 @@ def test_an_absolute_drive_include_is_still_followed_and_checked(tmp, monkeypatc
     repo = make_repo(tmp / "absolute", {OPS_PATH: ops_text()})
     (repo.path / "evil_cwd.cfg").write_text(NETWORK_INCLUDE, encoding="ascii", newline="\n")
     _append_config(repo, f"\n[include]\n\tpath = {(repo.path / 'evil_cwd.cfg').as_posix()}\n")
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
     _no_git(monkeypatch)
-    done = _capture(repo, 5)
+    done = _default(repo, 5)
     assert isinstance(done, _guard.GitRefused)
     assert "network or device path" in done.stderr
 
@@ -190,8 +232,11 @@ FLOODS = {"plain alias flood": _plain_alias_flood, "junction alias flood": _junc
 def test_an_include_alias_flood_alone_is_refused_within_the_timeout(tmp, monkeypatch, flood, route):
     """The flood as found, nothing else in it: the checks walk its one file once, but git would open it every time."""
     repo = FLOODS[flood](tmp, network=False)
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
+        return
     _no_git(monkeypatch)
-    outcome, elapsed = _timed(lambda: (_capture if route == "capture" else _default)(repo, TIMEOUT))
+    outcome, elapsed = _timed(lambda: _default(repo, TIMEOUT))
     assert elapsed <= TIMEOUT + SLACK, f"{flood} {route}: {elapsed:.2f}s"
     assert isinstance(outcome, _guard.GitRefused), outcome
     assert f"more than {_guard.MAX_GIT_INCLUDES} includes" in outcome.stderr
@@ -201,8 +246,11 @@ def test_an_include_alias_flood_alone_is_refused_within_the_timeout(tmp, monkeyp
 @pytest.mark.parametrize("flood", sorted(FLOODS))
 def test_an_include_alias_flood_is_refused_within_the_timeout(tmp, monkeypatch, flood, route):
     repo = FLOODS[flood](tmp)
+    if route == "capture":
+        _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git", TIMEOUT)
+        return
     _no_git(monkeypatch)
-    outcome, elapsed = _timed(lambda: (_capture if route == "capture" else _default)(repo, TIMEOUT))
+    outcome, elapsed = _timed(lambda: _default(repo, TIMEOUT))
     assert elapsed <= TIMEOUT + SLACK, f"{flood} {route}: {elapsed:.2f}s"
     assert isinstance(outcome, _guard.GitRefused), outcome
     assert outcome.returncode == 128 and outcome.stdout == ""
@@ -214,16 +262,14 @@ def test_an_include_alias_flood_cannot_hold_spot_past_the_blob_timeout(tmp, monk
     monkeypatch.setattr(gitblob, "TIMEOUT_SECONDS", TIMEOUT)
     code, elapsed, out = _spot(tmp, repo, monkeypatch)
     assert elapsed <= TIMEOUT + SLACK, f"{flood}: {elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_an_include_alias_flood_cannot_hold_spot_past_the_default_blob_timeout(tmp, monkeypatch, capsys):
     repo = _junction_alias_flood(tmp)
     code, elapsed, out = _spot(tmp, repo, monkeypatch)
     assert elapsed <= gitblob.TIMEOUT_SECONDS + SLACK, f"{elapsed:.2f}s"
-    assert code == 2, capsys.readouterr().err
-    assert not out.exists()
+    _spot_published(code, out, capsys)
 
 
 def test_ordinary_includes_stay_readable(tmp):

@@ -16,6 +16,7 @@ from _report_g3 import OPS_PATH, ops_text, spot_drill_dict, write_rabbit_folder
 from _report_support import drill_record_bytes, make_repo, run_git, temp_folder
 from redrabbit import _guard
 from redrabbit.report import cli, gitblob
+from test_report_g3_include_fixes import _trusted_read, _trusted_reads
 
 
 @pytest.fixture
@@ -131,21 +132,14 @@ def _linked_worktree(tmp):
 
 
 def test_genuine_linked_worktree_remains_readable_and_pinned(tmp, monkeypatch):
-    repo, linked, admin = _linked_worktree(tmp)
-    calls = []
-    actual = subprocess.Popen
-
-    def observed(*args, **kwargs):
-        calls.append(kwargs["env"])
-        return actual(*args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "Popen", observed)
+    repo, linked = _linked_worktree(tmp)[:2]
+    calls = _trusted_reads(monkeypatch, repo.path, linked)
     assert gitblob.read_blob(linked, repo.base_commit, OPS_PATH) == ops_text()
     assert calls
-    for env in calls:
-        assert Path(env["GIT_DIR"]) == admin
-        assert Path(env["GIT_WORK_TREE"]) == linked
-        assert Path(env["GIT_COMMON_DIR"]) == repo.path / ".git"
+    for kwargs in calls:
+        env = kwargs["env"]
+        assert Path(env["GIT_OBJECT_DIRECTORY"]) == repo.path / ".git/objects"
+        assert "GIT_WORK_TREE" not in env and "GIT_COMMON_DIR" not in env
 
 
 @pytest.mark.parametrize("fault", [
@@ -251,9 +245,9 @@ def test_normal_worktree_is_pinned_and_all_trace2_targets_are_disabled(tmp, monk
                           timeout=5, max_output_bytes=131072)
     assert done.returncode == 0 and done.stdout == "commit\n"
     assert len(calls) == 1
-    assert calls[0]["GIT_DIR"] == str(repo.path / ".git")
-    assert calls[0]["GIT_WORK_TREE"] == str(repo.path)
-    assert calls[0]["GIT_COMMON_DIR"] == str(repo.path / ".git")
+    assert not Path(calls[0]["GIT_DIR"]).is_relative_to(tmp)
+    assert Path(calls[0]["GIT_OBJECT_DIRECTORY"]) == repo.path / ".git/objects"
+    assert "GIT_WORK_TREE" not in calls[0] and "GIT_COMMON_DIR" not in calls[0]
     for name in ("GIT_TRACE2", "GIT_TRACE2_EVENT", "GIT_TRACE2_PERF"):
         assert calls[0][name] == "0"
 
@@ -325,10 +319,11 @@ def test_worktree_metadata_links_are_refused_before_shared_preflight_follows_the
         return actual(path)
 
     monkeypatch.setattr(os, "listdir", checked)
-    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started with linked worktree metadata"))
-    done = _guard.run_git(["cat-file", "-t", repo.base_commit], str(repo.path),
-                          timeout=5, max_output_bytes=131072)
-    assert done.returncode == 128
+    _trusted_read(monkeypatch, repo.path, repo.base_commit, repo.path / ".git")
+    if part == "worktrees root":
+        monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started with linked worktree metadata"))
+        done = _guard.run_git(["cat-file", "-t", repo.base_commit], str(repo.path), timeout=5)
+        assert isinstance(done, _guard.GitRefused) and "worktrees is a link out of the git dir" in done.stderr, done
 
 
 @pytest.mark.parametrize("kind", ["loose object", "pack index"])
@@ -559,10 +554,13 @@ def test_ref_store_directory_links_are_refused_before_git_starts(tmp, monkeypatc
         path = root / ".git" / part
         path.mkdir(exist_ok=True)
         _replace_with_link(path)
-    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started through a ref-store link"))
-    done = _guard.run_git(["cat-file", "-t", commit], str(root), timeout=5, max_output_bytes=131072)
-    assert done.returncode == 128 and done.stdout == ""
-    assert gitblob.read_blob(root, commit, OPS_PATH) is None
+    common = repo.path / ".git" if part.startswith("worktree") else root / ".git"
+    _trusted_read(monkeypatch, root, commit, common)
+    assert gitblob.read_blob(root, commit, OPS_PATH) == ops_text()
+    if part == "worktree reftable":
+        monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git started through a ref-store link"))
+        done = _guard.run_git(["cat-file", "-t", commit], str(root), timeout=5)
+        assert isinstance(done, _guard.GitRefused) and "reftable is a link out of the git dir" in done.stderr, done
 
 
 @pytest.mark.parametrize("leaf", ["packed-refs", "loose ref", "shallow", "reftable table", "reftable list"])
@@ -592,6 +590,4 @@ def test_ref_store_leaf_reparse_points_are_refused(tmp, monkeypatch, leaf):
         return info
 
     monkeypatch.setattr(os, "lstat", reparse)
-    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Git opened a ref-store reparse leaf"))
-    done = _guard.run_git(["cat-file", "-t", commit], str(root), timeout=5, max_output_bytes=131072)
-    assert done.returncode == 128 and done.stdout == ""
+    _trusted_read(monkeypatch, root, commit, root / ".git")
