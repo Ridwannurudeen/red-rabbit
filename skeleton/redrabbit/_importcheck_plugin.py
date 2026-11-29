@@ -2,31 +2,31 @@
 
 It runs inside the test process, so it only ever sees imports made by that process: a
 child process a test starts with its own import path is not covered. At
-``pytest_collection_finish`` it checks the top-level names the gate listed (``packages``
-and ``declared``), from ``sys.modules`` when the tests already imported them, else with
-``importlib.util.find_spec``, which imports nothing. At ``pytest_sessionfinish`` it checks
-every module the worktree holds (matched by file content, so an undetected layout or a
-namespace package is still caught) against both ``sys.modules`` and the origins recorded
-by a ``sys.meta_path`` watcher installed the moment this plugin is imported. The watcher
-records each import's origin as it happens, so a module the tests imported from outside
-and then removed from ``sys.modules`` (or that a ``conftest`` popped before the session
-finish) is still refused. The first refusal stops the run; the report is written once,
+``pytest_collection_finish`` it locates the top-level names the gate listed without
+importing them, and checks the complete origin history of every held module. The same
+history is checked at ``pytest_sessionfinish``. Finder results, namespace portions,
+cached imports and loader execution contribute observations. Paths are classified when
+observed, so re-imports, changed working directories and retargeted links cannot erase
+an outside origin. State and hook dependencies are captured privately and reused on
+reload. The first refusal stops the run; the report is written once,
 first-write-wins, so a later session cannot replace the answer of the run being judged. A
 module with no location counts as unknown, not as outside, and ``__main__`` is skipped.
 The plugin depends only on the standard library and pytest.
 
-Limit: the check runs in the same process as the project's code. A hostile ``conftest`` or
-session fixture can read this plugin's module globals from ``sys.modules`` and mutate them
-(clear the held set, or change the package list). That in-process self-tampering is out of
-scope; the watcher and the random names stop the accidental and *timing* cases, not an
-attacker running code after the plugin has loaded.
+Limit: Python code in the same interpreter has no security boundary from this plugin.
+Direct global replacement cannot clear the private history, but reflective modification
+of closures/functions, forged location metadata before any observation, direct use of
+objects without an import, and tampering with the report or pytest itself still require
+an independent process boundary. This check does not authenticate arbitrary code objects.
 """
 
+import builtins
 import importlib.abc
 import importlib.util
 import json
 import os
 import sys
+from types import MappingProxyType
 
 import pytest
 
@@ -60,34 +60,6 @@ _NON_SOURCE_COMPONENTS = frozenset({
     ".pytest_cache", ".mypy_cache", ".hypothesis",
 })
 
-# name -> origin, filled by the watcher as imports happen. A name that is imported more
-# than once keeps its last origin, which is exactly what the refusal needs: the location
-# the project's code was finally imported from.
-_IMPORT_ORIGINS: dict[str, str] = {}
-
-
-class _OriginWatcher(importlib.abc.MetaPathFinder):
-    """Delegates ``find_spec`` to the finders that were already on ``sys.meta_path`` and
-    records each spec's origin, without changing what gets imported."""
-
-    def find_spec(self, fullname, path=None, target=None):
-        for finder in sys.meta_path:
-            if finder is self:
-                continue
-            if not hasattr(finder, "find_spec"):
-                continue
-            spec = finder.find_spec(fullname, path, target)
-            if spec is not None:
-                origin = getattr(spec, "origin", None)
-                if isinstance(origin, str):
-                    _IMPORT_ORIGINS[fullname] = origin
-                return spec
-        return None
-
-
-sys.meta_path.insert(0, _OriginWatcher())
-
-
 def _inside(path, root):
     real = os.path.normcase(os.path.realpath(path))
     try:
@@ -96,7 +68,10 @@ def _inside(path, root):
         return False
 
 
-def _source_location(name, path, root):
+def _source_location(name, path, root, _realpath=os.path.realpath,
+                     _normcase=os.path.normcase, _commonpath=os.path.commonpath,
+                     _relpath=os.path.relpath, _sep=os.sep,
+                     _non_source=_NON_SOURCE_COMPONENTS):
     """True when ``path`` is inside the worktree and not a copy under a non-source folder.
 
     ``path`` is the location a held module ``name`` resolved to. Inside the worktree a
@@ -106,13 +81,13 @@ def _source_location(name, path, root):
     ``build`` (``src/build/__init__.py``) is not a copy, and neither is a ``pkg.build``
     submodule, while a ``build/lib/pkg`` copy of a held ``pkg`` is refused.
     """
-    real = os.path.normcase(os.path.realpath(path))
+    real = _normcase(_realpath(path))
     try:
-        if os.path.commonpath([real, root]) != root:
+        if _commonpath([real, root]) != root:
             return False
     except ValueError:
         return False
-    rel = os.path.relpath(real, root).replace(os.sep, "/")
+    rel = _relpath(real, root).replace(_sep, "/")
     comps = [c.casefold() for c in rel.split("/") if c]
     base = [c.casefold() for c in name.split(".")]
     # The tail that spells out name's own file: .../base/__init__.py (a package) or
@@ -124,21 +99,23 @@ def _source_location(name, path, root):
         offset = comps[: len(comps) - len(pkg_tail)]
     elif mod_tail and len(comps) >= len(mod_tail) and comps[-len(mod_tail):] == mod_tail:
         offset = comps[: len(comps) - len(mod_tail)]
+    elif base and len(comps) >= len(base) and comps[-len(base):] == base:
+        offset = comps[: len(comps) - len(base)]
     else:
         # The location does not spell out name's path (a namespace directory, or an
         # unusual location): treat the whole path as the offset.
         offset = comps
-    return not any(c in _NON_SOURCE_COMPONENTS for c in offset)
+    return not any(c in _non_source for c in offset)
 
 
-def write_report(report_path, outside):
+def write_report(report_path, outside, _open=open, _dump=json.dump):
     """Write the report once; later sessions cannot overwrite it. True when written."""
     try:
-        fh = open(report_path, "x", encoding="utf-8")
+        fh = _open(report_path, "x", encoding="utf-8")
     except FileExistsError:
         return False
     with fh:
-        json.dump({"outside": outside}, fh)
+        _dump({"outside": outside}, fh)
     return True
 
 
@@ -156,43 +133,48 @@ def _locations(name):
     return True, [str(p) for p in (spec.submodule_search_locations or ())]
 
 
-def _outside():
-    """The listed names that resolve outside the worktree (the collection-time check)."""
-    if not _SETTINGS:
-        return []
-    root = os.path.normcase(os.path.realpath(_SETTINGS["worktree"]))
-    outside = []
-    for name in [*_SETTINGS.get("packages", ()), *_SETTINGS.get("declared", ())]:
-        if name == "__main__":
-            continue
-        try:
-            found, paths = _locations(name)
-        except Exception as exc:  # a finder failed, so the location is unknown
-            outside.append([name, f"an unknown location ({type(exc).__name__}: {exc})"])
-            continue
-        if not found or not paths:  # missing or no location: unknown, not outside
-            continue
-        elsewhere = [p for p in paths if not _source_location(name, p, root)]
-        if elsewhere:
-            outside.append([name, os.pathsep.join(elsewhere)])
-    return outside
+def _spec_locations(spec, namespace=True,
+                    _file_loaders=(importlib.machinery.SourceFileLoader,
+                                   importlib.machinery.SourcelessFileLoader,
+                                   importlib.machinery.ExtensionFileLoader)):
+    """Independent spec and file-loader locations, or namespace search locations."""
+    paths = []
+    origin = getattr(spec, "origin", None)
+    if isinstance(origin, str) and origin not in ("", "built-in", "frozen"):
+        paths.append(origin)
+    loader = getattr(spec, "loader", None)
+    if isinstance(loader, _file_loaders):
+        path = loader.path
+        if isinstance(path, str) and path not in paths:
+            paths.append(path)
+    if namespace and not paths:
+        paths.extend(str(p) for p in (getattr(spec, "submodule_search_locations", ()) or ()))
+    return paths
 
 
-def _module_locations(module):
-    """The location of a module: its ``__file__`` when it has one, else its
-    ``__spec__.origin``, and only for a namespace package (neither set) its ``__path__``.
+def _module_locations(module, _module_type=type(sys),
+                      _getattribute=type(sys).__getattribute__, _spec_paths=_spec_locations):
+    """Both file and spec evidence, or the search locations of a namespace package.
     A regular package is judged by its ``__init__.py``, not its ``__path__``, so an
     ``extend_path`` namespace that also serves an installed dependency is not refused
     just because its path spans two locations.
     """
-    origin = getattr(module, "__file__", None)
-    if isinstance(origin, str):
-        return [origin]
-    spec = getattr(module, "__spec__", None)
-    spec_origin = getattr(spec, "origin", None)
-    if isinstance(spec_origin, str):
-        return [spec_origin]
-    return [str(p) for p in getattr(module, "__path__", ()) if isinstance(p, str)]
+    # Reading a LazyLoader module through its override would execute its body.
+    namespace = _getattribute(module, "__dict__") if isinstance(module, _module_type) else None
+    origin = namespace.get("__file__") if namespace is not None else getattr(module, "__file__", None)
+    spec = namespace.get("__spec__") if namespace is not None else getattr(module, "__spec__", None)
+    paths = _spec_paths(spec, namespace=False)
+    if isinstance(origin, str) and origin:
+        paths = [origin, *[p for p in paths if p != origin]]
+    if paths:
+        # A regular package's search path can legitimately include unheld dependencies.
+        return paths
+    paths = _spec_paths(spec)
+    search = namespace.get("__path__", ()) if namespace is not None else getattr(module, "__path__", ())
+    for path in search or ():
+        if isinstance(path, str) and path not in paths:
+            paths.append(path)
+    return paths
 
 
 def _held(name):
@@ -211,72 +193,273 @@ def _held(name):
     return (base + ".py") in held or (base + "/__init__.py") in held
 
 
-def _outside_at_session_finish():
-    """Every held module (top-level and submodule) that resolved outside the worktree.
+def _install_check(settings, plugin_name):
+    """Keep policy, history and registered hooks independent of module-global writes."""
+    for finder in sys.meta_path:
+        if getattr(finder, "_redrabbit_origin_plugin", None) == plugin_name:
+            return finder.hooks()
 
-    Checks ``sys.modules`` for the modules still present, then the watcher's record for
-    modules imported from outside and since removed, so a timing attack that deletes the
-    module before this hook runs is still refused.
-    """
-    if not _SETTINGS:
-        return []
-    root = os.path.normcase(os.path.realpath(_SETTINGS["worktree"]))
-    outside: list[list[str]] = []
-    seen: set[str] = set()
-    for name, module in list(sys.modules.items()):
-        if name == "__main__" or not isinstance(name, str):
-            continue
-        if not _held(name):
-            continue
+    system = sys
+    environment = os.environ
+    imports = importlib
+    builtin_module = builtins
+    canonical = os.path.realpath
+    normcase = os.path.normcase
+    pathsep = os.pathsep
+    source_location = _source_location
+    module_locations = _module_locations
+    spec_locations = _spec_locations
+    find_spec = importlib.util.find_spec
+    resolve_name = importlib.util.resolve_name
+    report = write_report
+    leave = pytest.exit
+    original_import = builtins.__import__
+    original_importlib_import = importlib.__import__
+    original_import_module = importlib.import_module
+    getframe = sys._getframe
+    module_type = type(sys)
+    module_getattribute = module_type.__getattribute__
+    stdlib = frozenset(sys.stdlib_module_names)
+    names = frozenset([*settings.get("packages", ()), *settings.get("declared", ())])
+    held = set()
+    for path in settings.get("held", ()):
+        parts = path.removesuffix(".py").split("/")
+        if parts[-1] == "__init__":
+            parts.pop()
+        held.add(".".join(parts))
+    held = frozenset(held)
+    root = normcase(canonical(settings["worktree"])) if settings else ""
+    report_path = settings.get("report")
+    plugin = settings.get("plugin")
+    origins: dict[str, frozenset[str]] = {}
+    refused: dict[str, frozenset[str]] = {}
+    active = bool(settings)
+    owner = None
+    audit_ready = False
+    audit_token = object()
+
+    def checked(name):
+        return (isinstance(name, str) and name != "__main__"
+                and (name in names or (name.split(".", 1)[0] not in stdlib
+                                       and name.casefold() in held)))
+
+    def module_name(module):
+        if isinstance(module, module_type):
+            return module_getattribute(module, "__dict__").get("__name__")
+        return getattr(module, "__name__", None)
+
+    def remember(name, paths):
+        if not active or not checked(name):
+            return
+        for path in paths:
+            if not isinstance(path, str) or path in ("", "built-in", "frozen"):
+                continue
+            real = canonical(path)
+            origins[name] = origins.get(name, frozenset()) | {real}
+            if not source_location(name, real, root):
+                refused[name] = refused.get(name, frozenset()) | {real}
+
+    def observe(name, module):
+        if active and checked(name) and module is not None:
+            try:
+                remember(name, module_locations(module))
+            except Exception as exc:
+                refused[name] = refused.get(name, frozenset()) | {
+                    f"an unknown location ({type(exc).__name__}: {exc})"
+                }
+
+    def observe_import(name, result=None, fromlist=()):
+        if not active or not isinstance(name, str):
+            return
+        parts = name.split(".")
+        for size in range(1, len(parts) + 1):
+            full = ".".join(parts[:size])
+            observe(full, system.modules.get(full))
+        observe(name, result)
+        namespace = module_getattribute(result, "__dict__") if isinstance(result, module_type) else {}
+        requested = []
+        for item in fromlist or ():
+            if item == "*":
+                exports = namespace.get("__all__")
+                if exports is None:
+                    requested.extend(k for k in namespace if not k.startswith("_"))
+                elif isinstance(exports, (list, tuple)):
+                    requested.extend(exports)
+            else:
+                requested.append(item)
+        for item in requested:
+            if isinstance(item, str):
+                full = name + "." + item
+                observe(full, system.modules.get(full))
+                child = namespace.get(item)
+                if isinstance(child, module_type):
+                    # Reexports such as ``import types; from . import types`` do not
+                    # import the held pkg.types file. Registry entries above still
+                    # identify modules injected under an actual held import name.
+                    observe(module_name(child), child)
+
+    def watch_import(importer):
+        def watched(name, globals=None, locals=None, fromlist=(), level=0):
+            if not level:
+                observe_import(name)
+            result = importer(name, globals, locals, fromlist, level)
+            full = name
+            if level:
+                package = globals.get("__package__")
+                if package is None:
+                    spec = globals.get("__spec__")
+                    package = spec.parent if spec is not None else globals["__name__"]
+                    if spec is None and "__path__" not in globals:
+                        package = package.rpartition(".")[0]
+                full = resolve_name("." * level + name, package)
+            observe_import(full, fromlist=fromlist, result=result if fromlist else None)
+            observe(module_name(result), result)
+            return result
+        return watched
+
+    watched_import = watch_import(original_import)
+    watched_importlib_import = watch_import(original_importlib_import)
+
+    def watched_import_module(name, package=None):
+        full = resolve_name(name, package) if name.startswith(".") else name
+        observe_import(full)
+        result = original_import_module(name, package)
+        observe_import(full, result)
+        return result
+
+    class _OriginWatcher(importlib.abc.MetaPathFinder):
+        _redrabbit_origin_plugin = plugin_name
+
+        def find_spec(self, fullname, path=None, target=None):
+            for finder in tuple(system.meta_path):
+                # A reload reuses this watcher. Separate check installations must not
+                # recursively delegate to one another either.
+                if getattr(finder, "_redrabbit_origin_plugin", None) is not None:
+                    continue
+                method = getattr(finder, "find_spec", None)
+                if method is None:
+                    continue
+                spec = method(fullname, path, target)
+                if spec is not None:
+                    remember(fullname, spec_locations(spec))
+                    return spec
+            return None
+
+        def hooks(self):
+            return pytest_collection_finish, pytest_sessionfinish, history
+
+    watcher = _OriginWatcher()
+
+    def audit(event, args):
+        nonlocal audit_ready
+        if event == "redrabbit.importcheck" and args == (audit_token,):
+            audit_ready = True
+            return
+        if not active or event != "exec":
+            return
+        frame = getframe(1)
+        if frame.f_code.co_name == "_call_with_frames_removed":
+            frame = frame.f_back
+        if frame is not None and frame.f_code.co_name == "exec_module":
+            module = frame.f_locals.get("module")
+            observe(module_name(module), module)
+
+    def outside(locate=False):
+        for name, module in tuple(system.modules.items()):
+            observe(name, module)
+        if locate:
+            for name in names - {"__main__"}:
+                if system.modules.get(name) is not None:
+                    continue
+                try:
+                    spec = find_spec(name)
+                    if spec is not None:
+                        remember(name, spec_locations(spec))
+                except Exception as exc:
+                    refused[name] = refused.get(name, frozenset()) | {
+                        f"an unknown location ({type(exc).__name__}: {exc})"
+                    }
+        if active and (watcher not in system.meta_path
+                       or builtin_module.__import__ is not watched_import
+                       or imports.__import__ is not watched_importlib_import
+                       or imports.import_module is not watched_import_module):
+            refused["<import check>"] = frozenset({"the import origin monitor was replaced"})
+        if active and not audit_ready:
+            refused["<import check>"] = refused.get("<import check>", frozenset()) | {
+                "the import origin audit observer was not installed"
+            }
+        return [[name, pathsep.join(sorted(paths))] for name, paths in sorted(refused.items())]
+
+    def owns(session):
+        nonlocal owner
+        if owner is None:
+            owner = session
+            frame = getframe(1)
+            try:
+                # A nested pytest.main can register this plugin again before the
+                # outer collection finishes. Only the outer registered session owns
+                # its report and the lifetime of the import observers.
+                while frame is not None:
+                    if (frame.f_globals.get("__name__") == "_pytest.main"
+                            and frame.f_code.co_name == "wrap_session"):
+                        candidate = frame.f_locals["session"]
+                        implementations = candidate.config.hook.pytest_collection_finish.get_hookimpls()
+                        if any(i.function is pytest_collection_finish for i in implementations):
+                            owner = candidate
+                    frame = frame.f_back
+            finally:
+                del frame
+        return owner is session
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_collection_finish(session):
+        owned = owns(session)
+        result = yield
+        if not owned:
+            return result
+        if plugin:
+            kept = [n for n in environment.get("PYTEST_PLUGINS", "").split(",")
+                    if n.strip() and n.strip() != plugin]
+            if kept:
+                environment["PYTEST_PLUGINS"] = ",".join(kept)
+            else:
+                environment.pop("PYTEST_PLUGINS", None)
+        found_outside = outside(locate=True)
+        if found_outside:
+            report(report_path, found_outside)
+            found = "; ".join(f"{name!r} from {where}" for name, where in found_outside)
+            leave(f"redrabbit: project imports resolve outside the worktree: {found}", returncode=4)
+        return result
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_sessionfinish(session, exitstatus):
+        nonlocal active
+        owned = owns(session)
         try:
-            locs = _module_locations(module)
-        except Exception:
-            continue
-        if not locs:  # no location: unknown, not outside
-            continue
-        elsewhere = [p for p in locs if not _source_location(name, p, root)]
-        if elsewhere:
-            seen.add(name)
-            outside.append([name, os.pathsep.join(elsewhere)])
-    # Imports the watcher saw happen, including ones since removed from sys.modules.
-    for name, origin in _IMPORT_ORIGINS.items():
-        if name == "__main__" or not isinstance(name, str) or name in seen:
-            continue
-        if not _held(name):
-            continue
-        if origin and not _source_location(name, origin, root):
-            seen.add(name)
-            outside.append([name, origin])
-    return outside
+            return (yield)
+        finally:
+            if owned:
+                try:
+                    if report_path:
+                        report(report_path, outside())
+                finally:
+                    active = False
+                    if builtin_module.__import__ is watched_import:
+                        builtin_module.__import__ = original_import
+                    if imports.__import__ is watched_importlib_import:
+                        imports.__import__ = original_importlib_import
+                    if imports.import_module is watched_import_module:
+                        imports.import_module = original_import_module
+
+    history = MappingProxyType(origins)
+    if active:
+        system.meta_path.insert(0, watcher)
+        builtin_module.__import__ = watched_import
+        imports.__import__ = watched_importlib_import
+        imports.import_module = watched_import_module
+        system.addaudithook(audit)
+        system.audit("redrabbit.importcheck", audit_token)
+    return pytest_collection_finish, pytest_sessionfinish, history
 
 
-def _leave_environment():
-    """Drop this plugin from ``PYTEST_PLUGINS`` so the tests and their children see the original."""
-    plugin = _SETTINGS.get("plugin")
-    if not plugin:
-        return
-    names = [n for n in os.environ.get("PYTEST_PLUGINS", "").split(",") if n.strip()]
-    kept = [n for n in names if n.strip() != plugin]
-    if kept:
-        os.environ["PYTEST_PLUGINS"] = ",".join(kept)
-    else:
-        os.environ.pop("PYTEST_PLUGINS", None)
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_collection_finish(session):
-    _leave_environment()
-    outside = _outside()
-    if outside:
-        write_report(_SETTINGS["report"], outside)
-        found = "; ".join(f"{name!r} from {where}" for name, where in outside)
-        pytest.exit(f"redrabbit: project imports resolve outside the worktree: {found}",
-                    returncode=4)
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_sessionfinish(session, exitstatus):
-    # The run is already over; write what the content check found. A refusal is read by
-    # the gate from the report, so no exit code is forced here. When
-    # ``pytest_collection_finish`` already wrote a refusal this write is skipped.
-    write_report(_SETTINGS["report"], _outside_at_session_finish())
+pytest_collection_finish, pytest_sessionfinish, _IMPORT_ORIGINS = _install_check(_SETTINGS, __name__)
