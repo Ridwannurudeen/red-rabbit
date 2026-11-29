@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from _report_g3 import OPS_PATH, ops_text, spot_drill_dict, write_rabbit_folder
-from _report_support import drill_record_bytes, make_repo, run_git, temp_folder
+from _report_support import (drill_record_bytes, git_has_incremental_midx, git_has_reftable, make_repo,
+                             run_git, temp_folder)
 from redrabbit import _guard
 from redrabbit.report import cli, gitblob
 from test_report_g3_include_fixes import _trusted_read, _trusted_reads
@@ -384,7 +385,9 @@ def _multi_pack_index(pack_name, objects):
 MIDX_ROUTES = ["midx-posix",
                pytest.param("midx-backslash", marks=pytest.mark.skipif(
                    os.name != "nt", reason="a backslash separates path parts only on Windows")),
-               "midx-chain", "linked-worktree", "config-override"]
+               pytest.param("midx-chain", marks=pytest.mark.skipif(
+                   not git_has_incremental_midx(), reason="git < 2.47 cannot read multi-pack-index.d chains")),
+               "linked-worktree", "config-override"]
 
 
 def _midx_escape(tmp, route):
@@ -471,7 +474,11 @@ def test_multi_pack_index_escape_cannot_publish_another_repository_on_spot(tmp, 
     assert not out.exists()
 
 
-@pytest.mark.parametrize("incremental", [False, True])
+@pytest.mark.parametrize("incremental", [
+    False,
+    pytest.param(True, marks=pytest.mark.skipif(
+        not git_has_incremental_midx(), reason="multi-pack-index write --incremental needs git 2.47+")),
+])
 def test_repository_with_its_own_multi_pack_index_stays_readable(tmp, incremental):
     repo = make_repo(tmp, {OPS_PATH: ops_text()})
     run_git(repo.path, "repack", "-d")
@@ -516,6 +523,7 @@ def _reftable_repo(tmp):
     return path, run_git(path, "rev-parse", "HEAD").stdout.strip()
 
 
+@pytest.mark.skipif(not git_has_reftable(), reason="reftable needs git 2.45+")
 def test_reftable_and_packed_refs_repositories_stay_readable(tmp):
     path, commit = _reftable_repo(tmp)
     assert (path / ".git/reftable/tables.list").is_file()
@@ -533,7 +541,12 @@ def _replace_with_link(path):
     _directory_link(path, moved)
 
 
-@pytest.mark.parametrize("part", ["refs", "refs/heads", "refs/tags", "reftable", "worktree refs", "worktree reftable"])
+@pytest.mark.parametrize("part", [
+    "refs", "refs/heads", "refs/tags",
+    pytest.param("reftable", marks=pytest.mark.skipif(
+        not git_has_reftable(), reason="reftable needs git 2.45+")),
+    "worktree refs", "worktree reftable",
+])
 def test_ref_store_directory_links_are_refused_before_git_starts(tmp, monkeypatch, part):
     if part == "reftable":
         root, commit = _reftable_repo(tmp)
@@ -563,7 +576,13 @@ def test_ref_store_directory_links_are_refused_before_git_starts(tmp, monkeypatc
         assert isinstance(done, _guard.GitRefused) and "reftable is a link out of the git dir" in done.stderr, done
 
 
-@pytest.mark.parametrize("leaf", ["packed-refs", "loose ref", "shallow", "reftable table", "reftable list"])
+@pytest.mark.parametrize("leaf", [
+    "packed-refs", "loose ref", "shallow",
+    pytest.param("reftable table", marks=pytest.mark.skipif(
+        not git_has_reftable(), reason="reftable needs git 2.45+")),
+    pytest.param("reftable list", marks=pytest.mark.skipif(
+        not git_has_reftable(), reason="reftable needs git 2.45+")),
+])
 def test_ref_store_leaf_reparse_points_are_refused(tmp, monkeypatch, leaf):
     if leaf.startswith("reftable"):
         root, commit = _reftable_repo(tmp)

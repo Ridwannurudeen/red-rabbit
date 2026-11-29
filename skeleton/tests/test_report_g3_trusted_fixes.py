@@ -15,7 +15,7 @@ import time
 import pytest
 
 from _report_g3 import OPS_PATH, ops_text
-from _report_support import make_repo, temp_folder
+from _report_support import git_has_reftable, make_repo, temp_folder
 from redrabbit import _guard
 from redrabbit.report import gitblob
 from test_report_g3_include_fixes import NETWORK_INCLUDE, SLACK, TIMEOUT, _append_config, _capture, _default, \
@@ -282,6 +282,7 @@ def _tables_outside(tmp, path, via):
     (tables / "tables.list").write_text(entry + "\n", encoding="ascii", newline="\n")
 
 
+@pytest.mark.skipif(not git_has_reftable(), reason="reftable needs git 2.45+")
 @pytest.mark.parametrize("via", ["parent folders", "junction"])
 def test_a_ref_table_outside_the_reftable_folder_is_refused_on_the_default_path(tmp, monkeypatch, via):
     path, _head = _reftable_repo(tmp)
@@ -292,6 +293,7 @@ def test_a_ref_table_outside_the_reftable_folder_is_refused_on_the_default_path(
     assert "tables.list" in outcome.stderr
 
 
+@pytest.mark.skipif(not git_has_reftable(), reason="reftable needs git 2.45+")
 def test_a_linked_worktree_ref_table_outside_its_folder_is_refused_on_the_default_path(tmp, monkeypatch):
     path, head = _reftable_repo(tmp)
     worktree = tmp / "wt"
@@ -303,6 +305,7 @@ def test_a_linked_worktree_ref_table_outside_its_folder_is_refused_on_the_defaul
     assert isinstance(outcome, _guard.GitRefused) and "tables.list" in outcome.stderr, outcome
 
 
+@pytest.mark.skipif(not git_has_reftable(), reason="reftable needs git 2.45+")
 def test_a_genuine_reftable_repository_and_its_worktree_stay_readable(tmp):
     path, head = _reftable_repo(tmp)
     worktree = tmp / "wt"
@@ -313,6 +316,7 @@ def test_a_genuine_reftable_repository_and_its_worktree_stay_readable(tmp):
         assert gitblob.read_blob(root, head, OPS_PATH) == ops_text()
 
 
+@pytest.mark.skipif(not git_has_reftable(), reason="reftable needs git 2.45+")
 def test_the_reader_is_no_oracle_for_ref_tables_outside_the_repository(tmp):
     """``includeIf onbranch`` would flip on a ref read from outside; the reader reads neither."""
     path, head = _reftable_repo(tmp)
