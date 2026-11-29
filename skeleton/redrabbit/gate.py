@@ -381,7 +381,7 @@ class SeededPytestGate:
                     env["PYTEST_PLUGINS"] = importcheck.with_plugin(plugins_before, collect_check.plugin)
                 if env.get("PYTHONPATH"):
                     import_paths.append(env["PYTHONPATH"])
-                # A real product path (the drill, replay, the planter's controls, guarddrill) runs
+                # A real product path (the drill, replay, control runs, guarddrill) runs
                 # this branch against a target tree, so pytest and the modules it imports later
                 # are pinned first (fix round 1b of the port, Neon probe 17).
                 collect_cmd = [collect_cmd[0], "-P", str(_GATE_BOOT), *collect_cmd[3:]]

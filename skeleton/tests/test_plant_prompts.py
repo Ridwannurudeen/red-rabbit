@@ -129,6 +129,16 @@ def test_static_planter_prompt_shares_no_five_words_with_the_corpus():
     assert not shared, sorted(" ".join(g) for g in shared)[:10]
 
 
+@pytest.mark.parametrize("card", [None, f"{SCRATCH_DIR}/card.json"])
+@pytest.mark.parametrize("seeded", [True, False])
+def test_planter_prompts_name_no_example_from_a_spec(card, seeded):
+    dummy = Promise(id="X", text="x", source_line=1)
+    prompt = planter_prompt(dummy, "spec", [], [], card, 3, seeded)
+    prompt = prompt.replace(agents._closing("red-rabbit-planter"), "")
+    shared = _grams(prompt) & _corpus_grams()
+    assert not shared, sorted(" ".join(g) for g in shared)[:10]
+
+
 @pytest.mark.parametrize("mode", ["loud", "clean"])
 @pytest.mark.parametrize("seeded", [True, False])
 def test_control_prompts_name_no_example_from_a_spec(mode, seeded):

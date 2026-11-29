@@ -383,8 +383,6 @@ def check_sample_set(folder: Path) -> list[dict[str, Any]]:
         ))
     except InputError as exc:
         checks.append(_check("rabbits.json fits the diff files and the recorded criteria", False, str(exc)))
-    except RecursionError as exc:
-        raise ValueError("rabbits.json: JSON nesting is too deep") from exc
 
     crlf = [n for n, data in diff_bytes.items() if b"\r" in data]
     checks.append(_check(

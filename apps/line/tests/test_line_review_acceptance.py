@@ -88,16 +88,16 @@ def test_read_errors_are_one_physical_line(monkeypatch, tmp_path, capsys):
     assert len(capsys.readouterr().err.splitlines()) == 1
 
 
-def test_excessive_manifest_nesting_is_a_read_error(tmp_path, capsys):
+def test_excessive_manifest_nesting_is_a_failed_finding(tmp_path, capsys):
     folder = tmp_path / "set"
     shutil.copytree(SAMPLE_SET, folder)
     depth = sys.getrecursionlimit() * 20
     (folder / "rabbits.json").write_text("[" * depth + "]" * depth, encoding="utf-8")
-    assert cli.main(["acceptance", "set", "--folder", str(folder)]) == 2
+    assert cli.main(["acceptance", "set", "--folder", str(folder)]) == 1
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert len(captured.err.splitlines()) == 1
-    assert "cannot read the rabbit set" in captured.err
+    assert captured.err == ""
+    assert "FAIL  rabbits.json fits the diff files and the recorded criteria:" in captured.out
+    assert "RABBIT SET FAILED" in captured.out
 
 
 def test_command_check_uses_requested_folders():

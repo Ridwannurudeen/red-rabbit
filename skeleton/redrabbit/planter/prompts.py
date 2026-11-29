@@ -112,8 +112,8 @@ _PLANTER_EDIT_UNSEEDED = (
     f"write at {SCRATCH_DIR}/candidate-<k>/<repository path>, with the full new content."
 )
 _PLANTER_CLAIMS_HEAD = (
-    f"Then write one file, {CLAIMS_FILE}, a JSON object with one key, \"claims\", a list "
-    "with one object per changed slot. Each object has these fields: candidate (the slot "
+    f"Then write one file, {CLAIMS_FILE}, a JSON object with one key, \"claims\", an array "
+    "containing one object for each changed slot. Each object has these fields: candidate (the slot "
     "name), bug_shape, situation (one line), quote, and shape_reason (a one-line reason, "
     "needed only when bug_shape is other)."
 )
@@ -198,8 +198,8 @@ _CONTROL_RULES = (
     "Never edit, add or remove a comment. Use the one slot candidate-1 only."
 )
 _CONTROL_CLAIMS = (
-    f"Then write {CLAIMS_FILE}, a JSON object with one key, \"claims\", a list with one "
-    "object that has two fields: candidate (the slot name) and situation (one line)."
+    f"Then write {CLAIMS_FILE}, a JSON object with one key, \"claims\", an array containing "
+    "one object. That object has two fields: candidate (the slot name) and situation (one line)."
 )
 
 
