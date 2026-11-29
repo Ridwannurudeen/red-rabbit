@@ -1,8 +1,8 @@
 """Command line of the Slice Drill: argument parsing, defaults and the call into the engine.
 
-The parser accepts exactly what the engine's own parser (``python -m redrabbit``) accepts for
-``plant``, ``drill`` and ``render``. A refused command line raises :class:`UsageError`, so no
-engine function runs. Every input check beyond the syntax stays in the engine.
+The parser matches the engine's own parser (``python -m redrabbit``) for ``plant``, ``drill``
+and ``render``, except it deliberately refuses abbreviated options. A refused command line raises
+:class:`UsageError`, so no engine function runs. Every input check beyond the syntax stays in the engine.
 """
 
 from __future__ import annotations
@@ -36,6 +36,11 @@ class UsageError(Exception):
 
 class LineParser(argparse.ArgumentParser):
     """ArgumentParser whose errors raise :class:`UsageError` instead of exiting."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        # No prefix matching: ``--confirm``/``--c`` must never silently confirm credits.
+        kwargs["allow_abbrev"] = False
+        super().__init__(*args, **kwargs)
 
     def error(self, message: str):  # type: ignore[override]
         raise UsageError(message, self.format_usage())
