@@ -242,11 +242,13 @@ def _git(args: list[str], cwd: Path | str) -> subprocess.CompletedProcess:
 
 
 def guard_repo(guard_root: Path | str) -> Path | None:
-    """Toplevel of the git working tree that holds ``guard_root``, or None."""
+    """Toplevel of the git working tree that holds ``guard_root``, or None; raise on refusal."""
     try:
         proc = _git(["rev-parse", "--show-toplevel"], guard_root)
     except OSError:
         return None
+    if isinstance(proc, _guard.GitRefused):
+        raise RepoStateError(f"the guard repository cannot be found: {proc.stderr.strip()}")
     out = proc.stdout.strip()
     return Path(out) if proc.returncode == 0 and out else None
 
@@ -328,11 +330,13 @@ def _sha256_of(path: str) -> str:
 
 
 def git_common_dir(repo: Path | str) -> Path | None:
-    """The common git directory of ``repo`` (shared by all its worktrees), or None."""
+    """The common git directory of ``repo``, or None; raise on a hardened refusal."""
     try:
         proc = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
     except OSError:
         return None
+    if isinstance(proc, _guard.GitRefused):
+        raise RepoStateError(f"the common git directory cannot be found: {proc.stderr.strip()}")
     out = proc.stdout.strip()
     return Path(out) if proc.returncode == 0 and out else None
 
