@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -176,6 +178,62 @@ def test_builders_give_the_runbook_command_lines() -> None:
     # sample-set line (examples and full only) does not.
     assert drill[-1] == "--confirm-credits" and drill.count("--confirm-credits") == 1
     assert "--confirm-credits" not in sets
+
+
+def test_the_check_command_names_the_signoff_file() -> None:
+    """The default check command names the same source-anchored sign-off as the checker."""
+    check = acceptance.acceptance_commands("S", "P", "D")["check"]
+    assert f"--signoff={(acceptance.REPO_ROOT / acceptance.SIGNOFF_REL).as_posix()}" in check
+
+
+@pytest.mark.parametrize("selected_signoff", [False, True], ids=["default", "selected"])
+def test_printed_check_reproduces_the_run_from_two_cwds(tmp_path, monkeypatch, capsys, selected_signoff) -> None:
+    """The printed argv preserves the full check output and the chosen sign-off across cwd changes."""
+    source = tmp_path / "checkout"
+    signoff_rel = Path(acceptance.PLANTER_ACCEPTANCE_REL) / acceptance.SIGNOFF_NAME_FILE
+    default_signoff = source / signoff_rel
+    default_signoff.parent.mkdir(parents=True)
+    default_signoff.write_text("r2: real bug, 2026-01-02, Ridwan\n", encoding="utf-8")
+    monkeypatch.setattr(acceptance, "REPO_ROOT", source)
+    planter, drill = passing_records()
+    opts = _write_run(tmp_path / "run", planter, drill, "r1: real bug, 2026-01-02, Ridwan\n")
+    sample = tmp_path / "sample"
+    requirements = sample / acceptance.SPEC_REL / "requirements.md"
+    requirements.parent.mkdir(parents=True)
+    requirements.write_text(REQUIREMENTS, encoding="utf-8")
+    opts["--requirements"] = str(requirements)
+    if not selected_signoff:
+        del opts["--signoff"]
+    cwds = [tmp_path / "cwd-one", tmp_path / "elsewhere" / "cwd-two"]
+    for cwd, result in zip(cwds, ["equivalent mutant", "wrong clause"]):
+        decoy = cwd / signoff_rel
+        decoy.parent.mkdir(parents=True)
+        decoy.write_text(f"r1: {result}, 2026-01-02, Ridwan\n", encoding="utf-8")
+    relative_decoy = tmp_path / "elsewhere" / "run" / "signoff.md"
+    relative_decoy.parent.mkdir()
+    relative_decoy.write_text("r1: wrong clause, 2026-01-02, Ridwan\n", encoding="utf-8")
+    monkeypatch.chdir(cwds[0])
+    original_code = cli.main(["acceptance", "check", *_flags(opts, "--plant-exit", "0", "--drill-exit", "0")])
+    original_output = capsys.readouterr()
+    assert original_code == 0 and original_output.err == ""
+    assert f"Holes claimed (real bug sign-off): {'r1' if selected_signoff else 'r2'}\n" in original_output.out
+    commands_args = ["acceptance", "commands", "--sample-b", str(sample),
+                     "--plant-out", opts["--plant-dir"], "--drill-out", opts["--drill-dir"]]
+    if selected_signoff:
+        commands_args += ["--signoff", "../run/signoff.md"]
+    assert cli.main(commands_args) == 0
+    printed = capsys.readouterr()
+    assert printed.err == ""
+    lines = printed.out.splitlines()
+    check_line = lines[lines.index("check:") + 1].strip()
+    argv = json.loads(check_line) if sys.platform == "win32" else shlex.split(check_line)
+    argv = ["0" if arg == acceptance.CODE_PLACEHOLDER else arg for arg in argv]
+    for cwd in cwds:
+        monkeypatch.chdir(cwd)
+        code = cli.main(["acceptance", "check", *_flags(opts, "--plant-exit", "0", "--drill-exit", "0")])
+        assert (code, capsys.readouterr()) == (original_code, original_output)
+        code = cli.main(argv[3:])
+        assert (code, capsys.readouterr()) == (original_code, original_output)
 
 
 def test_the_flag_decision_goes_through_the_engine_predicate(monkeypatch) -> None:

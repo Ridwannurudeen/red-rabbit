@@ -400,6 +400,7 @@ def test_property_7_command_builders_round_trip(sample_b, plant_out, drill_out, 
             assert (args.action, args.plant_exit, args.drill_exit, args.plant_dir, args.drill_dir, args.requirements) == (
                 "check", plant_exit, drill_exit, Path(plant_out), Path(drill_out),
                 Path(sample_b) / acceptance.SPEC_REL / "requirements.md")
+            assert args.signoff == acceptance.REPO_ROOT / acceptance.SIGNOFF_REL
 
 
 def _damage_copy(kind: str, index: int, planted: int) -> Path:

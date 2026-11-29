@@ -173,17 +173,23 @@ def parse_requirements(text: str) -> ParseResult:
     # in the spec) keeps its id for the first criterion; later ones get "-2", "-3", ...
     taken = {p.id for p in result.promises}
     seen: set[str] = set()
+    # Per base id, the next suffix to try. Keeps the duplicate-id dedup from rescanning
+    # every already-assigned suffix for each later duplicate (quadratic in the criterion
+    # count).
+    next_suffix: dict[str, int] = {}
     unique: list[Promise] = []
     for promise in result.promises:
         new_id = promise.id
         if new_id in seen:
-            suffix = 2
-            while f"{promise.id}-{suffix}" in taken or f"{promise.id}-{suffix}" in seen:
+            base = new_id
+            suffix = next_suffix.get(base, 2)
+            while f"{base}-{suffix}" in taken or f"{base}-{suffix}" in seen:
                 suffix += 1
-            new_id = f"{promise.id}-{suffix}"
+            next_suffix[base] = suffix + 1
+            new_id = f"{base}-{suffix}"
             result.warnings.append(
                 ParseWarning(
-                    message=f"Duplicate promise id {promise.id!r}; this criterion is {new_id!r}",
+                    message=f"Duplicate promise id {base!r}; this criterion is {new_id!r}",
                     lines=[promise.source_line],
                 )
             )

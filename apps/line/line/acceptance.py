@@ -49,6 +49,7 @@ REPO_ROOT = _SOURCE_ROOT if (
 ) else None
 PLANTER_ACCEPTANCE_REL = "apps/line/acceptance-planter-sample-b"
 SAMPLE_SET_REL = "apps/line/acceptance-sample-b"
+SIGNOFF_REL = f"{PLANTER_ACCEPTANCE_REL}/{SIGNOFF_NAME_FILE}"
 SAMPLE_B_ENV = "RED_RABBIT_SAMPLE_B"
 SAMPLE_B_FOLDER_NAME = "red-rabbit-sample-b"
 SPEC_REL = ".kiro/specs/retry-backoff"
@@ -342,7 +343,9 @@ def run_check(args: argparse.Namespace) -> int:
 
 def check_main(argv: list[str] | None, default_dir: Path) -> int:
     """The entry of the Check_Script: parse ``argv`` and run the check."""
-    ap = argparse.ArgumentParser(description="Check the planter acceptance run on sample B.")
+    ap = argparse.ArgumentParser(
+        description="Check the planter acceptance run on sample B.", allow_abbrev=False
+    )
     add_check_options(ap, default_dir)
     return run_check(ap.parse_args(argv))
 
@@ -489,12 +492,16 @@ def drill_argv(sample_b: str | Path, plant_out: str | Path, drill_out: str | Pat
 
 def check_argv(plant_exit: int | None = None, drill_exit: int | None = None, *,
                plant_dir: str | Path | None = None, drill_dir: str | Path | None = None,
-               requirements: str | Path | None = None) -> list[str]:
+               requirements: str | Path | None = None,
+               signoff: str | Path | None = None) -> list[str]:
+    if signoff is None and REPO_ROOT is not None:
+        signoff = REPO_ROOT / SIGNOFF_REL
     return _line(
         "acceptance", "check",
         *([] if plant_dir is None else [f"--plant-dir={_posix(plant_dir)}"]),
         *([] if drill_dir is None else [f"--drill-dir={_posix(drill_dir)}"]),
         *([] if requirements is None else [f"--requirements={_posix(requirements)}"]),
+        *([] if signoff is None else [f"--signoff={_posix(Path(signoff).absolute())}"]),
         "--plant-exit", CODE_PLACEHOLDER if plant_exit is None else str(plant_exit),
         "--drill-exit", CODE_PLACEHOLDER if drill_exit is None else str(drill_exit),
     )
@@ -519,7 +526,7 @@ def acceptance_commands(
     drill_out: str | Path,
     canary_out: str | Path = FOLDER_PLACEHOLDER,
     set_out: str | Path = FOLDER_PLACEHOLDER,
-    *, set_rabbits: str | Path = SAMPLE_SET_REL,
+    *, set_rabbits: str | Path = SAMPLE_SET_REL, signoff: str | Path | None = None,
 ) -> dict[str, list[str]]:
     """The runbook command lines in order: canary, plant, drill, check, sample-set-drill."""
     return {
@@ -527,7 +534,8 @@ def acceptance_commands(
         "plant": plant_argv(sample_b, plant_out),
         "drill": drill_argv(sample_b, plant_out, drill_out),
         "check": check_argv(plant_dir=plant_out, drill_dir=drill_out,
-                            requirements=Path(sample_b) / SPEC_REL / "requirements.md"),
+                            requirements=Path(sample_b) / SPEC_REL / "requirements.md",
+                            signoff=signoff),
         "sample-set-drill": sample_set_drill_argv(sample_b, set_out, set_rabbits),
     }
 
@@ -549,7 +557,8 @@ def run_commands(args: argparse.Namespace) -> int:
         print(f"cannot build acceptance commands: {' '.join(str(exc).splitlines())}", file=sys.stderr)
         return 2
     set_rabbits = SAMPLE_SET_REL if REPO_ROOT is not None else FOLDER_PLACEHOLDER
-    for label, argv in acceptance_commands(sample_b, plant_out, drill_out, set_rabbits=set_rabbits).items():
+    for label, argv in acceptance_commands(sample_b, plant_out, drill_out,
+                                           set_rabbits=set_rabbits, signoff=args.signoff).items():
         print(f"{label}:")
         print(f"  {_shell_text(argv)}")
     return 0
@@ -568,6 +577,7 @@ def add_acceptance_parser(sub) -> None:
     cp.add_argument("--sample-b", type=Path, default=None, help="the sample B repository")
     cp.add_argument("--plant-out", type=Path, default=None, help="plant output folder")
     cp.add_argument("--drill-out", type=Path, default=None, help="drill output folder")
+    cp.add_argument("--signoff", type=Path, default=None, help="sign-off file for the check command")
     kp = asub.add_parser("check", help="check the planter acceptance run on sample B")
     add_check_options(kp, REPO_ROOT / PLANTER_ACCEPTANCE_REL if REPO_ROOT is not None else None)
     sp = asub.add_parser("set", help="check the committed rabbit set")

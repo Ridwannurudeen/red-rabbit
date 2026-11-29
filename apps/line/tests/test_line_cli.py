@@ -43,6 +43,12 @@ def test_drill_confirm_credits_is_a_valueless_flag() -> None:
     assert app_parse(DRILL + ["--confirm-credits=yes"]) is None
 
 
+@pytest.mark.parametrize("prefix, abbrev", [(DRILL, "--confirm"), (DRILL, "--c"), (PLANT, "--confirm")])
+def test_abbreviations_of_confirm_credits_are_refused(prefix, abbrev) -> None:
+    """A prefix of ``--confirm-credits`` never turns the flag on: exact spelling only."""
+    assert app_parse(prefix + [abbrev]) is None, abbrev
+
+
 def test_drill_confirm_credits_reads_no_environment(monkeypatch) -> None:
     for key in ("RR_CONFIRM_CREDITS", "REDRABBIT_CONFIRM_CREDITS", "CONFIRM_CREDITS",
                 "LINE_CONFIRM_CREDITS"):
