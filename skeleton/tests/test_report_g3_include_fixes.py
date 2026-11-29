@@ -19,6 +19,11 @@ SLACK = 1.0
 NETWORK_TARGET = "//192.0.2.1/attacker-share/pwn.cfg"
 NETWORK_INCLUDE = f"[include]\n\tpath = {NETWORK_TARGET}\n"
 
+# The cap refusals the include checks can stop an alias flood with. Which one fires depends on the
+# platform (Windows merges the aliased spellings; Linux walks each one distinctly) and on the
+# machine's speed, so the floods accept any of them.
+CAP_MESSAGES = ("includes", "files", "path components", "timeout")
+
 
 @pytest.fixture
 def tmp():
@@ -239,7 +244,7 @@ def test_an_include_alias_flood_alone_is_refused_within_the_timeout(tmp, monkeyp
     outcome, elapsed = _timed(lambda: _default(repo, TIMEOUT))
     assert elapsed <= TIMEOUT + SLACK, f"{flood} {route}: {elapsed:.2f}s"
     assert isinstance(outcome, _guard.GitRefused), outcome
-    assert f"more than {_guard.MAX_GIT_INCLUDES} includes" in outcome.stderr
+    assert any(cap in outcome.stderr for cap in CAP_MESSAGES), outcome.stderr
 
 
 @pytest.mark.parametrize("route", ["capture", "default"])

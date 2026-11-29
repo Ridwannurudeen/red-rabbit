@@ -143,7 +143,14 @@ def test_b1_vector_b_a_tree_sitecustomize_never_runs(tmp_path):
     }
     word, detail, answer = gate_one(tmp_path, files)
     assert not marked(site) and not marked(fake), "the tree's sitecustomize.py ran"
-    assert marked(ran) and word == "caught", (word, detail)
+    if "sitecustomize" in sys.modules:
+        # Ubuntu's Python ships its own sitecustomize, so the import check refuses the run before
+        # the tree's copy or the fake plugin can load: no evidence either way.
+        assert word == "no evidence", (word, detail)
+        assert answer.verdict == "DID_NOT_RUN", answer.verdict
+        assert "'sitecustomize'" in answer.reason and "outside the worktree" in answer.reason, answer.reason
+    else:
+        assert marked(ran) and word == "caught", (word, detail)
 
 
 def test_b1_vector_c_a_tree_pytest_main_never_runs(tmp_path):

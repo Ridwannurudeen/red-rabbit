@@ -13,7 +13,7 @@ import itertools
 import json
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 import _harden_world as world
@@ -522,7 +522,11 @@ def listed_modules(draw):
         n = next(names)
         lines_ += [f"class Run{n}(unittest.TestCase):", f"    def runTest(self):",
                    "        self.assertTrue(True)", ""]
-    return "\n".join(lines_) + "\n"
+    source = "\n".join(lines_) + "\n"
+    # A module pytest collects nothing from makes the listing empty, pytest exit 5, and the
+    # identity check refuse; that case is covered by an explicit example, not this property.
+    assume(listing_of({NEW: source}))
+    return source
 
 
 # Feature: hardener, Property 24: The identity check seals only an exact agreement, and the re-check holds every run to it
@@ -534,6 +538,14 @@ def test_property_24_the_listing_and_the_installed_pytest_agree_on_every_generat
     assert isinstance(seal, C.Seal), (seal, source)
     listed_ids = {t.node_id for t in listing_of(files)}
     assert {i.node_id.split("[")[0] for i in seal.items} == listed_ids
+
+
+def test_an_empty_module_is_refused_by_the_identity_check():
+    files = {NEW: "import pytest\n\n\nclass Other0:\n    def test_hidden(self):\n        return None\n"}
+    rec = real(files)
+    assert rec.exit_code == 5, rec.exit_code
+    out = C.compare_collection(listing_of(files), rec, [NEW])
+    assert out == "the collect process exited with status 5", out
 
 
 def test_the_listing_of_a_mixed_file_agrees_with_pytest_on_id_file_line_and_given():

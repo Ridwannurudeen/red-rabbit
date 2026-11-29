@@ -26,8 +26,8 @@ def tmp():
 @pytest.fixture(params=["array", "object"])
 def deeply_nested_json(request):
     if request.param == "array":
-        return "[" * 5000 + "]" * 5000
-    return '{"a":' * 5000 + "1" + "}" * 5000
+        return "[" * 100_000 + "]" * 100_000
+    return '{"a":' * 100_000 + "1" + "}" * 100_000
 
 
 def test_the_manifest_parser_refuses_json_that_exceeds_the_decoder_depth(deeply_nested_json):
