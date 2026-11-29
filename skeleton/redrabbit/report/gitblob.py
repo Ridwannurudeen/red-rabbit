@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from redrabbit import _guard
@@ -35,11 +36,16 @@ def plain_relative_path(path: str) -> bool:
 
 
 class BlobReader:
-    """One working tree and the full commit id shared by every rabbit of a spot record."""
+    """One working tree and the full commit id shared by every rabbit of a spot record.
+
+    Every Git call of one reader, its own checks included, shares one deadline,
+    ``TIMEOUT_SECONDS`` from when the reader is made: past it a read fails closed.
+    """
 
     def __init__(self, repo: Path | str, base_commit: str) -> None:
         self.repo = Path(repo)
         self.commit: str | None = None
+        self.deadline = time.monotonic() + TIMEOUT_SECONDS
         if _COMMIT.fullmatch(base_commit) is None:
             return
         try:
@@ -48,12 +54,12 @@ class BlobReader:
                 return
             self.repo = self.repo.absolute()
             top = _guard.run_git(["rev-parse", "--show-toplevel"], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                 max_output_bytes=MAX_METADATA_BYTES)
+                                 max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
             if top.returncode != 0 or Path(top.stdout.strip()).resolve() != self.repo.resolve():
                 return
             self.repo = self.repo.resolve()
             kind = _guard.run_git(["cat-file", "-t", base_commit], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                  max_output_bytes=MAX_METADATA_BYTES)
+                                  max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
             if kind.returncode == 0 and kind.stdout.strip() == "commit":
                 self.commit = base_commit
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -66,7 +72,7 @@ class BlobReader:
         try:
             entry = _guard.run_git(
                 ["ls-tree", "-z", "--full-tree", self.commit, "--", ":(literal)" + path],
-                str(self.repo), timeout=TIMEOUT_SECONDS, max_output_bytes=MAX_METADATA_BYTES,
+                str(self.repo), timeout=TIMEOUT_SECONDS, max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline,
             )
             if entry.returncode != 0 or not entry.stdout.endswith("\0"):
                 return None
@@ -78,17 +84,17 @@ class BlobReader:
             if mode not in ("100644", "100755") or kind != "blob" or _COMMIT.fullmatch(oid) is None:
                 return None
             actual = _guard.run_git(["cat-file", "-t", oid], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                    max_output_bytes=MAX_METADATA_BYTES)
+                                    max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
             if actual.returncode != 0 or actual.stdout.strip() != "blob":
                 return None
             size = _guard.run_git(["cat-file", "-s", oid], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                  max_output_bytes=MAX_METADATA_BYTES)
+                                  max_output_bytes=MAX_METADATA_BYTES, deadline=self.deadline)
             if size.returncode != 0 or not size.stdout.strip().isascii() or not size.stdout.strip().isdigit():
                 return None
             if int(size.stdout.strip()) > MAX_CHARS:
                 return None
             content = _guard.run_git(["cat-file", "blob", oid], str(self.repo), timeout=TIMEOUT_SECONDS,
-                                     max_output_bytes=MAX_CHARS)
+                                     max_output_bytes=MAX_CHARS, deadline=self.deadline)
             if content.returncode != 0 or len(content.stdout) > MAX_CHARS:
                 return None
             return content.stdout
