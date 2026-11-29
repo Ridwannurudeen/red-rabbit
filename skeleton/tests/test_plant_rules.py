@@ -23,6 +23,14 @@ FALSE_EXAMPLES = [
 ]
 
 
+def test_test_path_rule_is_shared_with_the_import_check():
+    from redrabbit import importcheck
+    from redrabbit.testpaths import is_test_path as shared_is_test_path
+
+    assert is_test_path is shared_is_test_path
+    assert importcheck.is_test_path is shared_is_test_path
+
+
 @pytest.mark.parametrize("p", TRUE_EXAMPLES)
 def test_test_paths_true(p):
     assert is_test_path(p)

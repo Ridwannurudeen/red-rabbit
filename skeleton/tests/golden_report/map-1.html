@@ -46,7 +46,7 @@
 <td id="cell-1-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-1-1-evidence"><span class="rr-pill">caught 1, escaped 1</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-1, examples</p>
+<p class="rr-k"><span>AC-1</span>, examples</p>
 <div class="rr-evidence">
 <h3>r1</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -55,7 +55,7 @@
 <p>add subtracts instead of adding</p>
 <p>Situation: a = 2, b = 3</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, examples, r1, cell 1-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, examples, r1 , cell 1-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -65,10 +65,10 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: examples; seed: 0; verdict: ESCAPED</p>
+<p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: all examples passed</p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre" role="region" aria-label="stdout, AC-1, examples, r1, cell 1-1, rabbit 1, answer 1">3 passed</pre>
+<pre class="rr-pre" role="region" aria-label="stdout, AC-1, examples, r1 , cell 1-1, rabbit 1, answer 1">3 passed</pre>
 <p class="rr-k">stderr: empty</p>
 </div>
 </div>
@@ -79,7 +79,7 @@
 <p class="rr-k">Bug shape</p>
 <p>add ignores its second argument</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, examples, r2, cell 1-1, rabbit 2">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, examples, r2 , cell 1-1, rabbit 2">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -89,7 +89,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: examples; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: an example failed</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -101,7 +101,7 @@
 <td id="cell-1-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-1-2-evidence"><span class="rr-pill">caught 2</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-1, full</p>
+<p class="rr-k"><span>AC-1</span>, full</p>
 <div class="rr-evidence">
 <h3>r1</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -110,7 +110,7 @@
 <p>add subtracts instead of adding</p>
 <p>Situation: a = 2, b = 3</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, full, r1, cell 1-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, full, r1 , cell 1-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -120,10 +120,10 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: full; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: a property failed</p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre" role="region" aria-label="stdout, AC-1, full, r1, cell 1-2, rabbit 1, answer 1">1 failed &lt;b&gt;x&lt;/b&gt;</pre>
+<pre class="rr-pre" role="region" aria-label="stdout, AC-1, full, r1 , cell 1-2, rabbit 1, answer 1">1 failed &lt;b&gt;x&lt;/b&gt;</pre>
 <p class="rr-k">stderr: empty</p>
 </div>
 </div>
@@ -134,7 +134,7 @@
 <p class="rr-k">Bug shape</p>
 <p>add ignores its second argument</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, full, r2, cell 1-2, rabbit 2">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, full, r2 , cell 1-2, rabbit 2">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -144,7 +144,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: full; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: a property failed</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -156,7 +156,7 @@
 <td id="cell-1-3" class="rr-cell rr-cell--neutral"><span class="rr-label">reviewer</span>
 <details class="rr-verdict rr-verdict--blocked"><summary id="cell-1-3-evidence"><span class="rr-pill">BLOCKED ELSEWHERE 1, did not run 1</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-1, reviewer</p>
+<p class="rr-k"><span>AC-1</span>, reviewer</p>
 <div class="rr-evidence">
 <h3>r1</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -165,7 +165,7 @@
 <p>add subtracts instead of adding</p>
 <p>Situation: a = 2, b = 3</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, reviewer, r1, cell 1-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, reviewer, r1 , cell 1-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -175,7 +175,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: reviewer; seed: 0; verdict: BLOCKED ELSEWHERE</p>
+<p>gate: <span>reviewer</span>; seed: 0; verdict: BLOCKED ELSEWHERE</p>
 <p>reason: the block points at another line</p>
 <p>reply form: marker</p>
 <p>reply line: BLOCK src/other.py:9 unrelated</p>
@@ -190,7 +190,7 @@
 <p class="rr-k">Bug shape</p>
 <p>add ignores its second argument</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-1, reviewer, r2, cell 1-3, rabbit 2">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-1, reviewer, r2 , cell 1-3, rabbit 2">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -200,7 +200,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: reviewer; seed: 0; verdict: DID_NOT_RUN</p>
+<p>gate: <span>reviewer</span>; seed: 0; verdict: DID_NOT_RUN</p>
 <p>reason: reviewer timed out</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -218,7 +218,7 @@
 <td id="cell-2-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-2-1-evidence"><span class="rr-pill">caught 1, escaped 1</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-2, examples</p>
+<p class="rr-k"><span>AC-2</span>, examples</p>
 <div class="rr-evidence">
 <h3>r3</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -226,7 +226,7 @@
 <p class="rr-k">Bug shape</p>
 <p>subtract adds instead of subtracting</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-2, examples, r3, cell 2-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-2, examples, r3 , cell 2-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -4,2 +4,2 @@
@@ -236,13 +236,13 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: examples; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: an example failed</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
 </div>
 <div class="rr-answer">
-<p>gate: examples; seed: 1; verdict: ESCAPED</p>
+<p>gate: <span>examples</span>; seed: 1; verdict: ESCAPED</p>
 <p>reason: all examples passed</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -254,7 +254,7 @@
 <td id="cell-2-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--idle"><summary id="cell-2-2-evidence"><span class="rr-pill">did not run</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-2, full</p>
+<p class="rr-k"><span>AC-2</span>, full</p>
 <div class="rr-evidence">
 <h3>r3</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -262,7 +262,7 @@
 <p class="rr-k">Bug shape</p>
 <p>subtract adds instead of subtracting</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-2, full, r3, cell 2-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-2, full, r3 , cell 2-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -4,2 +4,2 @@
@@ -272,7 +272,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: full; seed: none; verdict: DID_NOT_RUN</p>
+<p>gate: <span>full</span>; seed: none; verdict: DID_NOT_RUN</p>
 <p>reason: no answer recorded</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -284,7 +284,7 @@
 <td id="cell-2-3" class="rr-cell rr-cell--neutral"><span class="rr-label">reviewer</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-2-3-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-2, reviewer</p>
+<p class="rr-k"><span>AC-2</span>, reviewer</p>
 <div class="rr-evidence">
 <h3>r3</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -292,7 +292,7 @@
 <p class="rr-k">Bug shape</p>
 <p>subtract adds instead of subtracting</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, AC-2, reviewer, r3, cell 2-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, AC-2, reviewer, r3 , cell 2-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -4,2 +4,2 @@
@@ -302,7 +302,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: reviewer; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: the reviewer saw the change</p>
 <p>reply form: marker</p>
 <p>reply line: BLOCK src/calc.py:5 sign</p>
@@ -323,7 +323,7 @@
 <td id="cell-3-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--quiet"><summary id="cell-3-1-evidence"><span class="rr-pill">NOT TESTED</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-3, examples</p>
+<p class="rr-k"><span>AC-3</span>, examples</p>
 <p>reason: no witness test could be written</p>
 </div>
 </details>
@@ -331,7 +331,7 @@
 <td id="cell-3-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--quiet"><summary id="cell-3-2-evidence"><span class="rr-pill">NOT TESTED</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-3, full</p>
+<p class="rr-k"><span>AC-3</span>, full</p>
 <p>reason: no witness test could be written</p>
 </div>
 </details>
@@ -339,7 +339,7 @@
 <td id="cell-3-3" class="rr-cell rr-cell--neutral"><span class="rr-label">reviewer</span>
 <details class="rr-verdict rr-verdict--quiet"><summary id="cell-3-3-evidence"><span class="rr-pill">NOT TESTED</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">AC-3, reviewer</p>
+<p class="rr-k"><span>AC-3</span>, reviewer</p>
 <p>reason: no witness test could be written</p>
 </div>
 </details>
@@ -353,7 +353,7 @@
 <td id="cell-4-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-4-1-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">(not in spec), examples</p>
+<p class="rr-k"><span>(not in spec)</span>, examples</p>
 <div class="rr-evidence">
 <h3>r4</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -361,7 +361,7 @@
 <p class="rr-k">Bug shape</p>
 <p>a result is clamped at zero</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), examples, r4, cell 4-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), examples, r4 , cell 4-1, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -371,7 +371,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: examples; seed: 0; verdict: CAUGHT</p>
+<p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: an example failed</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -383,7 +383,7 @@
 <td id="cell-4-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--idle"><summary id="cell-4-2-evidence"><span class="rr-pill">did not run</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">(not in spec), full</p>
+<p class="rr-k"><span>(not in spec)</span>, full</p>
 <div class="rr-evidence">
 <h3>r4</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -391,7 +391,7 @@
 <p class="rr-k">Bug shape</p>
 <p>a result is clamped at zero</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), full, r4, cell 4-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), full, r4 , cell 4-2, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -401,7 +401,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: full; seed: none; verdict: DID_NOT_RUN</p>
+<p>gate: <span>full</span>; seed: none; verdict: DID_NOT_RUN</p>
 <p>reason: no answer recorded</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>
@@ -413,7 +413,7 @@
 <td id="cell-4-3" class="rr-cell rr-cell--neutral"><span class="rr-label">reviewer</span>
 <details class="rr-verdict rr-verdict--idle"><summary id="cell-4-3-evidence"><span class="rr-pill">did not run</span></summary>
 <div class="rr-drawer">
-<p class="rr-k">(not in spec), reviewer</p>
+<p class="rr-k"><span>(not in spec)</span>, reviewer</p>
 <div class="rr-evidence">
 <h3>r4</h3>
 <p class="rr-k">Clause it breaks</p>
@@ -421,7 +421,7 @@
 <p class="rr-k">Bug shape</p>
 <p>a result is clamped at zero</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), reviewer, r4, cell 4-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
+<pre class="rr-pre" role="region" aria-label="Diff, (not in spec), reviewer, r4 , cell 4-3, rabbit 1">diff --git a/src/calc.py b/src/calc.py
 --- a/src/calc.py
 +++ b/src/calc.py
 @@ -1,2 +1,2 @@
@@ -431,7 +431,7 @@
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
-<p>gate: reviewer; seed: none; verdict: DID_NOT_RUN</p>
+<p>gate: <span>reviewer</span>; seed: none; verdict: DID_NOT_RUN</p>
 <p>reason: no answer recorded</p>
 <p class="rr-k">stdout: empty</p>
 <p class="rr-k">stderr: empty</p>

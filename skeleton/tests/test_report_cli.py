@@ -18,8 +18,9 @@ from pathlib import Path
 import pytest
 
 import redrabbit
+from _report_g3 import CLOSED_DIFF, harden_dict
 from _report_site import Placeholder, StubProvider, golden_drill_dict, powershell_words, shown_commands
-from _report_support import drill_record_bytes, make_drill_dict, temp_folder
+from _report_support import drill_record_bytes, harden_record_bytes, make_drill_dict, temp_folder
 from redrabbit.inputs import InputError
 from redrabbit.report import cli, outdir
 from redrabbit.report.shell import Page, render
@@ -199,14 +200,67 @@ def test_spot_needs_its_partners_and_they_need_spot(tmp, drill_file, capsys):
     assert "--spot" in refused(capsys, tmp, "--out", tmp / "s", "--drill", rec, "--repo", tmp)
 
 
-def test_harden_and_spot_are_not_built_yet(tmp, drill_file, capsys):
-    """Pinned by task 2.4; the tasks that build them remove this test."""
+def _harden_file(tmp, drill_file, *, tamper=False, closed_with_failed_proof=False):
+    """A harden record beside its proposed diff, tied to ``drill_file`` by ``record_sha256``."""
+    d = harden_dict(hashlib.sha256(drill_file.read_bytes()).hexdigest())
+    if closed_with_failed_proof:
+        d["promises"][0]["proofs"]["escape"]["result"] = "failed"
+    folder = tmp / "hardener"
+    (folder / d["promises"][0]["diff_path"].split("/")[0]).mkdir(parents=True)
+    diff_file = folder / d["promises"][0]["diff_path"]
+    diff_file.write_bytes(CLOSED_DIFF + (b"+tampered\n" if tamper else b""))
+    path = folder / "harden-record.json"
+    path.write_bytes(harden_record_bytes(d))
+    return path
+
+
+def test_a_missing_or_bad_harden_record_is_refused_naming_the_argument(tmp, drill_file, capsys):
     err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file, "--harden", tmp / "h.json")
-    assert "--harden" in err and "not built yet" in err
-    err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file,
-                  "--spot", drill_file, "--rabbits", tmp, "--repo", tmp)
-    assert "--spot" in err and "not built yet" in err
-    assert "not built yet" in refused(capsys, tmp, "--out", tmp / "s", "--harden", tmp / "h.json")
+    assert "--harden" in err and "h.json" in err
+    bad = tmp / "bad.json"
+    bad.write_bytes(b'{"version": "2"}')
+    err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file, "--harden", bad)
+    assert "--harden bad.json" in err and "version" in err
+    assert "--harden" in refused(capsys, tmp, "--out", tmp / "s", "--harden", tmp / "h.json")
+
+
+def test_a_closed_promise_with_a_failed_proof_is_refused_naming_the_promise(tmp, drill_file, capsys):
+    path = _harden_file(tmp, drill_file, closed_with_failed_proof=True)
+    err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file, "--harden", path)
+    assert "AC-1" in err and "--harden" in err
+
+
+def test_a_good_run_with_a_harden_record_writes_the_hardener_page_and_the_links(tmp, drill_file, capsys):
+    path = _harden_file(tmp, drill_file)
+    out = tmp / "site"
+    code, stdout, stderr = run(capsys, "--out", out, "--drill", drill_file, "--harden", path)
+    assert (code, stderr) == (0, "")
+    assert set(listing(out)) == SITE_NAMES | {"harden-1.html"}
+    assert stdout.splitlines()[-1] == "Pages: 4"
+    page = (out / "harden-1.html").read_text(encoding="utf-8")
+    assert "the diff file does not match the record" in page  # AC-2: its diff file is not beside the record
+    assert "+def test_two():" in page  # AC-1: the diff beside the record matches its sha256
+    assert "the drill record of this run was not given" not in page
+    assert '<a href="map-1.html#row-1">' in page
+    assert "harden-record.json" not in page and str(tmp) not in page
+
+
+def test_a_tampered_diff_beside_the_record_is_not_shown(tmp, drill_file, capsys):
+    path = _harden_file(tmp, drill_file, tamper=True)
+    out = tmp / "site"
+    assert run(capsys, "--out", out, "--drill", drill_file, "--harden", path)[0] == 0
+    page = (out / "harden-1.html").read_text(encoding="utf-8")
+    assert "+tampered" not in page and "+def test_two():" not in page
+    assert page.count("the diff file does not match the record") == 2
+
+
+def test_a_harden_record_with_no_drill_says_so_and_links_nothing(tmp, drill_file, capsys):
+    path = _harden_file(tmp, drill_file)
+    out = tmp / "site"
+    assert run(capsys, "--out", out, "--harden", path)[0] == 0  # a harden-only run is a good run
+    assert set(listing(out)) == {".nojekyll", "how.html", "index.html", "harden-1.html", "rr-site.json", "rr.css"}
+    page = (out / "harden-1.html").read_text(encoding="utf-8")
+    assert "the drill record of this run was not given" in page and "map-1.html" not in page
 
 
 @pytest.mark.parametrize("title", ["", "   ", "x" * 121, "line\nbreak", "tab\there", "bell\x07", "nul\x00x", "c1\x85x"])

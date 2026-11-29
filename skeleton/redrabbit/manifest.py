@@ -38,7 +38,7 @@ def parse_manifest(
     """Validate manifest text against the folder listing and the criterion ids."""
     try:
         data = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise InputError(f"{MANIFEST_NAME}: invalid JSON: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("rabbits"), list):
         raise InputError(f"{MANIFEST_NAME}: must be an object with a 'rabbits' list")

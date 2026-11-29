@@ -29,5 +29,3 @@ build/
 .DS_Store
 Thumbs.db
 
-# Written by containment install --portable-hook
-/.kiro/hooks/red-rabbit-guard.json

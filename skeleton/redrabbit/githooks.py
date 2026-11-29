@@ -283,11 +283,10 @@ def _hook_shell() -> str:
     """Git for Windows' bundled ``usr/bin/sh.exe``, which git runs hook scripts with.
 
     It sits three folders above ``git --exec-path`` (``<git>/mingw64/libexec/git-core``).
-    ``--exec-path`` reads no repository, so it runs without the read-only git wrapper.
+    ``--exec-path`` needs no repository and is allowed by the hardened read runner.
     """
     try:
-        proc = subprocess.run(["git", "--exec-path"], stdin=subprocess.DEVNULL, capture_output=True,
-                              encoding="utf-8", errors="replace")
+        proc = _guard.run_git(["--exec-path"])
     except OSError as exc:
         raise ValueError(f"cannot run git --exec-path: {exc}") from exc
     parents = Path(proc.stdout.strip()).parents
