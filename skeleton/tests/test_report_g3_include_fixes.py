@@ -205,6 +205,60 @@ def _plain_alias_flood(tmp, network=True):
     return repo
 
 
+def _long_spelling(repo):
+    """The raw include spelling ``.git/../d/.../d/p0.cfg`` git resolves to the ``d`` chain, name-side down to the physical file."""
+    return "/".join([".."] + ["d"] * 60 + ["p0.cfg"])
+
+
+def _deep_scratch(tmp):
+    """A folder deep enough that a repo under it makes the raw include spelling reach 260.
+
+    The raw spelling is 8 characters longer than its ``.git/../``-collapsed form (the
+    length of ``.git/../``). Nest the repo so ``len(repo)`` lands in ``[125, 132]``:
+    the raw spelling is then at least 260 while the collapsed one stays under it,
+    whatever the machine's TEMP length. Each ``/d`` step moves two characters, so the
+    loop stops at the first length whose raw spelling crosses 260 (125 or 126).
+    """
+    base = tmp
+    while len(str(base)) + len(os.sep + "repo") < 125:
+        base = base / "d"
+    return base
+
+
+def _long_alias_flood(tmp, network=False):
+    """The plain alias flood under a deep scratch folder, so the raw spelling crosses 260."""
+    repo = make_repo(_deep_scratch(tmp), {OPS_PATH: ops_text()})
+    deep = repo.path
+    for _ in range(60):
+        deep = deep / "d"
+    deep.mkdir(parents=True)
+    _append_config(repo, "[include]\n\tpath = " + _long_spelling(repo) + "\n" + _network_last(repo, network))
+    (deep / "p0.cfg").write_text("[include]\n" + "".join(f"path=x{index}/../a\n" for index in range(4000)),
+                                 encoding="ascii", newline="\n")
+    return repo
+
+
+def _long_nested_network(tmp):
+    """A config reached only through the raw ``.git/../`` spelling that nests a network include."""
+    repo = make_repo(_deep_scratch(tmp), {OPS_PATH: ops_text()})
+    deep = repo.path
+    for _ in range(60):
+        deep = deep / "d"
+    deep.mkdir(parents=True)
+    (deep / "p0.cfg").write_text(NETWORK_INCLUDE, encoding="ascii", newline="\n")
+    _append_config(repo, "[include]\n\tpath = " + _long_spelling(repo) + "\n")
+    return repo
+
+
+def _assert_long_spelling(repo):
+    """Assert the fixture's raw include spelling reaches 260 while its collapsed spelling stays under."""
+    raw = os.path.join(str(repo.path), ".git", _long_spelling(repo))
+    assert len(raw) >= 260, f"raw include spelling is only {len(raw)} characters: {raw}"
+    assert len(os.path.normpath(raw)) < 260, f"collapsed spelling is {len(os.path.normpath(raw))} characters"
+    return raw
+
+
+
 def _case_variants(word, count):
     found = []
     for mask in range(count):
@@ -245,6 +299,38 @@ def test_an_include_alias_flood_alone_is_refused_within_the_timeout(tmp, monkeyp
     assert elapsed <= TIMEOUT + SLACK, f"{flood} {route}: {elapsed:.2f}s"
     assert isinstance(outcome, _guard.GitRefused), outcome
     assert any(cap in outcome.stderr for cap in CAP_MESSAGES), outcome.stderr
+
+
+@pytest.mark.parametrize("flood", ["plain alias flood"])
+def test_an_include_alias_flood_at_a_long_path_is_refused_within_the_timeout(tmp, monkeypatch, flood):
+    """The same alone-flood, but the raw ``.git/../`` spelling crosses 260 while the file stays under.
+
+    The machine's TEMP length must not decide the bug: the fixture nests the repo deep
+    enough on its own (``_deep_scratch``). On the bug, the guard reads the raw spelling
+    as absent and reaches the git launch; ``_no_git`` then fails with "Git started".
+    """
+    repo = _long_alias_flood(tmp, network=False)
+    _assert_long_spelling(repo)
+    _no_git(monkeypatch)
+    outcome, elapsed = _timed(lambda: _default(repo, TIMEOUT))
+    assert elapsed <= TIMEOUT + SLACK, f"{flood} long path: {elapsed:.2f}s"
+    assert isinstance(outcome, _guard.GitRefused), outcome
+    assert "path too long" in outcome.stderr, outcome.stderr
+
+
+def test_a_nested_network_include_through_a_long_spelling_is_refused(tmp, monkeypatch):
+    """A config git reaches only through the raw ``.git/../`` spelling that nests a network include.
+
+    The fake UNC value is data only: ``network_path`` detects it by shape and nothing
+    resolves it. Git must never start.
+    """
+    repo = _long_nested_network(tmp)
+    _assert_long_spelling(repo)
+    _no_git(monkeypatch)
+    done = _default(repo, 5)
+    assert isinstance(done, _guard.GitRefused), done
+    assert done.returncode == 128 and done.stdout == ""
+    assert "path too long to check safely" in done.stderr, done.stderr
 
 
 @pytest.mark.parametrize("route", ["capture", "default"])

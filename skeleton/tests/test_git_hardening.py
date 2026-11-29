@@ -707,6 +707,67 @@ def test_no_module_starts_git_outside_the_hardened_runner():
     assert found == []
 
 
+# Every filesystem call in redrabbit/_guard.py must go through its access layer
+# (the ``_fs_*`` / ``_length_problem`` / ``_checked`` functions), so the Windows
+# length rule and the fail-closed rule apply in one place. Any direct use of a
+# filesystem primitive outside that layer is a defect: it reads a path with a
+# different length limit, or reads an error as "absent".
+_FS_LAYER = frozenset({
+    "_length_problem", "_checked", "_fs_stat", "_fs_lstat", "_fs_listdir", "_fs_scandir",
+    "_fs_readlink", "_fs_realpath", "_fs_exists", "_fs_lexists", "_fs_isfile", "_fs_isdir",
+    "_fs_isjunction", "_fs_islink", "_fs_samefile", "_fs_open_read", "_fs_open_text",
+    "_fs_open_nofollow", "_fs_fstat", "_fs_makedirs", "_fs_replace", "_fs_unlink", "_fs_walk",
+})
+_OS_FS_FUNCS = {
+    "stat", "lstat", "listdir", "scandir", "readlink", "open", "fdopen", "fstat", "walk",
+    "makedirs", "mkdir", "remove", "rmdir", "unlink", "replace", "rename", "chdir", "symlink", "link",
+}
+_OS_PATH_FS_FUNCS = {
+    "exists", "isfile", "isdir", "realpath", "lexists", "islink", "isjunction", "samefile",
+}
+
+
+def test_no_direct_filesystem_calls_outside_the_access_layer():
+    import ast
+
+    guard = Path(__file__).resolve().parent.parent / "redrabbit" / "_guard.py"
+    tree = ast.parse(guard.read_text(encoding="utf-8"))
+
+    def banned(node) -> str | None:
+        if isinstance(node, ast.Name) and node.id == "open":
+            return "open"
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "os" and node.attr in _OS_FS_FUNCS:
+                return f"os.{node.attr}"
+            if (isinstance(node.value, ast.Attribute)
+                    and isinstance(node.value.value, ast.Name) and node.value.value.id == "os"
+                    and node.value.attr == "path" and node.attr in _OS_PATH_FS_FUNCS):
+                return f"os.path.{node.attr}"
+        return None
+
+    violations: list[tuple[int, str]] = []
+
+    def visit(node, allowed: bool) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            node_allowed = allowed or node.name in _FS_LAYER
+            for child in ast.iter_child_nodes(node):
+                visit(child, node_allowed)
+            return
+        label = banned(node)
+        if label is not None and not allowed:
+            violations.append((getattr(node, "lineno", 0), label))
+        for child in ast.iter_child_nodes(node):
+            visit(child, allowed)
+
+    for stmt in tree.body:
+        visit(stmt, False)
+
+    assert not violations, (
+        "filesystem calls outside the access layer in _guard.py: "
+        + ", ".join(f"line {ln} {op}" for ln, op in sorted(violations))
+    )
+
+
 @pytest.mark.parametrize(
     "args",
     [
