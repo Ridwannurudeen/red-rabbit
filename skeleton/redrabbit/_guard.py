@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -94,6 +95,228 @@ STATUS_TIMEOUT_SECONDS = 300
 GIT_TIMEOUT_SECONDS = 600
 
 
+# ---------------------------------------------------------------------------
+# The filesystem access layer. Every filesystem operation in this module goes
+# through one of these functions, so the length rule (refuse a Windows path too
+# long to check) and the fail-closed rule (an error that is not a confirmed
+# absence is a refusal, never "absent") apply in one place. No other code in
+# this module may call os.stat / os.lstat / os.listdir / os.scandir /
+# os.readlink / open / os.path.exists / os.path.isfile / os.path.isdir /
+# os.path.realpath (or any other filesystem primitive) directly; the test
+# test_no_direct_filesystem_calls_outside_the_access_layer enforces this.
+# ---------------------------------------------------------------------------
+
+# Python on Windows with LongPathsEnabled=0 cannot stat, lstat, open, readlink or
+# otherwise inspect a path of 260 characters or more, and cannot list a directory
+# whose own path reaches 256 characters (FindFirstFile reserves room for ``\\*``
+# and the 8.3 short name); both fail with FileNotFoundError (WinError 3), which a
+# check would otherwise read as "absent, so safe". The guard therefore refuses
+# such a path outright. See REPORT.md, "Fix round 3", the probe table.
+_WIN_LIMIT = 260
+_WIN_LIST_LIMIT = 256
+
+
+def _length_problem(path: str, *, listing: bool = False) -> str | None:
+    """A refusal reason when ``path`` is too long to check safely, else ``None``.
+
+    On Windows both the raw spelling and the normalized spelling are measured in
+    absolute form, so a raw spelling whose ``..`` collapse would keep the
+    normalized form under the limit still refuses: the guard only checks what it
+    can prove to exist, and a path it cannot prove safe is refused, never read
+    through. On POSIX this returns ``None`` always: the refactor changes nothing
+    there.
+    """
+    if os.name != "nt":
+        return None
+    raw = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
+    norm = os.path.abspath(raw)
+    limit = _WIN_LIST_LIMIT if listing else _WIN_LIMIT
+    if len(raw) >= limit or len(norm) >= limit:
+        return f"path too long to check safely: {path}"
+    return None
+
+
+def _checked(path: str, op, *args, listing: bool = False):
+    """Run ``op(*args)`` (a filesystem call on ``path``) under the length rule.
+
+    A too-long path is a ``ValueError`` refusal. The call's own exceptions
+    propagate untouched: ``FileNotFoundError``/``NotADirectoryError`` mean an
+    absence the caller may read as "absent", and any other ``OSError`` (permission,
+    device, invalid name) propagates to the caller, which refuses it, never
+    "absent".
+    """
+    problem = _length_problem(path, listing=listing)
+    if problem is not None:
+        raise ValueError(problem)
+    return op(*args)
+
+
+def _fs_stat(path: str) -> os.stat_result:
+    """``os.stat`` under the length rule; absence propagates, other errors refuse."""
+    return _checked(path, os.stat, path)
+
+
+def _fs_lstat(path: str) -> os.stat_result:
+    """``os.lstat`` under the length rule; absence propagates, other errors refuse."""
+    return _checked(path, os.lstat, path)
+
+
+def _fs_listdir(path: str) -> list[str]:
+    """``os.listdir`` under the lower directory-list limit; a listing error refuses."""
+    return _checked(path, os.listdir, path, listing=True)
+
+
+def _fs_scandir(path: str):
+    """An iterable of ``os.scandir`` entries under the lower directory-list limit."""
+    return _checked(path, os.scandir, path, listing=True)
+
+
+def _fs_readlink(path: str) -> str:
+    """``os.readlink`` under the length rule; absence propagates, other errors refuse."""
+    return _checked(path, os.readlink, path)
+
+
+def _fs_realpath(path: str) -> str:
+    """``os.path.realpath`` under the length rule (the input spelling is checked)."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return os.path.realpath(path)
+
+
+def _fs_exists(path: str) -> bool:
+    """``os.path.exists`` under the length rule; only absence returns False, an error refuses."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    try:
+        os.stat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _fs_lexists(path: str) -> bool:
+    """``os.path.lexists`` under the length rule; only absence returns False, an error refuses."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    try:
+        os.lstat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _fs_isfile(path: str) -> bool:
+    """``os.path.isfile`` via ``os.stat``; only absence returns False, an error refuses."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _fs_isdir(path: str) -> bool:
+    """``os.path.isdir`` via ``os.stat``; only absence returns False, an error refuses."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _fs_isjunction(path: str) -> bool:
+    """``os.path.isjunction`` (the reparse-tag read) under the length rule; Windows only."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return os.path.isjunction(path) if os.name == "nt" else False
+
+
+def _fs_islink(path: str) -> bool:
+    """``os.path.islink`` under the length rule; an error propagates as a refusal."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return os.path.islink(path)
+
+
+def _fs_samefile(a: str, b: str) -> bool:
+    """``os.path.samefile`` under the length rule; an error propagates as a refusal."""
+    for path in (a, b):
+        problem = _length_problem(path)
+        if problem is not None:
+            raise ValueError(problem)
+    return os.path.samefile(a, b)
+
+
+def _fs_open_read(path: str):
+    """``open(path, 'rb')`` under the length rule, for reading repository text."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return open(path, "rb")
+
+
+def _fs_open_text(path: str, *args, **kwargs):
+    """``open(path, ...)`` under the length rule (the guard's own reads and writes)."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return open(path, *args, **kwargs)
+
+
+def _fs_open_nofollow(path: str):
+    """Open ``path`` read-only with O_NOFOLLOW/O_NONBLOCK, for a swap-safe single read."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    return os.fdopen(os.open(path, flags), "r", encoding="utf-8", newline="")
+
+
+def _fs_fstat(fd) -> os.stat_result:
+    """``os.fstat`` on an already-open descriptor (no length rule needed)."""
+    return os.fstat(fd)
+
+
+def _fs_makedirs(path: str, exist_ok: bool = False) -> None:
+    """``os.makedirs`` under the length rule (the guard's own scratch folders)."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    os.makedirs(path, exist_ok=exist_ok)
+
+
+def _fs_replace(src: str, dst: str) -> None:
+    """``os.replace`` under the length rule (the heartbeat's atomic rename)."""
+    problem = _length_problem(src) or _length_problem(dst)
+    if problem is not None:
+        raise ValueError(problem)
+    os.replace(src, dst)
+
+
+def _fs_unlink(path: str) -> None:
+    """``os.unlink`` under the length rule."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    os.unlink(path)
+
+
+def _fs_walk(path: str, onerror=None):
+    """``os.walk`` under the length rule; the caller collects ``onerror`` as before."""
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return os.walk(path, onerror=onerror)
+
+
 def network_path(path: str) -> bool:
     """True unless ``path`` is local in shape: relative, a drive path, or rooted at a single ``/``.
 
@@ -120,16 +343,19 @@ def reaches_network(path: str) -> bool:
 
     The walk resolves the path one component at a time, as ``realpath`` would, but it
     only calls ``lstat`` and ``readlink`` on components already known to be local, so
-    it never opens a share. A missing component, or a name no file can have, is not a
-    link. A component that cannot be inspected otherwise, or too many links, counts
-    as reaching the network.
+    it never opens a share. A path the guard cannot inspect at all because it is too
+    long on Windows is a ``ValueError`` refusal (``path too long to check safely``),
+    never "no link". A missing component, or a name no file can have, is not a link.
+    A component that cannot be inspected otherwise, or too many links, counts as
+    reaching the network.
     """
-    import errno
-    import stat
     from collections import deque
 
     if network_path(path):
         return True
+    problem = _length_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
     full = os.path.abspath(path) if os.name == "nt" else os.path.join(os.getcwd(), path)
     drive, rest = os.path.splitdrive(full)
     parts = deque(re.split(r"[\\/]+", rest))
@@ -144,16 +370,25 @@ def reaches_network(path: str) -> bool:
             continue
         candidate = os.path.join(current, part)
         try:
-            info = os.lstat(candidate)
-        except OSError as exc:
-            if not isinstance(exc, (FileNotFoundError, NotADirectoryError)) and exc.errno not in (
-                    errno.EINVAL, errno.ENAMETOOLONG):
-                return True
+            info = _fs_lstat(candidate)
+        except (FileNotFoundError, NotADirectoryError):
             current = candidate
             continue
-        if stat.S_ISLNK(info.st_mode) or (os.name == "nt" and os.path.isjunction(candidate)):
+        except OSError as exc:
+            import errno
+            # A name no file can have (EINVAL: a component with a reserved
+            # character) or one too long for one NTFS component (ENAMETOOLONG)
+            # can never be a link, so it is safe to walk past it; any other
+            # error is a refusal the caller reports.
+            if exc.errno in (errno.EINVAL, errno.ENAMETOOLONG):
+                current = candidate
+                continue
+            raise
+        if stat.S_ISLNK(info.st_mode) or (
+            os.name == "nt" and getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+        ):
             hops += 1
-            target = _link_target(os.readlink(candidate))
+            target = _link_target(_fs_readlink(candidate))
             if target is None or hops > 40:
                 return True
             target_drive, target_rest = os.path.splitdrive(target)
@@ -168,19 +403,19 @@ def reaches_network(path: str) -> bool:
 def _local_text(path: str, newline: str | None = None, scan: _Scan | None = None) -> str | None:
     """Text of the file at ``path``; ``None`` when it is absent or a directory.
 
-    Line endings read as ``open`` reads text: with ``newline=""`` as written, and
+    Line endings read as ``open`` reads text: with ``newline=''`` as written, and
     otherwise CRLF and a lone CR as LF.
 
-    ``ValueError`` when the path leads to the network, or is a FIFO, socket or
-    device, whose read would leak or hang, or holds more than ``MAX_TEXT_BYTES``.
-    The walk to the file is charged to ``scan`` when one is given (``_Scan.reach``).
+    ``ValueError`` when the path leads to the network, is too long to check safely,
+    or is a FIFO, socket or device, whose read would leak or hang, or holds more
+    than ``MAX_TEXT_BYTES``. The walk to the file is charged to ``scan`` when one is
+    given (``_Scan.reach``); ``reaches_network`` also refuses a Windows path at or
+    past the limit.
     """
-    import stat
-
     if reaches_network(path) if scan is None else scan.reach(path):
         raise ValueError(f"{path} leads to a network or device path")
     try:
-        info = os.stat(path)
+        info = _fs_stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
     if stat.S_ISDIR(info.st_mode):
@@ -189,7 +424,7 @@ def _local_text(path: str, newline: str | None = None, scan: _Scan | None = None
         raise ValueError(f"{path} is not a regular file")
     if info.st_size > MAX_TEXT_BYTES:
         raise ValueError(f"{path} is larger than {MAX_TEXT_BYTES} bytes")
-    with open(path, "rb") as fh:
+    with _fs_open_read(path) as fh:
         data = fh.read(info.st_size + 1)  # a byte past its size shows a file that grew since
     if len(data) > info.st_size:
         raise ValueError(f"{path} grew while it was read")
@@ -259,7 +494,7 @@ class _Scan:
     def names(self, folder: str) -> list[str]:
         """The names in ``folder``, sorted, each charged as it is listed."""
         found: list[str] = []
-        with os.scandir(folder) as entries:
+        with _fs_scandir(folder) as entries:
             for entry in entries:
                 self.spend()
                 found.append(entry.name)
@@ -713,6 +948,17 @@ def _linked(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def _symlink_or_junction(info: os.stat_result) -> bool:
+    """True for the ``lstat`` of a symbolic link or a junction, but not an unrelated reparse point.
+
+    Unlike ``_linked``, a cloud placeholder is not a link here. ``st_reparse_tag`` is
+    filled by the plain ``lstat`` (see ``_fs_lstat``) for a junction at any length the
+    guard still inspects: past the limit the guard refuses instead of reading.
+    """
+    return stat.S_ISLNK(info.st_mode) or (os.name == "nt"
+                                          and getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
 def repo_network_problem(cwd: str | None, scan: _Scan | None = None) -> str | None:
     """A reason when the repository at ``cwd`` makes git open a network or device path.
 
@@ -736,7 +982,7 @@ def repo_network_problem(cwd: str | None, scan: _Scan | None = None) -> str | No
         git_dir = os.path.join(start, os.environ["GIT_DIR"])
     else:
         folder = start
-        while not os.path.lexists(os.path.join(folder, ".git")):
+        while not _fs_lexists(os.path.join(folder, ".git")):
             if os.path.dirname(folder) == folder:
                 return None
             folder = os.path.dirname(folder)
@@ -783,7 +1029,7 @@ def _remote_problem(url: str, scan: _Scan | None = None) -> str | None:
     for candidate in (os.path.join(path, ".git"), path, path + ".git/.git", path + ".git"):
         if scan.reach(candidate):
             return f"the remote leads to a network or device path: {candidate}"
-        if os.path.lexists(candidate):
+        if _fs_lexists(candidate):
             problem = _git_dir_problem(candidate, seen, scan)
             if problem is not None:
                 return f"the remote {url}: {problem}"
@@ -798,7 +1044,7 @@ def _git_dir_problem(git_dir: str, seen: dict[str, bool], scan: _Scan) -> str | 
     """
     if scan.reach(git_dir):
         return f"the git dir leads to a network or device path: {git_dir}"
-    if os.path.isfile(git_dir):
+    if _fs_isfile(git_dir):
         scan.spend()
         gitfile = _local_text(git_dir, scan=scan) or ""
         line = gitfile.split("\n", 1)[0].strip()
@@ -833,17 +1079,17 @@ def _link_problem(folder: str, name: str, scan: _Scan) -> str | None:
 
     path = os.path.join(folder, name)
     try:
-        info = os.lstat(path)
+        info = _fs_lstat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
-    if not (stat.S_ISLNK(info.st_mode) or (os.name == "nt" and os.path.isjunction(path))):
+    if not _symlink_or_junction(info):
         return None
     if scan.reach(path):
         return f"{name} leads to a network or device path: {path}"
     scan.charge_path(folder)
     scan.charge_path(path)
-    root = os.path.normcase(os.path.realpath(folder))
-    if not os.path.normcase(os.path.realpath(path)).startswith(root + os.sep):
+    root = os.path.normcase(_fs_realpath(folder))
+    if not os.path.normcase(_fs_realpath(path)).startswith(root + os.sep):
         return f"{name} is a link out of the git dir: {path}"
     return None
 
@@ -856,7 +1102,7 @@ def _alternates_problem(git_dir: str) -> str | None:
     """
     for name in ("alternates", "http-alternates"):
         path = os.path.join(git_dir, "objects", "info", name)
-        if os.path.lexists(path):
+        if _fs_lexists(path):
             return (f"objects/info/{name} borrows objects from another repository: {path}; "
                     "re-clone it without --shared or --reference")
     return None
@@ -909,7 +1155,7 @@ def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan
     if problem is not None:
         return problem
     for folder in ("objects", os.path.join("objects", "pack"), os.path.join("objects", "info")):
-        if os.path.isdir(os.path.join(common, folder)):
+        if _fs_isdir(os.path.join(common, folder)):
             for entry in scan.names(os.path.join(common, folder)):
                 problem = _link_problem(common, os.path.join(folder, entry), scan)
                 if problem is not None:
@@ -918,7 +1164,7 @@ def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan
     if problem is not None:
         return problem
     worktrees = os.path.join(common, "worktrees")
-    if os.path.isdir(worktrees):
+    if _fs_isdir(worktrees):
         for entry in scan.names(worktrees):
             for name in ("gitdir", "commondir"):
                 scan.spend()
@@ -950,7 +1196,7 @@ def _modules_problem(common: str, seen: dict[str, bool], scan: _Scan) -> str | N
     while pending:
         folder = pending.pop()
         try:
-            info = os.lstat(folder)
+            info = _fs_lstat(folder)
         except (FileNotFoundError, NotADirectoryError):
             continue
         if _linked(info):
@@ -1107,7 +1353,7 @@ def _drivers(argv: list[str], cwd: str | None, env: dict[str, str], scan: _Scan)
     try:
         if _link_problem(common_dir, "worktrees", scan) is not None:
             return None
-        if os.path.isdir(worktrees):
+        if _fs_isdir(worktrees):
             files += [os.path.join(worktrees, entry, "config.worktree") for entry in scan.names(worktrees)]
         seen: dict[str, bool] = {}
         for config in files:
@@ -1260,7 +1506,7 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
             paths.append(current)
         scan.charge_path(target)
         for current in reversed(paths):
-            info = os.lstat(current)
+            info = _fs_lstat(current)
             kind = stat.S_ISDIR if current != target or directory else stat.S_ISREG
             if _linked(info) or not kind(info.st_mode):
                 raise ValueError(f"{current} is not a plain {'directory' if kind is stat.S_ISDIR else 'file'}")
@@ -1268,9 +1514,8 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
 
     def path_text(path: str) -> str:
         before = plain(path, False)
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(path, flags), "r", encoding="utf-8", newline="") as handle:
-            opened = os.fstat(handle.fileno())
+        with _fs_open_nofollow(path) as handle:
+            opened = _fs_fstat(handle.fileno())
             if _linked(opened) or not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (
                     opened.st_dev, opened.st_ino):
                 raise ValueError(f"{path} changed while opening it")
@@ -1286,7 +1531,7 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
         if network_path(root):
             return refused("the working tree leads to a network or device path")
         plain(root, True)
-        seen = os.lstat(marker)
+        seen = _fs_lstat(marker)
         if _linked(seen):
             return refused("the .git entry is a link or reparse point")
         git_dir = common = marker
@@ -1319,10 +1564,10 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
         pending = [objects]
         while pending:
             folder = pending.pop()
-            with os.scandir(folder) as entries:
+            with _fs_scandir(folder) as entries:
                 for entry in entries:
                     scan.spend()
-                    info = os.lstat(entry.path)
+                    info = _fs_lstat(entry.path)
                     if _linked(info) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
                         return refused(f"{entry.path} is not a plain object-store entry")
                     if stat.S_ISDIR(info.st_mode):
@@ -1337,10 +1582,10 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
         # the config, HEAD and refs, and the object format is the one of the queried id.
         trusted = os.path.join(empty, "git")
         for folder in ("refs", "objects"):
-            os.makedirs(os.path.join(trusted, folder))
-        with open(os.path.join(trusted, "HEAD"), "w", encoding="ascii", newline="\n") as handle:
+            _fs_makedirs(os.path.join(trusted, folder))
+        with _fs_open_text(os.path.join(trusted, "HEAD"), "w", encoding="ascii", newline="\n") as handle:
             handle.write("ref: refs/heads/none\n")
-        with open(os.path.join(trusted, "config"), "w", encoding="ascii", newline="\n") as handle:
+        with _fs_open_text(os.path.join(trusted, "config"), "w", encoding="ascii", newline="\n") as handle:
             handle.write("[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
                          f"[extensions]\n\tobjectFormat = {object_format}\n")
         env = {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
@@ -1456,7 +1701,7 @@ def submodule_changes(cwd: str, *, timeout: float | None = None,
     deadline = None if timeout is None else time.monotonic() + timeout
     try:
         return _submodule_changes(cwd, deadline, ignored, 0)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
 
 
@@ -1486,8 +1731,8 @@ def _submodule_changes(cwd: str, deadline: float | None, ignored: bool,
                      timeout=left())
     if common.returncode != 0:
         return None
-    modules = os.path.normcase(os.path.realpath(os.path.join(common.stdout.strip(), "modules")))
-    base = os.path.realpath(cwd)
+    modules = os.path.normcase(_fs_realpath(os.path.join(common.stdout.strip(), "modules")))
+    base = _fs_realpath(cwd)
     found: list[tuple[str, str]] = []
     for gitlink in gitlinks:
         parts = gitlink.split("/")
@@ -1495,7 +1740,7 @@ def _submodule_changes(cwd: str, deadline: float | None, ignored: bool,
         kind = "folder"
         for count in range(1, len(parts) + 1):
             try:
-                info = os.lstat(os.path.join(cwd, *parts[:count]))
+                info = _fs_lstat(os.path.join(cwd, *parts[:count]))
             except (FileNotFoundError, NotADirectoryError):
                 kind = "missing"
                 break
@@ -1505,7 +1750,7 @@ def _submodule_changes(cwd: str, deadline: float | None, ignored: bool,
             if not stat.S_ISDIR(info.st_mode):
                 kind = "missing"
                 break
-        if kind == "folder" and os.path.normcase(os.path.realpath(folder)) != os.path.normcase(
+        if kind == "folder" and os.path.normcase(_fs_realpath(folder)) != os.path.normcase(
                 os.path.join(base, *parts)):
             kind = "link"
         if kind == "link":
@@ -1516,29 +1761,29 @@ def _submodule_changes(cwd: str, deadline: float | None, ignored: bool,
         top = None
         gitfile = os.path.join(folder, ".git")
         try:
-            line = "" if os.path.islink(gitfile) else (_local_text(gitfile) or "").split("\n", 1)[0].strip()
+            line = "" if _fs_islink(gitfile) else (_local_text(gitfile) or "").split("\n", 1)[0].strip()
         except ValueError:
             return None
         named = line[len("gitdir:"):].strip() if line.startswith("gitdir:") else ""
         if named:
             if network_path(named) or reaches_network(os.path.join(folder, named)):
                 return None
-            target = os.path.normcase(os.path.realpath(os.path.join(folder, named)))
+            target = os.path.normcase(_fs_realpath(os.path.join(folder, named)))
         if named and target.startswith(modules + os.sep):
             shown = run_git(["rev-parse", "--show-toplevel"], folder, protected=True, timeout=left())
-            if shown.returncode == 0 and os.path.normcase(os.path.realpath(shown.stdout.strip())) == \
-                    os.path.normcase(os.path.realpath(folder)):
+            if shown.returncode == 0 and os.path.normcase(_fs_realpath(shown.stdout.strip())) == \
+                    os.path.normcase(_fs_realpath(folder)):
                 top = folder
         if top is None:
             problems: list[OSError] = []
-            for root, dirs, files in os.walk(folder, onerror=problems.append):
+            for root, dirs, files in _fs_walk(folder, onerror=problems.append):
                 left()
                 rel = os.path.relpath(root, cwd).replace(os.sep, "/")
                 found += [("??", f"{rel}/{name}") for name in sorted(dirs + files)]
                 if len(found) > MAX_SUBMODULE_ENTRIES:
                     return None
                 # A link or junction is an entry, never followed (os.walk enters a junction).
-                dirs[:] = [name for name in dirs if not _linked(os.lstat(os.path.join(root, name)))]
+                dirs[:] = [name for name in dirs if not _linked(_fs_lstat(os.path.join(root, name)))]
             if problems:
                 return None
             continue
@@ -1619,7 +1864,7 @@ def _gitlinks_problem(argv: list[str], cwd: str | None, env: dict[str, str], sca
             dot_git = os.path.join(top, *gitlink.split("/"), ".git")
             if scan.reach(dot_git):
                 return f"{gitlink}: the gitlink folder leads to a network or device path"
-            if os.path.lexists(dot_git):
+            if _fs_lexists(dot_git):
                 problem = _git_dir_problem(dot_git, seen, scan)
                 if problem is not None:
                     return f"{gitlink}: {problem}"
@@ -1716,6 +1961,11 @@ def _run(args: list[str], cwd: str | None, input: str | bytes | None, *, protect
             if timeout is not None:
                 raise
             return refused(f"git ran past the {scan.timeout} s timeout")
+        except OSError as exc:
+            # Python cannot chdir a process into a path past MAX_PATH (LongPathsEnabled
+            # does not cover subprocess), so git cannot start there; fail closed with a
+            # clear reason rather than an unhandled error.
+            return refused(f"cannot start git in this repository: {exc}")
 
 
 def _is_tree(obj: str) -> bool:
@@ -1751,7 +2001,7 @@ def read_live(live_dir: str | None) -> tuple[str, list[str]]:
     try:
         if not live_dir:
             return ("unreadable", ["no live dir given"])
-        with os.scandir(live_dir) as it:
+        with _fs_scandir(live_dir) as it:
             names = sorted(entry.name for entry in it)
     except (OSError, ValueError) as exc:
         return ("unreadable", [f"{type(exc).__name__}: {exc}"])
@@ -1779,7 +2029,7 @@ def _baseline_tips(path: str | None) -> list[str] | None:
     if not path:
         return None
     try:
-        with open(path, encoding="utf-8") as fh:
+        with _fs_open_text(path, encoding="utf-8") as fh:
             tips = json.load(fh)["tips"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -1910,25 +2160,25 @@ def _beat(path: str | None) -> None:
 
         parent = os.path.dirname(path)
         if parent:
-            os.makedirs(parent, exist_ok=True)
+            _fs_makedirs(parent, exist_ok=True)
         name = f"{path}.{os.getpid()}.{time.monotonic_ns()}.tmp"
-        with open(name, "x", encoding="utf-8") as fh:
+        with _fs_open_text(name, "x", encoding="utf-8") as fh:
             temp = name
             fh.write(f"{time.time()}\n")
-        os.replace(temp, path)
+        _fs_replace(temp, path)
         temp = None
     except BaseException:  # noqa: BLE001
         pass
     finally:
         if temp is not None:
             try:
-                os.unlink(temp)
+                _fs_unlink(temp)
             except BaseException:  # noqa: BLE001
                 pass
 
 
 def _norm(path: str) -> str:
-    return os.path.normcase(os.path.realpath(path))
+    return os.path.normcase(_fs_realpath(path))
 
 
 def _under(root_n: str, path_n: str) -> bool:
@@ -1991,7 +2241,7 @@ def _read_allowed(root: str | None, payload: dict) -> str | None:
         target = os.path.join(cwd, target)
     if not _contained(root, target):
         return f"read outside {root}: {target}"
-    if not os.path.exists(target):
+    if not _fs_exists(target):
         return f"read of a path that does not exist: {target}"
     return None
 
@@ -2024,7 +2274,7 @@ def _protected_write(target: str) -> bool:
                 return True
         if parts[-1] in CONTROL_FILES or parts[-1].endswith(CONTROL_SUFFIXES):
             return True
-    if os.path.isfile(target) and (os.path.samefile(target, __file__) or os.stat(target).st_nlink > 1):
+    if _fs_isfile(target) and (_fs_samefile(target, __file__) or _fs_stat(target).st_nlink > 1):
         return True  # a hard link can alias the guard, a launcher or a file outside the root
     return _norm(target) == _norm(__file__)
 
@@ -2048,13 +2298,13 @@ def portable_layout_problem(root: str, live_dir: str | None) -> str | None:
     git_dir = os.path.join(root, ".git")
     for index, path in enumerate((git_dir, os.path.join(git_dir, "red-rabbit"),
                                   os.path.join(git_dir, "red-rabbit", "live"))):
-        if index and not os.path.lexists(path):
+        if index and not _fs_lexists(path):
             continue
-        if (not os.path.lexists(path) or not stat.S_ISDIR(os.lstat(path).st_mode) or os.path.islink(path)
-                or os.path.isjunction(path)):
+        if (not _fs_lexists(path) or not stat.S_ISDIR(_fs_lstat(path).st_mode)
+                or _symlink_or_junction(_fs_lstat(path))):
             return f"{path} is not a plain directory"
     for name in ("commondir", os.path.join("objects", "info", "alternates")):
-        if os.path.lexists(os.path.join(git_dir, name)):
+        if _fs_lexists(os.path.join(git_dir, name)):
             return f"git indirection in the workspace: {os.path.join(git_dir, name)}"
     return None
 
@@ -2172,7 +2422,7 @@ def _main() -> int:
             nonce = args.get("nonce", "")
             if not re.fullmatch(r"[0-9]+(?:-[0-9]+){3,5}", nonce) or "proof" not in args:
                 return 2
-            with open(args["proof"], "x", encoding="utf-8") as fh:
+            with _fs_open_text(args["proof"], "x", encoding="utf-8") as fh:
                 fh.write(nonce + "\n")
             return 17
         return code

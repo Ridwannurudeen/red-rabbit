@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -114,13 +115,20 @@ def test_a_worktree_gitdir_flood_cannot_hold_spot_past_its_timeout(tmp, monkeypa
 
 
 def test_every_walk_of_one_path_is_charged_to_the_scan(tmp, monkeypatch):
+    deep = str(tmp / ("a/" * 500 + "x"))
     scan = _guard._Scan(60)
     before = scan.components
-    assert not scan.reach(str(tmp / ("a/" * 500 + "x")))
+    if os.name == "nt":
+        # A path past the length limit is refused before it is walked, but the walk is
+        # still charged to the scan budget first (the charge runs before the length rule).
+        with pytest.raises(ValueError, match="path too long"):
+            scan.reach(deep)
+    else:
+        assert not scan.reach(deep)
     assert before - scan.components >= 500
     monkeypatch.setattr(_guard, "MAX_WALK_COMPONENTS", 400)
     with pytest.raises(ValueError, match="path components"):
-        _guard._Scan(60).reach(str(tmp / ("a/" * 500 + "x")))
+        _guard._Scan(60).reach(deep)
 
 
 def test_one_spot_shares_one_deadline_across_its_git_calls(tmp, monkeypatch, capsys):
