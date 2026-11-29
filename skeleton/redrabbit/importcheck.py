@@ -39,7 +39,7 @@ import shutil
 import stat
 import sys
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 __all__ = [
@@ -387,10 +387,28 @@ class ImportCheck:
     plugin_dir: Path
     report: Path
     plugin: str
+    settings: dict = field(default_factory=dict, compare=False, repr=False)
 
     def reset(self) -> None:
         """Remove the report of an earlier pytest run."""
         self.report.unlink(missing_ok=True)
+
+    def renewed(self) -> ImportCheck:
+        """The same check under a new random plugin name and report path, in the same folders.
+
+        The gate takes one per phase (fix round 1 of the port, BLOCKER-3), made only after the
+        earlier phase's process has ended, so that process can neither learn, pre-create nor
+        block the report the next phase writes. The settings are this check's own, kept in
+        memory, never read back from a folder a process could write. Raises ``OSError`` when
+        the copy cannot be written; the caller fails closed.
+        """
+        plugin = f"{PLUGIN_PREFIX}_{secrets.token_hex(6)}"
+        report = self.report.parent / f"report-{secrets.token_hex(6)}.json"
+        settings = {**self.settings, "report": str(report), "plugin": plugin}
+        shutil.copyfile(_PLUGIN_SOURCE, self.plugin_dir / f"{plugin}.py")
+        with open(self.plugin_dir / f"{plugin}.json", "x", encoding="utf-8") as fh:
+            json.dump(settings, fh)
+        return ImportCheck(plugin_dir=self.plugin_dir, report=report, plugin=plugin, settings=settings)
 
     def refusal(self, judged: bool) -> str:
         """The reason to refuse the run, or ``""`` when it imported from the worktree.
@@ -457,8 +475,9 @@ def prepare(
     settings straight into ``plugin_dir`` (the judge folder: on the child's ``sys.path``,
     readable but not writable by the sandboxed process, so a collect-phase body cannot
     replace the plugin before the run phase) and the report into ``report_dir`` (the
-    scratch, the one folder that process may write). The gate then loads the plugin with
-    ``-p`` instead of ``PYTEST_PLUGINS``, which the isolated child never reads.
+    scratch, the one folder that process may write). The gate then names the plugin to the
+    bootstrapper (``--rr-import-check=<plugin>``), which loads it by absolute path before the
+    tree is on ``sys.path``, instead of ``PYTEST_PLUGINS``, which the isolated child never reads.
 
     The plugin is copied under a random module name and given a random report path, so a
     project cannot shadow the plugin with a fixed-named module of its own nor pre-create
@@ -478,18 +497,17 @@ def prepare(
     plugin = f"{PLUGIN_PREFIX}_{secrets.token_hex(6)}"
     report = Path(report_dir or plugin_dir) / f"report-{secrets.token_hex(6)}.json"
     shutil.copyfile(_PLUGIN_SOURCE, plugin_dir / f"{plugin}.py")
-    check = ImportCheck(plugin_dir=plugin_dir, report=report, plugin=plugin)
     settings = {
         "worktree": str(worktree),
         "packages": packages,
         "declared": declared,
-        "report": str(check.report),
+        "report": str(report),
         "plugin": plugin,
         "held": sorted(held),
     }
     with open(plugin_dir / f"{plugin}.json", "w", encoding="utf-8") as fh:
         json.dump(settings, fh)
-    return check
+    return ImportCheck(plugin_dir=plugin_dir, report=report, plugin=plugin, settings=settings)
 
 
 def with_plugin(value: str | None, plugin: str) -> str:

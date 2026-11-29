@@ -788,13 +788,17 @@ class ProofArea:
                 or not self.registration or active[0] != self.registration):
             raise ProofAreaError(f"not an active proof area of this run: {self.root}")
         _verify_generation(self.root, active[1], active[2], "proof folder")
+        # ``_exists``: only a missing entry is absent (an unreadable one refuses), and each folder
+        # is made on its own, so nothing is written into a folder that was already there
+        # (review of the port, non-blocking 1).
         number = 1
-        while os.path.lexists(self.root / f"scratch-{number}"):
+        while _exists(self.root / f"scratch-{number}"):
             number += 1
         scratch = self.root / f"scratch-{number}"
         try:
+            os.mkdir(scratch)
             for name in SCRATCH_DIRS:
-                (scratch / name).mkdir(parents=True)
+                os.mkdir(scratch / name)
         except OSError as exc:
             raise ProofAreaError(f"cannot make scratch: {scratch}: {type(exc).__name__}") from exc
         return replace(self, scratch=scratch, junit=scratch / "junit.xml")

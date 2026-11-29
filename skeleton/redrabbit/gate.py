@@ -18,7 +18,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from redrabbit import importcheck
@@ -43,6 +43,9 @@ __all__ = [
 ARMS = ("examples", "full")
 
 _NODE_ID = re.compile(r"^\S+\.py::\S.*$")
+# The launcher of an unisolated run (``python -P _gate_boot.py`` for ``python -m pytest``): it
+# imports pytest and the modules pytest imports later before the tree is on sys.path.
+_GATE_BOOT = Path(__file__).with_name("_gate_boot.py")
 _READ_LIMIT = 64 * 1024 * 1024  # bytes of a judge record or junit file that an isolated run reads
 
 
@@ -229,7 +232,8 @@ class SeededPytestGate:
         """Run only the collect command of ``run`` (H14, only with an isolation), with the same
         flags, environment and wrapping. No test body runs. The answer is ``DID_NOT_RUN`` with
         the reason ``collect only``; its ``exit_code`` is that of the collect process and its
-        ``detail`` holds ``judge`` and ``selected_test_ids``."""
+        ``detail`` holds ``judge`` and ``selected_test_ids``. Any other reason (the import check's
+        refusal included) means the collection is not usable."""
         if arm not in ARMS:
             raise ValueError(f"unknown arm {arm!r}; expected one of {ARMS}")
         if self.isolation is None:
@@ -272,8 +276,11 @@ class SeededPytestGate:
         else:
             targets = [str(worktree)]
 
+        # The worktree is the rootdir (so a sub-folder ini cannot change the node ids of a one-id
+        # run) and no conftest.py above it is read (review of the port, non-blocking 3).
+        root_flags = [f"--rootdir={worktree}", f"--confcutdir={worktree}"]
         collect_cmd = [
-            sys.executable, "-m", "pytest", "--collect-only", "-q",
+            sys.executable, "-m", "pytest", "--collect-only", "-q", *root_flags,
             f"--hypothesis-seed={seed}", *arm_flags, *targets,
         ]
         junit: Path | None = None
@@ -290,9 +297,16 @@ class SeededPytestGate:
         reason = ""
         judge_texts = ["", ""]
         collect_exit: int | None = None
-        check: importcheck.ImportCheck | None = None
+        # The import check of each phase (fix round 1 of the port, BLOCKER-3 and BLOCKER-5): the
+        # run phase gets a fresh plugin name and report, made after the collect process ended.
+        checks: list[importcheck.ImportCheck] = []
+        collect_check: importcheck.ImportCheck | None = None
+        run_check: importcheck.ImportCheck | None = None
+        collect_status: int | None = None
+        plugins_before: str | None = None
         ran = False
-        refusals: dict[bool, str] = {}
+        collect_refusals: dict[bool, str] = {}
+        run_refusals: dict[bool, str] = {}
         try:
             try:
                 fd, junit_name = tempfile.mkstemp(
@@ -309,7 +323,7 @@ class SeededPytestGate:
             # plugin must turn a 0 without exactly one passed call into 97 (``--rr-judge-one``).
             one_id = ["--rr-judge-one"] if len(node_ids) == 1 else []
             run_cmd = [
-                sys.executable, "-m", "pytest", *one_id,
+                sys.executable, "-m", "pytest", *one_id, *root_flags,
                 f"--hypothesis-seed={seed}", f"--junitxml={junit}", *arm_flags, *targets,
             ]
             try:
@@ -344,27 +358,35 @@ class SeededPytestGate:
                 import_paths = [judge, *import_paths]
                 # The isolated child reads no PYTEST_PLUGINS and no inherited PYTHONPATH, so the
                 # import check is carried explicitly: its plugin and settings go into the judge
-                # folder (first on the child's sys.path, never writable by it), its report into
-                # the scratch, and both commands load it with -p before any conftest is imported.
+                # folder (never writable by the child), its report into the scratch, and the
+                # bootstrapper loads it by absolute path before the tree is on sys.path
+                # (``--rr-import-check=<plugin>``, fix round 1 of the port, BLOCKER-1).
                 try:
-                    check = importcheck.prepare(
+                    collect_check = importcheck.prepare(
                         self.isolation.scratch, worktree.resolve(), roots,
                         plugin_dir=Path(judge), report_dir=self.isolation.scratch,
                     )
                 except Exception as exc:
                     raise _IsolationWrapError(f"import check: {exc}") from exc
-                if check is not None:
-                    collect_cmd = [*collect_cmd[:3], "-p", check.plugin, *collect_cmd[3:]]
-                    run_cmd = [*run_cmd[:3], "-p", check.plugin, *run_cmd[3:]]
+                if collect_check is not None:
+                    checks.append(collect_check)
+                    collect_cmd = [*collect_cmd[:3], f"--rr-import-check={collect_check.plugin}",
+                                   *collect_cmd[3:]]
             else:
-                check = importcheck.prepare(scratch, worktree.resolve(), roots)
-                if check is not None:
-                    import_paths.append(str(check.plugin_dir))
-                    env["PYTEST_PLUGINS"] = importcheck.with_plugin(
-                        env.get("PYTEST_PLUGINS"), check.plugin
-                    )
+                collect_check = importcheck.prepare(scratch, worktree.resolve(), roots)
+                if collect_check is not None:
+                    checks.append(collect_check)
+                    import_paths.append(str(collect_check.plugin_dir))
+                    plugins_before = env.get("PYTEST_PLUGINS")
+                    env["PYTEST_PLUGINS"] = importcheck.with_plugin(plugins_before, collect_check.plugin)
                 if env.get("PYTHONPATH"):
                     import_paths.append(env["PYTHONPATH"])
+                # A real product path (the drill, replay, the planter's controls, guarddrill) runs
+                # this branch against a target tree, so pytest and the modules it imports later
+                # are pinned first (fix round 1b of the port, Neon probe 17).
+                collect_cmd = [collect_cmd[0], "-P", str(_GATE_BOOT), *collect_cmd[3:]]
+                run_cmd = [run_cmd[0], "-P", str(_GATE_BOOT), *run_cmd[3:]]
+                commands[0] = collect_cmd
             env["PYTHONPATH"] = os.pathsep.join(import_paths)
             if self.isolation is not None:
                 try:
@@ -380,6 +402,7 @@ class SeededPytestGate:
             if collected is None:
                 reason = "collect timed out"
             else:
+                collect_status = collected.returncode
                 selected_ids = [
                     line.strip()
                     for line in collected.stdout.splitlines()
@@ -398,6 +421,19 @@ class SeededPytestGate:
                         reason = reason or "collect only"
                     elif collect_exit != 0:
                         reason = reason or f"pytest exited with code {collect_exit} in the collect phase"
+                if not reason and collect_check is not None:
+                    try:
+                        run_check = collect_check.renewed()
+                    except OSError as exc:
+                        if self.isolation is not None:
+                            raise _IsolationWrapError(f"import check: {exc}") from exc
+                        reason = f"the import check could not be prepared for the run phase: {exc}"
+                    else:
+                        checks.append(run_check)
+                        if self.isolation is not None:
+                            run_cmd = [*run_cmd[:3], f"--rr-import-check={run_check.plugin}", *run_cmd[3:]]
+                        else:
+                            env["PYTEST_PLUGINS"] = importcheck.with_plugin(plugins_before, run_check.plugin)
                 if not reason:
                     if self.isolation is not None:
                         try:
@@ -405,8 +441,6 @@ class SeededPytestGate:
                         except Exception as exc:
                             raise _IsolationWrapError(str(exc)) from exc
                     commands.append(run_cmd)
-                    if check is not None:
-                        check.reset()
                     t1 = time.perf_counter()
                     finished = self._invoke(run_cmd, worktree, env, timeout)
                     durations.append(time.perf_counter() - t1)
@@ -431,11 +465,13 @@ class SeededPytestGate:
             exit_code, executed, failing = None, 0, []
             reason = f"containment failed: {exc}"
         finally:
-            # The report lives in the scratch folder (or beside the isolated plugin), so it is
-            # read here, before the cleanup below removes it. Both answers are kept because
-            # whether a missing report refuses depends on the verdict, computed afterwards.
-            if check is not None and (ran or collect_exit not in (None, 0)):
-                refusals = {judged: check.refusal(judged) for judged in (False, True)}
+            # Each report lives in a folder the cleanup below removes, so it is read here, for
+            # every phase whose process ended (BLOCKER-5: a collection that exited 0 too). Both
+            # answers are kept because whether a missing report refuses depends on the verdict.
+            if collect_check is not None and collect_status is not None:
+                collect_refusals = {judged: collect_check.refusal(judged) for judged in (False, True)}
+            if run_check is not None and ran:
+                run_refusals = {judged: run_check.refusal(judged) for judged in (False, True)}
             if junit is not None:
                 try:
                     junit.unlink()
@@ -443,7 +479,7 @@ class SeededPytestGate:
                     pass
             if scratch is not None:
                 shutil.rmtree(scratch, ignore_errors=True)
-            if check is not None and self.isolation is not None:
+            for check in checks if self.isolation is not None else ():
                 for leftover in (check.plugin_dir / f"{check.plugin}.py",
                                  check.plugin_dir / f"{check.plugin}.json", check.report):
                     try:
@@ -458,15 +494,17 @@ class SeededPytestGate:
             # file names failures. Neither is believed.
             verdict = "DID_NOT_RUN"
             reason = "result cross-check failed: exit status 0 with failing tests in the junit file"
-        if refusals:
-            # The import check only ever vetoes: a run whose project imports resolved outside the
-            # worktree (or that did not report) is DID_NOT_RUN; an isolated collect phase that it
-            # stopped is read too, so the reason names the import. It runs after the exit-status
-            # verdict and never changes the exit code or the judge records (H14: only the status
-            # grants; ``proofs._answer`` reads a DID_NOT_RUN per-id run as no evidence).
-            refusal = refusals[verdict != "DID_NOT_RUN"]
-            if refusal:
-                verdict, reason = "DID_NOT_RUN", refusal
+        # The import check only ever vetoes: a run whose project imports resolved outside the
+        # worktree (or that did not report) is DID_NOT_RUN. A collection that exited 0 must have
+        # reported (a ``collect`` answer whose reason is not ``collect only`` is no collection);
+        # a failed one is read so the reason names the import. It runs after the exit-status
+        # verdict and never changes the exit code or the judge records (H14: only the status
+        # grants; ``proofs._answer`` reads a DID_NOT_RUN per-id run as no evidence).
+        refusal = collect_refusals[collect_status == 0] if collect_refusals else ""
+        if not refusal and run_refusals:
+            refusal = run_refusals[verdict != "DID_NOT_RUN"]
+        if refusal:
+            verdict, reason = "DID_NOT_RUN", refusal
         if verdict == "DID_NOT_RUN" and not reason:
             if self.isolation is not None and exit_code not in (None, 0, 1):
                 reason = f"pytest exited with code {exit_code}"
@@ -565,14 +603,31 @@ class SeededPytestGate:
 
     @staticmethod
     def _scan(worktree: Path, selected_ids: list[str]) -> list[SeedWarning]:
-        warnings: list[SeedWarning] = []
+        from redrabbit.hardener.proofarea import ProofAreaError, read_regular
 
-        def read(path: Path) -> str | None:
-            try:
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    return fh.read()
-            except OSError:
+        warnings: list[SeedWarning] = []
+        top = os.path.normcase(os.path.realpath(worktree))
+
+        def read(rel: str) -> str | None:
+            # The node ids come from the child (review of the port, BLOCKER-4): only a relative
+            # path with no ``..`` that resolves strictly inside the worktree is read, and through
+            # ``read_regular`` (lstat, no-follow, non-blocking, byte limit), never followed.
+            pure = PurePosixPath(rel.replace("\\", "/"))
+            if not rel or pure.is_absolute() or PureWindowsPath(rel).anchor or ".." in pure.parts:
                 return None
+            path = Path(worktree, *pure.parts)
+            real = os.path.normcase(os.path.realpath(path))
+            try:
+                if real == top or os.path.commonpath([real, top]) != top:
+                    return None
+            except ValueError:  # another drive
+                return None
+            try:
+                data = read_regular(path, limit=_READ_LIMIT)
+            except (ProofAreaError, OSError):
+                return None
+            # the newlines of a text-mode read: CR LF and CR become LF
+            return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
         test_files: list[str] = []
         for node_id in selected_ids:
@@ -589,11 +644,11 @@ class SeededPytestGate:
                     conftests.append(candidate)
 
         for rel in test_files:
-            source = read(worktree / rel)
+            source = read(rel)
             if source is not None:
                 warnings.extend(scan_source(source, Path(rel).as_posix()))
         for rel in conftests:
-            source = read(worktree / rel)
+            source = read(rel)
             if source is not None:
                 warnings.extend(scan_source(source, rel, conftest=True))
         return warnings

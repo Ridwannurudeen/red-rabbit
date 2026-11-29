@@ -113,7 +113,10 @@ def test_b1_vector_a_a_tree_rr_judge_plugin_never_loads_and_assert_false_reads_c
         tmp_path, {"rr_judge_plugin.py": fake_plugin(fake), NEW: body(ran)}
     )
     assert not marked(fake), "the tree's rr_judge_plugin.py was imported"
-    assert marked(ran) and (word, answer.exit_code) == ("caught", 1), (word, detail, answer.reason)
+    # The import check sees that the tree's held ``rr_judge_plugin`` resolves to the pinned judge
+    # copy outside the worktree and refuses the run (driver decision, fix round 1b of the port).
+    assert word == "no evidence", (word, detail, answer.reason)
+    assert "'rr_judge_plugin'" in answer.reason and "outside the worktree" in answer.reason, answer.reason
 
 
 def test_b1_vector_a_a_tree_rr_judge_plugin_cannot_forge_a_catch_of_a_passing_test(tmp_path):
@@ -122,8 +125,9 @@ def test_b1_vector_a_a_tree_rr_judge_plugin_cannot_forge_a_catch_of_a_passing_te
         tmp_path,
         {"rr_judge_plugin.py": fake_plugin(fake, catch=True), NEW: body(ran, "assert True")},
     )
-    assert not marked(fake)
-    assert marked(ran) and (word, answer.exit_code) == ("executed", 0), (word, detail)
+    assert not marked(fake), "the tree's rr_judge_plugin.py was imported"
+    assert word == "no evidence", (word, detail, answer.reason)
+    assert "'rr_judge_plugin'" in answer.reason and "outside the worktree" in answer.reason, answer.reason
 
 
 def test_b1_vector_b_a_tree_sitecustomize_never_runs(tmp_path):

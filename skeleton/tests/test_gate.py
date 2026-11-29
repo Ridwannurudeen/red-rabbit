@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from _gitutil import make_repo, remove_tree
-from redrabbit.gate import SeededPytestGate, SeedWarning, _import_roots, verdict_for
+from redrabbit.gate import _GATE_BOOT, SeededPytestGate, SeedWarning, _import_roots, verdict_for
 from redrabbit.worktree import WorktreeManager
 
 
@@ -173,7 +173,8 @@ def test_commands_hold_collect_then_run(suite):
     assert "--collect-only" in collect
     assert "--collect-only" not in full
     for cmd in answer.commands:
-        assert cmd[:3] == [sys.executable, "-m", "pytest"]
+        # the unisolated launcher stands in for ``-m pytest`` (fix round 1b of the port, probe 17)
+        assert cmd[:3] == [sys.executable, "-P", str(_GATE_BOOT)]
         assert "--hypothesis-seed=7" in cmd
 
 
@@ -851,13 +852,16 @@ SRC_TREE = {
 
 
 def _import_check_plugins(cmd):
+    """The import checks a command names to the bootstrapper, and any ``-p`` that names one."""
     from redrabbit import importcheck
 
-    return [cmd[i + 1] for i in range(len(cmd) - 1)
+    named = [w.split("=", 1)[1] for w in cmd if w.startswith("--rr-import-check=")]
+    by_p = [cmd[i + 1] for i in range(len(cmd) - 1)
             if cmd[i] == "-p" and cmd[i + 1].startswith(importcheck.PLUGIN_PREFIX)]
+    return named, by_p
 
 
-def test_an_isolated_run_loads_the_import_check_with_p_and_accepts_a_worktree_import(suite, tmp_path, monkeypatch):
+def test_an_isolated_run_loads_the_import_check_by_path_and_accepts_a_worktree_import(suite, tmp_path, monkeypatch):
     import os
 
     wt = suite(SRC_TREE)
@@ -875,17 +879,22 @@ def test_an_isolated_run_loads_the_import_check_with_p_and_accepts_a_worktree_im
     # ESCAPED proves that the plugin loaded in both children and reported: a judged run whose
     # import check wrote no report is refused ("the import check did not report").
     assert answer.verdict == "ESCAPED", answer
-    plugins = _import_check_plugins(answer.commands[0])
-    assert len(plugins) == 1 and _import_check_plugins(answer.commands[1]) == plugins
-    # carried by -p only: no PYTEST_* variable but the autoload switch, and PYTHONPATH is still
-    # exactly the judge folder, then the import roots (fix round 1, BLOCKER-3)
+    # Each phase names its own import check to the bootstrapper, which loads it by absolute path
+    # before the tree is on sys.path (fix round 1 of the port, BLOCKER-1 and BLOCKER-3); no -p.
+    (collect_plugin,), no_p = _import_check_plugins(answer.commands[0])
+    (run_plugin,), no_p_run = _import_check_plugins(answer.commands[1])
+    assert no_p == no_p_run == [] and collect_plugin != run_plugin
+    plugins = [collect_plugin, run_plugin]
+    # no PYTEST_* variable but the autoload switch, and PYTHONPATH is still exactly the judge
+    # folder, then the import roots (fix round 1, BLOCKER-3)
     roots = [str(p) for p in _import_roots(wt.resolve())]
     assert len(seen) == 2
     for env in seen:
         assert [k for k in env if k.upper().startswith("PYTEST_")] == ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"]
         assert env["PYTHONPATH"].split(os.pathsep) == [str(iso.judge), *roots]
-    # the plugin, its settings and its report do not outlive the run
-    assert list(iso.judge.glob(plugins[0] + ".*")) == [] and list(iso.scratch.glob("report-*.json")) == []
+    # the plugins, their settings and their reports do not outlive the run
+    assert [p for name in plugins for p in iso.judge.glob(name + ".*")] == []
+    assert list(iso.scratch.glob("report-*.json")) == []
     monkeypatch.undo()
     # a fresh isolation: the judge record is created with mode "x", one per run
     (tmp_path / "one").mkdir()
