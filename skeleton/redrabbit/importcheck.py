@@ -42,8 +42,6 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from redrabbit.planter.rules import is_test_path
-
 __all__ = [
     "PLUGIN_PREFIX",
     "ImportCheck",
@@ -342,6 +340,10 @@ def held_module_paths(roots: list[Path]) -> set[str]:
     are case-folded with ``/`` separators, so a package ``pkg`` matches
     ``pkg/__init__.py`` and a module ``pkg`` matches ``pkg.py``.
     """
+    # Imported here, not at module level: ``redrabbit`` imports the gate, and the Hardener's
+    # pure modules must import with the planter hidden (test_harden_caps).
+    from redrabbit.planter.rules import is_test_path
+
     held: set[str] = set()
     for root in roots:
         for dirpath, dirnames, filenames in os.walk(root):

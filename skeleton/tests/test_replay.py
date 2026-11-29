@@ -240,9 +240,9 @@ def test_red_baseline_creates_no_mutant_worktree(make, workdir, monkeypatch):
     real_create = WorktreeManager.create
     real_apply = WorktreeManager.apply
 
-    def spy_create(self, repo_arg, commit, path=None):
+    def spy_create(self, repo_arg, commit, path=None, entry=None):
         creates.append(commit)
-        return real_create(self, repo_arg, commit, path)
+        return real_create(self, repo_arg, commit, path, entry)
 
     def spy_apply(worktree, patch):
         patches.append(patch)

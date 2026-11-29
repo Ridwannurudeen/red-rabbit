@@ -213,10 +213,23 @@ common = subprocess.run(
     capture_output=True, encoding="utf-8", errors="replace",
 ).stdout.strip()
 live_dir = Path(common) / "red-rabbit" / "live"
+
+def read_worktree(path):
+    # The runner rewrites its live entry (os.replace) while this agent starts, and Windows
+    # refuses an open during the replace: retry for a moment, as the runner's writer does.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return json.load(fh)["worktree"]
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
 entries = {}
 for p in sorted(live_dir.iterdir()):
-    with open(p, encoding="utf-8") as fh:
-        entries[p.name] = json.load(fh)["worktree"]
+    entries[p.name] = read_worktree(p)
 record = {"pid": os.getpid(), "cwd": cwd, "entries": entries, "argv": sys.argv[1:]}
 
 def call_hook():
