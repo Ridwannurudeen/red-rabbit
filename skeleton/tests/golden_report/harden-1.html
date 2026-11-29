@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Hardener 1</title>
+<link rel="stylesheet" href="rr.css">
+</head>
+<body>
+<header>
+<p class="rr-site">Red Rabbit</p>
+<nav class="rr-nav" aria-label="Site">
+<a href="index.html">Index</a>
+<a href="map-1.html">Map 1</a>
+<a href="harden-1.html" aria-current="page">Hardener 1</a>
+<a href="spot.html">Spot the rabbit</a>
+<a href="how.html">How this was made</a>
+</nav>
+</header>
+<main>
+<h1>Hardener</h1>
+<p class="rr-lede">Each section is one promise of the spec that a gate let a rabbit through. The hardener proposed a test for it and ran four proofs. The state and the proofs are the record&#x27;s own words.</p>
+<dl class="rr-meta">
+<div><dt>Spec folder</dt><dd>.kiro/specs/retry-backoff</dd></div>
+<div><dt>Commit</dt><dd><code class="rr-hash">0123456789ab</code></dd></div>
+<div><dt>Started</dt><dd><time datetime="2026-01-03T03:04:05+00:00">2026-01-03 03:04:05 UTC</time></dd></div>
+</dl>
+<p>CLOSED means that the four proofs passed on a machine. A person has not signed off on any proposed test: read the diff before you apply it.</p>
+<section id="hole-1">
+<h2>AC-1 - CLOSED</h2>
+<dl class="rr-meta">
+<div><dt>Promise</dt><dd>AC-1</dd></div>
+<div><dt>Position</dt><dd>1</dd></div>
+<div><dt>State</dt><dd>CLOSED</dd></div>
+</dl>
+<h3>Proofs</h3>
+<dl>
+<dt>base</dt><dd>result: <span>passed</span>; reason: </dd>
+<dt>escape</dt><dd>result: <span>passed</span>; reason: </dd>
+<dt>fresh</dt><dd>result: <span>passed</span>; reason: </dd>
+<dt>collateral</dt><dd>result: <span>passed</span>; reason: </dd>
+</dl>
+<h3>Proposed test</h3>
+<pre class="rr-pre">diff --git a/tests/test_ops.py b/tests/test_ops.py
++def test_two():
++    assert op2(1, 1) == 3
+</pre>
+<h3>Fresh rabbits</h3>
+<div class="rr-evidence">
+<h4>fresh-p1-AC-1-r1</h4>
+<p class="rr-k">Bug shape</p>
+<p>op2 returns its first argument</p>
+<p class="rr-k">Clause it breaks</p>
+<blockquote>Operation two adds <strong>two</strong> to its argument.</blockquote>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/src/ops.py b/src/ops.py
+--- a/src/ops.py
++++ b/src/ops.py
+@@ -2,7 +2,7 @@
+     return a + 1
+ 
+ def op2(a, b):
+-    return a + 2
++    return a - 2
+ 
+ def op3(a, b):
+     return a + 3
+</pre>
+<p>accepted: yes; applied: yes</p>
+<p class="rr-k">Runs</p>
+<ul>
+<li>gate: <span>examples</span>; seed: 0; verdict: <span>CAUGHT</span>; reason: an example failed</li>
+<li>gate: <span>full</span>; seed: 1; verdict: <span>CAUGHT</span>; reason: a property failed</li>
+</ul>
+</div>
+<h3>Where the rabbit escaped</h3>
+<ul>
+<li><a href="map-1.html#cell-1-1"><span>AC-1</span>, examples</a></li>
+</ul>
+<p><a href="map-1.html#row-1">The row of AC-1</a></p>
+</section>
+<section id="hole-2">
+<h2>AC-2 - NOT CLOSED</h2>
+<dl class="rr-meta">
+<div><dt>Promise</dt><dd>AC-2</dd></div>
+<div><dt>Position</dt><dd>2</dd></div>
+<div><dt>State</dt><dd>NOT CLOSED</dd></div>
+</dl>
+<p>failing proof: escape</p>
+<p>reason: the rabbit still escaped</p>
+<h3>Proofs</h3>
+<dl>
+<dt>base</dt><dd>result: <span>passed</span>; reason: </dd>
+<dt>escape</dt><dd>result: <span>failed</span>; reason: the proof failed</dd>
+<dt>fresh</dt><dd>result: <span>passed</span>; reason: </dd>
+<dt>collateral</dt><dd>result: <span>passed</span>; reason: </dd>
+</dl>
+<h3>Proposed test</h3>
+<p>the diff file does not match the record</p>
+</section>
+<section id="hole-3">
+<h2>AC-3 - NOT RUN</h2>
+<dl class="rr-meta">
+<div><dt>Promise</dt><dd>AC-3</dd></div>
+<div><dt>Position</dt><dd>3</dd></div>
+<div><dt>State</dt><dd>NOT RUN</dd></div>
+</dl>
+<p>reason: not selected</p>
+<h3>Proofs</h3>
+<dl>
+<dt>base</dt><dd>result: <span>did not run</span>; reason: not selected</dd>
+<dt>escape</dt><dd>result: <span>did not run</span>; reason: not selected</dd>
+<dt>fresh</dt><dd>result: <span>did not run</span>; reason: not selected</dd>
+<dt>collateral</dt><dd>result: <span>did not run</span>; reason: not selected</dd>
+</dl>
+<h3>Proposed test</h3>
+<p>the record holds no proposed test diff for this promise</p>
+</section>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
+</footer>
+</body>
+</html>

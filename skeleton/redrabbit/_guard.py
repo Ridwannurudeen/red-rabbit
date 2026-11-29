@@ -70,6 +70,11 @@ _FILTERING_GIT = frozenset({"status", "diff"})
 # The config files one check may read, includes and all; a repository whose config
 # includes more is refused.
 MAX_CONFIG_FILES = 100
+# The includes git may follow from one config file, every repeat and nested include
+# counted as git opens it; a config that makes git follow more is refused.
+MAX_GIT_INCLUDES = 100
+# How deep git follows includes (its MAX_INCLUDE_DEPTH): past it git stops with an error.
+GIT_INCLUDE_DEPTH = 10
 # How deep ``submodule_changes`` follows submodules inside submodules.
 MAX_SUBMODULE_DEPTH = 8
 # The entries ``submodule_changes`` lists.
@@ -77,6 +82,8 @@ MAX_SUBMODULE_ENTRIES = 10_000
 # The folder entries, files, config values and gitlinks the checks before one git call
 # visit, every scan together.
 MAX_SCAN_ENTRIES = 100_000
+# The path components the walks of those checks visit, every walk together.
+MAX_WALK_COMPONENTS = 100_000
 # The largest file those checks read as text: a config, a gitfile, ``commondir``, ``alternates``.
 MAX_TEXT_BYTES = 4_194_304
 # The largest blob ``read_blob`` reads.
@@ -119,16 +126,17 @@ def reaches_network(path: str) -> bool:
     """
     import errno
     import stat
+    from collections import deque
 
     if network_path(path):
         return True
     full = os.path.abspath(path) if os.name == "nt" else os.path.join(os.getcwd(), path)
     drive, rest = os.path.splitdrive(full)
-    parts = re.split(r"[\\/]+", rest)
+    parts = deque(re.split(r"[\\/]+", rest))
     current = drive + os.sep
     hops = 0
     while parts:
-        part = parts.pop(0)
+        part = parts.popleft()
         if part in ("", "."):
             continue
         if part == "..":
@@ -151,13 +159,13 @@ def reaches_network(path: str) -> bool:
             target_drive, target_rest = os.path.splitdrive(target)
             if target_drive or os.path.isabs(target):
                 current = (target_drive or os.path.splitdrive(current)[0]) + os.sep
-            parts = re.split(r"[\\/]+", target_rest) + parts
+            parts.extendleft(reversed(re.split(r"[\\/]+", target_rest)))
             continue
         current = candidate
     return False
 
 
-def _local_text(path: str, newline: str | None = None) -> str | None:
+def _local_text(path: str, newline: str | None = None, scan: _Scan | None = None) -> str | None:
     """Text of the file at ``path``; ``None`` when it is absent or a directory.
 
     Line endings read as ``open`` reads text: with ``newline=""`` as written, and
@@ -165,10 +173,11 @@ def _local_text(path: str, newline: str | None = None) -> str | None:
 
     ``ValueError`` when the path leads to the network, or is a FIFO, socket or
     device, whose read would leak or hang, or holds more than ``MAX_TEXT_BYTES``.
+    The walk to the file is charged to ``scan`` when one is given (``_Scan.reach``).
     """
     import stat
 
-    if reaches_network(path):
+    if reaches_network(path) if scan is None else scan.reach(path):
         raise ValueError(f"{path} leads to a network or device path")
     try:
         info = os.stat(path)
@@ -205,7 +214,10 @@ class _Scan:
         self.timeout = GIT_TIMEOUT_SECONDS if timeout is None else timeout
         self.deadline = time.monotonic() + self.timeout
         self.budget = self.left = MAX_SCAN_ENTRIES
+        self.components = MAX_WALK_COMPONENTS
         self.done: set[tuple[str, str]] = set()
+        self.includes: dict[tuple[str, int], int] = {}
+        self.include_edges: dict[str, dict[str, int]] = {}
 
     def spend(self) -> None:
         """Charge one unit; ``ValueError`` past the budget or the deadline."""
@@ -223,6 +235,18 @@ class _Scan:
         if left <= 0:
             raise ValueError(f"the checks before git ran past the {self.timeout} s timeout")
         return left
+
+    def charge_path(self, path: str) -> None:
+        """Charge a walk of ``path`` one component at a time; ``ValueError`` past ``MAX_WALK_COMPONENTS`` or the deadline."""
+        self.components -= len(re.split(r"[\\/]+", path))
+        if self.components < 0:
+            raise ValueError(f"the checks before git walked more than {MAX_WALK_COMPONENTS} path components")
+        self.remaining()
+
+    def reach(self, path: str) -> bool:
+        """``reaches_network(path)``, its walk charged first (``charge_path``)."""
+        self.charge_path(path)
+        return reaches_network(path)
 
     def first(self, kind: str, path: str) -> bool:
         """True the first time the ``kind`` of work at ``path`` is met; it is then marked done."""
@@ -272,7 +296,7 @@ def _config_text(path: str, seen: dict[str, bool], scan: _Scan, include: bool = 
     if include and sum(seen.values()) > MAX_CONFIG_FILES:
         raise ValueError(f"the repository config includes more than {MAX_CONFIG_FILES} files")
     scan.spend()
-    text = _local_text(path, newline="")
+    text = _local_text(path, newline="", scan=scan)
     if text is None:
         return None
     return text[1:] if text.startswith("\ufeff") else text
@@ -456,6 +480,17 @@ def _git_absolute(path: str) -> bool:
     return path.startswith("/")
 
 
+def _placeless(path: str) -> bool:
+    """True on Windows for a local path whose file depends on the current drive or folder: ``C:x``, ``/x``, ``\\x``.
+
+    Git, started in the repository, opens such a path from there; the checks, run
+    from wherever Python runs, would read another file.
+    """
+    if os.name != "nt" or network_path(path):
+        return False
+    return path[:1] in ("/", "\\") or re.match(r"[A-Za-z]:(?![\\/])", path) is not None
+
+
 def _config_target(path: str, value: str) -> str | None:
     """The file git opens for the include ``value`` in the config file at ``path``; ``None`` when it opens none.
 
@@ -464,8 +499,17 @@ def _config_target(path: str, value: str) -> str | None:
     that path. Any other relative path is relative to the including file.
     ``ValueError`` for a form whose file cannot be named here: ``~user``, ``~`` on
     Windows with no ``HOME`` (Git for Windows then picks a home itself), and
-    ``%(prefix)/`` with a relative path (under git's own install folder).
+    ``%(prefix)/`` with a relative path (under git's own install folder), and on
+    Windows a file that depends on the current drive or folder (``_placeless``).
     """
+    target = _interpolated(path, value)
+    if target is not None and _placeless(target):
+        raise ValueError(f"{path}: the include {value!r} depends on the current drive or folder")
+    return target
+
+
+def _interpolated(path: str, value: str) -> str | None:
+    """``_config_target`` before its check of the current drive or folder."""
     if value.startswith("%(prefix)/"):
         rest = value[len("%(prefix)/"):]
         if not _git_absolute(rest):
@@ -507,6 +551,12 @@ def _config_values(value: str) -> set[str]:
     return {reading for reading in readings if reading}
 
 
+def _include_name(full: str) -> bool:
+    """True for ``include.path`` and ``includeIf.<condition>.path``, the variables git follows as includes."""
+    section, _, rest = full.partition(".")
+    return full == "include.path" or (section == "includeif" and "." in rest and rest.rpartition(".")[2] == "path")
+
+
 def _config_pairs(text: str) -> list[tuple[str, str, str]]:
     """``(name, value, kind)`` for the config ``text``: the last part of a variable's name, a value, and how it is followed.
 
@@ -529,9 +579,8 @@ def _config_pairs(text: str) -> list[tuple[str, str, str]]:
         name = (re.findall(r"[A-Za-z0-9-]+", before) or [""])[-1].lower()
         pairs |= {(name, value, "path" if name == "path" else "") for value in _config_values(raw)}
     for full, value in {*_config_entries(text), *_config_entries(text, False)}:
-        section, _, rest = full.partition(".")
-        name = rest.rpartition(".")[2]
-        include = full == "include.path" or (section == "includeif" and "." in rest and name == "path")
+        name = full.rpartition(".")[2]
+        include = _include_name(full)
         if value and (include or name == "worktree") and "\ufffd" in value:
             raise ValueError(f"the config value {full} is not valid UTF-8")
         if value:
@@ -539,15 +588,59 @@ def _config_pairs(text: str) -> list[tuple[str, str, str]]:
     return sorted(pairs)
 
 
-def _include_targets(path: str, text: str) -> list[str]:
-    """The files git may open for the includes of the config ``text`` read from ``path`` (``_config_pairs``).
+def _include_edges(path: str, text: str) -> dict[str, int]:
+    """The files the includes in config ``text`` read from ``path`` name, each with how many times git includes it.
+
+    Each include as git reads it (``_config_entries``, both ways; the larger count
+    of the two readings for each file), with its condition taken as true.
+    """
+    found: dict[str, int] = {}
+    for verbatim in (True, False):
+        counts: dict[str, int] = {}
+        for full, value in _config_entries(text, verbatim):
+            if value and _include_name(full):
+                target = _config_target(path, value)
+                if target is not None:
+                    key = os.path.normcase(os.path.abspath(target))
+                    counts[key] = counts.get(key, 0) + 1
+        for key, count in counts.items():
+            found[key] = max(found.get(key, 0), count)
+    return found
+
+
+def _git_includes(key: str, scan: _Scan, depth: int = 0) -> int:
+    """How many files git may open for the includes of the config file ``key``, read at include ``depth``.
+
+    Counted over the include edges of every file this ``scan`` read
+    (``scan.include_edges``), whatever order the checks read them in: one open per
+    include of a file plus that file's own count one level deeper, down to
+    ``GIT_INCLUDE_DEPTH``, where git stops, so a loop counts as git unrolls it.
+    Each file and depth is counted once (``scan.includes``). ``ValueError`` once
+    the count passes ``MAX_GIT_INCLUDES``.
+    """
+    if depth >= GIT_INCLUDE_DEPTH:
+        return 0
+    if (key, depth) in scan.includes:
+        return scan.includes[key, depth]
+    total = 0
+    for target, times in scan.include_edges.get(key, {}).items():
+        total += times * (1 + _git_includes(target, scan, depth + 1))
+        if total > MAX_GIT_INCLUDES:
+            raise ValueError(f"{key}: git would follow more than {MAX_GIT_INCLUDES} includes from it")
+    scan.includes[key, depth] = total
+    return total
+
+
+def _include_targets(path: str, pairs: list[tuple[str, str, str]]) -> list[str]:
+    """The files git may open for the includes among ``pairs``, read from the config file at ``path`` (``_config_pairs``).
 
     An include as git reads it whose file cannot be named raises ``ValueError``
     (``_config_target``); a ``path`` value of the over-approximate reading that
-    cannot be one is skipped.
+    cannot be one is skipped. Each file is listed once: on Windows every spelling
+    with the same ``normcase(abspath)``, which names one walk (``reaches_network``).
     """
-    targets: list[str] = []
-    for _name, value, kind in _config_pairs(text):
+    targets: dict[str, str] = {}
+    for _name, value, kind in pairs:
         if not kind:
             continue
         try:
@@ -557,8 +650,8 @@ def _include_targets(path: str, text: str) -> list[str]:
                 raise
             continue
         if target is not None:
-            targets.append(target)
-    return targets
+            targets.setdefault(os.path.normcase(os.path.abspath(target)) if os.name == "nt" else target, target)
+    return list(targets.values())
 
 
 def _config_problem(path: str, seen: dict[str, bool] | None = None, include: bool = False,
@@ -569,29 +662,47 @@ def _config_problem(path: str, seen: dict[str, bool] | None = None, include: boo
     ``_config_pairs`` reads it, and every value in any section counts. ``url`` and
     ``pushurl`` are skipped: no command ``run_git`` runs opens them. A ``worktree``
     value must not lead to the network through a link either, nor may any file an
-    include names, resolved as git resolves it (``_config_target``). An include is
+    include names, resolved as git resolves it (``_config_target``). A ``worktree``
+    that depends on the current drive or folder (``_placeless``) is a reason itself:
+    git resolves a relative one under the git dir, which holds every config whose
+    ``worktree`` git uses. An include is
     followed at any depth, each file tried once per check (``seen``; past
-    ``MAX_CONFIG_FILES`` includes it raises ``ValueError``, see ``_config_text``).
+    ``MAX_CONFIG_FILES`` includes it raises ``ValueError``, see ``_config_text``),
+    and past ``MAX_GIT_INCLUDES`` includes git would follow from a file it is
+    called for with ``include`` false (``_git_includes``), it raises ``ValueError``
+    too, even when an include already read that file: git reads it from the top as well.
+    Every walk is charged to ``scan``.
     """
     seen = {} if seen is None else seen
     scan = _Scan(None) if scan is None else scan
     text = _config_text(path, seen, scan, include)
+    key = os.path.normcase(os.path.abspath(path))
     if text is None:
+        if not include:
+            _git_includes(key, scan)
         return None
-    for name, value, _kind in _config_pairs(text):
+    scan.include_edges[key] = _include_edges(path, text)
+    pairs = _config_pairs(text)
+    for name, value, _kind in pairs:
         scan.spend()
         if name in ("url", "pushurl"):
             continue
         if network_path(value):
             return f"{path} names a network or device path: {name} = {value}"
-        if name == "worktree" and reaches_network(os.path.join(os.path.dirname(path), value)):
-            return f"{path}: {name} = {value} leads to a network or device path"
-    for target in _include_targets(path, text):
-        if reaches_network(target):
+        if name == "worktree":
+            if _placeless(value):
+                return f"{path}: {name} = {value} depends on the current drive or folder"
+            if scan.reach(os.path.join(os.path.dirname(path), value)):
+                return f"{path}: {name} = {value} leads to a network or device path"
+    for target in _include_targets(path, pairs):
+        scan.spend()
+        if scan.reach(target):
             return f"{path}: the include {target} leads to a network or device path"
         problem = _config_problem(target, seen, True, scan)
         if problem is not None:
             return problem
+    if not include:
+        _git_includes(key, scan)
     return None
 
 
@@ -615,10 +726,13 @@ def repo_network_problem(cwd: str | None, scan: _Scan | None = None) -> str | No
     ``cwd`` is in no repository. ``ValueError`` for a FIFO or similar file, a link
     under ``modules``, or past a cap, the work budget or the deadline of ``scan``.
     """
+    scan = _Scan(None) if scan is None else scan
     start = os.path.abspath(cwd or os.curdir)
-    if reaches_network(start):
+    if scan.reach(start):
         return f"the repository folder leads to a network or device path: {start}"
     if os.environ.get("GIT_DIR"):
+        if _placeless(os.environ["GIT_DIR"]):
+            return f"GIT_DIR {os.environ['GIT_DIR']} depends on the current drive or folder"
         git_dir = os.path.join(start, os.environ["GIT_DIR"])
     else:
         folder = start
@@ -627,7 +741,7 @@ def repo_network_problem(cwd: str | None, scan: _Scan | None = None) -> str | No
                 return None
             folder = os.path.dirname(folder)
         git_dir = os.path.join(folder, ".git")
-    return _git_dir_problem(git_dir, {}, _Scan(None) if scan is None else scan)
+    return _git_dir_problem(git_dir, {}, scan)
 
 
 def _remote_problem(url: str, scan: _Scan | None = None) -> str | None:
@@ -658,12 +772,16 @@ def _remote_problem(url: str, scan: _Scan | None = None) -> str | None:
         path = _config_target(url, url) if url.startswith("~") else url  # git expands ~ as for an include
         if path is None:
             return None
-    if network_path(path) or reaches_network(path):
-        return f"the remote leads to a network or device path: {url}"
-    seen: dict[str, bool] = {}
     scan = _Scan(None) if scan is None else scan
+    if network_path(path) or scan.reach(path):
+        return f"the remote leads to a network or device path: {url}"
+    if _placeless(path):
+        return f"the remote {url} depends on the current drive or folder"
+    if not _git_absolute(path):
+        return f"the remote {url} is not an absolute path: git would resolve it in its own empty folder"
+    seen: dict[str, bool] = {}
     for candidate in (os.path.join(path, ".git"), path, path + ".git/.git", path + ".git"):
-        if reaches_network(candidate):
+        if scan.reach(candidate):
             return f"the remote leads to a network or device path: {candidate}"
         if os.path.lexists(candidate):
             problem = _git_dir_problem(candidate, seen, scan)
@@ -678,31 +796,38 @@ def _git_dir_problem(git_dir: str, seen: dict[str, bool], scan: _Scan) -> str | 
     The checks of ``repo_network_problem``, which every config file read shares
     through ``seen``, and every check before the same git call through ``scan``.
     """
-    if reaches_network(git_dir):
+    if scan.reach(git_dir):
         return f"the git dir leads to a network or device path: {git_dir}"
     if os.path.isfile(git_dir):
         scan.spend()
-        line = (_local_text(git_dir) or "").split("\n", 1)[0].strip()
+        gitfile = _local_text(git_dir, scan=scan) or ""
+        line = gitfile.split("\n", 1)[0].strip()
         target = line[len("gitdir:"):].strip() if line.startswith("gitdir:") else ""
+        if _placeless(target):
+            return f"the gitfile names {target}, which depends on the current drive or folder"
         git_dir = os.path.join(os.path.dirname(git_dir), target)
-        if network_path(target) or reaches_network(git_dir):
+        if network_path(target) or scan.reach(git_dir):
             return f"the gitfile names a network or device path: {target}"
     common = git_dir
     scan.spend()
-    named = (_local_text(os.path.join(git_dir, "commondir")) or "").strip()
+    named = _local_text(os.path.join(git_dir, "commondir"), scan=scan) or ""
+    named = named.strip()
     if named:
+        if _placeless(named):
+            return f"commondir names {named}, which depends on the current drive or folder"
         common = os.path.join(git_dir, named)
-        if network_path(named) or reaches_network(common):
+        if network_path(named) or scan.reach(common):
             return f"commondir names a network or device path: {named}"
     problem = _store_problem(common, git_dir, seen, scan)
     return problem if problem is not None else _modules_problem(common, seen, scan)
 
 
-def _link_problem(folder: str, name: str) -> str | None:
+def _link_problem(folder: str, name: str, scan: _Scan) -> str | None:
     """A reason when ``<folder>/<name>`` is a symbolic link or junction to the network or out of ``folder``.
 
     Git follows it to read refs, worktrees or objects, and git never makes one. Another
-    reparse point (a cloud placeholder) is no link and is left alone.
+    reparse point (a cloud placeholder) is no link and is left alone. Every walk is
+    charged to ``scan``.
     """
     import stat
 
@@ -713,8 +838,10 @@ def _link_problem(folder: str, name: str) -> str | None:
         return None
     if not (stat.S_ISLNK(info.st_mode) or (os.name == "nt" and os.path.isjunction(path))):
         return None
-    if reaches_network(path):
+    if scan.reach(path):
         return f"{name} leads to a network or device path: {path}"
+    scan.charge_path(folder)
+    scan.charge_path(path)
     root = os.path.normcase(os.path.realpath(folder))
     if not os.path.normcase(os.path.realpath(path)).startswith(root + os.sep):
         return f"{name} is a link out of the git dir: {path}"
@@ -735,6 +862,28 @@ def _alternates_problem(git_dir: str) -> str | None:
     return None
 
 
+def _reftable_problem(git_dir: str, scan: _Scan) -> str | None:
+    """A reason when ``<git_dir>/reftable/tables.list`` names a table that is not a plain file of that folder.
+
+    Git joins each line onto the reftable folder and follows ``..`` and links, so any
+    other line would read the refs of another repository. A named table that is a
+    link out of the git dir is a reason too (``_link_problem``).
+    """
+    folder = os.path.join(git_dir, "reftable")
+    scan.spend()
+    listed = _local_text(os.path.join(folder, "tables.list"), scan=scan)
+    for line in (listed or "").splitlines():
+        scan.spend()
+        if not line:
+            continue
+        if line in (".", "..") or any(c in line for c in "/\\:"):
+            return f"reftable/tables.list names a table outside the reftable folder: {line}"
+        problem = _link_problem(folder, line, scan)
+        if problem is not None:
+            return problem
+    return None
+
+
 def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan) -> str | None:
     """A reason when the config, refs, objects or worktrees of a git dir name a network or device path.
 
@@ -745,22 +894,24 @@ def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan
     through them. The part of ``git_dir`` and the part of ``common`` are each checked once per ``scan``.
     """
     if scan.first("git dir", git_dir):
-        problem = (_link_problem(git_dir, "refs") or _link_problem(git_dir, "reftable")
-                   or _link_problem(git_dir, "objects") or _link_problem(git_dir, os.path.join("objects", "info"))
+        problem = (_link_problem(git_dir, "refs", scan) or _link_problem(git_dir, "reftable", scan)
+                   or _reftable_problem(git_dir, scan) or _link_problem(git_dir, "objects", scan)
+                   or _link_problem(git_dir, os.path.join("objects", "info"), scan)
                    or _alternates_problem(git_dir)
                    or _config_problem(os.path.join(git_dir, "config.worktree"), seen, scan=scan))
         if problem is not None:
             return problem
     if not scan.first("common dir", common):
         return None
-    problem = (_link_problem(common, "refs") or _link_problem(common, "reftable") or _link_problem(common, "worktrees")
-               or _link_problem(common, "objects") or _config_problem(os.path.join(common, "config"), seen, scan=scan))
+    problem = (_link_problem(common, "refs", scan) or _link_problem(common, "reftable", scan)
+               or _reftable_problem(common, scan) or _link_problem(common, "worktrees", scan) or _link_problem(common, "objects", scan)
+               or _config_problem(os.path.join(common, "config"), seen, scan=scan))
     if problem is not None:
         return problem
     for folder in ("objects", os.path.join("objects", "pack"), os.path.join("objects", "info")):
         if os.path.isdir(os.path.join(common, folder)):
             for entry in scan.names(os.path.join(common, folder)):
-                problem = _link_problem(common, os.path.join(folder, entry))
+                problem = _link_problem(common, os.path.join(folder, entry), scan)
                 if problem is not None:
                     return problem
     problem = _alternates_problem(common)
@@ -771,8 +922,13 @@ def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan
         for entry in scan.names(worktrees):
             for name in ("gitdir", "commondir"):
                 scan.spend()
-                line = (_local_text(os.path.join(worktrees, entry, name)) or "").strip()
-                if line and (network_path(line) or reaches_network(os.path.join(worktrees, entry, line))):
+                line = _local_text(os.path.join(worktrees, entry, name), scan=scan) or ""
+                line = line.strip()
+                if _placeless(line):
+                    return f"worktrees/{entry}/{name} names {line}, which depends on the current drive or folder"
+                if line and network_path(line):
+                    return f"worktrees/{entry}/{name} names a network or device path: {line}"
+                if line and scan.reach(os.path.join(worktrees, entry, line)):
                     return f"worktrees/{entry}/{name} names a network or device path: {line}"
     return None
 
@@ -916,7 +1072,8 @@ def _config_drivers(path: str, seen: dict[str, bool] | None = None, include: boo
         sub = rest.rpartition(".")[0]
         if sub and section in ("filter", "hook"):
             found.add(f"{section}.{sub}")
-    for target in _include_targets(path, text):
+    for target in _include_targets(path, _config_pairs(text)):
+        scan.spend()
         found |= _config_drivers(target, seen, True, scan)
     return found
 
@@ -948,7 +1105,7 @@ def _drivers(argv: list[str], cwd: str | None, env: dict[str, str], scan: _Scan)
              os.path.join(git_dir, "config.worktree")]
     worktrees = os.path.join(common_dir, "worktrees")
     try:
-        if _link_problem(common_dir, "worktrees") is not None:
+        if _link_problem(common_dir, "worktrees", scan) is not None:
             return None
         if os.path.isdir(worktrees):
             files += [os.path.join(worktrees, entry, "config.worktree") for entry in scan.names(worktrees)]
@@ -974,6 +1131,7 @@ def _neutralisers(names: set[str]) -> list[tuple[str, str]]:
 
 def run_git(args: list[str], cwd: str | None = None, input: str | bytes | None = None, *, protected: bool = False,
             transport: bool = False, timeout: float | None = None, config: tuple[str, ...] = (),
+            max_output_bytes: int | None = None, deadline: float | None = None,
             binary: bool = False) -> subprocess.CompletedProcess:
     """Run a read-only builtin ``git`` command that no repository config can make start a program.
 
@@ -1033,6 +1191,21 @@ def run_git(args: list[str], cwd: str | None = None, input: str | bytes | None =
     ``ext::``, no ``git://`` proxy command, no remote helper. A local remote makes
     git read that repository's files, so it gets the checks of a repository first
     (``_remote_problem``).
+
+    ``max_output_bytes`` opts into isolated object reads only: inherited ``GIT_*``
+    values are scrubbed, the working tree owns its ``.git`` entry, stdout is read
+    as at most the limit plus one byte before decoding, and stderr is discarded.
+    Git runs in a git dir written for the call, in an empty folder, with the
+    validated object store of the working tree as ``GIT_OBJECT_DIRECTORY``: no
+    config, ref, HEAD or worktree file of the repository reaches it, and the object
+    format is the one of the queried id. Its checks before git share one ``_Scan``
+    with git itself, as in ``_run``: past its budget or its deadline, or past the byte limit, the call is
+    a ``GitRefused`` with exit 128. Git past an explicit ``timeout`` is killed and
+    reaped before ``TimeoutExpired`` is raised; with ``None``, ``GIT_TIMEOUT_SECONDS``
+    applies and git past it is refused. A ``deadline`` (a ``time.monotonic`` value)
+    ends the call earlier when it comes first, so several calls can share one. This
+    mode takes no input, protected config, transport or extra config values, and
+    only this mode takes a ``deadline``.
     """
     if not _read_only(args, transport):
         raise ValueError(f"run_git runs read-only commands only, not {args[:2]!r}")
@@ -1040,8 +1213,178 @@ def run_git(args: list[str], cwd: str | None = None, input: str | bytes | None =
     refused = [arg.split("=", 1)[0] for arg in options if _spells(arg, _REFUSED_OPTIONS)]
     if refused:
         raise ValueError(f"run_git never runs {refused[0]!r}")
+    if max_output_bytes is not None:
+        if protected or transport or input is not None or config:
+            raise ValueError("bounded object capture takes no input, protected config, transport or config")
+        return _capture_git(args, cwd, timeout, binary, max_output_bytes, deadline)
+    if deadline is not None:
+        raise ValueError("only a bounded object capture takes a deadline")
     return _run(_forced(args), cwd, input, protected=protected, transport=transport, timeout=timeout,
                 config=config, binary=binary, neutral=args[0] in _FILTERING_GIT)
+
+
+def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
+                 binary: bool, limit: int, deadline: float | None = None) -> subprocess.CompletedProcess:
+    """Isolated, bounded capture for the exact local object queries used by reports."""
+    import concurrent.futures
+    import stat
+    import tempfile
+    import time
+
+    object_query = (len(args) == 3 and args[:2] in (["cat-file", "-t"], ["cat-file", "-s"], ["cat-file", "blob"])
+                    and _OBJECT_RE.fullmatch(args[2]) is not None)
+    tree_query = (len(args) == 6 and args[:3] == ["ls-tree", "-z", "--full-tree"]
+                  and _OBJECT_RE.fullmatch(args[3]) is not None and args[4] == "--"
+                  and args[5].startswith(":(literal)") and len(args[5]) > len(":(literal)"))
+    if type(limit) is not int or limit < 0 or not (object_query or tree_query):
+        raise ValueError("bounded capture runs full-id object queries only, with a nonnegative byte limit")
+    object_format = "sha256" if len(args[2] if object_query else args[3]) == 64 else "sha1"
+
+    def refused(problem: str) -> GitRefused:
+        message = f"red-rabbit: refused: {problem}\n"
+        return GitRefused(["git", *args], 128, b"" if binary else "", message.encode() if binary else message)
+
+    if not cwd:
+        return refused("bounded object capture needs a working-tree root")
+    root = os.path.abspath(cwd)
+    marker = os.path.join(root, ".git")
+    scan = _Scan(timeout)
+    if deadline is not None:
+        scan.deadline = min(scan.deadline, deadline)
+
+    def plain(path: str, directory: bool) -> os.stat_result:
+        target = current = os.path.abspath(path)
+        paths = [current]
+        while os.path.dirname(current) != current:
+            current = os.path.dirname(current)
+            paths.append(current)
+        scan.charge_path(target)
+        for current in reversed(paths):
+            info = os.lstat(current)
+            kind = stat.S_ISDIR if current != target or directory else stat.S_ISREG
+            if _linked(info) or not kind(info.st_mode):
+                raise ValueError(f"{current} is not a plain {'directory' if kind is stat.S_ISDIR else 'file'}")
+        return info
+
+    def path_text(path: str) -> str:
+        before = plain(path, False)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "r", encoding="utf-8", newline="") as handle:
+            opened = os.fstat(handle.fileno())
+            if _linked(opened) or not stat.S_ISREG(opened.st_mode) or (before.st_dev, before.st_ino) != (
+                    opened.st_dev, opened.st_ino):
+                raise ValueError(f"{path} changed while opening it")
+            value = handle.read(65537)
+        if len(value) > 65536:
+            raise ValueError(f"{path} is too long")
+        value = value.rstrip("\r\n")
+        if not value or any(c in value for c in "\0\r\n"):
+            raise ValueError(f"{path} does not hold one plain path")
+        return value
+
+    try:
+        if network_path(root):
+            return refused("the working tree leads to a network or device path")
+        plain(root, True)
+        seen = os.lstat(marker)
+        if _linked(seen):
+            return refused("the .git entry is a link or reparse point")
+        git_dir = common = marker
+        if stat.S_ISREG(seen.st_mode):
+            line = path_text(marker)
+            if not line.startswith("gitdir: ") or not line[len("gitdir: "):].strip():
+                return refused("the .git file does not name a linked worktree")
+            named = line[len("gitdir: "):].strip()
+            if network_path(named):
+                return refused("the gitfile names a network or device path")
+            if _placeless(named):
+                return refused(f"the gitfile names {named}, which depends on the current drive or folder")
+            git_dir = os.path.abspath(os.path.join(root, named))
+            plain(git_dir, True)
+            worktrees = os.path.dirname(git_dir)
+            common = os.path.dirname(worktrees)
+            if (os.path.normcase(os.path.basename(worktrees)) != os.path.normcase("worktrees")
+                    or os.path.normcase(os.path.basename(common)) != os.path.normcase(".git")):
+                return refused("the gitfile is not inside a common .git/worktrees directory")
+            for name, expected in (("gitdir", marker), ("commondir", common)):
+                named = path_text(os.path.join(git_dir, name))
+                if network_path(named) or _placeless(named) or os.path.normcase(os.path.abspath(os.path.join(git_dir, named))) != \
+                        os.path.normcase(expected):
+                    return refused(f"the linked worktree {name} does not resolve back exactly")
+        elif not stat.S_ISDIR(seen.st_mode):
+            return refused("the .git entry is not a plain directory or linked-worktree file")
+        plain(common, True)
+        objects = os.path.join(common, "objects")
+        plain(objects, True)
+        pending = [objects]
+        while pending:
+            folder = pending.pop()
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    scan.spend()
+                    info = os.lstat(entry.path)
+                    if _linked(info) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                        return refused(f"{entry.path} is not a plain object-store entry")
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(entry.path)
+        problem = portable_layout_problem(os.path.dirname(common), PORTABLE_LIVE_DIR) or _alternates_problem(common)
+    except (OSError, ValueError) as exc:
+        return refused(f"cannot check the repository files: {exc}")
+    if problem is not None:
+        return refused(problem)
+    with tempfile.TemporaryDirectory(prefix="redrabbit-git-") as empty:
+        # Git reads no file of the target but its objects: this git dir, written here, holds
+        # the config, HEAD and refs, and the object format is the one of the queried id.
+        trusted = os.path.join(empty, "git")
+        for folder in ("refs", "objects"):
+            os.makedirs(os.path.join(trusted, folder))
+        with open(os.path.join(trusted, "HEAD"), "w", encoding="ascii", newline="\n") as handle:
+            handle.write("ref: refs/heads/none\n")
+        with open(os.path.join(trusted, "config"), "w", encoding="ascii", newline="\n") as handle:
+            handle.write("[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
+                         f"[extensions]\n\tobjectFormat = {object_format}\n")
+        env = {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+                   GIT_ATTR_NOSYSTEM="1", GIT_PAGER="cat", PAGER="cat", GIT_TERMINAL_PROMPT="0",
+                   GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="none",
+                   GIT_GRAFT_FILE=os.path.join(empty, "grafts"), GIT_OPTIONAL_LOCKS="0",
+                   GIT_DIR=trusted, GIT_OBJECT_DIRECTORY=objects,
+                   GIT_TRACE2="0", GIT_TRACE2_PERF="0", GIT_TRACE2_EVENT="0")
+        argv = ["git", "--no-pager"]
+        for value in (*GIT_OVERRIDES, "core.warnAmbiguousRefs=false", f"core.hooksPath={empty}"):
+            argv += ["-c", value]
+        argv += args
+        try:
+            scan.remaining()
+        except ValueError as exc:
+            return refused(str(exc))
+
+        def left() -> float:
+            return max(0, scan.deadline - time.monotonic())
+
+        with subprocess.Popen(argv, cwd=empty, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, shell=False) as child:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                read = pool.submit(child.stdout.read, limit + 1)
+                try:
+                    raw = read.result(timeout=left())
+                    if len(raw) > limit:
+                        child.kill()
+                        child.wait()
+                        return refused(f"object capture exceeds {limit} bytes")
+                    code = child.wait(timeout=left())
+                except (TimeoutError, subprocess.TimeoutExpired):
+                    child.kill()
+                    child.wait()
+                    if timeout is None:
+                        return refused(f"git ran past the {scan.timeout} s timeout")
+                    raise subprocess.TimeoutExpired(argv, timeout) from None
+                except BaseException:
+                    child.kill()
+                    child.wait()
+                    raise
+        return subprocess.CompletedProcess(argv, code, raw if binary else raw.decode("utf-8", "replace"),
+                                           b"" if binary else "")
 
 
 def _porcelain_entries(output: str) -> list[tuple[str, str]]:
@@ -1274,7 +1617,7 @@ def _gitlinks_problem(argv: list[str], cwd: str | None, env: dict[str, str], sca
             if "\ufffd" in gitlink:
                 return f"a gitlink path is not valid UTF-8: {gitlink!r}"
             dot_git = os.path.join(top, *gitlink.split("/"), ".git")
-            if reaches_network(dot_git):
+            if scan.reach(dot_git):
                 return f"{gitlink}: the gitlink folder leads to a network or device path"
             if os.path.lexists(dot_git):
                 problem = _git_dir_problem(dot_git, seen, scan)

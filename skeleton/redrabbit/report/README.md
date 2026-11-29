@@ -2,8 +2,9 @@
 
 This package turns stored records (drill, harden and, through Guard Drill,
 guard records) into a static site: HTML pages, one stylesheet and a manifest.
-The site makes no request and needs no script to be read. Every number on it
-comes from a record file.
+The site makes no request and needs no script to be read. Result numbers come
+from record files. Unchanged spot code excerpts, including their digits, come
+from the committed file in `--repo` at the drill's `base_commit`.
 
 ## Entry points
 
@@ -15,21 +16,62 @@ comes from a record file.
 ## The command
 
 ```text
-python -m redrabbit.report --out docs --drill records/drill-record.json [--title TEXT]
-    [--base-url /path/] [--repo-url https://github.com/<owner>/<repository>] [--check]
+python -m redrabbit.report --out docs --drill records/drill-record.json [--harden harden-record.json]
+    [--spot records/drill-record.json --rabbits <Rabbit_Folder> --repo <git working tree>]
+    [--title TEXT] [--base-url /path/] [--repo-url https://github.com/<owner>/<repository>] [--check]
 ```
 
-`--out` and at least one record are needed. `--harden`, `--spot`, `--rabbits`
-and `--repo` are parsed, and refused with `not built yet` until the tasks that
-build the hardener and spot pages land. `--guard` is refused here and names
-`python -m guarddrill.report`; `--guard-label` is refused by both commands
-(guard labels are generated as `Guard <n>`).
+`--out` and at least one record are needed. `--drill` and `--harden` repeat.
+`--guard` is refused here and names `python -m guarddrill.report`;
+`--guard-label` is refused by both commands (guard labels are generated as
+`Guard <n>`).
+
+`--spot` names one of the `--drill` files (the bytes must be identical) and
+needs `--rabbits` and `--repo`. The Rabbit_Folder is read with
+`manifest.parse_manifest` and every code rabbit must have a matching diff.
+Empty folders, duplicate record rabbit ids, a difference or an unknown id
+exit with code 2. `gitblob.BlobReader` validates the full commit id once,
+rejects tree and symlink entries, and checks each blob's byte size before
+requesting its content by full object id through `_guard.run_git`.
+Every read opts into `_guard.run_git(max_output_bytes=...)`, which scrubs
+inherited `GIT_*` overrides, checks the repository's own `.git` entry, and
+enforces the shared hook, fsmonitor, replacement-object and transport policy.
+Git runs in a git dir written for each read, with only the repository's
+validated object store, so no config, ref or worktree file of `--repo`
+reaches it; the object format follows the commit id's length.
+Only exact object queries run; filters and textconv are never requested.
+Metadata is capped at 131072 bytes and blob content at 2000000 bytes. The
+size check precedes the content read, which captures at most its cap plus
+one byte before UTF-8 replacement decoding. Standard error is discarded;
+overflow or timeout kills and reaps the child. Any refusal fails closed.
 
 The checks run in a fixed order and the first failure ends the run: the
 arguments, `--title`, `--base-url` and `--repo-url`, each record (`--drill`
-files, then the provider loader of the Guard command), the Out_Folder, the
-build in memory, the preflight of the files to write, the Output_Scan, and
-the write.
+files, `--harden` files, then the provider loader of the Guard command), the
+links between them (a hardener record to the drill whose sha256 is its
+`record_sha256`) and the `--spot` inputs, the Out_Folder, the build in memory,
+the preflight of the files to write, the Output_Scan, and the write.
+
+## The hardener page and the spot page
+
+`hardenread.py` reads a Harden_Record (hardener data model, version 1) with
+its own checks and imports nothing from `redrabbit.hardener`. It reads only the
+keys the page uses and names a missing or mistyped key as a path
+(`promises[1].proofs.base.result`); `repo`, `planter_out`, `record_file`,
+`usage`, `session` and the other private keys are never read. `base_commit`
+must be a full lowercase hexadecimal commit id. A `CLOSED`
+promise with a proof that is not `passed` is refused (exit code 2). The
+hardener page shows the state words, the failing proof, the four proofs, the
+fresh rabbits, the proposed test diff only when the file beside the record has
+the recorded sha256, and links to the escaped `examples` and `full` cells of a
+`--drill` whose sha256 is the record's `record_sha256`.
+
+`spot.py` parses a patch and picks, for each code rabbit, an unchanged hunk of
+the same file and size as a decoy; `spotpage.py` writes `spot.html`: two
+numbered code blocks per round, with the rabbit's diff, claim, criterion and
+verdicts in a closed `<details class="rr-reveal">`. The page works with no
+script; `SPOT_SCRIPT` (under 1000 bytes, covered by the CSP hash) only adds a
+ten-second count.
 
 | Exit code | Meaning |
 |---|---|
@@ -63,6 +105,13 @@ web address always is), and a value with a character outside printable ASCII,
 a double quote, a backslash, an angle bracket or a leading `-`. The page then
 calls the command a template and says what replaces each placeholder. No
 private value is encoded to get past the privacy rule.
+
+Spot builds also include `--spot`, `--rabbits` and `--repo`, resolved from
+the output repository root. An input outside that root or one that cannot
+be shown exactly becomes `<spot>`, `<rabbits>` or `<repo>`, with an explanation.
+Record locations in a spot build use the same output root, including when
+a record belongs to a nested repository. The printed `--check` command
+compares the complete site, including the spot page.
 
 ## The output folder
 
@@ -108,6 +157,9 @@ until a person removes them.
 - `scan.py`: the Output_Scan.
 - `cells.py`, `drillpage.py`, `index.py`, `howpage.py`: the map cells and
   Evidence_Blocks, the map page, the index page and cards, the how page.
+- `hardenread.py`, `hardenpage.py`: the Harden_Record reader and the hardener page.
+- `gitblob.py`, `spot.py`, `spotpage.py`: hardened object reads, the rounds
+  of "spot the rabbit", and its page.
 - `build.py`: `build_site(plan)`, a pure function from the plan to the files,
   with the manifest `rr-site.json`.
 - `outdir.py`: the Out_Folder checks, the write and the `--check` compare.
