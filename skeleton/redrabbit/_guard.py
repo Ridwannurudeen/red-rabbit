@@ -70,6 +70,9 @@ _FILTERING_GIT = frozenset({"status", "diff"})
 # The config files one check may read, includes and all; a repository whose config
 # includes more is refused.
 MAX_CONFIG_FILES = 100
+# The includes git may follow from one config file, every repeat and nested include
+# counted as git opens it; a config that makes git follow more is refused.
+MAX_GIT_INCLUDES = 100
 # How deep ``submodule_changes`` follows submodules inside submodules.
 MAX_SUBMODULE_DEPTH = 8
 # The entries ``submodule_changes`` lists.
@@ -208,6 +211,7 @@ class _Scan:
         self.deadline = time.monotonic() + self.timeout
         self.budget = self.left = MAX_SCAN_ENTRIES
         self.done: set[tuple[str, str]] = set()
+        self.includes: dict[str, int] = {}
 
     def spend(self) -> None:
         """Charge one unit; ``ValueError`` past the budget or the deadline."""
@@ -247,7 +251,7 @@ class _Scan:
         """Charge ``size`` characters of config text; only a bounded capture limits them (``_CaptureScan``)."""
 
     def walk(self) -> None:
-        """Charge one ``worktree`` value walked for links; only a bounded capture limits them (``_CaptureScan``)."""
+        """Charge one ``worktree`` value or include walked for links; only a bounded capture limits them (``_CaptureScan``)."""
 
 
 class GitRefused(subprocess.CompletedProcess):
@@ -465,6 +469,17 @@ def _git_absolute(path: str) -> bool:
     return path.startswith("/")
 
 
+def _placeless(path: str) -> bool:
+    """True on Windows for a local path whose file depends on the current drive or folder: ``C:x``, ``/x``, ``\\x``.
+
+    Git, started in the repository, opens such a path from there; the checks, run
+    from wherever Python runs, would read another file.
+    """
+    if os.name != "nt" or network_path(path):
+        return False
+    return path[:1] in ("/", "\\") or re.match(r"[A-Za-z]:(?![\\/])", path) is not None
+
+
 def _config_target(path: str, value: str) -> str | None:
     """The file git opens for the include ``value`` in the config file at ``path``; ``None`` when it opens none.
 
@@ -473,8 +488,17 @@ def _config_target(path: str, value: str) -> str | None:
     that path. Any other relative path is relative to the including file.
     ``ValueError`` for a form whose file cannot be named here: ``~user``, ``~`` on
     Windows with no ``HOME`` (Git for Windows then picks a home itself), and
-    ``%(prefix)/`` with a relative path (under git's own install folder).
+    ``%(prefix)/`` with a relative path (under git's own install folder), and on
+    Windows a file that depends on the current drive or folder (``_placeless``).
     """
+    target = _interpolated(path, value)
+    if target is not None and _placeless(target):
+        raise ValueError(f"{path}: the include {value!r} depends on the current drive or folder")
+    return target
+
+
+def _interpolated(path: str, value: str) -> str | None:
+    """``_config_target`` before its check of the current drive or folder."""
     if value.startswith("%(prefix)/"):
         rest = value[len("%(prefix)/"):]
         if not _git_absolute(rest):
@@ -516,6 +540,12 @@ def _config_values(value: str) -> set[str]:
     return {reading for reading in readings if reading}
 
 
+def _include_name(full: str) -> bool:
+    """True for ``include.path`` and ``includeIf.<condition>.path``, the variables git follows as includes."""
+    section, _, rest = full.partition(".")
+    return full == "include.path" or (section == "includeif" and "." in rest and rest.rpartition(".")[2] == "path")
+
+
 def _config_pairs(text: str) -> list[tuple[str, str, str]]:
     """``(name, value, kind)`` for the config ``text``: the last part of a variable's name, a value, and how it is followed.
 
@@ -538,9 +568,8 @@ def _config_pairs(text: str) -> list[tuple[str, str, str]]:
         name = (re.findall(r"[A-Za-z0-9-]+", before) or [""])[-1].lower()
         pairs |= {(name, value, "path" if name == "path" else "") for value in _config_values(raw)}
     for full, value in {*_config_entries(text), *_config_entries(text, False)}:
-        section, _, rest = full.partition(".")
-        name = rest.rpartition(".")[2]
-        include = full == "include.path" or (section == "includeif" and "." in rest and name == "path")
+        name = full.rpartition(".")[2]
+        include = _include_name(full)
         if value and (include or name == "worktree") and "\ufffd" in value:
             raise ValueError(f"the config value {full} is not valid UTF-8")
         if value:
@@ -548,15 +577,36 @@ def _config_pairs(text: str) -> list[tuple[str, str, str]]:
     return sorted(pairs)
 
 
-def _include_targets(path: str, text: str) -> list[str]:
-    """The files git may open for the includes of the config ``text`` read from ``path`` (``_config_pairs``).
+def _git_includes(path: str, text: str, scan: _Scan) -> int:
+    """How many includes git follows from the config ``text`` read from ``path``, nested ones too.
+
+    Git opens a file once per include of it, at every depth, so each include as git
+    reads it (``_config_entries``, both ways) counts once plus the count of the file
+    it names, as already found for that file by this ``scan`` (``scan.includes``;
+    a file not yet found, missing, or in a loop git stops counts nothing more).
+    """
+    found = 0
+    for verbatim in (True, False):
+        count = 0
+        for full, value in _config_entries(text, verbatim):
+            if value and _include_name(full):
+                target = _config_target(path, value)
+                if target is not None:
+                    count += 1 + scan.includes.get(os.path.normcase(os.path.abspath(target)), 0)
+        found = max(found, count)
+    return found
+
+
+def _include_targets(path: str, pairs: list[tuple[str, str, str]]) -> list[str]:
+    """The files git may open for the includes among ``pairs``, read from the config file at ``path`` (``_config_pairs``).
 
     An include as git reads it whose file cannot be named raises ``ValueError``
     (``_config_target``); a ``path`` value of the over-approximate reading that
-    cannot be one is skipped.
+    cannot be one is skipped. Each file is listed once: on Windows every spelling
+    with the same ``normcase(abspath)``, which names one walk (``reaches_network``).
     """
-    targets: list[str] = []
-    for _name, value, kind in _config_pairs(text):
+    targets: dict[str, str] = {}
+    for _name, value, kind in pairs:
         if not kind:
             continue
         try:
@@ -566,8 +616,8 @@ def _include_targets(path: str, text: str) -> list[str]:
                 raise
             continue
         if target is not None:
-            targets.append(target)
-    return targets
+            targets.setdefault(os.path.normcase(os.path.abspath(target)) if os.name == "nt" else target, target)
+    return list(targets.values())
 
 
 def _config_problem(path: str, seen: dict[str, bool] | None = None, include: bool = False,
@@ -578,31 +628,45 @@ def _config_problem(path: str, seen: dict[str, bool] | None = None, include: boo
     ``_config_pairs`` reads it, and every value in any section counts. ``url`` and
     ``pushurl`` are skipped: no command ``run_git`` runs opens them. A ``worktree``
     value must not lead to the network through a link either, nor may any file an
-    include names, resolved as git resolves it (``_config_target``). An include is
+    include names, resolved as git resolves it (``_config_target``). A ``worktree``
+    that depends on the current drive or folder (``_placeless``) is a reason itself:
+    git resolves a relative one under the git dir, which holds every config whose
+    ``worktree`` git uses. An include is
     followed at any depth, each file tried once per check (``seen``; past
-    ``MAX_CONFIG_FILES`` includes it raises ``ValueError``, see ``_config_text``).
+    ``MAX_CONFIG_FILES`` includes it raises ``ValueError``, see ``_config_text``),
+    and past ``MAX_GIT_INCLUDES`` includes git would follow (``_git_includes``) it
+    raises ``ValueError`` too.
     """
     seen = {} if seen is None else seen
     scan = _Scan(None) if scan is None else scan
     text = _config_text(path, seen, scan, include)
     if text is None:
         return None
-    for name, value, _kind in _config_pairs(text):
+    pairs = _config_pairs(text)
+    for name, value, _kind in pairs:
         scan.spend()
         if name in ("url", "pushurl"):
             continue
         if network_path(value):
             return f"{path} names a network or device path: {name} = {value}"
         if name == "worktree":
+            if _placeless(value):
+                return f"{path}: {name} = {value} depends on the current drive or folder"
             scan.walk()
             if reaches_network(os.path.join(os.path.dirname(path), value)):
                 return f"{path}: {name} = {value} leads to a network or device path"
-    for target in _include_targets(path, text):
+    for target in _include_targets(path, pairs):
+        scan.spend()
+        scan.walk()
         if reaches_network(target):
             return f"{path}: the include {target} leads to a network or device path"
         problem = _config_problem(target, seen, True, scan)
         if problem is not None:
             return problem
+    count = _git_includes(path, text, scan)
+    if count > MAX_GIT_INCLUDES:
+        raise ValueError(f"{path}: git would follow more than {MAX_GIT_INCLUDES} includes from it ({count})")
+    scan.includes[os.path.normcase(os.path.abspath(path))] = count
     return None
 
 
@@ -630,6 +694,8 @@ def repo_network_problem(cwd: str | None, scan: _Scan | None = None) -> str | No
     if reaches_network(start):
         return f"the repository folder leads to a network or device path: {start}"
     if os.environ.get("GIT_DIR"):
+        if _placeless(os.environ["GIT_DIR"]):
+            return f"GIT_DIR {os.environ['GIT_DIR']} depends on the current drive or folder"
         git_dir = os.path.join(start, os.environ["GIT_DIR"])
     else:
         folder = start
@@ -671,6 +737,10 @@ def _remote_problem(url: str, scan: _Scan | None = None) -> str | None:
             return None
     if network_path(path) or reaches_network(path):
         return f"the remote leads to a network or device path: {url}"
+    if _placeless(path):
+        return f"the remote {url} depends on the current drive or folder"
+    if not _git_absolute(path):
+        return f"the remote {url} is not an absolute path: git would resolve it in its own empty folder"
     seen: dict[str, bool] = {}
     scan = _Scan(None) if scan is None else scan
     for candidate in (os.path.join(path, ".git"), path, path + ".git/.git", path + ".git"):
@@ -695,6 +765,8 @@ def _git_dir_problem(git_dir: str, seen: dict[str, bool], scan: _Scan) -> str | 
         scan.spend()
         line = (_local_text(git_dir) or "").split("\n", 1)[0].strip()
         target = line[len("gitdir:"):].strip() if line.startswith("gitdir:") else ""
+        if _placeless(target):
+            return f"the gitfile names {target}, which depends on the current drive or folder"
         git_dir = os.path.join(os.path.dirname(git_dir), target)
         if network_path(target) or reaches_network(git_dir):
             return f"the gitfile names a network or device path: {target}"
@@ -702,6 +774,8 @@ def _git_dir_problem(git_dir: str, seen: dict[str, bool], scan: _Scan) -> str | 
     scan.spend()
     named = (_local_text(os.path.join(git_dir, "commondir")) or "").strip()
     if named:
+        if _placeless(named):
+            return f"commondir names {named}, which depends on the current drive or folder"
         common = os.path.join(git_dir, named)
         if network_path(named) or reaches_network(common):
             return f"commondir names a network or device path: {named}"
@@ -783,6 +857,8 @@ def _store_problem(common: str, git_dir: str, seen: dict[str, bool], scan: _Scan
             for name in ("gitdir", "commondir"):
                 scan.spend()
                 line = (_local_text(os.path.join(worktrees, entry, name)) or "").strip()
+                if _placeless(line):
+                    return f"worktrees/{entry}/{name} names {line}, which depends on the current drive or folder"
                 if line and (network_path(line) or reaches_network(os.path.join(worktrees, entry, line))):
                     return f"worktrees/{entry}/{name} names a network or device path: {line}"
     return None
@@ -927,7 +1003,8 @@ def _config_drivers(path: str, seen: dict[str, bool] | None = None, include: boo
         sub = rest.rpartition(".")[0]
         if sub and section in ("filter", "hook"):
             found.add(f"{section}.{sub}")
-    for target in _include_targets(path, text):
+    for target in _include_targets(path, _config_pairs(text)):
+        scan.spend()
         found |= _config_drivers(target, seen, True, scan)
     return found
 
@@ -1091,10 +1168,10 @@ class _CaptureScan(_Scan):
             raise ValueError(f"the config files git reads hold more than {MAX_CAPTURE_CONFIG_CHARS} characters")
 
     def walk(self) -> None:
-        """Charge one ``worktree`` value walked; ``ValueError`` past ``MAX_CONFIG_FILES``."""
+        """Charge one ``worktree`` value or include walked; ``ValueError`` past ``MAX_CONFIG_FILES``."""
         self.walks_left -= 1
         if self.walks_left < 0:
-            raise ValueError(f"the config files git reads hold more than {MAX_CONFIG_FILES} worktree values")
+            raise ValueError(f"the config files git reads hold more than {MAX_CONFIG_FILES} worktree values and includes")
 
 
 def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
@@ -1167,6 +1244,8 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
             named = line[len("gitdir: "):].strip()
             if network_path(named):
                 return refused("the gitfile names a network or device path")
+            if _placeless(named):
+                return refused(f"the gitfile names {named}, which depends on the current drive or folder")
             git_dir = os.path.abspath(os.path.join(root, named))
             plain(git_dir, True)
             worktrees = os.path.dirname(git_dir)
@@ -1176,7 +1255,7 @@ def _capture_git(args: list[str], cwd: str | None, timeout: float | None,
                 return refused("the gitfile is not inside a common .git/worktrees directory")
             for name, expected in (("gitdir", marker), ("commondir", common)):
                 named = path_text(os.path.join(git_dir, name))
-                if network_path(named) or os.path.normcase(os.path.abspath(os.path.join(git_dir, named))) != \
+                if network_path(named) or _placeless(named) or os.path.normcase(os.path.abspath(os.path.join(git_dir, named))) != \
                         os.path.normcase(expected):
                     return refused(f"the linked worktree {name} does not resolve back exactly")
         elif not stat.S_ISDIR(seen.st_mode):

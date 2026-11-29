@@ -211,7 +211,8 @@ def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]
     """The rounds of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it."""
     spot_path = Path(spot)
     try:
-        data = spot_path.read_bytes()
+        with open(spot_path, "rb") as handle:
+            data = handle.read(max((len(d.source.data) for d in drills), default=0) + 1)
     except OSError as exc:
         raise InputError(f"--spot {spot_path.name}: cannot read: {exc.strerror or exc}") from exc
     match = next((d for d in drills if d.source.data == data), None)
