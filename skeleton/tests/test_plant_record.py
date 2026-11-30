@@ -161,6 +161,73 @@ def test_dumps_is_utf8_lf_no_bom_through_write_text_file(tmp_path: Path) -> None
     assert pr.loads(raw.decode("utf-8")) == rec
 
 
+def test_legacy_clean_control_loads_unverified_without_changing_observations() -> None:
+    d = pr.record_to_dict(make_record())
+    control = d["controls"][0]
+    control.update(mode="clean", rabbit_id="ctl-clean-1", expected_verdict="ESCAPED",
+                   proof={"applies": "pass", "witnesses_green": "pass"},
+                   arms={"examples": "ESCAPED", "full": "ESCAPED"},
+                   path="controls/ctl-clean-1.diff")
+    control.pop("semantic_status", None)
+    control.pop("situation", None)
+    loaded = pr.record_from_dict(d).controls[0]
+    assert loaded.semantic_status == "unverified"
+    assert loaded.situation == ""
+    assert not loaded.valid
+    assert loaded.proof == control["proof"] and loaded.arms == control["arms"]
+    assert control["valid"] is True and "semantic_status" not in control
+    saved = pr.record_to_dict(pr.record_from_dict(d))["controls"][0]
+    assert saved["semantic_status"] == "unverified" and saved["valid"] is False
+
+
+@pytest.mark.parametrize("mode", ["CLEAN", "LOUD", "", "other"])
+def test_control_mode_must_be_one_of_the_record_choices(mode) -> None:
+    d = pr.record_to_dict(make_record())
+    d["controls"][0].update(mode=mode, valid=True)
+    with pytest.raises(ValueError, match=r"controls\[0\]\.mode"):
+        pr.record_from_dict(d)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_clean_control_can_never_load_as_valid(legacy) -> None:
+    d = pr.record_to_dict(make_record())
+    d["controls"][0].update(mode="clean", valid=True, expected_verdict="ESCAPED")
+    if legacy:
+        d["controls"][0].pop("semantic_status", None)
+        d["controls"][0].pop("situation", None)
+    loaded = pr.record_from_dict(d).controls[0]
+    assert loaded.valid is False and loaded.semantic_status == "unverified"
+
+
+@pytest.mark.parametrize("status", ["verified", "clean", None, True])
+def test_control_semantics_cannot_be_verified_without_a_signoff(status) -> None:
+    d = pr.record_to_dict(make_record())
+    d["controls"][0]["semantic_status"] = status
+    with pytest.raises(ValueError, match="semantic_status"):
+        pr.record_from_dict(d)
+
+
+@pytest.mark.parametrize("situation", [
+    "x" * 201, "first\nsecond", "first\rsecond", "first\r\nsecond", "first\n", "first\r",
+    "first\vsecond", "first\fsecond", "first\x1csecond", "first\x1dsecond", "first\x1esecond",
+    "first\x85second", "first\u2028second", "first\u2029second", " ", "\t", None, 1, [], {},
+])
+def test_control_situation_is_a_bounded_single_line(situation) -> None:
+    d = pr.record_to_dict(make_record())
+    d["controls"][0]["situation"] = situation
+    with pytest.raises(ValueError, match=r"controls\[0\]\.situation"):
+        pr.record_from_dict(d)
+
+
+@pytest.mark.parametrize("situation", ["", "S1: the first call", "x" * 200])
+def test_control_situation_boundary_and_legacy_empty_value_round_trip(situation) -> None:
+    d = pr.record_to_dict(make_record())
+    d["controls"][0]["situation"] = situation
+    rec = pr.record_from_dict(d)
+    assert rec.controls[0].situation == situation
+    assert pr.loads(pr.dumps(rec)) == rec
+
+
 def test_isolation_mark_partial_when_a_selected_promise_has_no_valid_witness() -> None:
     rec = make_record([valid_entry(), not_tested("AC-2", 2, "witness invalid", "red")], isolation="partial")
     assert pr.record_to_dict(rec)["run"]["isolation"] == "partial"
@@ -372,7 +439,7 @@ def record_st(draw):
         strip=pr.StripInfo(draw(strip_st), draw(strip_st), draw(strip_st), draw(strip_st)),
         promises=promises,
         controls=draw(st.none() | st.lists(
-            st.builds(pr.ControlEntry, st.just("control"), short, ids, ids, st.sampled_from(("CAUGHT", "ESCAPED")),
+            st.builds(pr.ControlEntry, st.just("control"), short | st.sampled_from(("loud", "clean")), ids, ids, st.sampled_from(("CAUGHT", "ESCAPED")),
                       st.booleans(), short, short, json_st, json_st, st.none() | paths),
             max_size=2).map(tuple)),
         sessions=tuple(draw(st.lists(st.builds(
@@ -388,8 +455,12 @@ def record_st(draw):
 # **Validates: Requirements 12.1, 12.12**
 @settings(max_examples=100, deadline=None)
 @given(record_st())
-def test_property_13_record_round_trips(rec: pr.PlanterRecord) -> None:
+def test_property_13_record_round_trips_or_refuses_invalid_control_modes(rec: pr.PlanterRecord) -> None:
     text = pr.dumps(rec)
+    if rec.controls and any(c.mode not in ("loud", "clean") for c in rec.controls):
+        with pytest.raises(ValueError, match=r"controls\[\d+\]\.mode"):
+            pr.loads(text)
+        return
     back = pr.loads(text)
     assert back == rec
     assert pr.dumps(back) == text

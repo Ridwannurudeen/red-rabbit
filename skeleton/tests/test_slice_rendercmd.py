@@ -72,3 +72,32 @@ def test_good_record_writes_both_maps(tmp_path):
     assert (out / "promise-map.txt").is_file()
     assert (out / "promise-map.html").is_file()
     assert b"\r" not in (out / "promise-map.txt").read_bytes()
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_rendered_maps_exclude_controls_from_strength(tmp_path, mixed):
+    rec = _record()
+    rec.rabbits[0].rabbit_id = "ctl-clean-1"
+    rec.answers = {("ctl-clean-1", gate, seed): answer
+                   for (_rid, gate, seed), answer in rec.answers.items()}
+    if mixed:
+        ordinary = _record()
+        ordinary.answers[("r1", "examples", 0)] = GateAnswer(
+            verdict="ESCAPED", gate="examples", exit_code=0, reason="passed", detail={"seed": 0},
+        )
+        rec.rabbits.extend(ordinary.rabbits)
+        rec.answers.update(ordinary.answers)
+        rec.planted_count += ordinary.planted_count
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps(drill_record_to_dict(rec)), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _run(path, out) == 0
+    for name in ("promise-map.txt", "promise-map.html"):
+        page = " ".join((out / name).read_text(encoding="utf-8").split())
+        assert "AWAKE" not in page
+        assert "Controls are excluded from gate strength ratings and tallies." in page
+        assert "Excluded rabbit ids: ctl-clean-1" in page
+        if mixed:
+            assert "examples: ASLEEP - caught 0, escaped 1 | did not run 0" in page
+        else:
+            assert " - caught " not in page

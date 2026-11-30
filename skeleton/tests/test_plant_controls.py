@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import subprocess
+import sys
 
 import pytest
 
 from _plant_world import PlantWorld, no_real_kiro, repo_files  # noqa: F401 - fixture
-from redrabbit import procguard
+from redrabbit import drill, procguard
 from redrabbit.manifest import load_rabbits
 from redrabbit.planter import candidates as slotmod
 from redrabbit.planter.controls import ControlResult, judge_clean, judge_loud
@@ -20,7 +22,7 @@ from redrabbit.planter.pipeline import (
 from redrabbit.planter.plan import Limits, PlantOutcome
 from redrabbit.planter.proof import ProofInputs
 from redrabbit.planter.witnessrun import WitnessRun
-from redrabbit.records import Promise
+from redrabbit.records import GateAnswer, Promise
 
 MOD = "VALUE = 1\nOTHER = 5\n\n\ndef read():\n    return VALUE\n"
 REPO_TEST = (
@@ -61,7 +63,7 @@ def run_controls_stage(world, monkeypatch, controls=True, **script):
     ctx = RunContext(plan, world.ctx.ledger, world.ctx.scratch_store, Limits(session=60, witness=120))
     stage_witness(ctx, promises[0])
     stage_combined(ctx)
-    assert ctx.witnesses["1"].valid
+    assert ctx.witnesses["1"].valid, ctx.witnesses["1"].reason
     stage_controls(ctx)
     return ctx
 
@@ -116,6 +118,24 @@ def test_judge_clean_valid():
     assert judge_clean(OK_DIFF, 2, True, GOOD_ARMS) == (True, "")
 
 
+@pytest.mark.parametrize("caught_arm", ["examples", "full"])
+def test_caught_control_is_a_completed_observation(caught_arm):
+    arms = {**GOOD_ARMS, caught_arm: "CAUGHT"}
+    ok, reason = judge_clean(OK_DIFF, 2, True, arms)
+    assert ok
+    assert reason == f"the {caught_arm} arm caught a control not proven clean"
+
+
+@pytest.mark.parametrize("caught_arm", ["examples", "full"])
+def test_caught_control_keeps_the_finding_when_the_other_arm_did_not_run(caught_arm):
+    other_arm = next(arm for arm in GOOD_ARMS if arm != caught_arm)
+    arms = {caught_arm: "CAUGHT", other_arm: "DID_NOT_RUN"}
+    observed, reason = judge_clean(OK_DIFF, 2, True, arms, {other_arm: "baseline is red"})
+    assert not observed
+    assert f"the {caught_arm} arm caught a control not proven clean" in reason
+    assert f"the {other_arm} arm did not run: baseline is red" in reason
+
+
 @pytest.mark.parametrize(
     "diff, lines, green, arms, text",
     [
@@ -123,8 +143,8 @@ def test_judge_clean_valid():
         (DiffCheck(False, "not narrow", (), 3, 20), 2, True, GOOD_ARMS, "not narrow"),
         (OK_DIFF, 0, True, GOOD_ARMS, "no change"),
         (OK_DIFF, 2, False, GOOD_ARMS, "not green"),
-        (OK_DIFF, 2, True, {"examples": "CAUGHT", "full": "ESCAPED"}, "examples arm answered CAUGHT"),
-        (OK_DIFF, 2, True, {"examples": "ESCAPED", "full": "CAUGHT"}, "full arm answered CAUGHT"),
+        (OK_DIFF, 2, True, {"examples": "UNKNOWN", "full": "ESCAPED"}, "examples arm answered UNKNOWN"),
+        (OK_DIFF, 2, True, {"examples": "ESCAPED", "full": "UNKNOWN"}, "full arm answered UNKNOWN"),
         (OK_DIFF, 2, True, {"examples": "ESCAPED"}, "full arm did not run"),
     ],
 )
@@ -197,27 +217,93 @@ def test_two_control_sessions_are_counted_when_controls_is_set(world, monkeypatc
     assert world.worktrees() == 1 and world.live_entries() == []
 
 
-def test_clean_control_valid_when_witnesses_green_and_both_arms_escape(world, monkeypatch):
+def test_clean_control_unverified_when_witnesses_green_and_both_arms_escape(world, monkeypatch):
     ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean")
     clean = by_mode(ctx)["clean"]
-    assert clean.valid, clean.reason
+    assert not clean.valid and clean.semantic_status == "unverified"
     assert clean.arms == {"examples": "ESCAPED", "full": "ESCAPED"}
     assert clean.proof == {"applies": "pass", "witnesses_green": "pass"}
     assert "-    return VALUE\n+    return (VALUE)\n" in clean.diff
-    assert clean.reason == "S1: the first call" and ctx.control_diffs["ctl-clean-1"] == clean.diff
+    assert clean.reason == "control not proven clean" and ctx.control_diffs["ctl-clean-1"] == clean.diff
+    assert clean.situation == "S1: the first call"
     loud = by_mode(ctx)["loud"]  # the clean rewrite does not break the promise
     assert not loud.valid and "bug is not real" in loud.reason
 
 
-def test_clean_control_that_a_gate_blocks_is_invalid(world, monkeypatch):
+def test_caught_clean_control_is_unverified_and_retained(world, monkeypatch, tmp_path):
     ctx = run_controls_stage(
         world, monkeypatch, mode="witness-valid", planter_mode="control-clean-gate-blocked"
     )
     clean = by_mode(ctx)["clean"]
     assert not clean.valid and clean.proof["witnesses_green"] == "pass"
     assert clean.arms is not None and "CAUGHT" in clean.arms.values()
-    assert "a gate blocks the clean control" in clean.reason
-    assert "ctl-clean-1" not in ctx.control_diffs and "ctl-clean-1" in ctx.control_rejected_diffs
+    assert clean.semantic_status == "unverified"
+    assert "caught a control not proven clean" in clean.reason
+    assert ctx.control_diffs[clean.rabbit_id] == clean.diff
+    assert clean.rabbit_id not in ctx.control_rejected_diffs
+    assert clean.path == "controls/ctl-clean-1.diff"
+    out = tmp_path / "out"
+    write_out_folder(out, PlantOutcome(controls=ctx.controls, control_diffs=ctx.control_diffs))
+    assert (out / clean.path).read_text(encoding="utf-8") == clean.diff
+    manifest = json.loads((out / "controls/rabbits.json").read_text(encoding="utf-8"))
+    (entry,) = manifest["rabbits"]
+    assert entry["diff"] == "ctl-clean-1.diff"
+    assert "unverified" in entry["description"]
+    assert "caught a control not proven clean" in entry["description"]
+
+
+def test_pytest_aware_clean_control_records_only_observations(world, monkeypatch, tmp_path):
+    from redrabbit.planter import plantrecord as pr
+    from test_plant_record import make_record
+
+    ctx = run_controls_stage(
+        world, monkeypatch, mode="witness-valid", planter_mode="control-clean-pytest-aware"
+    )
+    clean = by_mode(ctx)["clean"]
+    assert clean.proof == {"applies": "pass", "witnesses_green": "pass"}
+    assert clean.arms == GOOD_ARMS
+    source = MOD.replace("return VALUE", 'return 1 if "pytest" in __import__("sys").modules else 2')
+    assert ('-    return VALUE\n+    return 1 if "pytest" in __import__("sys").modules else 2\n') in clean.diff
+    assert check_diff(clean.diff).lines_changed == 2
+    normal = subprocess.run(
+        [sys.executable, "-B", "-c", source + "\nprint(read())\n"],
+        capture_output=True, text=True, check=True,
+    )
+    assert normal.stdout.strip() == "2"
+    assert not clean.valid
+    assert clean.semantic_status == "unverified"
+    record = dataclasses.replace(make_record(), controls=(clean.to_entry(),))
+    out = tmp_path / "out"
+    write_out_folder(out, PlantOutcome(
+        controls=ctx.controls, control_diffs=ctx.control_diffs, record=record,
+    ))
+    saved = json.loads((out / pr.RECORD_FILE).read_text(encoding="utf-8"))["controls"][0]
+    assert saved["semantic_status"] == "unverified" and saved["valid"] is False
+    assert saved["proof"] == clean.proof and saved["arms"] == GOOD_ARMS
+    assert (out / saved["path"]).is_file()
+
+
+@pytest.mark.parametrize("caught_arm", ["examples", "full"])
+def test_caught_clean_control_is_exported_even_with_an_incomplete_arm(
+    world, monkeypatch, tmp_path, caught_arm,
+):
+    def answer(repo, base, arm, seed, rabbits, ledger):
+        return {r.rabbit_id: GateAnswer(
+            "CAUGHT" if arm == caught_arm else "DID_NOT_RUN", arm,
+            reason="" if arm == caught_arm else "baseline is red",
+        ) for r, diff in rabbits}
+
+    monkeypatch.setattr(drill, "run_gate_with_baseline", answer)
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean")
+    clean = by_mode(ctx)["clean"]
+    assert not clean.valid and clean.semantic_status == "unverified"
+    assert clean.arms == {arm: "CAUGHT" if arm == caught_arm else "DID_NOT_RUN" for arm in GOOD_ARMS}
+    assert "caught a control not proven clean" in clean.reason and "baseline is red" in clean.reason
+    assert clean.stage == "proof" and clean.path == "controls/ctl-clean-1.diff"
+    assert clean.rabbit_id not in ctx.control_rejected_diffs
+    out = tmp_path / "out"
+    write_out_folder(out, PlantOutcome(controls=ctx.controls, control_diffs=ctx.control_diffs))
+    assert (out / clean.path).read_text(encoding="utf-8") == clean.diff
 
 
 def test_clean_control_with_a_no_op_change_is_refused(world, monkeypatch):
@@ -252,3 +338,34 @@ def test_control_result_is_frozen_and_keeps_its_fields():
     assert r.expected_verdict == "CAUGHT" and r.to_entry().diff_check == "not run"
     with pytest.raises(dataclasses.FrozenInstanceError):
         r.valid = True  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("verdict", ["ESCAPED", "CAUGHT"])
+def test_completed_clean_control_keeps_situation_in_record_and_manifest(tmp_path, verdict):
+    from redrabbit.planter import plantrecord as pr
+    from test_plant_record import make_record
+
+    situation = "S1: " + "a" * 196
+    reason = "control not proven clean" if verdict == "ESCAPED" else (
+        "the examples arm caught a control not proven clean; the full arm caught a control not proven clean"
+    )
+    clean = ControlResult(
+        "clean", "ctl-clean-1", "AC-1", False, reason, OK_DIFF,
+        {"applies": "pass", "witnesses_green": "pass"},
+        {"examples": verdict, "full": verdict}, situation=situation,
+        diff=NOOP_TEXT.replace("+VALUE = 1", "+VALUE = (1)"), path="controls/ctl-clean-1.diff",
+    )
+    entry = clean.to_entry()
+    record = dataclasses.replace(make_record(), controls=(entry,))
+    out = tmp_path / "out"
+    write_out_folder(out, PlantOutcome(
+        controls=[entry], control_diffs={entry.rabbit_id: clean.diff}, record=record,
+    ))
+    saved = json.loads((out / pr.RECORD_FILE).read_text(encoding="utf-8"))["controls"][0]
+    assert saved.get("situation") == situation
+    assert saved["reason"] == reason and saved["arms"] == clean.arms
+    assert pr.loads(pr.dumps(record)).controls[0].situation == situation
+    (item,) = json.loads((out / "controls/rabbits.json").read_text(encoding="utf-8"))["rabbits"]
+    assert situation in item["description"]
+    assert item["description"].startswith("control clean (unverified): ")
+    assert len(item["description"]) <= 300

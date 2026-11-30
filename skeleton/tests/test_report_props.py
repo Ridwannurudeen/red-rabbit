@@ -392,7 +392,7 @@ def test_property_6_no_page_shows_a_hardener_state_the_record_does_not_hold(case
     assert _esc(view.spec_folder) in card
     counts = ", ".join(state + " " + str(sum(p["state"] == state for p in d["promises"]))
                        for state in ("CLOSED", "NOT CLOSED", "NOT RUN"))
-    assert "<dt>Holes</dt><dd>" + counts + "</dd>" in card
+    assert "<dt>Promises</dt><dd>" + counts + "</dd>" in card
     sections = _hole_sections(page)
     assert len(sections) == len(d["promises"])
     for r, (p, section) in enumerate(zip(d["promises"], sections), start=1):

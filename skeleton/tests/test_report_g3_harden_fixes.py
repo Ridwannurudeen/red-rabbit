@@ -133,7 +133,7 @@ def _assert_hardener_evidence(files: SiteFiles, d: dict, source: HardenSource) -
         "Base commit": d["base_commit"][:12],
         "Date": _text(d["started_at"][:10] if re.match(r"\d{4}-\d{2}-\d{2}", d["started_at"]) else d["started_at"]),
         "Run id": source.source.run_id,
-        "Holes": ", ".join(
+        "Promises": ", ".join(
             f"{state} {sum(p['state'] == state for p in d['promises'])}"
             for state in ("CLOSED", "NOT CLOSED", "NOT RUN")
         ),
@@ -166,7 +166,7 @@ def _assert_hardener_evidence(files: SiteFiles, d: dict, source: HardenSource) -
         assert len(evidence) == len(promise["fresh_rabbits"])
         for block, fresh in zip(evidence, promise["fresh_rabbits"]):
             assert _visible(re.search(r"<h4>(.*?)</h4>", block, re.S).group(1)) == _text(fresh["rabbit_id"])
-            assert '<p class="rr-k">Bug shape</p>\n<p>' + h(fresh["bug_shape"]) + "</p>" in block
+            assert '<p class="rr-k">Claimed bug shape</p>\n<p>' + h(fresh["bug_shape"]) + "</p>" in block
             quote = re.search(r"<blockquote>(.*?)</blockquote>", block, re.S).group(1)
             assert quote == criterion(fresh["quote"])
             diff = re.search(r'<pre class="rr-pre">(.*?)</pre>', block, re.S).group(1)
@@ -241,7 +241,7 @@ def test_hardener_evidence_checks_reject_missing_or_changed_output(monkeypatch, 
         def changed_card(source, ledger):
             card = original_card(source, ledger)
             return replace(card, rows=tuple(
-                (label, "CLOSED 999, NOT CLOSED 999, NOT RUN 999" if label == "Holes" else value)
+                (label, "CLOSED 999, NOT CLOSED 999, NOT RUN 999" if label == "Promises" else value)
                 for label, value in card.rows
             ))
 

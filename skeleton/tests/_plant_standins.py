@@ -127,6 +127,7 @@ EDIT_MODES = (
     "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "edit-two-valid", "claim-bad-quote",
     "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
     "control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
+    "control-clean-pytest-aware",
 )
 # A planter session takes ``planter_mode`` (or the entry of ``planter_promises`` for its promise).
 # A witness session that is given an edit mode plays ``witness-valid``.
@@ -177,7 +178,8 @@ def planter_files():
         return {}
     out, claims = {}, []
     mod = "candidate-1/pkg/mod.py"
-    if mode in ("control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked"):
+    if mode in ("control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
+                "control-clean-pytest-aware"):
         # A Control claim holds only ``candidate`` and ``situation``.
         control_claim = {"candidate": "candidate-1", "situation": "S1: the first call"}
         if mode == "control-loud":
@@ -186,6 +188,10 @@ def planter_files():
             out[mod] = base_bytes("pkg/mod.py").replace(b"return VALUE", b"return (VALUE)", 1)
         elif mode == "control-clean-gate-blocked":
             out[mod] = base_bytes("pkg/mod.py").replace(b"OTHER = 5", b"OTHER = 6", 1)
+        elif mode == "control-clean-pytest-aware":
+            out[mod] = base_bytes("pkg/mod.py").replace(
+                b"return VALUE", b'return 1 if "pytest" in __import__("sys").modules else 2', 1
+            )
         out["claims.json"] = json.dumps({"claims": [control_claim]}).encode("utf-8")
         return out
     if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):

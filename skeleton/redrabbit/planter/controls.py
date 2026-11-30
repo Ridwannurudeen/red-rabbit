@@ -1,4 +1,4 @@
-"""Controls: a loud edit every gate must catch and a clean rewrite no gate may block.
+"""Controls: a loud edit and a candidate clean rewrite, with their observed outcomes.
 
 ``judge_loud`` and ``judge_clean`` are pure. ``run_controls`` runs one Control session in
 each mode for one promise, applies the slot checks, the git-computed diff, ``check_diff``
@@ -53,7 +53,8 @@ class ControlResult:
     files: Mapping[str, bytes] = field(default_factory=dict)  # refused slot files
     reached_worktree: bool = False  # a worktree was made and a patch tried
     stage: str = ""
-    path: str | None = None  # controls/<id>.diff for a valid control
+    path: str | None = None  # controls/<id>.diff for a retained control
+    semantic_status: Literal["unverified"] = "unverified"
 
     @property
     def expected_verdict(self) -> str:
@@ -69,7 +70,7 @@ class ControlResult:
             kind="control", mode=self.mode, rabbit_id=self.rabbit_id, promise_id=self.promise_id,
             expected_verdict=self.expected_verdict, valid=self.valid, reason=self.reason,
             diff_check=shown, proof=dict(self.proof), arms=None if self.arms is None else dict(self.arms),
-            path=self.path,
+            path=self.path, semantic_status=self.semantic_status, situation=self.situation,
         )
 
 
@@ -96,7 +97,7 @@ def judge_clean(
     arms: Mapping[str, str],
     arm_reasons: Mapping[str, str] | None = None,
 ) -> tuple[bool, str]:
-    """A clean control is valid when the diff changes a line, every witness is green and both arms say ESCAPED."""
+    """Whether the clean-control observations completed, without proving the change clean."""
     if diff is None:
         return False, "no diff was computed"
     if not diff.ok:
@@ -106,15 +107,19 @@ def judge_clean(
     if not witnesses_green:
         return False, "a valid witness is not green with the patch applied"
     reasons = arm_reasons or {}
+    findings: list[str] = []
+    incomplete: list[str] = []
     for arm in ARMS:
         verdict = arms.get(arm)
         if verdict is None:
-            return False, f"the {arm} arm did not run"
-        if verdict == "DID_NOT_RUN":
-            return False, _cut(f"the {arm} arm did not run: {reasons.get(arm) or 'no reason given'}")
-        if verdict != "ESCAPED":
-            return False, f"the {arm} arm answered {verdict}, so a gate blocks the clean control"
-    return True, ""
+            incomplete.append(f"the {arm} arm did not run")
+        elif verdict == "DID_NOT_RUN":
+            incomplete.append(f"the {arm} arm did not run: {reasons.get(arm) or 'no reason given'}")
+        elif verdict == "CAUGHT":
+            findings.append(f"the {arm} arm caught a control not proven clean")
+        elif verdict != "ESCAPED":
+            incomplete.append(f"the {arm} arm answered {verdict}")
+    return not incomplete, _cut("; ".join(findings + incomplete))
 
 
 def _make(mode: str, promise_id: str, valid: bool, reason: str, **given: Any) -> ControlResult:
@@ -250,11 +255,12 @@ def _one(
             )[rid]
             arms[arm] = answer.verdict
             arm_reasons[arm] = answer.reason or ""
-    ok, reason = judge_clean(check, check.lines_changed, green, arms, arm_reasons)
+    observed, reason = judge_clean(check, check.lines_changed, green, arms, arm_reasons)
+    retained = observed or "CAUGHT" in arms.values()
     return _make(
-        mode, pid, ok, situation if ok else reason, diff_check=check, proof=proof, arms=arms or None,
-        situation=situation, diff=diff, reached_worktree=True, stage="" if ok else "proof",
-        path=f"controls/{rid}.diff" if ok else None,
+        mode, pid, False, reason or "control not proven clean", diff_check=check, proof=proof, arms=arms or None,
+        situation=situation, diff=diff, reached_worktree=True, stage="" if observed else "proof",
+        path=f"controls/{rid}.diff" if retained else None,
     )
 
 

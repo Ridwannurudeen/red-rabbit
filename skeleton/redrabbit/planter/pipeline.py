@@ -110,7 +110,7 @@ class RunContext:
     planters: dict[str, "PlanterState"] = field(default_factory=dict)  # by Promise_Id
     history: Any = None  # HistoryIndex, created at the first planter stage
     controls: list = field(default_factory=list)  # ControlResult, valid and invalid
-    control_diffs: dict[str, str] = field(default_factory=dict)  # valid control id -> diff text
+    control_diffs: dict[str, str] = field(default_factory=dict)  # retained control id -> diff text
     control_rejected_diffs: dict[str, str] = field(default_factory=dict)  # invalid control id -> diff text
     control_rejected_files: dict[str, bytes] = field(default_factory=dict)  # "<id>/<repo path>" -> bytes
 
@@ -676,7 +676,7 @@ def stage_controls(ctx: RunContext) -> list:
     )
     for r in results:
         ctx.controls.append(r)
-        if r.valid:
+        if r.path is not None:
             ctx.control_diffs[r.rabbit_id] = r.diff
         else:
             if r.diff:

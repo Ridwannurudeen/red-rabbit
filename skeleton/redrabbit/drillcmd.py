@@ -28,7 +28,7 @@ from redrabbit.inputs import (
 )
 from redrabbit.manifest import load_rabbits
 from redrabbit.maphtml import render_html
-from redrabbit.maptext import render_text
+from redrabbit.maptext import control_ids, render_text
 from redrabbit.records import CodeRabbit, DrillRecord, drill_record_from_dict
 from redrabbit.replay import _git_version, _version
 from redrabbit.reviewer import ReviewerGate
@@ -44,12 +44,13 @@ CREDITS_LINE = (
     "Run it again with --confirm-credits to confirm."
 )
 CONTROLS_NOTICE = (
-    "controls run: a loud control should read caught and a clean control should read "
-    "escaped in every gate column."
+    "controls run: a loud control should read caught; clean controls are unverified. "
+    "Gate verdicts are observations, not proof of cleanliness."
 )
 CONTROLS_MIXED_NOTICE = (
-    "controls and rabbits are mixed in this run: a loud control should read caught and a "
-    "clean control should read escaped, and the gate lines count both."
+    "controls and rabbits are mixed in this run: a loud control should read caught; "
+    "clean controls are unverified, "
+    "gate verdicts are observations, and gate strength ratings and tallies exclude controls."
 )
 
 
@@ -334,7 +335,7 @@ def execute(plan: DrillPlan) -> int:
         f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
         f"written to {plan.out}"
     )
-    ctl = sum(1 for r in stored.rabbits if r.rabbit_id.startswith("ctl-"))
+    ctl = len(control_ids(stored))
     if ctl == len(stored.rabbits) and ctl:
         print(CONTROLS_NOTICE)
     elif ctl:
