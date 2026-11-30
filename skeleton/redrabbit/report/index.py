@@ -18,8 +18,9 @@ from redrabbit.report.text import NumberLedger, h
 
 DEFAULT_TITLE = "Red Rabbit report"
 ABOUT = (
-    "Red Rabbit plants candidate changes in throwaway copies of a project, sends them through "
-    "the gates of the project, and reports which gates let them through. "
+    "Red Rabbit plants one small candidate change for each acceptance criterion of a spec "
+    "in a throwaway copy of a project, sends it through the project's gates, and reports "
+    "which gates let it through. "
     "Each card below is one stored record."
 )
 NO_GATE = "No gate ran."
