@@ -1,6 +1,6 @@
 # Red Rabbit
 
-Red Rabbit plants known-bad changes, called rabbits, and shows which of a team's own gates catch them. It runs each rabbit in a throwaway git worktree, so no rabbit reaches a real branch.
+Red Rabbit plants rabbits, small candidate changes each aimed at one acceptance criterion of a spec, and shows which of a team's own gates catch them. The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off. It runs each rabbit in a throwaway git worktree, so no rabbit reaches a real branch.
 
 It has two applications on one engine. The slice drill (`apps/line`) plants one rabbit per acceptance criterion of a Kiro spec and sends it through example tests, the full test suite and a headless Kiro reviewer agent. Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against a team's own Kiro hooks, agent permission rules and git hooks.
 
@@ -143,7 +143,16 @@ The reviewer agent runs on Kiro's V3 engine: every launch is `kiro-cli chat --v3
 
 ## Platforms
 
-Windows 11 with PowerShell is the primary platform. Linux is supported.
+Windows 11 with PowerShell is the primary platform. Linux runs the slice drill; see Honest limits for Guard Drill's census.
+
+## Honest limits
+
+- Tree code inside the test process (a test, fixture, `conftest.py` or plugin) shares the judge's memory and can find and rewrite its objects. The OS boundary of [task 1.9](.kiro/specs/hardener/tasks.md) keeps such code away from the supervisor, not out of the test process, so this limit stays.
+- The import check shares the test process, so it catches accidental outside imports (an installed copy, a `build/lib` copy or a shadowing `PYTHONPATH` entry) but not deliberate tampering there. Tests or planted patches can rebind `os.path` internals, and on drill, replay and planter controls such code can steer its own result more simply. No Hardener proof is judged until the boundary of [task 1.9](.kiro/specs/hardener/tasks.md) and an origin check that reads no rebindable state are in place.
+- On Windows the guard refuses paths at or above 260 characters, or 256 for directory listings. It checks both raw and normalized absolute paths, even with git's `core.longpaths`. A packed clone hits the file limit at about 191 characters for its root path.
+- On Linux, Guard Drill's census sandbox refuses a Python interpreter installed inside the protected home folder, such as a venv under `~`. Its real-sandbox tests have not yet passed on a Linux machine. The slice drill and its tests do run on Linux.
+- Clean controls are recorded as unverified observations. A cleanliness claim needs human sign-off. Gate ratings exclude controls.
+- The [three local detection limits](#containment-rules-you-must-know) above still apply.
 
 ## Red Rabbit's own `/.kiro`
 

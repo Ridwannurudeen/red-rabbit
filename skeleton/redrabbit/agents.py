@@ -74,7 +74,7 @@ def PLANTER(package_path: str) -> AgentSpec:  # noqa: N802 - named as in the des
         tools=("read", "write"),
         trusted=TRUSTED_TOOLS,
         write_root=root,
-        description="Plants one small, known bug in the package under test.",
+        description="Plants one small candidate change aimed at an acceptance criterion.",
         prompt=(
             f"You plant exactly one small bug that breaks one acceptance criterion. "
             f"Edit files under {root}/ only. You have no shell. " + _closing(name)

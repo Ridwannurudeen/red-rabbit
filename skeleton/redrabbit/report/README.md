@@ -169,8 +169,8 @@ Verdict words, labels, counts and ratings on a page are those of
 `mapview.build_map_view`; `BLOCKED ELSEWHERE` is shown as its own word and is
 never turned into `caught` or `did not run`.
 
-A criterion text (a map row and the clause that a rabbit breaks) shows its
-`**strong**` and inline code spans as `<strong>` and `<code>`. Nothing else
+Criterion text names the clause a rabbit targets. It shows `**strong**`
+and inline code spans as `<strong>` and `<code>`. Nothing else
 of Markdown is read: raw HTML, a link or an image stays text.
 
 A provider (the Guard_Site_Builder) is of kind `guard`, and each of its cards
