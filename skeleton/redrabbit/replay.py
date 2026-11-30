@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
-from redrabbit import containment, guardscratch
+from redrabbit import _guard, containment, guardscratch
 from redrabbit.drill import DrillLedger, run_gate_with_baseline
 from redrabbit.headcount import HeadcountError, HeadcountReport, run_headcount
 from redrabbit.records import (
@@ -33,15 +33,7 @@ ARMS = ("examples", "full")
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=str(cwd),
-        shell=False,
-        stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    return _guard.run_git(args, str(cwd))  # stdin closed: never the MCP protocol pipe
 
 
 def _resolve_commit(repo: Path, commit: str) -> str:
@@ -54,14 +46,7 @@ def _resolve_commit(repo: Path, commit: str) -> str:
 
 def _patch_id(repo: Path, diff_text: str, name: str) -> str:
     """First field of ``git patch-id --stable`` for the diff, computed on its exact bytes."""
-    proc = subprocess.run(
-        ["git", "patch-id", "--stable"],
-        cwd=str(repo),
-        shell=False,
-        input=diff_text.encode("utf-8"),
-        capture_output=True,
-        text=False,
-    )
+    proc = _guard.run_git(["patch-id", "--stable"], str(repo), diff_text.encode("utf-8"), binary=True)
     fields = proc.stdout.decode("utf-8", errors="replace").split()
     if proc.returncode != 0 or not fields:
         stderr = proc.stderr.decode("utf-8", errors="replace").strip()

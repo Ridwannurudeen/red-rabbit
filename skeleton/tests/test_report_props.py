@@ -1,18 +1,25 @@
-"""Property tests of the report pages. Group 2 holds Property 5 (task 2.6); the other
-cross-page properties are added by task group 5."""
+"""Property tests of the report pages. Group 2 holds Property 5 (task 2.6) and group 3 holds
+Property 6 (task 3.3); the other cross-page properties are added by task group 5."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from html.parser import HTMLParser
 
+import pytest
 from hypothesis import given, settings, strategies as st
 
 from _report_site import drill_source
-from _report_strategies import drill_record_dicts, single_line_text
+from _report_strategies import drill_record_dicts, harden_record_dicts, single_line_text
+from redrabbit import maphtml
 from redrabbit.mapview import NOT_IN_SPEC
-from redrabbit.report import build
-from redrabbit.report.plan import SitePlan
+from redrabbit.report import build, scan
+from redrabbit.report.hardenread import HardenError, load_harden
+from redrabbit.report.plan import HardenSource, SitePlan
+from redrabbit.report.redact import redact
+from redrabbit.report.text import criterion
 
 VERDICT_WORD = {
     "CAUGHT": "CAUGHT",
@@ -306,3 +313,141 @@ def test_every_cell_and_number_of_a_map_page_equals_the_record(d):
         blocked = f", BLOCKED ELSEWHERE {t['BLOCKED_ELSEWHERE']}" if t["BLOCKED_ELSEWHERE"] else ""
         assert line == (f"{gate}: {rating_of(t)} - caught {t['CAUGHT']}, escaped {t['ESCAPED']}{blocked} "
                         f"| did not run {t['DID_NOT_RUN']}")
+
+
+# ---------------------------------------------------------------------------
+# Property 6 (task 3.3): no page shows a hardener state the record does not hold
+# ---------------------------------------------------------------------------
+
+from _report_site import source_file  # noqa: E402
+from _report_support import answer_dict, answer_entry, code_rabbit_dict, harden_record_bytes, make_drill_dict  # noqa: E402
+
+OTHER_DIFF = "ZZZ-OTHER-DIFF-TEXT"
+
+
+def _esc(text: str) -> str:
+    return maphtml.esc(redact(text))
+
+
+def _hole_sections(page: str) -> list[str]:
+    return re.findall(r'<section id="hole-\d+">(.*?)</section>', page, re.S)
+
+
+@st.composite
+def harden_cases(draw):
+    """A generated Harden_Record, a drill record that may be its own, and what lies beside the record."""
+    d = draw(harden_record_dicts().filter(lambda x: len(x["promises"]) > 0))
+    for promise in d["promises"]:
+        if promise["state"] == "NOT CLOSED" and draw(st.booleans()):
+            promise["failing_proof"] = None
+    ids = [p["promise_id"] for p in d["promises"]]
+    rabbits = [code_rabbit_dict(f"r{i}", pid, claim=f"claim {i}") for i, pid in enumerate(ids, start=1)]
+    answers = []
+    for i in range(1, len(ids) + 1):
+        for gate in ("examples", "full"):
+            verdict = draw(st.sampled_from(["CAUGHT", "ESCAPED"]))
+            answers.append(answer_entry(f"r{i}", gate, 0, answer_dict(verdict, gate, 0)))
+    drill = make_drill_dict(criteria=tuple((pid, f"promise {pid}") for pid in ids), rabbits=rabbits, answers=answers)
+    linked = draw(st.booleans())
+    mode = {p["promise_id"]: draw(st.sampled_from(["match", "other", "absent"])) for p in d["promises"]}
+    return d, drill, linked, mode
+
+
+@given(harden_cases())
+@settings(max_examples=100, deadline=None)
+def test_property_6_no_page_shows_a_hardener_state_the_record_does_not_hold(case):
+    # Feature: report, Property 6: No page shows a hardener state the record does not hold
+    d, drill_dict, linked, mode = case
+    drill = drill_source(drill_dict)
+    if linked:
+        d["record_sha256"] = drill.source.sha256
+    # Give each proposed diff a known text. "match": the text has the sha256 that the record names;
+    # "other": a different text lies beside the record; "absent": no file.
+    diffs: dict[str, str | None] = {}
+    shown_diff: dict[str, str | None] = {}
+    for p in d["promises"]:
+        if p["diff_path"] is None:
+            continue
+        pid = p["promise_id"]
+        text = f"+added line of {pid}\n"
+        if mode[pid] == "match":
+            p["diff"]["sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            diffs[pid], shown_diff[pid] = text, text
+        elif mode[pid] == "other":
+            diffs[pid], shown_diff[pid] = OTHER_DIFF, None
+        else:
+            diffs[pid], shown_diff[pid] = None, None
+    view = load_harden(harden_record_bytes(d))
+    source = HardenSource(
+        source=source_file(harden_record_bytes(d), "harden", "records/harden-record.json", "harden-record.json"),
+        view=view, n=1, drill_n=1 if linked else None, diff_text_by_promise=diffs,
+    )
+    files = build.build_site(SitePlan(title="T", drills=(drill,), hardens=(source,)))
+    assert scan.violations(files.files) == []
+    page = files.files["harden-1.html"].decode("utf-8")
+    card = files.files["index.html"].decode("utf-8")
+    assert '<p class="rr-go"><a href="harden-1.html">' in card
+    assert '<code class="rr-hash">' + source.source.run_id + "</code>" in card
+    assert '<code class="rr-hash">' + view.base_commit[:12] + "</code>" in card
+    assert _esc(view.spec_folder) in card
+    counts = ", ".join(state + " " + str(sum(p["state"] == state for p in d["promises"]))
+                       for state in ("CLOSED", "NOT CLOSED", "NOT RUN"))
+    assert "<dt>Promises</dt><dd>" + counts + "</dd>" in card
+    sections = _hole_sections(page)
+    assert len(sections) == len(d["promises"])
+    for r, (p, section) in enumerate(zip(d["promises"], sections), start=1):
+        state = p["state"]
+        # the state text of the record, exactly, and nowhere another state word as this hole's state
+        assert f"<h2>{_esc(p['promise_id'])} - {_esc(state)}</h2>" in section
+        assert f"<div><dt>State</dt><dd>{_esc(state)}</dd></div>" in section
+        assert section.count("<dt>State</dt>") == 1
+        for other in ("CLOSED", "NOT CLOSED", "NOT RUN"):
+            if other != state:
+                assert f"<dd>{other}</dd>" not in section
+        results = re.findall(r"<dd>result: <span>(.*?)</span>; reason:", section)
+        assert len(results) == 4
+        for name, proof in p["proofs"].items():
+            assert ("<dt>" + _esc(name) + "</dt><dd>result: <span>" + _esc(proof["result"])
+                    + "</span>; reason: " + _esc(proof["reason"]) + "</dd>") in section
+        for fresh in p["fresh_rabbits"]:
+            assert "<h4>" + _esc(fresh["rabbit_id"]) + "</h4>" in section
+            assert "<p>" + _esc(fresh["bug_shape"]) + "</p>" in section
+            assert "<blockquote>" + criterion(fresh["quote"]) + "</blockquote>" in section
+            assert _esc(fresh["diff"]) in section
+        if state == "CLOSED":
+            assert results == ["passed"] * 4
+        if state == "NOT CLOSED":
+            failing = p["failing_proof"] if p["failing_proof"] is not None else "none"
+            assert f"<p>failing proof: {_esc(failing)}</p>" in section
+            assert f"<p>reason: {_esc(p['reason'])}</p>" in section
+        # the diff text only when it matches the record's sha256
+        pid = p["promise_id"]
+        if p["diff_path"] is None:
+            assert "the record holds no proposed test diff for this promise" in section
+        elif shown_diff[pid] is not None:
+            assert _esc(shown_diff[pid]) in section and "the diff file does not match the record" not in section
+        else:
+            assert OTHER_DIFF not in section and "+added line" not in section
+            assert "<p>the diff file does not match the record</p>" in section
+        # back-links to a map cell only when a given drill record is the record's own
+        hrefs = re.findall(r'href="(map-1\.html#[^"]*)"', section)
+        if linked and state == "CLOSED":
+            expected = [f"map-1.html#cell-{r}-{c}" for c, gate in enumerate(("examples", "full"), start=1)
+                        if any(e["rabbit_id"] == f"r{r}" and e["gate"] == gate and e["answer"]["verdict"] == "ESCAPED"
+                               for e in drill_dict["answers"])] + [f"map-1.html#row-{r}"]
+            assert hrefs == expected
+        else:
+            assert hrefs == []
+    assert ("the drill record of this run was not given" in page) == (not linked)
+    assert page.count('href="map-1.html#') == sum(len(re.findall(r'href="(map-1\.html#[^"]*)"', s)) for s in sections)
+    # nothing private, and the path of the proposed diff is never shown
+    for secret in ("PRIVATE-REPO-PATH", "PRIVATE-PLANTER-OUT", "PRIVATE-RECORD-FILE", "PRIVATE-PROMPT-TEXT",
+                   "PRIVATE-KIRO-CLI", "proposed-tests.diff"):
+        assert secret not in page, secret
+    # a CLOSED promise whose proof did not pass is refused, whatever else the record holds
+    closed = [p for p in d["promises"] if p["state"] == "CLOSED"]
+    if closed:
+        closed[0]["proofs"]["fresh"]["result"] = "failed"
+        with pytest.raises(HardenError) as caught:
+            load_harden(harden_record_bytes(d))
+        assert closed[0]["promise_id"] in str(caught.value)

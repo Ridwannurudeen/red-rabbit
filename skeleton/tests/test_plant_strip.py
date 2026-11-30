@@ -20,7 +20,7 @@ from redrabbit.planter.strip import (
     find_test_paths,
     strip_tree,
 )
-from redrabbit.worktree import WorktreeManager
+from redrabbit.worktree import WorktreeManager, WorktreeRemoveError
 
 SAMPLE_B_TESTS = [
     "tests/__init__.py",
@@ -81,7 +81,7 @@ def test_sample_b_layout_loses_tests_and_old_witnesses(plain):
 
 def test_survivor_raises_strip_error(plain, monkeypatch):
     _write_tree(plain, ["src/a.py", "tests/test_a.py"])
-    monkeypatch.setattr(strip_mod, "_remove_tree", lambda path: None)
+    monkeypatch.setattr(strip_mod, "_remove_tree", lambda path, **kwargs: None)
     with pytest.raises(StripError, match="tests/"):
         strip_tree(plain)
 
@@ -102,6 +102,28 @@ def test_read_only_files_are_deleted(plain):
     assert _present(plain) == {"src/a.py"}
 
 
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows read-only directories")
+def test_readonly_test_directories_inside_owned_root_are_deleted(plain, monkeypatch):
+    _write_tree(plain, ["tests/test_a.py", "pkg/tests/test_b.py", "src/a.py"])
+    directories = [plain / "tests", plain / "pkg/tests"]
+    for folder in directories:
+        folder.chmod(stat.S_IREAD)
+    modes = {folder: folder.lstat().st_mode for folder in directories}
+    real_chmod = os.chmod
+    calls = []
+
+    def chmod(path, mode):
+        calls.append((Path(path), mode))
+        real_chmod(path, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(strip_mod.os, "chmod", chmod)
+        report = strip_tree(plain)
+    assert set(report.deleted_dirs) == {"tests/", "pkg/tests/"}
+    assert set(calls) == {(folder, modes[folder] | stat.S_IWRITE) for folder in directories}
+    assert _present(plain) == {"src/a.py"}
+
+
 def test_links_are_not_followed(plain):
     outside = Path(tempfile.mkdtemp(prefix="rr-strip-outside-"))
     try:
@@ -119,6 +141,102 @@ def test_links_are_not_followed(plain):
         assert os.path.islink(plain / "src" / "link")
     finally:
         remove_tree(outside)
+
+
+def test_denied_symlink_never_chmods_readonly_external_target(plain, monkeypatch):
+    outside = plain.with_name(plain.name + "-outside.py")
+    outside.write_text("keep", encoding="utf-8")
+    outside.chmod(stat.S_IREAD)
+    link = plain / "test_external.py"
+    real_unlink = os.unlink
+    denied = PermissionError("link deletion denied")
+    try:
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            pytest.skip("symbolic links are not available")
+        mode = outside.lstat().st_mode
+
+        def unlink(path, *args, **kwargs):
+            if Path(path) == link:
+                raise denied
+            return real_unlink(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(strip_mod.os, "unlink", unlink)
+            with pytest.raises(WorktreeRemoveError) as exc:
+                strip_tree(plain)
+        assert exc.value.__cause__ is denied
+        assert outside.lstat().st_mode == mode
+        assert outside.read_text(encoding="utf-8") == "keep"
+        assert link.is_symlink()
+    finally:
+        if link.is_symlink():
+            link.unlink()
+        outside.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows junctions")
+@pytest.mark.parametrize("unlink_denied", [False, True])
+def test_junction_preserves_readonly_external_target(plain, monkeypatch, unlink_denied):
+    import _winapi
+
+    outside = plain.with_name(plain.name + "-outside")
+    outside.mkdir()
+    target = outside / "keep.py"
+    target.write_text("keep", encoding="utf-8")
+    target.chmod(stat.S_IREAD)
+    mode = target.lstat().st_mode
+    link = plain / "tests"
+    _winapi.CreateJunction(str(outside), str(link))
+    real_unlink = os.unlink
+
+    def unlink(path, *args, **kwargs):
+        if unlink_denied and Path(path) == link:
+            raise PermissionError("junction unlink denied")
+        return real_unlink(path, *args, **kwargs)
+
+    def chmod(*args, **kwargs):
+        pytest.fail("strip must not chmod a junction or its target")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(strip_mod.os, "chmod", chmod)
+            patch.setattr(strip_mod.os, "unlink", unlink)
+            report = strip_tree(plain)
+        assert report.deleted_files == ("tests",)
+        assert not os.path.lexists(link)
+        assert target.lstat().st_mode == mode
+        assert target.read_text(encoding="utf-8") == "keep"
+    finally:
+        if os.path.lexists(link):
+            os.rmdir(link)
+        target.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.mark.parametrize("component", [".kiro", ".kiro/hooks"])
+def test_delete_repo_hooks_does_not_follow_external_link(plain, component):
+    outside = plain.with_name(plain.name + "-outside-hooks")
+    hooks = outside / "hooks" if component == ".kiro" else outside
+    hooks.mkdir(parents=True)
+    sentinel = hooks / "keep.json"
+    sentinel.write_text("keep", encoding="utf-8")
+    link = plain / component
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(link))
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    try:
+        assert delete_repo_hooks(plain) == ()
+        assert sentinel.read_text(encoding="utf-8") == "keep"
+    finally:
+        if os.name == "nt":
+            os.rmdir(link)
+        else:
+            link.unlink()
 
 
 def test_delete_repo_hooks_removes_marker_and_reports_it(plain):

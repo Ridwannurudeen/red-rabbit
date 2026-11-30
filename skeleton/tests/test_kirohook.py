@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shlex
 import shutil
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from _gitutil import git, make_repo, remove_tree
-from redrabbit import _guard, containment, kirohook
+from redrabbit import _guard, containment, githooks, kirohook
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "kiro_payloads"
 GUARD = Path(_guard.__file__).resolve()
@@ -51,6 +52,12 @@ class Env:
         self.root.mkdir()
         self.guard = folder / "_guard.py"
         shutil.copyfile(GUARD, self.guard)
+        key = hashlib.sha256(githooks._canonical(self.live.parents[1]).encode("utf-8")).hexdigest()
+        self.record = Path.home().joinpath(*githooks.INTEGRITY_DIR, key + ".json")
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        self.record.write_text(json.dumps({
+            "guard": str(self.guard), "guard_sha256": hashlib.sha256(self.guard.read_bytes()).hexdigest(),
+        }), encoding="utf-8")
 
     def make_live(self, name: str = "r1.live") -> None:
         (self.live / name).write_text("{}", encoding="utf-8")
@@ -191,16 +198,60 @@ def test_wrapper_fails_closed(env, spaced, shell):
     payload = json.dumps(fixture_payload("read_file")).encode()  # would be allowed
     raising = spaced / "raising guard.py"
     raising.write_text("raise RuntimeError('boom')\n", encoding="utf-8")
+    missing = spaced / "noguard.py"
+    shutil.copyfile(env.guard, missing)
     exe = "python.exe" if IS_WIN else "python"
     cases = {
         "wrong interpreter": env.command(python=spaced / "nodir" / exe),
-        "missing guard": env.command(guard=spaced / "noguard.py"),
+        "missing guard": env.command(guard=missing),
         "guard that raises": env.command(guard=raising),
     }
+    missing.unlink()
     for name, command in cases.items():
         assert run_wrapper(command, payload, shell) == 2, name
     # Control: the same payload is allowed by a working command.
     assert run_wrapper(env.command(), payload, shell) == 0
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("damage", ["guard", "guard and record", "missing record"])
+def test_wrapper_checks_guard_digest_and_record_on_every_call(env, shell, damage):
+    command = env.command()
+    payload = json.dumps(fixture_payload("read_file")).encode()
+    env.make_live()
+    assert run_wrapper(command, payload, shell) == 0
+    if damage == "missing record":
+        env.record.unlink()
+    else:
+        with open(env.guard, "a", encoding="utf-8") as fh:
+            fh.write("\n# changed after the command was built\n")
+        if damage == "guard and record":
+            data = json.loads(env.record.read_text(encoding="utf-8"))
+            data["guard_sha256"] = hashlib.sha256(env.guard.read_bytes()).hexdigest()
+            env.record.write_text(json.dumps(data), encoding="utf-8")
+    assert run_wrapper(command, payload, shell) == 2
+    env.clear()
+    assert run_wrapper(command, payload, shell) == 2
+
+
+@pytest.mark.skipif(not IS_WIN, reason="cmd has an 8191-character command limit")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_wrapper_with_long_runtime_paths_fits_cmd_and_runs(shell):
+    parent = Path(tempfile.mkdtemp(prefix="rr-long-"))
+    folder = parent / ("x" * max(1, 184 - len(str(parent)) - 1))
+    folder.mkdir()
+    try:
+        long_env = Env(folder)
+        command = long_env.command()
+        assert len(command) < 8191
+        long_env.make_live()
+        payload = json.dumps(fixture_payload("read_file")).encode()
+        assert run_wrapper(command, payload, shell) == 0
+        with open(long_env.guard, "a", encoding="utf-8") as fh:
+            fh.write("\n# changed during the long-path run\n")
+        assert run_wrapper(command, payload, shell) == 2
+    finally:
+        remove_tree(parent)
 
 
 def test_build_command_rejects_newlines(env):
@@ -341,6 +392,138 @@ def test_different_case_path_inside_root_is_allowed(env):
     assert kiro(env, write_payload("fs_write", env.root, outside)) == 2
 
 
+@pytest.mark.parametrize("tool", ["fs_write", "str_replace"])
+@pytest.mark.parametrize("target", [
+    ".git", ".git/config", "sub/.git", "sub/.git/hooks/pre-commit",
+    ".kiro/hooks/red-rabbit-guard.json", "sub/.kiro/hooks/red-rabbit-guard.json",
+    ".kiro/settings", ".kiro/settings/mcp.json", "sub/.kiro/settings/mcp.json",
+    ".kiro/hooks/new.kiro.hook", ".kiro/hooks/new.json", ".kiro/agents/new.json",
+    "sub/.kiro/agents/new.json", ".vscode/tasks.json", ".vscode/settings.json",
+    ".vscode/launch.json", ".vscode/extensions.json", ".idea/workspace.xml",
+    ".idea/runConfigurations/new.xml", ".zed/tasks.json", ".cursor/mcp.json",
+    "project.code-workspace", "project.sublime-project", ".dir-locals.el",
+    ".kiro", ".kiro/steering/product.md", ".kiro/powers/p.json", ".kiro/new-kind/x.json",
+    "sub/.kiro/mcp.json", ".KIRO/HOOKS/x.kiro.hook", ".Kiro./Agents/a.json", ".Git/config",
+    ".devcontainer/devcontainer.json", ".vs/tasks.vs.json", ".mcp.json", ".envrc",
+    ".amazonq/mcp.json", ".gemini/settings.json", ".nvim.lua", "sub/.VSCode/tasks.json",
+])
+def test_writes_to_guard_controls_are_refused_while_live(env, tool, target):
+    env.make_live()
+    for path in (target, str(env.root / target)):
+        assert kiro(env, write_payload(tool, env.root, path)) == 2
+    env.clear()
+    assert kiro(env, write_payload(tool, env.root, target)) == 0
+
+
+@pytest.mark.parametrize("tool", ["fs_write", "str_replace"])
+@pytest.mark.parametrize("target", [
+    "~", "~/x", "~user/x", "~\\x", "$HOME/x", "${HOME}/x",
+    "%USERPROFILE%/x", "%HOME%/x", "%HOMEDRIVE%%HOMEPATH%/x", "$env:USERPROFILE/x",
+    " a.txt", "a.txt ",
+    "sub/~/x", "sub/../~/x", "sub/~user/x",
+    "sub/ x/a.txt", "sub/x /a.txt", "sub/x\t/a.txt",
+])
+def test_writes_with_expanding_or_ambiguous_paths_are_refused(env, tool, target):
+    env.make_live()
+    assert kiro(env, write_payload(tool, env.root, target)) == 2
+    assert kiro(env, write_payload(tool, env.root, str(env.root / target))) == 2
+    env.clear()
+    assert kiro(env, write_payload(tool, env.root, target)) == 0
+
+
+@pytest.mark.parametrize("tool", ["fs_write", "str_replace"])
+@pytest.mark.parametrize("target", [
+    "NUL", "nul.txt", "Con.JSON", "COM1.txt", "cOm9.any.extension", "Lpt1.txt", "COM0.txt", "lpt0",
+    "PRN", "AUX.log", "CONIN$", "CONOUT$", "COM\u00b9.txt", "LPT\u00b3.log",
+    "sub/NUL.txt", "CON.txt/child", "COM1...", "COM1. ", "CON .txt", "NUL.txt::$DATA",
+])
+def test_windows_device_names_are_refused_while_live(env, tool, target):
+    env.make_live()
+    for path in (target, str(env.root / target)):
+        assert kiro(env, write_payload(tool, env.root, path)) == 2
+    env.clear()
+    assert kiro(env, write_payload(tool, env.root, target)) == 0
+
+
+@pytest.mark.parametrize("tool", ["fs_write", "str_replace"])
+def test_hard_link_aliases_are_refused_while_live(env, tool):
+    outside = env.folder / "outside.txt"
+    outside.write_text("x\n", encoding="utf-8")
+    alias = env.root / "alias.txt"
+    try:
+        os.link(outside, alias)
+    except (OSError, NotImplementedError, AttributeError) as exc:
+        pytest.skip(f"hard links are not available here: {exc}")
+    env.make_live()
+    for path in ("alias.txt", str(alias)):
+        assert kiro(env, write_payload(tool, env.root, path)) == 2
+    outside.unlink()  # one link left: an ordinary file again
+    assert kiro(env, write_payload(tool, env.root, "alias.txt")) == 0
+
+
+def test_guard_source_by_another_spelling_is_not_writable(env):
+    env.make_live()
+    shouted = GUARD.parent / GUARD.name.upper()
+    if not os.path.exists(shouted):
+        pytest.skip("case-sensitive file system")
+    assert _guard.kiro_main([
+        "--live-dir", str(env.live), "--write-root", str(GUARD.parent),
+    ], json.dumps(write_payload("fs_write", GUARD.parent, shouted)).encode()) == 2
+
+
+def test_ordinary_kiro_and_git_named_files_remain_writable(env):
+    env.make_live()
+    for target in (".github/workflows/test.yml", ".kiro/specs/requirements.md", "git.txt"):
+        assert kiro(env, write_payload("fs_write", env.root, target)) == 0
+
+
+def test_guard_source_inside_write_root_is_not_writable(env):
+    env.make_live()
+    assert _guard.kiro_main([
+        "--live-dir", str(env.live), "--write-root", str(GUARD.parent),
+    ], json.dumps(write_payload("fs_write", GUARD.parent, GUARD)).encode()) == 2
+
+
+def test_symlink_alias_to_guard_controls_is_refused(env):
+    env.make_live()
+    controls = env.root / ".kiro" / "settings"
+    controls.mkdir(parents=True)
+    alias = env.root / "ordinary"
+    try:
+        os.symlink(controls, alias, target_is_directory=True)
+    except (OSError, NotImplementedError, AttributeError) as exc:
+        pytest.skip(f"symlinks are not available here: {exc}")
+    assert kiro(env, write_payload("fs_write", env.root, alias / "mcp.json")) == 2
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Windows path aliases")
+@pytest.mark.parametrize("target", [
+    ".GIT/config", "sub/.git./config", ".kiro/settings./mcp.json",
+    ".kiro/hooks/red-rabbit-guard.json::$DATA",
+])
+def test_windows_aliases_of_guard_controls_are_refused(env, target):
+    env.make_live()
+    assert kiro(env, write_payload("fs_write", env.root, target)) == 2
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Windows directory junctions")
+def test_junction_alias_to_guard_controls_is_refused(env):
+    env.make_live()
+    controls = env.root / ".kiro" / "settings"
+    controls.mkdir(parents=True)
+    alias = env.root / "ordinary"
+    subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(alias), str(controls)],
+                   capture_output=True, check=True)
+    assert kiro(env, write_payload("fs_write", env.root, alias / "mcp.json")) == 2
+
+
+def test_portable_guard_refuses_a_workspace_interpreter(env, monkeypatch):
+    monkeypatch.chdir(env.root)
+    monkeypatch.setattr(sys, "executable", str(env.root / "python"))
+    monkeypatch.setattr(sys, "argv", [str(GUARD), "kiro", "--portable", *env.argv()])
+    assert _guard._main() == 2
+
+
 # ---------------------------------------------------------------- command text is never read
 
 
@@ -385,6 +568,27 @@ def test_malformed_payload_exits_2(env, stdin, live_state):
     if live_state == "live":
         env.make_live()
     assert kiro(env, stdin) == 2
+
+
+@pytest.mark.parametrize("live_state", ["live", "empty", "missing"])
+@pytest.mark.parametrize("stdin", [
+    b'{"tool_name":"execute_pwsh","tool_name":"read_file"}',
+    b'{"tool_name":"read_file","tool_name":"read_file"}',
+    b'{"tool_name":"read_file","tool_input":{"path":"x","path":"y"}}',
+    b'{"tool_name":"read_file","extra":{"nested":{"x":1,"x":2}}}',
+    b'{"tool_name":"read_file","extra":[{"x":1,"x":2}]}',
+    b'{"tool_name":"read_file","extra":{"x":1,"\\u0078":2}}',
+])
+def test_duplicate_json_keys_at_any_depth_fail_closed(env, stdin, live_state):
+    if live_state == "live":
+        env.make_live()
+    live_dir = env.folder / "missing" if live_state == "missing" else env.live
+    assert kiro(env, stdin, live=live_dir) == 2
+
+
+def test_the_same_json_key_in_distinct_objects_is_valid(env):
+    env.make_live()
+    assert kiro(env, b'{"tool_name":"read_file","a":{"x":1},"b":{"x":2}}') == 0
 
 
 # ---------------------------------------------------------------- heartbeat
@@ -487,7 +691,10 @@ def test_preflight_true_for_a_working_command_and_false_for_a_broken_one(env, sp
     assert run_wrapper(wrong, b"{}", SHELLS[-1]) == 2
     assert kirohook.preflight(wrong, spaced, env.heartbeat) is False
     assert not env.heartbeat.exists()
-    missing_guard = env.command(guard=spaced / "noguard.py")
+    missing = spaced / "noguard.py"
+    shutil.copyfile(env.guard, missing)
+    missing_guard = env.command(guard=missing)
+    missing.unlink()
     assert kirohook.preflight(missing_guard, spaced, env.heartbeat) is False
 
 
@@ -554,17 +761,138 @@ def test_no_read_root_flag_leaves_reads_unchanged(tmp_path):
     assert _guard.kiro_main(argv, _read_payload("~/x")) == 0
 
 
-def test_build_command_unchanged_without_read_root_and_literal_with_it(tmp_path):
-    base = kirohook.build_command("python", "g.py", "live", "hb", "wr")
-    assert kirohook.build_command("python", "g.py", "live", "hb", "wr", None) == base
-    with_read = kirohook.build_command("python", "g.py", "live", "hb", "wr", "rr")
+def test_build_command_unchanged_without_read_root_and_literal_with_it(env):
+    base = env.command(write_root="wr")
+    assert env.command(write_root="wr", read_root=None) == base
+    with_read = env.command(write_root="wr", read_root="rr")
     if os.name == "nt":
         assert "--write-root wr --read-root rr" in with_read
     else:
         outer = shlex.split(with_read)
-        assert outer[:2] == ["sh", "-c"]
+        assert outer[:2] == ["/bin/sh", "-c"]
         args = shlex.split(outer[2])
         i = args.index("--write-root")
         assert args[i:i + 4] == ["--write-root", "wr", "--read-root", "rr"]
     assert with_read.count("--read-root") == 1
     assert "--read-root" not in base
+
+
+# ---------------------------------------------------------------- network and device paths
+
+UNC_HOST = "rr-unc-host.invalid"
+NETWORK_PATHS = [
+    f"\\\\{UNC_HOST}\\share\\x", f"//{UNC_HOST}/share/x", f"\\\\?\\UNC\\{UNC_HOST}\\share\\x",
+    f"//?/UNC/{UNC_HOST}/share/x", f"\\\\.\\{UNC_HOST}\\x", f"\\??\\UNC\\{UNC_HOST}\\share\\x",
+    f"/\\{UNC_HOST}\\share\\x", f"\\/{UNC_HOST}/share/x", f"\\\\?\\C:\\{UNC_HOST}\\x",
+]
+
+
+def _spy_filesystem(monkeypatch, needle: str) -> list[str]:
+    """Record every filesystem call whose arguments mention ``needle``.
+
+    ``os.path`` predicates are C functions on Windows that do not go through
+    ``os.stat``, so they are patched by name too. A spy that raised instead would
+    prove nothing: the guard turns every exception into exit 2.
+    """
+    import builtins
+
+    seen: list[str] = []
+
+    def wrap(owner, name):
+        real = getattr(owner, name)
+
+        def spy(*args, **kwargs):
+            if needle in repr(args) or needle in repr(kwargs):
+                seen.append(f"{name}{args!r}")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, spy)
+
+    for name in ("stat", "lstat", "readlink", "scandir", "listdir", "open", "makedirs", "replace", "unlink"):
+        wrap(os, name)
+    for name in ("exists", "lexists", "isfile", "isdir", "islink", "isjunction", "samefile", "realpath",
+                 "getsize"):
+        if hasattr(os.path, name):
+            wrap(os.path, name)
+    wrap(builtins, "open")
+    return seen
+
+
+@pytest.mark.parametrize("path", NETWORK_PATHS)
+@pytest.mark.parametrize("mode", ["read", "read-root", "read-cwd", "read-other-field", "write", "write-cwd"])
+def test_network_and_device_paths_are_refused_before_any_filesystem_call(env, monkeypatch, path, mode):
+    """A UNC or device path would make the guard itself open the share while it checks it."""
+    env.make_live()
+    argv = env.argv(write_root=mode.startswith("write"))
+    if mode == "read-root":
+        argv += ["--read-root", str(env.root)]
+    tool = "fs_write" if mode.startswith("write") else "read_file"
+    payload = write_payload(tool, env.root, path)
+    if mode.endswith("-cwd"):
+        payload["tool_input"]["path"] = "x.txt"
+        payload["cwd"] = path
+    elif mode == "read-other-field":
+        payload["tool_input"] = {"path": str(env.root / "a.txt"), "offset": None, "note": path}
+    seen = _spy_filesystem(monkeypatch, UNC_HOST)
+    assert _guard.kiro_main(argv, json.dumps(payload).encode()) == 2
+    assert seen == []
+
+
+@pytest.mark.parametrize("tool", ["read_file", "fs_write"])
+def test_a_link_to_a_network_path_is_refused_without_following_it(env, monkeypatch, tool):
+    env.make_live()
+    link = env.root / "share-link"
+    target = f"\\\\{UNC_HOST}\\share" if IS_WIN else f"//{UNC_HOST}/share"
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlinks are not available here: {exc}")
+    argv = env.argv(write_root=tool == "fs_write") + ["--read-root", str(env.root)]
+    seen = _spy_filesystem(monkeypatch, "share-link")
+    payload = write_payload(tool, env.root, link / "x.txt")
+    assert _guard.kiro_main(argv, json.dumps(payload).encode()) == 2
+    assert {call.split("(", 1)[0] for call in seen} <= {"lstat", "readlink", "isjunction", "islink"}, seen
+
+
+def test_a_local_link_inside_the_root_still_resolves(env):
+    env.make_live()
+    inner = env.root / "inner"
+    inner.mkdir()
+    link = env.root / "inner-link"
+    if IS_WIN:
+        import _winapi
+
+        _winapi.CreateJunction(str(inner), str(link))
+    else:
+        link.symlink_to(inner, target_is_directory=True)
+    assert kiro(env, write_payload("fs_write", env.root, link / "x.txt")) == 0
+
+
+def test_a_heartbeat_folder_that_cannot_hold_a_claim_fails_closed(env):
+    """When no nonce can be claimed beside the heartbeat, the wrapper exits 2 and never says yes."""
+    blocker = env.folder / "blocker"
+    blocker.write_text("a file, so nothing can be created below it", encoding="utf-8")
+    command = env.command(heartbeat=blocker / "hb")
+    payload = json.dumps(tool_payload("read_file", path=str(env.root / "a.txt"))).encode()
+    for shell in SHELLS:
+        assert run_wrapper(command, payload, shell) == 2
+
+
+@pytest.mark.parametrize("kind", ["hard", "symbolic"])
+def test_a_link_planted_at_the_heartbeat_is_replaced_not_followed(env, kind):
+    victim = env.folder / "victim.json"
+    victim.write_text('{"keep": true}\n', encoding="utf-8")
+    env.heartbeat.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if kind == "hard":
+            os.link(victim, env.heartbeat)
+        else:
+            os.symlink(victim, env.heartbeat)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"{kind} links are not available here: {exc}")
+    env.make_live()
+    assert kiro(env, fixture_payload("execute_pwsh")) == 2
+    assert victim.read_text(encoding="utf-8") == '{"keep": true}\n'
+    assert not env.heartbeat.is_symlink() and env.heartbeat.is_file()
+    assert os.stat(env.heartbeat).st_nlink == 1 and os.stat(victim).st_nlink == 1
+    assert sorted(path.name for path in env.heartbeat.parent.iterdir()) == ["heartbeat"]

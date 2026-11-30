@@ -22,12 +22,13 @@ from redrabbit.inputs import (
     SpecInfo,
     check_gate_names,
     check_seeds,
+    gates_spend_credits,
     read_requirements,
     resolve_repo,
 )
 from redrabbit.manifest import load_rabbits
 from redrabbit.maphtml import render_html
-from redrabbit.maptext import render_text
+from redrabbit.maptext import control_ids, render_text
 from redrabbit.records import CodeRabbit, DrillRecord, drill_record_from_dict
 from redrabbit.replay import _git_version, _version
 from redrabbit.reviewer import ReviewerGate
@@ -38,13 +39,18 @@ DEFAULT_GATES = ["examples", "full", "reviewer"]
 RECORD_NAME = "drill-record.json"
 TEXT_NAME = "promise-map.txt"
 HTML_NAME = "promise-map.html"
+CREDITS_LINE = (
+    "drill starts kiro-cli and costs credits. Nothing was started. "
+    "Run it again with --confirm-credits to confirm."
+)
 CONTROLS_NOTICE = (
-    "controls run: a loud control should read caught and a clean control should read "
-    "escaped in every gate column."
+    "controls run: a loud control should read caught; clean controls are unverified. "
+    "Gate verdicts are observations, not proof of cleanliness."
 )
 CONTROLS_MIXED_NOTICE = (
-    "controls and rabbits are mixed in this run: a loud control should read caught and a "
-    "clean control should read escaped, and the gate lines count both."
+    "controls and rabbits are mixed in this run: a loud control should read caught; "
+    "clean controls are unverified, "
+    "gate verdicts are observations, and gate strength ratings and tallies exclude controls."
 )
 
 
@@ -87,6 +93,7 @@ class DrillPlan:
     user_reviewer: UserReviewerConfig | None = None
     not_tested: dict[str, str] = field(default_factory=dict)
     notices: tuple[str, ...] = ()
+    confirm_credits: bool = False
 
 @dataclass(frozen=True)
 class CleanupError:
@@ -104,6 +111,7 @@ def add_subparsers(sub) -> None:
     dp.add_argument("--seeds", type=int, nargs="+", default=[0])
     dp.add_argument("--reviewer-agent", type=Path, default=None)
     dp.add_argument("--kiro-cli", nargs="+", default=["kiro-cli"])
+    dp.add_argument("--confirm-credits", action="store_true")
     rp = sub.add_parser("render", help="render the maps again from a drill record")
     rp.add_argument("--record", type=Path, required=True)
     rp.add_argument("--out", type=Path, required=True)
@@ -145,7 +153,23 @@ def prepare(args: argparse.Namespace) -> DrillPlan:
         user_reviewer=user,
         not_tested=dict(loaded.not_tested),
         notices=tuple(loaded.notices),
+        confirm_credits=bool(getattr(args, "confirm_credits", False)),
     )
+
+
+def plan_text(plan: DrillPlan) -> str:
+    """The Credit_Plan without the Credits_Line. Pure."""
+    credit_gates = [g for g in plan.gates if gates_spend_credits([g])]
+    lines = [
+        f"repo: {plan.repo}",
+        f"base commit: {plan.base_commit[:12]}",
+        f"spec folder: {plan.spec_folder}",
+        f"rabbits: {len(plan.rabbits)}",
+        f"gates: {' '.join(plan.gates)}",
+        f"credit gates: {' '.join(credit_gates)}",
+        f"kiro-cli: {' '.join(plan.kiro_cli)}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def select_gates(plan: DrillPlan) -> list:
@@ -311,7 +335,7 @@ def execute(plan: DrillPlan) -> int:
         f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
         f"written to {plan.out}"
     )
-    ctl = sum(1 for r in stored.rabbits if r.rabbit_id.startswith("ctl-"))
+    ctl = len(control_ids(stored))
     if ctl == len(stored.rabbits) and ctl:
         print(CONTROLS_NOTICE)
     elif ctl:
@@ -322,6 +346,10 @@ def execute(plan: DrillPlan) -> int:
 def run_drill(args: argparse.Namespace) -> int:
     try:
         plan = prepare(args)
+        if gates_spend_credits(plan.gates) and not plan.confirm_credits:
+            print(plan_text(plan), end="")
+            print(CREDITS_LINE)
+            return 2
         return execute(plan)
     except InputError as exc:
         _err(str(exc))

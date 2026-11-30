@@ -134,11 +134,16 @@ def test_baseline_worktree_is_removed_when_gate_raises(make, monkeypatch):
         raise RuntimeError("gate exploded")
 
     monkeypatch.setattr(SeededPytestGate, "run", boom)
-    with pytest.raises(RuntimeError, match="gate exploded"):
-        run_gate_with_baseline(repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger)
+    # A crashed baseline is an answer, not a crash: run_gate_with_baseline survives it
+    # the way safe_run survives a mutant gate crash (finding 5). The worktree is still
+    # removed, the crashed baseline is recorded under the (arm, seed) key, and a
+    # DID_NOT_RUN baseline is not green, so no mutant worktree is made.
+    answers = run_gate_with_baseline(repo, sha, "examples", 0, [(rabbit("r1"), PATCH_CAUGHT)], ledger)
+    assert answers["r1"].verdict == "DID_NOT_RUN"
     assert len(ledger.worktree_paths) == 1
     assert not Path(ledger.worktree_paths[0]).exists()
-    assert ledger.baseline_answers == {}
+    assert list(ledger.baseline_answers) == [("examples", 0)]
+    assert "gate exploded" in ledger.baseline_answers[("examples", 0)].reason
     assert ledger.planted_count == 0
 
 
@@ -200,11 +205,11 @@ def test_non_patch_worktree_errors_are_not_swallowed(make, monkeypatch):
 
     calls: list[int] = []
 
-    def failing(self, repo_arg, commit, path=None):
+    def failing(self, repo_arg, commit, path=None, entry=None):
         calls.append(1)
         if len(calls) > 1:  # the first call is the baseline worktree
             raise WorktreeError("worktree add failed")
-        return real_create(self, repo_arg, commit, path)
+        return real_create(self, repo_arg, commit, path, entry)
 
     monkeypatch.setattr(WorktreeManager, "create", failing)
     with pytest.raises(WorktreeError, match="worktree add failed"):

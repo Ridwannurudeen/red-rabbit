@@ -96,9 +96,12 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+
+from redrabbit import live as live_list
 
 __all__ = ["ContainError", "escapes_pending", "exclusive_run", "run_contained", "take_escapes"]
 
@@ -336,10 +339,19 @@ def _run_contained(
             stdin_file.seek(0)
             stdin = stdin_file
         watch = _start_watch([cwd, *attribution_paths])
+        container = None
         try:
+            live_list.process_launching()
             container = _start(popen_cmd, str(cwd), dict(env), out, err, stdin)
-        except BaseException:
+            if sys.platform != "win32":
+                live_list.record_process(container.proc.pid, pgid=container.proc.pid, session=container.proc.pid)
+            live_list.process_launched()
+        except BaseException as exc:
             watch.abandon()
+            if container is not None:
+                container.kill()
+            if isinstance(exc, live_list.LiveListError):
+                raise ContainError(f"the run cannot be recorded in the live list: {exc}") from exc
             raise
         watch.bind(container)
         timed_out = False
@@ -388,10 +400,17 @@ class _PosixContainer:
 
 
 def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
+    cmd, env, cgroup = live_list.launch(cmd, env)  # Linux: the run marker, and the run cgroup when delegated
     proc = subprocess.Popen(
         cmd, cwd=cwd, env=env, shell=False, stdin=stdin,
         stdout=out, stderr=err, start_new_session=True,
     )
+    if cgroup is not None:
+        try:
+            live_list.join_cgroup(proc.pid, cgroup)
+        except live_list.LiveListError:
+            proc.wait()  # join_cgroup killed it
+            raise
     return _PosixContainer(proc)
 
 
@@ -493,6 +512,12 @@ class _PosixWatch:
     whatever session, working directory or command line it has by then. These are
     proven descendants.
 
+    The poll also writes to the live entry each child the engine adopted during the
+    run that is in a session other than the engine's (the command's session is new,
+    so no run process can be in the engine's), and everything below it. A run
+    process that double-forked, so that the engine adopted it, is then known to
+    ``containment recover`` even when the engine dies before it can judge it.
+
     A process that was never recorded is touched only when it is a child the engine
     adopted during the run (new since the run began) and it is attributed to the run:
     same process group or session as the command, or a working directory or command
@@ -506,8 +531,12 @@ class _PosixWatch:
         self.needles = _path_needles(paths)
         self.root: int | None = None
         self.before = set(_children_of_self().items())
+        self.session = os.getsid(0)
         self._lock = threading.Lock()
         self.recorded: set[tuple[int, int]] = set()
+        # Adopted children in another session, and their descendants: written to the
+        # live entry for recovery, judged as unknowns (never killed) by finish.
+        self.adopted: set[tuple[int, int]] = set()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -532,7 +561,7 @@ class _PosixWatch:
                 pass
 
     def _scan(self) -> dict[int, tuple[int, int, str]]:
-        """Record every process whose parent is a recorded process; return the table."""
+        """Record every process whose parent is a recorded or adopted process; return the table."""
         table = _proc_table()
         me = os.getpid()
         with self._lock:
@@ -540,12 +569,24 @@ class _PosixWatch:
             while grew:
                 grew = False
                 for pid, (ppid, start, _state) in table.items():
-                    if pid == me or (pid, start) in self.recorded or ppid not in table:
+                    key = (pid, start)
+                    if pid == me or key in self.recorded or key in self.adopted or ppid not in table:
                         continue
-                    if (ppid, table[ppid][1]) in self.recorded:
-                        self.recorded.add((pid, start))
+                    parent = (ppid, table[ppid][1])
+                    if parent in self.recorded:
+                        live_list.record_process(pid, start)
+                        self.recorded.add(key)
+                        grew = True
+                    elif parent in self.adopted or (ppid == me and self._adopted(pid, start)):
+                        live_list.record_process(pid, start)
+                        self.adopted.add(key)
                         grew = True
         return table
+
+    def _adopted(self, pid: int, start: int) -> bool:
+        """A child of the engine, new since the run began, in a session other than the engine's."""
+        fields = _stat_fields(pid)
+        return (pid, start) not in self.before and fields is not None and fields[1] != self.session
 
     def _attributed(self, pid: int) -> bool:
         fields = _stat_fields(pid)
@@ -702,6 +743,23 @@ if sys.platform == "win32":
     _ntdll.NtResumeProcess.restype = ctypes.c_long
     _ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
 
+    class _SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", wintypes.LPVOID),
+            ("bInheritHandle", wintypes.BOOL),
+        ]
+
+    _sddl = ctypes.WinDLL("advapi32", use_last_error=True)
+    _sddl.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    _sddl.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID), ctypes.POINTER(wintypes.ULONG)]
+    # A protected DACL whose only ACE denies everything to OWNER RIGHTS: nobody, the
+    # owner included (whose implicit READ_CONTROL and WRITE_DAC the ACE removes), can
+    # open the job by name. Only the creating handle has access, so no run process can
+    # hold the job open and outlive the runner through KILL_ON_JOB_CLOSE.
+    _JOB_SDDL = "D:P(D;;GA;;;OW)"
+
     class _WindowsContainer:
         def __init__(self, proc: subprocess.Popen, job) -> None:
             self.proc = proc
@@ -730,9 +788,20 @@ if sys.platform == "win32":
                 _k32.CloseHandle(job)  # KILL_ON_JOB_CLOSE is the backstop
             self.proc.wait()
     def _start_windows(cmd, cwd, env, out, err, stdin) -> _WindowsContainer:
-        job = _k32.CreateJobObjectW(None, None)
+        job_name = "Local\\RedRabbit-" + uuid.uuid4().hex
+        descriptor = wintypes.LPVOID()
+        if not _sddl.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            _JOB_SDDL, 1, ctypes.byref(descriptor), None  # SDDL_REVISION_1
+        ):
+            raise ContainError(f"cannot build the job security descriptor: {ctypes.get_last_error()}")
+        try:
+            attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+            job = _k32.CreateJobObjectW(ctypes.byref(attributes), job_name)
+            error = ctypes.get_last_error()
+        finally:
+            _k32.LocalFree(descriptor)
         if not job:
-            raise ContainError(f"CreateJobObject failed: {ctypes.get_last_error()}")
+            raise ContainError(f"CreateJobObject failed: {error}")
         try:
             limits = _ExtendedLimit()
             # Kill on close only. BREAKAWAY_OK and SILENT_BREAKAWAY_OK stay unset.
@@ -753,14 +822,17 @@ if sys.platform == "win32":
             handle = wintypes.HANDLE(int(proc._handle))  # noqa: SLF001 - no public accessor
             if not _k32.AssignProcessToJobObject(job, handle):
                 raise ContainError(f"AssignProcessToJobObject failed: {ctypes.get_last_error()}")
+            live_list.record_process(proc.pid, job=job_name)
             status = _ntdll.NtResumeProcess(handle)
             if status != 0:
                 raise ContainError(f"NtResumeProcess failed: {status:#x}")
-        except BaseException:
+        except BaseException as exc:
             _k32.TerminateJobObject(job, 1)
             _k32.CloseHandle(job)
             proc.kill()
             proc.wait()
+            if isinstance(exc, live_list.LiveListError):
+                raise ContainError(f"the run cannot be recorded in the live list: {exc}") from exc
             raise
         return _WindowsContainer(proc, job)
 
@@ -1108,6 +1180,10 @@ if sys.platform == "win32":
             # pid -> parent pid, for each process first seen after the watch began.
             self.parents: dict[int, int] = {}
             self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
+            # Tree members not yet written to the live entry (a reader may hold it open).
+            self.unrecorded: list[tuple[int, int]] = []
+            self.record_error: str | None = None
+            self.poll_error: str | None = None
             self.container = None
             self._note(_procs_now(), first=True)
             self._stop = threading.Event()
@@ -1153,7 +1229,21 @@ if sys.platform == "win32":
                     if created is None or (pid, created) in self.before:
                         continue
                     self.tree[pid] = created
+                    self.unrecorded.append((pid, created))
                     grew = True
+            self._flush(retry=False)  # one attempt per poll, so a held entry never stalls the watch
+
+        def _flush(self, retry: bool) -> None:
+            """Write the unrecorded tree members to the live entry; keep the rest on failure (lock held)."""
+            while self.unrecorded:
+                pid, created = self.unrecorded[0]
+                try:
+                    live_list.record_process(pid, created, retry=retry)
+                except OSError as exc:
+                    self.record_error = str(exc)
+                    return
+                self.unrecorded.pop(0)
+            self.record_error = None
 
         def abandon(self) -> None:
             """The command never started: stop the poll thread."""
@@ -1162,7 +1252,10 @@ if sys.platform == "win32":
 
         def _poll(self) -> None:
             while not self._stop.wait(self.POLL_SECONDS):
-                self._note(_procs_now())
+                try:
+                    self._note(_procs_now())
+                except Exception as exc:  # noqa: BLE001 - reported by finish, so the run proves nothing
+                    self.poll_error = f"{type(exc).__name__}: {exc}"
 
         def _is_launcher(self, pid: int, live: dict[int, str]) -> bool:
             with self._lock:
@@ -1274,7 +1367,10 @@ if sys.platform == "win32":
                 self._stop.set()
                 self._thread.join(timeout=2)
             with self._lock:
+                self._flush(retry=True)
                 tree = dict(self.tree)
+                unrecorded = [pid for pid, _created in self.unrecorded]
+                record_error, poll_error = self.record_error, self.poll_error
             drained = bool(getattr(container, "drained", False))
             system_root = os.environ.get("SystemRoot")
 
@@ -1295,6 +1391,12 @@ if sys.platform == "win32":
                 "run; it was left running and untouched, so the run proves nothing"
                 for (pid, _created), (ppid, name, _sid, parent_image) in sorted(unknown.items())
             ]
+            if unrecorded:
+                left.append(f"processes {unrecorded} of the run could not be written to the live entry "
+                            f"({record_error}), so recovery after a crash could not have seen them; "
+                            "the run proves nothing")
+            if poll_error is not None:
+                left.append(f"the process watch failed ({poll_error}); the run proves nothing")
             return problems, left
 
 

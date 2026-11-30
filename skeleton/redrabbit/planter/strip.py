@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from redrabbit.planter.rules import is_test_path
-from redrabbit.worktree import _remove_tree
+from redrabbit.worktree import WorktreeRemoveError, _remove_tree, _retry_readonly
 
 _HOOKS_DIR = (".kiro", "hooks")
 
@@ -44,15 +44,9 @@ def _entries(folder: Path) -> list[os.DirEntry]:
 
 def _is_real_dir(entry: os.DirEntry) -> bool:
     try:
-        return entry.is_dir(follow_symlinks=False) and not _is_junction(entry)
-    except OSError:
-        return False
-
-
-def _is_junction(entry: os.DirEntry) -> bool:
-    is_junction = getattr(entry, "is_junction", None)
-    try:
-        return bool(is_junction()) if is_junction else False
+        info = entry.stat(follow_symlinks=False)
+        return (stat.S_ISDIR(info.st_mode)
+                and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
     except OSError:
         return False
 
@@ -91,18 +85,19 @@ def find_test_paths(root: Path) -> list[str]:
     return sorted(p for p, _ in _walk_test_paths(Path(root), "", True))
 
 
-def _unlink(path: Path) -> None:
+def _unlink(path: Path, root: Path) -> None:
     try:
-        os.unlink(path)
-    except OSError:
         try:
-            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
             os.unlink(path)
-        except OSError:
-            try:
+        except OSError as exc:
+            info = path.lstat()
+            if (stat.S_ISDIR(info.st_mode)
+                    and getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 os.rmdir(path)  # a Windows directory link
-            except OSError:
-                pass
+            else:
+                _retry_readonly(os.unlink, path, exc, root)
+    except OSError as exc:
+        raise WorktreeRemoveError(f"could not remove {path}: {exc}") from exc
 
 
 def strip_tree(root: Path) -> StripReport:
@@ -115,10 +110,10 @@ def strip_tree(root: Path) -> StripReport:
         if is_dir:
             dirs.append(rel)
             files.extend(_files_below(target, rel.rstrip("/")))
-            _remove_tree(target)
+            _remove_tree(target, root=root)
         else:
             files.append(rel)
-            _unlink(target)
+            _unlink(target, root)
     left = find_test_paths(root)
     if left:
         raise StripError(f"test path survived the strip: {left[0]}")
@@ -135,14 +130,20 @@ def delete_repo_hooks(root: Path) -> tuple[str, ...]:
     hooks = root.joinpath(*_HOOKS_DIR)
     prefix = "/".join(_HOOKS_DIR)
     deleted: list[str] = []
-    if not hooks.is_dir() or hooks.is_symlink():
-        return ()
+    for folder in (root, root / ".kiro", hooks):
+        try:
+            info = folder.lstat()
+        except FileNotFoundError:
+            return ()
+        if (not stat.S_ISDIR(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            return ()
     for entry in _entries(hooks):
         rel = f"{prefix}/{entry.name}"
         if _is_real_dir(entry):
             deleted.extend(_files_below(Path(entry.path), rel))
-            _remove_tree(Path(entry.path))
+            _remove_tree(Path(entry.path), root=root)
         else:
             deleted.append(rel)
-            _unlink(Path(entry.path))
+            _unlink(Path(entry.path), root)
     return tuple(sorted(deleted))

@@ -14,7 +14,7 @@ The reusable engine for Red Rabbit, published as the `redrabbit` package.
 
 ## Containment
 
-Containment keeps a planted bug (rabbit) from reaching a real branch, a ref or a configured remote. A human installs it. Replay and every drill refuse to start without a valid install.
+Containment keeps a candidate change (rabbit) from reaching a real branch, a ref or a configured remote. A human installs it. Replay and every drill refuse to start without a valid install.
 
 ### Layers
 
@@ -98,7 +98,7 @@ Built-in gates: `ExamplesGate` (`examples`), `FullSuiteGate` (`full`), `HookRepl
 
 ### Rabbit kinds and target layers
 
-- `CodeRabbit` is a patch that plants one bug. `Rabbit` is an alias for it. Rabbit files without a `kind` load as code rabbits.
+- `CodeRabbit` is a candidate patch aimed at an acceptance criterion. `Rabbit` is an alias for it. Rabbit files without a `kind` load as code rabbits.
 - `GuardRabbit` is a forbidden-action attempt or fail-open probe against one guard layer. `AnyRabbit` is either kind. A guard rabbit carries `target_layer`, `target_id`, a `probe_kind`, a Hook_Payload and optional `ScratchEdit` steps (`delete`, `replace_text`).
 
 | Target layer | Target | Verdict source |
@@ -157,10 +157,11 @@ When a user reviewer is selected and the selected reply form of its reply is `VE
 ```
 python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <folder> --out <folder>
     [--gates examples full reviewer] [--seeds 0] [--reviewer-agent .kiro/agents/<name>.json]
-    [--kiro-cli <program> [<argument> ...]]
+    [--kiro-cli <program> [<argument> ...]] [--confirm-credits]
 python -m redrabbit render --record <drill-record.json> --out <folder>
 ```
 
+- `--confirm-credits` confirms that the drill may start `kiro-cli` and spend credits. The `reviewer` gate starts `kiro-cli`, and the default gates include it, so a drill with the default gates, with `--gates ... reviewer` or with `--reviewer-agent` needs the flag. Without it, `drill` prints its plan (repo, base commit, spec folder, rabbit count, gates, the credit gates and the `--kiro-cli` prefix) and the line `drill starts kiro-cli and costs credits. Nothing was started. Run it again with --confirm-credits to confirm.`, then exits 2. It has started nothing and written nothing. `--gates examples full` needs no flag and spends no credits. There is no prompt and no environment variable that stands in for the flag. This is the same rule as `plant`.
 - `--spec` is the spec folder. Its `requirements.md` is read at the base commit (the HEAD of the repo).
 - `--gates` takes `examples`, `full` and `reviewer`, each at most once. `--seeds` takes distinct integers.
 - `--kiro-cli` takes one or more arguments, up to the next option. `--kiro-cli <python> <script>` gives a two-element prefix. The prefix is passed on argument for argument, never joined into a string and never run through a shell. The default is `kiro-cli`.
@@ -173,7 +174,7 @@ python -m redrabbit render --record <drill-record.json> --out <folder>
 | --- | --- |
 | 0 | The drill finished and the headcount passed, whatever the verdicts. |
 | 1 | Containment is missing, the headcount failed, or a worktree removal failed. |
-| 2 | An input is wrong. Nothing was started and nothing was written. |
+| 2 | An input is wrong, or a selected gate starts `kiro-cli` and `--confirm-credits` was not given. Nothing was started and nothing was written. |
 
 When a worktree removal fails, `drill` still writes `drill-record.json` and runs the headcount, prints each failed path on standard error, writes neither map and exits 1. The live-list entry of the unremoved worktree stays as evidence.
 
@@ -187,14 +188,14 @@ The agent config must be a file directly inside `.kiro/agents/`, tracked at the 
 
 ## Command: plant
 
-`python -m redrabbit plant` makes the rabbit folder that `drill` reads. For each acceptance criterion it has a Kiro agent write a held-out witness test, has a second agent breed a few candidate bugs, and writes only the bugs it proved against every witness. It starts `kiro-cli` and costs credits, so it exits 2 and starts nothing until you pass `--confirm-credits`.
+`python -m redrabbit plant` makes the rabbit folder that `drill` reads. For each acceptance criterion, one Kiro agent writes a held-out witness test. A second agent breeds candidate changes. The planter keeps only a candidate whose patch applies, whose own witness fails, and which leaves every other witness and the base commit green. It starts `kiro-cli` and costs credits, so it exits 2 and starts nothing until you pass `--confirm-credits`.
 
 ```
 python -m redrabbit plant --repo <repo> --spec <spec folder> --out <folder> --confirm-credits
     [--controls] [--per-promise 3] [--promise <id> ...] [--kiro-cli <program> [<argument> ...]]
 ```
 
-A promise with no proven rabbit is written to `planter-record.json` and shows in the drill's map as **NOT TESTED**, with a reason code. This is a separate state from the gate ratings and changes no map when no promise is NOT TESTED. See `redrabbit/planter/README.md` for the output layout, the controls and the isolation limits.
+A promise with no rabbit meeting the planter's checks is written to `planter-record.json` and shows in the drill's map as **NOT TESTED**, with a reason code. This is a separate state from the gate ratings and changes no map when no promise is NOT TESTED. See `redrabbit/planter/README.md` for the output layout, the controls and the isolation limits.
 
 ### Tests
 

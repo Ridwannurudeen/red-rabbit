@@ -111,27 +111,27 @@ Rules for every task:
 
 ### 3. The hardener page and the spot the rabbit page
 
-- [ ] 3.1 Create the Harden_Record reader and its tests
+- [x] 3.1 Create the Harden_Record reader and its tests
   - `hardenread.py`: `HardenView`, `HoleView`, `ProofView`, `FreshView`, `FreshRunView`, `HardenError`, `load_harden(data)`. It checks the keys of the design table and no others, never reads the private keys, raises with a key path, refuses a CLOSED promise with a proof that is not `passed`. It imports nothing from `redrabbit.hardener`.
   - Create `skeleton/tests/test_report_hardenread.py`: a valid record; each used key missing or of the wrong type; a wrong version; an unknown state; a repeated promise id; private keys present with any value are ignored; the conditional compatibility test with `redrabbit.hardener.hardenrecord.load_file` (skipped with `hardener not merged` until the module exists).
   - _Requirements: 8.9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 15.6_
 
-- [ ] 3.2 Create the hardener page and plug it into the build and the command
+- [x] 3.2 Create the hardener page and plug it into the build and the command
   - `hardenpage.py`: the sections of the design with the record's state words, the failing proof, the four proofs, the computed test diff shown only when the file beside the record exists and its sha256 equals `diff.sha256` (else the fixed sentence), the fresh rabbits and their runs, the back-links to `map-<n>.html#cell-<r>-<c>` and `#row-<r>` when `record_sha256` equals the sha256 of a `--drill` record, else the fixed sentence, and the fixed sign-off note. Wire `--harden` into `cli.py` (check order step 3 and 4) and the index card of Requirement 5.5; remove the `not built yet` refusal for `--harden`.
   - Add the hardener golden to `test_report_golden.py` from a small fixed harden record (one CLOSED, one NOT CLOSED, one NOT RUN) and a matching drill record.
   - _Requirements: 5.5, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.10, 8.11, 15.6, 21.1_
 
-- [ ] 3.3 Write property test for hardener fidelity
+- [x] 3.3 Write property test for hardener fidelity
   - File: `skeleton/tests/test_report_props.py`.
   - **Property 6: No page shows a hardener state the record does not hold**
   - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.7, 8.8, 8.9, 8.10, 17.3**
 
-- [ ] 3.4 Write property test for the Harden_Record reader
+- [x] 3.4 Write property test for the Harden_Record reader
   - File: `skeleton/tests/test_report_hardenread.py`.
   - **Property 13: The Harden_Record reader accepts what it should and names what it rejects**
   - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5**
 
-- [ ] 3.5 Create the spot modules, the spot page and plug them in
+- [x] 3.5 Create the spot modules, the spot page and plug them in
   - `gitblob.py`: `read_blob(repo, base_commit, path)` as in the design (argument list, `shell` false, `encoding="utf-8", errors="replace"`, timeout 30, `None` on any failure, output cap). It is the only subprocess call of the package.
   - `spot.py`: `parse_patch` (one file, several files, new and deleted files skipped, binary patches skipped, the `\ No newline` marker) and `build_round` with the candidate rule and the two hashes of the design. Pure given the injected `read_blob`.
   - `spotpage.py`: the page, `SPOT_SCRIPT` (at most 1000 bytes), `script_hash()`, the rounds with option A and option B numbered by position, the question, the reveal `<details class="rr-reveal">` with the answer, the diff, the claim, the criterion (through `text.criterion`) and the verdict words from the Map_View. The renderer writes `<script>`, `SPOT_SCRIPT` and `</script>` by concatenation with no added newline or indentation, and `script_hash()` is computed from `SPOT_SCRIPT.encode("utf-8")`. The page works with no script.
@@ -139,47 +139,48 @@ Rules for every task:
   - Create `skeleton/tests/test_report_spot.py`: `parse_patch` cases; `build_round` on fixed texts; `read_blob` on a real temp git repository (committed file, missing path, missing commit, a path with `..`); the CLI faults of Requirement 11.7 and 11.11. The real-git tests build their repository with `_report_support.make_repo` (fixed repo-local `user.name` and `user.email` set by argument-list git calls before the first commit, no global git configuration, no network). Add a test that extracts the raw text between `<script>` and `</script>` of the final spot Page and checks it equals `SPOT_SCRIPT` and that its sha256 equals the `script-src` hash of the CSP. Add the spot golden to `test_report_golden.py`.
   - _Requirements: 1.7, 1.9, 2.4, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7, 11.8, 11.9, 11.10, 11.11, 11.12, 14.8, 21.1, 21.7, 21.11_
 
-- [ ] 3.6 Write property test for the decoy
+- [x] 3.6 Write property test for the decoy
   - File: `skeleton/tests/test_report_spot.py`. The pure part runs 100 examples with an injected blob reader; the part that reads a real temporary git repository (built with `_report_support.make_repo`) uses `@settings(max_examples=10, deadline=None)`.
   - **Property 9: A decoy is a real, unchanged slice of the same file**
   - **Validates: Requirements 11.2, 11.4, 11.5, 11.6, 16.6**
 
-- [ ] 3.7 Write property test for no leak before the reveal
+- [x] 3.7 Write property test for no leak before the reveal
   - File: `skeleton/tests/test_report_spot.py`. The test checks the rendered state: the visible text of each round with the closed `<details class="rr-reveal">` removed holds none of the answer strings, and the round ids, option ids, option order of the markup, file path label and summary text do not encode which option is the rabbit. It does not claim that the markup hides the answer (the static markup holds it, design D21). The spot Page holds exactly one script, and its CSP `script-src` hash equals the hash of those bytes.
   - **Property 10: Nothing of the answer shows before the reveal**
   - **Validates: Requirements 11.3, 11.8, 11.9, 11.10, 14.3, 14.8**
 
-- [ ] 3.8 Checkpoint - Ensure all tests pass
+- [x] 3.8 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 4. Guard Drill pages and `python -m guarddrill.report`
 
-- [ ] 4.1 Create the Guard_View
+- [x] 4.1 Create the Guard_View
   - Create `apps/guarddrill/guarddrill/report/__init__.py` (docstring only) and `README.md` (the command, the label rule, what the page leaves out and why).
-  - `guardview.py`: `CaseView`, `CellGuard`, `RuleRow`, `LayerLine`, `GuardView`, `build_guard_view(record, label)` of the design. It walks `guardmap._contributions` once, takes the words and their order from `_CELL_LETTERS` and `_CTL_LETTERS`, takes the action from the engine rabbit's `claim`, and rates each layer with `redrabbit.promisemap.gate_rating`. The dataclasses have no field for a payload, a command, a matcher, a `guard_file`, a `rule_id` or a Finding message.
+  - `guardview.py`: `CaseView`, `CellGuard`, `RuleRow`, `LayerLine`, `GuardView`, `build_guard_view(record, label)` of the design. It walks `guardmap._contributions` once, takes the words and their order from `_CELL_LETTERS` and `_CTL_LETTERS`, takes the action from the case family and kind through `action_wording` (the engine rabbit's `claim` is never read), sets the layer evidence line to `probe answers only` only when every answer for that layer's cases is a probe answer, and rates each layer with `redrabbit.promisemap.gate_rating`. The dataclasses have no field for a payload, a command, a matcher, a `guard_file`, a `rule_id` or a Finding message.
   - Create `apps/guarddrill/tests/test_report_guard.py` with a pin test of every imported name (`COLUMNS`, `LAYERS`, `_contributions`, `_CELL_LETTERS`, `_CTL_LETTERS`, `render_map`, the six Outcome constants) and the Guard_View counts against the table of `render_map` on a stored fixture record.
   - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.6, 10.8, 10.9, 10.10, 20.5, 20.6_
 
-- [ ] 4.2 Create the guard page and the provider
+- [x] 4.2 Create the guard page and the provider
   - `guardpage.py`: the page with the legend, the table (`row-<r>`, `cell-<r>-<c>`, a leading `rr-label` text node per family (no `data-label`), the class `rr-cell--escaped` when the cell holds LET THROUGH, else neutral), a `<details>` per non-empty cell with one entry per case (family, kind, the action in words, CLI word, IDE word, layer that decided, source; never the raw `reason` or `deciding_step`), the layer lines with their rating, the list of cases whose CLI and IDE words differ, the `per documentation, not confirmed` label when `ide_confirmed` is false, the isolation line, and the fixed note of Requirement 10.12. No payload and no command text is written anywhere.
   - `provider.py`: `GuardProvider` that returns its `SourceInfo`, its `Card` (label, date, Run_Id, the layers that ran with rating and counts, a link) and its page `guard-<n>.html`.
+  - Integration with the final report: the page and the card use the verdict cards, pills, full-width evidence rows, tokens and layout of the map Page (design, the guard Page paragraph); `layout.stylesheet(..., guard=True)` adds the guard map grid only when the Site holds a guard page; each layer line says what its execution evidence is, so a probe-only layer never reads as a decision.
   - _Requirements: 5.6, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12, 15.9_
 
-- [ ] 4.3 Create the Guard_Report_Command
+- [x] 4.3 Create the Guard_Report_Command
   - `cli.py` and `__main__.py` of `guarddrill.report`: add `--guard` only. There is no `--guard-label`; both commands refuse it with exit 2 and a message that labels are generated as `Guard <n>`. Parse the `--guard` values once (`parse_known_args`), read each Guard_Record with `guarddrill.record.load_record` (a `RecordError` exits 2 naming the argument, the file and the path), build one typed `GuardProvider` per record with the generated label `Guard 1`, `Guard 2`, and call `redrabbit.report.cli.main(rest_of_argv, providers=load)` where `load` is a closure that owns the parsed sources (design D20), so no `--guard` value is lost between the two commands.
   - Create `apps/guarddrill/tests/test_report_guard_cli.py`: end to end on a stored fixture record into a temp folder; an end-to-end test that two `--guard` records give `guard-1.html`, `guard-2.html` and two guard cards on the index Page, labelled `Guard 1` and `Guard 2`; `--guard` on `python -m redrabbit.report` exits 2 and names `python -m guarddrill.report`; `--guard-label` on either command exits 2 with nothing written; a record that does not load.
   - _Requirements: 1.3, 1.5, 1.8, 1.13, 10.2, 20.4, 20.5, 21.15_
 
-- [ ] 4.4 Write the guard golden and the example tests
-  - Create `apps/guarddrill/tests/golden/report-guard.golden.html` and the golden test in `test_report_guard.py`, built from a small fixed Guard_Record. Examples: the claim shows and the payload never does (a payload with a sentinel string must not appear anywhere in the output); `project_name`, a `guard_file`, a `rule_id`, a `command` and a Finding message, a `reason` and a `deciding_step` with sentinel strings must not appear; the IDE label; a cell with no case shows `-`. Add the guard-side sentinel markers to `apps/guarddrill/tests/test_report_guard_cli.py`: a distinct marker in `project_name`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, a hook payload and an engine command (`GuardRecord.engine.commands`) of a fixture record, built into a Site through `python -m guarddrill.report`, and no generated file holds any marker.
+- [x] 4.4 Write the guard golden and the example tests
+  - Create `apps/guarddrill/tests/golden/report-guard.golden.html` and the golden test in `test_report_guard.py`, built from a small fixed Guard_Record. Examples: the action shows as the fixed wording of the family and kind, the claim never shows, and the payload never does (a payload with a sentinel string must not appear anywhere in the output); `project_name`, a `guard_file`, a `rule_id`, a `command` and a Finding message, a `reason` and a `deciding_step` with sentinel strings must not appear; the IDE label; a cell with no case shows `-`. Add the guard-side sentinel markers to `apps/guarddrill/tests/test_report_guard_cli.py`: a distinct marker in `project_name`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, a hook payload and an engine command (`GuardRecord.engine.commands`) of a fixture record, built into a Site through `python -m guarddrill.report`, and no generated file holds any marker.
   - _Requirements: 10.2, 10.7, 10.9, 10.11, 21.1, 21.10_
 
-- [ ] 4.5 Write property tests for the guard page
+- [x] 4.5 Write property tests for the guard page
   - File: `apps/guarddrill/tests/test_report_guard_props.py`. Generate Guard_Records through `guarddrill.record.decode_record` of a generated dict (the Outcomes of gate rabbits must be consistent with their engine answers, so the strategy builds the engine answers first and lets `read_answer` fix the words). Also run Properties 1 and 2 over the guard page.
   - **Property 7: Every cell and case of a guard page equals the record**
   - **Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.6, 10.7, 10.8, 10.11, 17.4**
 
-- [ ] 4.6 Checkpoint - Ensure all tests pass
+- [x] 4.6 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ### 5. Cross-page properties, scans and the lane rule

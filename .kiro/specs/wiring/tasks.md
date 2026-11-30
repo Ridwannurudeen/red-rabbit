@@ -2,7 +2,7 @@
 
 ## Overview
 
-The plan has six groups, written as numbered headings (a group is not a checkbox): (1) the MCP framework, Job table, envelope and lifecycle rules, server loop and install probe; (2) the Line tools, the checkbox allowance and the Job and shutdown tests; (3) the Guard Drill server; (4) the two powers and their golden tests; (5) the post-task hook file, the Kiro_Feature_Table, the scan and lane-conflict tests, and the conditional `plant` tool; (6) the Driver trials, which come last and are run by the Driver by hand.
+The plan has seven groups (the seventh, added later, aligns the Line tools with the credit rule of the drill command line), written as numbered headings (a group is not a checkbox): (1) the MCP framework, Job table, envelope and lifecycle rules, server loop and install probe; (2) the Line tools, the checkbox allowance and the Job and shutdown tests; (3) the Guard Drill server; (4) the two powers and their golden tests; (5) the post-task hook file, the Kiro_Feature_Table, the scan and lane-conflict tests, and the conditional `plant` tool; (6) the Driver trials, which come last and are run by the Driver by hand.
 
 Rules that apply to every task:
 
@@ -398,6 +398,16 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - Update the verified or `not yet run` list in the root `README.md` from the `TRIALS.md` files (trial, `passed`, `failed` or `not yet run`, surface, version, date), and name the trials that failed or were not run in each Power README. Run `skeleton/tests/test_mcp_readme.py`, `test_mcp_hookfile.py` and `test_mcp_powers.py` to confirm the files agree.
   - _Requirements: 13.7, 15.10, 15.13_
 
+### 7. The drill command line now needs `--confirm-credits`
+
+- [x] 7.1 Use the shared Credit_Predicate and pass the flag to the `drill` child
+  - Run after the `slice` task 7.1 (the predicate `inputs.gates_spend_credits`) and the `slice` task 7.2 (the flag in the Drill_Command).
+  - In `skeleton/redrabbit/mcpserver/linetools.py` make `_drill_is_credit` return `inputs.gates_spend_credits(DEFAULT_GATES if gates is None else gates)` and delete its own `"reviewer" in ...` rule. In `skeleton/redrabbit/mcpserver/childcmd.py` give `drill_argv` the parameter `confirm_credits: bool = False` that appends `--confirm-credits` (as `plant_argv` does), and pass `confirm_credits=v.get("confirm_credits") is True` from `_start_drill`.
+  - Touch only `linetools.py`, `childcmd.py` and tests named `test_mcp_*`; no file of the Off_Limits_Tuple (the callers in those files are updated by `slice` task 7.4).
+  - Write the tests of Requirement 14.27 in `skeleton/tests/test_mcp_credits.py` and `test_mcp_jobs.py` (the existing `drill_argv` assertion is extended), and extend Property 2 in `skeleton/tests/test_mcp_properties.py` with the predicate agreement and the child flag (it starts a Server process, so `@settings(max_examples=10, deadline=None)`).
+  - Run `test_mcp_credits.py`, `test_mcp_linetools.py`, `test_mcp_jobs.py`, `test_mcp_properties.py` and `test_mcp_envelope.py`.
+  - _Requirements: 4.2, 4.16, 4.17, 14.14, 14.27_
+
 ## Notes
 
 - Property tests are separate sub-tasks, one per property. As the design states, the skeleton properties are in `skeleton/tests/test_mcp_properties.py` and the Guard instances in `apps/guarddrill/tests/test_mcpserver.py`, so tasks that write the same file sit in different waves.
@@ -459,7 +469,8 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
     { "id": 44, "tasks": ["6.6"] },
     { "id": 45, "tasks": ["6.7"] },
     { "id": 46, "tasks": ["6.8"] },
-    { "id": 47, "tasks": ["6.9"] }
+    { "id": 47, "tasks": ["6.9"] },
+    { "id": 48, "tasks": ["7.1"] }
   ]
 }
 ```

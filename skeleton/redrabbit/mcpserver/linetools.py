@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Optional
 
-from redrabbit import inputs
+from redrabbit import _guard, inputs
 from redrabbit.drillcmd import DEFAULT_GATES, HTML_NAME, RECORD_NAME, TEXT_NAME
 from redrabbit.inputs import InputError
 from redrabbit.maptext import render_text
@@ -77,21 +77,16 @@ def _wait(args: dict) -> int:
 
 
 def _git_status_paths(top: Path) -> list[str]:
-    """Changed paths from read-only ``git status``; raises ToolFault when git fails."""
+    """Changed paths from read-only ``git status``, inside gitlink folders too; raises ToolFault when git fails."""
     try:
-        proc = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-            cwd=str(top),
-            stdin=subprocess.DEVNULL,  # never inherit the MCP protocol pipe
-            capture_output=True,
-            shell=False,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+        proc = _guard.run_git(
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all"], str(top), protected=True,
+            timeout=_guard.STATUS_TIMEOUT_SECONDS,
         )
-    except OSError as exc:
+        inner = _guard.submodule_changes(str(top), timeout=_guard.STATUS_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise ToolFault(f"cannot run git: {exc}") from exc
-    if proc.returncode != 0:
+    if proc.returncode != 0 or inner is None:
         raise ToolFault(f"git status failed in {str(top)!r}")
     paths: list[str] = []
     entries = [e for e in proc.stdout.split("\0") if e]
@@ -103,7 +98,7 @@ def _git_status_paths(top: Path) -> list[str]:
         if entry[0] in "RC" or entry[1] in "RC":
             skip = True
         paths.append(entry[3:])
-    return paths
+    return paths + [path for _, path in inner]
 
 
 def _abs_spec(repo: str, spec: str) -> Path:
@@ -133,7 +128,7 @@ _DRILL_SHAPE = _Shape(DRILL_PROPERTIES, DRILL_REQUIRED)
 
 def _drill_is_credit(args: dict) -> bool:
     gates = args.get("gates")
-    return "reviewer" in (DEFAULT_GATES if gates is None else gates)
+    return inputs.gates_spend_credits(DEFAULT_GATES if gates is None else gates)
 
 
 def _drill_handler(ctx: ToolContext, arguments: dict) -> ToolResult:
@@ -221,6 +216,7 @@ def _start_drill(jobs: JobTable, ctx: ToolContext, v: dict, state: dict) -> Tool
     argv = childcmd.drill_argv(
         v["repo"], str(spec), rabbits, str(out),
         gates=v.get("gates"), seeds=v.get("seeds"), reviewer_agent=v.get("reviewer_agent"),
+        confirm_credits=v.get("confirm_credits") is True and _drill_is_credit(v),
     )
 
     def finish(i: JobInfo, exit_code: int, interrupted: bool, stderr_tail: str) -> JobResult:

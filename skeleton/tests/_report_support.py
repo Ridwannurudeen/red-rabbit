@@ -10,6 +10,7 @@ configuration. Every subprocess is an argument list with ``shell`` off.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -145,6 +146,30 @@ def make_repo(tmp: Path | str, files: dict[str, str | bytes] | None = None) -> R
     run_git(repo, "add", "-A")
     run_git(repo, "commit", "-q", "-m", "init")
     return RepoInfo(repo, run_git(repo, "rev-parse", "HEAD").stdout.strip())
+
+
+@functools.cache
+def git_has_reftable() -> bool:
+    """True when ``git init --ref-format=reftable`` succeeds (git 2.45+).
+
+    The probe runs in a private temp folder under the strict Git profile inherited
+    through ``run_git``'s ``git_env``, so it never reads a global or system config.
+    """
+    with temp_folder("rr-git-probe-reftable-") as path:
+        return run_git(path, "init", "-q", "--ref-format=reftable", "r", check=False).returncode == 0
+
+
+@functools.cache
+def git_has_incremental_midx() -> bool:
+    """True when ``git init r && git -C r multi-pack-index write --incremental`` exits 0 (git 2.47+).
+
+    The probe runs in a private temp folder under the strict Git profile inherited
+    through ``run_git``'s ``git_env``, so it never reads a global or system config.
+    """
+    with temp_folder("rr-git-probe-midx-") as path:
+        if run_git(path, "init", "-q", "r", check=False).returncode != 0:
+            return False
+        return run_git(path / "r", "multi-pack-index", "write", "--incremental", check=False).returncode == 0
 
 
 # ---------------------------------------------------------------------------

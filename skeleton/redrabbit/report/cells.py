@@ -7,13 +7,15 @@ word is shown unchanged, and no function here decides a verdict, a rating or a c
 A record string reaches the markup through ``text.h``, ``text.pre`` and ``text.criterion`` only.
 Fixed text and a fixed prefix come first, then the record string, so ``h(value)`` appears in the
 page exactly as ``h`` makes it. A criterion text (the text of a row, and the clause that a rabbit
-breaks) is shown through ``text.criterion``, which turns its ``**strong**`` and inline code spans
+targets) is shown through ``text.criterion``, which turns its ``**strong**`` and inline code spans
 into ``<strong>`` and ``<code>`` and escapes every fragment with ``h``. Ids are built from
 positions, and the only attribute values are fixed.
 """
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Mapping
 
 from redrabbit.mapview import (
@@ -36,8 +38,8 @@ NO_RABBIT_WORD = "no rabbit"
 
 # The one-line meaning of each Cell_Word. Fixed text, no digit.
 MEANINGS: tuple[tuple[str, str], ...] = (
-    ("caught", "A gate failed on the rabbit, so the gate kept the promise."),
-    ("escaped", "The gate passed the rabbit. The bug got through."),
+    ("caught", "The gate rejected the rabbit."),
+    ("escaped", "The gate passed the rabbit."),
     (
         verdict_text(BLOCKED_ELSEWHERE),
         "The gate blocked, but not at the changed lines of the rabbit. It is not counted as a catch.",
@@ -48,6 +50,29 @@ MEANINGS: tuple[tuple[str, str], ...] = (
 )
 COUNT_FORM_NOTE = "A cell with more than one answer lists each word with its count."
 EMPTY_EXCERPT = "empty"  # an excerpt that the record holds as an empty text
+
+_SIGNOFF_RE = re.compile(
+    r"^\s*(?:[-*]\s+)?(?P<id>[A-Za-z0-9][A-Za-z0-9._-]*):\s*"
+    r"(?P<result>real bug|equivalent mutant|wrong clause),\s*"
+    r"(?P<date>\d{4}-\d{2}-\d{2}),\s*(?P<name>\S.*)$"
+)
+
+
+def real_bug_signoffs(data: bytes) -> frozenset[str]:
+    """Real-bug ids in a record's optional acceptance-format ``signoff_text``."""
+    record = json.loads(data)
+    text = record.get("signoff_text", "")
+    if not isinstance(text, str):
+        return frozenset()
+    results: dict[str, str] = {}
+    for line in text.splitlines():
+        if len(line) > 4096:
+            continue
+        match = _SIGNOFF_RE.match(line)
+        if match and match.group("name").rstrip().casefold() == "ridwan":
+            results[match.group("id")] = match.group("result")
+    known = {r["rabbit_id"] for r in record["rabbits"]}
+    return frozenset(rid for rid, result in results.items() if result == "real bug" and rid in known)
 
 
 def cell_class(cell: CellView) -> str:
@@ -82,7 +107,7 @@ def _pane(excerpt: str, label: str, suffix: str = "") -> str:
     scroll = lines > CODE_LINES
     cls = "rr-pre rr-pre--scroll" if scroll else "rr-pre"
     focus = ' tabindex="0"' if scroll else ""
-    name = h(label) + (", " + h(suffix) if suffix else "")
+    name = h(label) + (" , " + h(suffix) if suffix else "")
     return f'<pre class="{cls}"{focus} role="region" aria-label="' + name + '">' + shown + "</pre>"
 
 
@@ -90,7 +115,7 @@ def _answer(gate: str, a: AnswerView, context: str, suffix: str) -> str:
     seed = "none" if a.seed is None else str(a.seed)
     out = [
         '<div class="rr-answer">',
-        "<p>gate: " + h(gate) + "; seed: " + h(seed) + "; verdict: " + h(verdict_text(a.verdict)) + "</p>",
+        "<p>gate: <span>" + h(gate) + "</span>; seed: " + h(seed) + "; verdict: " + h(verdict_text(a.verdict)) + "</p>",
         "<p>reason: " + h(a.reason) + "</p>",
     ]
     if a.reply_form is not None:
@@ -106,18 +131,19 @@ def _answer(gate: str, a: AnswerView, context: str, suffix: str) -> str:
     return "\n".join(out)
 
 
-def evidence(rabbit: RabbitView, clause: str, gate: str, situation: str, context: str = "", suffix: str = "") -> str:
+def evidence(rabbit: RabbitView, clause: str, gate: str, situation: str, context: str = "", suffix: str = "",
+             *, real_bugs: frozenset[str] = frozenset()) -> str:
     """The Evidence_Block of one rabbit in one gate column.
 
-    Order: the clause it breaks, the bug shape (and the situation when not empty), the diff,
+    Order: the targeted clause, the claimed bug shape (and the situation when not empty), the diff,
     then each gate answer.
     """
     out = [
         '<div class="rr-evidence">',
         "<h3>" + h(rabbit.rabbit_id) + "</h3>",
-        '<p class="rr-k">Clause it breaks</p>',
+        '<p class="rr-k">' + ("Clause it breaks" if rabbit.rabbit_id in real_bugs else "Clause the rabbit targets") + "</p>",
         "<blockquote>" + criterion(clause) + "</blockquote>",
-        '<p class="rr-k">Bug shape</p>',
+        '<p class="rr-k">' + ("Bug shape" if rabbit.rabbit_id in real_bugs else "Claimed bug shape") + "</p>",
         "<p>" + h(rabbit.description) + "</p>",
     ]
     if situation:
@@ -149,6 +175,8 @@ def map_cell(
     cell: CellView,
     situations: Mapping[str, str],
     ledger: NumberLedger,
+    *,
+    real_bugs: frozenset[str] = frozenset(),
 ) -> str:
     """One ``<td>`` of the map: id ``cell-<r>-<c>``, the class, a leading label text node, the word.
 
@@ -168,12 +196,13 @@ def map_cell(
     else:
         inner = [f'<details class="{verdict}"><summary id="cell-{r}-{c}-evidence"><span class="rr-pill">' + h(cell.label) + "</span></summary>",
                  '<div class="rr-drawer">',
-                 '<p class="rr-k">' + h(row.criterion_id) + ", " + h(gate) + "</p>"]
+                 '<p class="rr-k"><span>' + h(row.criterion_id) + "</span>, " + h(gate) + "</p>"]
         if note:
             inner.append("<p>reason: " + h(note) + "</p>")
         for i, rabbit in enumerate(cell.rabbits, start=1):
             suffix = f"cell {r}-{c}, rabbit {i}"
-            inner.append(evidence(rabbit, clause, gate, situations.get(rabbit.rabbit_id, ""), row.criterion_id, suffix))
+            inner.append(evidence(rabbit, clause, gate, situations.get(rabbit.rabbit_id, ""), row.criterion_id, suffix,
+                                  real_bugs=real_bugs))
         inner.extend(["</div>", "</details>"])
         body = "\n".join(inner)
     return head + body + "\n</td>"
@@ -189,7 +218,7 @@ def criterion_cell(row: RowView) -> str:
     return "\n".join(parts)
 
 
-def legend(view: MapView) -> str:
+def legend(view: MapView, *, real_bugs: frozenset[str] = frozenset()) -> str:
     """One line for each Cell_Word the page uses, as ``<dt>word</dt><dd>meaning</dd>``."""
     cells = [cell for row in view.rows for cell in row.cells]
     used = {
@@ -200,8 +229,13 @@ def legend(view: MapView) -> str:
         NO_RABBIT_WORD: any(x.label == NO_RABBIT_WORD for x in cells),
         NOT_TESTED_WORD: any(x.label == NOT_TESTED_WORD for x in cells),
     }
+    escaped = {rabbit.rabbit_id for cell in cells for rabbit in cell.rabbits
+               if any(a.verdict == "ESCAPED" for a in rabbit.answers)}
     lines = [
-        "<dt>" + h(word) + "</dt><dd>" + h(meaning) + "</dd>"
+        "<dt>" + h(word) + "</dt><dd>" + h(
+            "The gate passed the rabbit. The bug got through."
+            if word == "escaped" and escaped and escaped <= real_bugs else meaning
+        ) + "</dd>"
         for word, meaning in MEANINGS
         if used.get(word)
     ]

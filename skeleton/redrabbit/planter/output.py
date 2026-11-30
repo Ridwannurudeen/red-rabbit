@@ -100,10 +100,15 @@ def _entries(rabbits: Sequence[Any]) -> list[ManifestEntry]:
 def _control_entries(outcome: PlantOutcome) -> list[ManifestEntry]:
     entries: list[ManifestEntry] = []
     for c in outcome.controls:
-        if not getattr(c, "valid", False) or c.rabbit_id not in outcome.control_diffs:
+        retained_clean = (c.mode == "clean" and c.semantic_status == "unverified" and c.path is not None)
+        if not (getattr(c, "valid", False) or retained_clean) or c.rabbit_id not in outcome.control_diffs:
             continue
         reason = _LINE_BREAKS_RE.sub(" ", getattr(c, "reason", "") or "").strip()
-        text = f"control {c.mode}: {reason}" if reason else f"control {c.mode}"
+        if c.mode == "clean" and c.situation:
+            situation = _LINE_BREAKS_RE.sub(" ", c.situation).strip()
+            reason = situation + (f"; {reason}" if reason else "")
+        label = f"control {c.mode}" + (f" ({c.semantic_status})" if c.mode == "clean" else "")
+        text = f"{label}: {reason}" if reason else label
         entries.append(
             ManifestEntry(
                 diff=f"{c.rabbit_id}.diff",

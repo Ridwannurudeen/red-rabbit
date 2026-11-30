@@ -1,0 +1,15 @@
+diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py
+index e82200a..5e6f6a1 100644
+--- a/src/cachetools/__init__.py
++++ b/src/cachetools/__init__.py
+@@ -637,9 +637,7 @@ class TLRUCache(_TimedCache):
+             self.expire(time)
+             expires = self.__ttu(key, value, time)
+             if not (time < expires):
+-                # updating an existing item with an already expired
+-                # one should remove the existing item
+-                return self.__delitem(key)
++                return  # skip expired items
+             cache_setitem(self, key, value)
+         # removing an existing item would break the heap structure, so
+         # only mark it as removed for now

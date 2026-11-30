@@ -10,6 +10,7 @@ import html
 import unicodedata
 from dataclasses import dataclass
 
+from redrabbit.maptext import control_ids, controls_notice, strength_lines
 from redrabbit.mapview import (
     BLOCKED_ELSEWHERE,
     AnswerView,
@@ -141,6 +142,8 @@ def _header(view: MapView) -> list[str]:
 
 def render_html(record: DrillRecord) -> str:
     view = build_map_view(record)
+    controls = control_ids(record)
+    gate_lines = strength_lines(view, record, controls)
     lines = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -157,6 +160,8 @@ def render_html(record: DrillRecord) -> str:
         "<body>",
     ]
     lines.extend(_header(view))
+    if controls:
+        lines.append(f"<p>{esc(controls_notice(controls))}</p>")
     lines.append("<table>")
     head = "".join(f"<th>{esc(g)}</th>" for g in view.columns)
     lines.append(f"<thead><tr><th>ID</th><th>Criterion</th>{head}</tr></thead>")
@@ -169,8 +174,9 @@ def render_html(record: DrillRecord) -> str:
         lines.append("</tr>")
     lines.append("</tbody>")
     lines.append("</table>")
-    lines.append('<ul class="gates">')
-    for g in view.gate_lines:
+    if gate_lines or not controls:
+        lines.append('<ul class="gates">')
+    for g in gate_lines:
         blocked = (
             f", {verdict_text(BLOCKED_ELSEWHERE)} {g.blocked_elsewhere}"
             if g.blocked_elsewhere
@@ -180,7 +186,8 @@ def render_html(record: DrillRecord) -> str:
             f"<li>{esc(g.gate)}: {esc(g.rating)} - caught {g.caught}, "
             f"escaped {g.escaped}{blocked} | did not run {g.did_not_run}</li>"
         )
-    lines.append("</ul>")
+    if gate_lines or not controls:
+        lines.append("</ul>")
     lines.append("</body>")
     lines.append("</html>")
     return "\n".join(lines) + "\n"

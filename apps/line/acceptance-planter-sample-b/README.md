@@ -21,20 +21,24 @@ Folder contents:
 Run it first. `<folder>` is a new empty folder under the system temp directory, never inside a repository and never under OneDrive.
 
 ```
-python -m redrabbit plant --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --out <folder> --promise AC-1 --per-promise 1 --confirm-credits
+python -m redrabbit plant --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --out <folder> --promise AC-1 --per-promise 1 --confirm-credits
 ```
 
 It passes only when both sessions show the result `ran` with no refusal line and no changed-path reason, `witnesses/` holds `card_w1.json` and `test_w1.py`, and the Planter_Record holds at least one Candidate with a computed diff.
 
 ## Acceptance command lines
 
+`python -m line acceptance commands --sample-b <sample B repo>` prints these same command lines as `python -m line ...`, and `python -m line acceptance check --plant-exit <code> --drill-exit <code>` runs the check below. The `python -m redrabbit ...` lines here are equivalent. `check_acceptance.py` now forwards to `line.acceptance`.
+
 ```
-python -m redrabbit plant --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --out apps/line/acceptance-planter-sample-b/plant --confirm-credits --controls
+python -m redrabbit plant --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --out apps/line/acceptance-planter-sample-b/plant --confirm-credits --controls
 ```
 
 ```
-python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits apps/line/acceptance-planter-sample-b/plant --reviewer-agent .kiro/agents/rr-reviewer.json --out apps/line/acceptance-planter-sample-b/drill
+python -m redrabbit drill --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --rabbits apps/line/acceptance-planter-sample-b/plant --reviewer-agent .kiro/agents/rr-reviewer.json --out apps/line/acceptance-planter-sample-b/drill --confirm-credits
 ```
+
+The drill needs `--confirm-credits` because its default gates include `reviewer`, which starts `kiro-cli`. Without the flag it prints the plan and exits 2 before it starts anything. To drill the `controls/` folder as well, add `--confirm-credits` to that command too, or name `--gates examples full` to spend no credits.
 
 Then check the result, giving the two exit codes:
 

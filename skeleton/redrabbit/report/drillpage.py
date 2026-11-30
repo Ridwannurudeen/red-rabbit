@@ -1,7 +1,8 @@
 """The map Page of one drill, built from its Map_View.
 
-Verdicts, labels, counts and ratings come from the Map_View. The record is read for one thing
-only: the ``situation`` text of each rabbit, a raw field that the Map_View does not carry. The
+Verdicts, labels and observed counts come from the Map_View. Strength summaries exclude
+controls identified in the record; the record also supplies each rabbit's ``situation``.
+Human real-bug signoffs select the evidence wording without changing the Map_View. The
 reviewer lines of the Map_View (agent name, config path, model, trusted tools) are never read;
 the page holds the fixed text ``reviewer settings are not published`` in their place.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from redrabbit.maptext import control_ids, controls_notice, strength_lines
 from redrabbit.mapview import BLOCKED_ELSEWHERE, MapView, verdict_text
 from redrabbit.records import DrillRecord
 from redrabbit.report import cells
@@ -32,12 +34,16 @@ def situations(record: DrillRecord) -> dict[str, str]:
     return {r.rabbit_id: getattr(r, "situation", "") for r in record.rabbits}
 
 
-def first_escapes(view: MapView) -> dict[str, str]:
+def first_escapes(view: MapView, excluded: frozenset[str] = frozenset()) -> dict[str, str]:
     """The first escaped cell of each gate, using the map's positional ids."""
     targets: dict[str, str] = {}
     for c, gate in enumerate(view.columns, start=1):
         for r, row in enumerate(view.rows, start=1):
-            if row.cells[c - 1].escaped > 0:
+            cell = row.cells[c - 1]
+            if cell.escaped > 0 and (not excluded or any(
+                rabbit.rabbit_id not in excluded and any(a.verdict == "ESCAPED" for a in rabbit.answers)
+                for rabbit in cell.rabbits
+            )):
                 targets[gate] = f"cell-{r}-{c}-evidence"
                 break
     return targets
@@ -90,11 +96,14 @@ def gate_line(g, ledger: NumberLedger, last: str = " | ", href: str = "") -> str
     )
 
 
-def build(view: MapView, record: DrillRecord, n: int, ledger: NumberLedger) -> Page:
+def build(view: MapView, record: DrillRecord, n: int, ledger: NumberLedger,
+          *, real_bugs: frozenset[str] = frozenset()) -> Page:
     """The Page ``map-<n>.html``: the verdict of each gate first, then the map, then the legend."""
     by_rabbit = situations(record)
-    targets = first_escapes(view)
-    legend = cells.legend(view)
+    controls = control_ids(record)
+    lines = strength_lines(view, record, controls)
+    targets = first_escapes(view, controls)
+    legend = cells.legend(view, real_bugs=real_bugs)
     out = [
         "<h1>Promise map</h1>",
         '<p class="rr-lede">' + h(LEDE) + "</p>",
@@ -104,13 +113,16 @@ def build(view: MapView, record: DrillRecord, n: int, ledger: NumberLedger) -> P
         "<div><dt>Started</dt><dd>" + started_time(view.started_at) + "</dd></div>",
         "<div><dt>Reviewer</dt><dd>" + h(REVIEWER_NOTE) + "</dd></div>",
         "</dl>",
-        "<h2>" + h(VERDICT_HEADING) + "</h2>",
     ]
-    if view.gate_lines:
+    if controls:
+        out.append("<p>" + h(controls_notice(controls)) + "</p>")
+    if lines or not controls:
+        out.append("<h2>" + h(VERDICT_HEADING) + "</h2>")
+    if lines:
         out.append('<ul class="rr-gates rr-gates--map">')
-        out.extend(gate_line(g, ledger, href="#" + targets[g.gate] if g.gate in targets else "") for g in view.gate_lines)
+        out.extend(gate_line(g, ledger, href="#" + targets[g.gate] if g.gate in targets else "") for g in lines)
         out.append("</ul>")
-    else:
+    elif not controls:
         out.append("<p>" + h(NO_GATE_SENTENCE) + "</p>")
     out += ['<h2 id="map" tabindex="-1">Map</h2>', f'<div class="rr-map rr-map--gates-{len(view.columns)}">', '<table class="rr-table">', "<thead><tr>"
             '<th scope="col">ID</th><th scope="col">Criterion</th>'
@@ -121,7 +133,7 @@ def build(view: MapView, record: DrillRecord, n: int, ledger: NumberLedger) -> P
         out.append('<th scope="row">' + h(row.criterion_id) + "</th>")
         out.append(cells.criterion_cell(row))
         for c, (gate, cell) in enumerate(zip(view.columns, row.cells), start=1):
-            out.append(cells.map_cell(r, c, gate, row, cell, by_rabbit, ledger))
+            out.append(cells.map_cell(r, c, gate, row, cell, by_rabbit, ledger, real_bugs=real_bugs))
         out.append("</tr>")
     out += ["</tbody>", "</table>", "</div>"]
     if legend:

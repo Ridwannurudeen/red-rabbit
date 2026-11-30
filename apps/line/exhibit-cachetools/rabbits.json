@@ -1,0 +1,24 @@
+{
+  "rabbits": [
+    {
+      "diff": "ct-rabbit-1.diff",
+      "criterion": "1.1",
+      "description": "TLRUCache.__setitem__ returns without storing an already expired value and leaves the earlier value readable."
+    },
+    {
+      "diff": "ct-rabbit-2.diff",
+      "criterion": "2.1",
+      "description": "Cache.__setitem__ tests the room for a replacement against the full new size, so a growing value evicts an entry it did not need to."
+    },
+    {
+      "diff": "ct-rabbit-3.diff",
+      "criterion": "3.1",
+      "description": "RRCache.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first."
+    },
+    {
+      "diff": "ct-rabbit-4.diff",
+      "criterion": "4.1",
+      "description": "The cached wrapper copies the inner wrapper's __dict__ over its own cache attributes by calling update_wrapper last."
+    }
+  ]
+}

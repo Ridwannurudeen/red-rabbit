@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from redrabbit.mapview import BLOCKED_ELSEWHERE, MapView, build_map_view, verdict_text
+from redrabbit.mapview import BLOCKED_ELSEWHERE, GateLineView, MapView, build_map_view, verdict_text
+from redrabbit.promisemap import gate_rating
 from redrabbit.records import DrillRecord
 
 WIDTH = 100
@@ -12,6 +13,43 @@ _MIN_CRIT = 20
 _GAP = 2
 _MAX_TABLE_GATES = 6
 _LABEL_W = 11
+CONTROLS_NOTICE = (
+    "Clean controls are unverified; gate verdicts are observations, not proof of cleanliness. "
+    "Controls are excluded from gate strength ratings and tallies."
+)
+
+
+def control_ids(record: DrillRecord) -> frozenset[str]:
+    """Controls marked by their stored id or manifest description."""
+    return frozenset(
+        r.rabbit_id for r in record.rabbits
+        if r.rabbit_id.startswith("ctl-") or getattr(r, "claim", "").lower().startswith("control ")
+    )
+
+
+def controls_notice(controls: frozenset[str]) -> str:
+    return CONTROLS_NOTICE + " Excluded rabbit ids: " + ", ".join(sorted(controls))
+
+
+def strength_lines(view: MapView, record: DrillRecord, controls: frozenset[str]) -> tuple[GateLineView, ...]:
+    """Strength summaries for ordinary rabbits; the map keeps every observed answer."""
+    if not controls:
+        return view.gate_lines
+    if all(r.rabbit_id in controls for r in record.rabbits):
+        return ()
+    by_gate: dict[str, list[str]] = {gate: [] for gate in view.columns}
+    for (rid, gate, _seed), answer in record.answers.items():
+        if rid not in controls:
+            by_gate[gate].append(answer.verdict)
+    lines = []
+    for gate, verdicts in by_gate.items():
+        result = gate_rating(gate, verdicts)
+        tally = result.tally
+        lines.append(GateLineView(
+            gate, result.rating or "NOT RATED", tally.caught, tally.escaped,
+            tally.did_not_run, tally.blocked_elsewhere,
+        ))
+    return tuple(lines)
 
 
 def _clean(value: object) -> str:
@@ -143,9 +181,9 @@ def _table(view: MapView) -> list[str]:
     return out
 
 
-def _gate_lines(view: MapView) -> list[str]:
+def _gate_lines(lines: tuple[GateLineView, ...]) -> list[str]:
     out: list[str] = []
-    for g in view.gate_lines:
+    for g in lines:
         blocked = (
             f", {verdict_text(BLOCKED_ELSEWHERE)} {g.blocked_elsewhere}"
             if g.blocked_elsewhere
@@ -175,11 +213,15 @@ def _blocked_lines(view: MapView) -> list[str]:
 
 def render_text(record: DrillRecord) -> str:
     view = build_map_view(record)
-    lines = _header(view) + [""] + _table(view)
+    controls = control_ids(record)
+    lines = _header(view)
+    if controls:
+        lines += [""] + _wrap_whole("", "", controls_notice(controls))
+    lines += [""] + _table(view)
     blocked_lines = _blocked_lines(view)
     if blocked_lines:
         lines += [""] + blocked_lines
-    gate_lines = _gate_lines(view)
+    gate_lines = _gate_lines(strength_lines(view, record, controls))
     if gate_lines:
         lines += [""] + gate_lines
     return "\n".join(lines) + "\n"

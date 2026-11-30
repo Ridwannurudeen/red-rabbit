@@ -17,11 +17,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from redrabbit import githooks
+from redrabbit import _guard, githooks
 from redrabbit.gateapi import GateContext
 from redrabbit.guardscratch import (
     GIT_HOOKS_COPY,
-    _git,
     find_sh,
     guard_answer,
     guard_repo,
@@ -252,7 +251,9 @@ class GitHookGate:
             return answer("DID_NOT_RUN", "the guard workspace is not inside a git working tree")
 
         try:
-            proc = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], guard_root)
+            # Protected: the answer must be the folder real git runs hooks from.
+            proc = _guard.run_git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], str(guard_root),
+                                  protected=True)
         except OSError as exc:
             return answer("DID_NOT_RUN", f"git could not be started: {exc}")
         out = proc.stdout.strip()

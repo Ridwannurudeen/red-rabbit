@@ -8,7 +8,10 @@ The check order is fixed (Requirement 1.10). The first failure ends the run, and
 2. ``--title``, ``--base-url``, ``--repo-url``;
 3. each Source_Record in the order ``--drill`` (with its Privacy_Sidecar, when there is one),
    ``--harden``, then the provider loader;
-4. (the links between records, the ``--spot`` inputs: later tasks);
+4. the links between the records (a hardener record to the drill whose sha256 is its
+   ``record_sha256``) and the ``--spot`` inputs: the record must be one of the ``--drill``
+   files, the Rabbit_Folder must agree with it, and the rounds are built from the base commit
+   of ``--repo`` through the shared hardened Git helper;
 5. the Out_Folder, then the build in memory, then the preflight of the files to write;
 6. the Output_Scan (exit code 1 on a violation) and, with ``--check``, the compare;
 7. the write.
@@ -27,25 +30,34 @@ starts no process, makes no request and reads no environment variable.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import stat
 import sys
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Sequence
 
 from redrabbit.inputs import InputError
+from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
+from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
-from redrabbit.records import drill_record_from_dict
-from redrabbit.report import build, outdir, privacyfile, scan
+from redrabbit.records import CodeRabbit, drill_record_from_dict
+from redrabbit.report import build, gitblob, outdir, privacyfile, scan
 from redrabbit.report.allow import EMPTY, Privacy
+from redrabbit.report.hardenread import HardenError, HoleView, load_harden
 from redrabbit.report.index import DEFAULT_TITLE
-from redrabbit.report.plan import DrillSource, Provider, SitePlan
+from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SpotInput
 from redrabbit.report.shell import check_base_url, readme_url
 from redrabbit.report.sources import OUTSIDE, read_source
+from redrabbit.report.spot import Round, build_round
 
 EXIT_OK, EXIT_FAILURE, EXIT_USAGE = 0, 1, 2
 
 TITLE_MAX = 120
+DIFF_MAX_BYTES = 2_000_000  # the largest proposed test diff that the hardener page reads
 GUARD_COMMAND = "python -m guarddrill.report"
 
 ProviderLoader = Callable[[], Sequence[Provider]]
@@ -126,6 +138,146 @@ def _load_drill(path: str, n: int) -> tuple[DrillSource, Privacy]:
     return DrillSource(source=source, record=record, view=view, n=n), privacy
 
 
+def _diff_beside(record_path: Path, hole: HoleView) -> str | None:
+    """The proposed test diff that lies beside the Harden_Record, when it is the one the record names.
+
+    The path in the record must be a plain relative path, the file a regular file (not a link)
+    inside the record's folder, of at most ``DIFF_MAX_BYTES`` bytes, with the recorded sha256 and
+    valid UTF-8. Anything else gives None, and the page says that the diff file does not match.
+    """
+    if hole.diff_path is None or hole.diff_sha256 is None or not gitblob.plain_relative_path(hole.diff_path):
+        return None
+    try:
+        folder = Path(os.path.abspath(record_path)).parent
+        parts = hole.diff_path.split("/")
+        target = folder.joinpath(*parts)
+        parents: list[tuple[Path, tuple[int, int]]] = []
+        for parent in reversed(target.parents[:len(parts)]):
+            seen = os.lstat(parent)
+            identity = outdir._identity(seen)
+            if outdir.is_link(seen) or not stat.S_ISDIR(seen.st_mode) or not all(identity):
+                return None
+            parents.append((parent, identity))
+        before = os.lstat(target)
+        outdir._plain(before, "the proposed diff")
+        target.resolve().relative_to(folder.resolve())
+        if before.st_size > DIFF_MAX_BYTES:
+            return None
+        with outdir._open_nofollow(target) as handle:
+            opened = os.fstat(handle.fileno())
+            outdir._plain(opened, "the opened proposed diff")
+            marks = {(outdir._identity(st), st.st_size, st.st_mtime_ns) for st in (before, opened)}
+            if len(marks) != 1:
+                return None
+            for parent, identity in parents:
+                seen = os.lstat(parent)
+                if outdir.is_link(seen) or not stat.S_ISDIR(seen.st_mode) or outdir._identity(seen) != identity:
+                    return None
+            data = handle.read(DIFF_MAX_BYTES + 1)
+            if len(data) > DIFF_MAX_BYTES or len(data) != opened.st_size:
+                return None
+            closed = os.fstat(handle.fileno())
+            outdir._plain(closed, "the read proposed diff")
+        for parent, identity in parents:
+            seen = os.lstat(parent)
+            if outdir.is_link(seen) or not stat.S_ISDIR(seen.st_mode) or outdir._identity(seen) != identity:
+                return None
+        after = os.lstat(target)
+        outdir._plain(after, "the proposed diff")
+        marks.update((outdir._identity(st), st.st_size, st.st_mtime_ns) for st in (closed, after))
+        if len(marks) != 1:
+            return None
+        if hashlib.sha256(data).hexdigest() != hole.diff_sha256:
+            return None
+        return data.decode("utf-8")
+    except (OSError, ValueError, outdir._Uncertain):
+        return None
+
+
+def _load_harden(path: str, n: int, drills: Sequence[DrillSource]) -> HardenSource:
+    source = read_source("harden", Path(path))
+    try:
+        view = load_harden(source.data)
+    except HardenError as exc:
+        raise InputError(f"--harden {source.name}: {exc}") from exc
+    drill_n = next((d.n for d in drills if d.source.sha256 == view.record_sha256), None)
+    diffs = {hole.promise_id: _diff_beside(Path(path), hole) for hole in view.holes if hole.diff_path is not None}
+    return HardenSource(source=source, view=view, n=n, drill_n=drill_n, diff_text_by_promise=diffs)
+
+
+def _read_text(path: Path, argument: str) -> str:
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InputError(f"{argument} {path.name}: cannot read as UTF-8: {exc}") from exc
+
+
+def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]) -> SpotInput:
+    """The rounds of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it."""
+    spot_path = Path(spot)
+    try:
+        with open(spot_path, "rb") as handle:
+            data = handle.read(max((len(d.source.data) for d in drills), default=0) + 1)
+    except OSError as exc:
+        raise InputError(f"--spot {spot_path.name}: cannot read: {exc.strerror or exc}") from exc
+    match = next((d for d in drills if d.source.data == data), None)
+    if match is None:
+        raise InputError(f"--spot {spot_path.name} is not byte-identical to any --drill record")
+    folder, repo_path = Path(rabbits), Path(repo)
+    if not folder.is_dir():
+        raise InputError(f"--rabbits {folder.name}: not a folder")
+    if not repo_path.is_dir():
+        raise InputError(f"--repo {repo_path.name}: not a folder")
+    manifest = folder / RABBIT_MANIFEST_NAME
+    if not manifest.is_file():
+        raise InputError(f"--rabbits {folder.name}: has no {RABBIT_MANIFEST_NAME}")
+    record = match.record
+    by_id: dict[str, CodeRabbit] = {}
+    seen_ids: set[str] = set()
+    for rabbit in record.rabbits:
+        if rabbit.rabbit_id in seen_ids:
+            raise InputError(f"--spot: duplicate rabbit id {rabbit.rabbit_id!r}")
+        seen_ids.add(rabbit.rabbit_id)
+        if isinstance(rabbit, CodeRabbit):
+            by_id[rabbit.rabbit_id] = rabbit
+    criteria = [c.id for c in record.criteria]
+    criteria += sorted({r.promise_id for r in by_id.values()} - set(criteria))
+    diff_names = sorted(p.name for p in folder.glob("*.diff") if p.is_file())
+    if not diff_names:
+        raise InputError(f"--rabbits {folder.name}: holds no *.diff file")
+    try:
+        entries = parse_manifest(_read_text(manifest, "--rabbits"), diff_names, criteria)
+    except RecursionError as exc:
+        raise InputError(f"--rabbits {folder.name}: {RABBIT_MANIFEST_NAME}: invalid JSON: {exc}") from exc
+    except InputError as exc:
+        raise InputError(f"--rabbits {folder.name}: {exc}") from exc
+    listed = {entry.diff[: -len(".diff")] for entry in entries}
+    missing = sorted(set(by_id) - listed)
+    if missing:
+        raise InputError(f"--rabbits: no diff for rabbit {missing[0]!r} of the --spot record")
+    for entry in entries:
+        rabbit_id = entry.diff[: -len(".diff")]
+        if rabbit_id not in by_id:
+            raise InputError(f"--rabbits: rabbit {rabbit_id!r} is not a rabbit of the --spot record")
+        if _read_text(folder / entry.diff, "--rabbits") != by_id[rabbit_id].patch:
+            raise InputError(f"--rabbits: the diff of rabbit {rabbit_id!r} differs from the --spot record")
+
+    read_blob = gitblob.BlobReader(repo_path, record.base_commit)
+
+    rounds: list[Round] = []
+    reasons: list[str] = []
+    for rabbit in by_id.values():
+        built = build_round(rabbit.rabbit_id, rabbit.patch, read_blob)
+        if isinstance(built, Round):
+            rounds.append(built)
+        else:
+            reasons.append(f"rabbit {rabbit.rabbit_id!r}: {built.reason}")
+    if not rounds:
+        raise InputError("--spot: no round could be built. " + ("; ".join(reasons) or "the record holds no code rabbit"))
+    return SpotInput(drill_n=match.n, rounds=tuple(rounds))
+
+
 def _print_written(names: Sequence[str]) -> None:
     for name in names:
         print(name)
@@ -157,10 +309,6 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         missing = [flag for flag, value in (("--rabbits", args.rabbits), ("--repo", args.repo)) if value is None]
         if missing:
             return _refuse(f"--spot needs {' and '.join(missing)}")
-    if args.harden:
-        return _refuse("--harden: not built yet")
-    if args.spot is not None:
-        return _refuse("--spot: not built yet")
 
     # 2. --title, --base-url, --repo-url.
     title = DEFAULT_TITLE
@@ -187,17 +335,20 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         except ValueError:
             return _refuse(f"--repo-url {repo_url!r} is not https://github.com/<owner>/<repository>")
 
-    # 3. The Source_Records: --drill files, then the provider loader.
+    # 3. The Source_Records: --drill files, --harden files, then the provider loader.
+    # 4. The links between them and the --spot inputs.
     try:
         loaded_drills = [_load_drill(path, n) for n, path in enumerate(args.drill, start=1)]
         drills = tuple(drill for drill, _ in loaded_drills)
         privacy = EMPTY
         for _, found in loaded_drills:
             privacy = privacy.merged(found)
+        hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
+        spot = _load_spot(args.spot, args.rabbits, args.repo, drills) if args.spot is not None else None
     except InputError as exc:
         return _refuse(str(exc))
-    if not drills and not loaded:
+    if not drills and not hardens and not loaded:
         return _refuse("at least one record is needed: give --drill, --harden or --guard")
 
     # 5. The Out_Folder, the build in memory and the preflight of the files to write.
@@ -206,9 +357,26 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         state = outdir.check_out_folder(out)
     except InputError as exc:
         return _refuse(str(exc))
-    plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, providers=loaded, privacy=privacy)
     try:
-        files = build.build_site(plan)
+        spot_paths = None
+        if spot is not None:
+            locations: list[str] = []
+            for path in (*args.drill, *args.harden, args.spot, args.rabbits, args.repo):
+                location = OUTSIDE
+                if state.root is not None:
+                    try:
+                        location = Path(path).resolve().relative_to(state.root).as_posix()
+                    except (OSError, ValueError):
+                        location = OUTSIDE
+                locations.append(location)
+            drills = tuple(replace(drill, source=replace(drill.source, location=location))
+                           for drill, location in zip(drills, locations[:len(drills)]))
+            hardens = tuple(replace(harden, source=replace(harden.source, location=location))
+                            for harden, location in zip(hardens, locations[len(drills):-3]))
+            spot_paths = (locations[-3], locations[-2], locations[-1])
+        plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, hardens=hardens,
+                        providers=loaded, spot=spot, privacy=privacy)
+        files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
     except (ValueError, UnicodeEncodeError) as exc:
         _say(f"error: the site could not be built: {exc}")
         return EXIT_FAILURE

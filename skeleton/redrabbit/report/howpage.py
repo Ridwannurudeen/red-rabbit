@@ -32,15 +32,15 @@ SHELL = "PowerShell"
 
 RECORD_SUMMARY = {
     "drill": (
-        "A drill record is the stored result of one drill. It holds the rabbits (the small, known "
-        "bugs), the diff of each rabbit and the answer of each gate. The map page is built from it."
+        "A drill record is the stored result of one drill. It holds the candidate changes "
+        "(rabbits), the diff of each rabbit and the answer of each gate. The map page is built from it."
     ),
     "guard": (
         "A guard record is the stored result of one Guard Drill. It holds the forbidden actions "
         "that were tried and what each layer of the guard answered. The guard page is built from it."
     ),
     "harden": (
-        "A hardener record is the stored result of one hardener run. It holds, for each hole, the "
+        "A hardener record is the stored result of one hardener run. It holds, for each recorded promise, the "
         "proofs and the proposed test. The hardener page is built from it."
     ),
 }

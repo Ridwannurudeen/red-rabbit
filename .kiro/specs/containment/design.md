@@ -376,6 +376,8 @@ WorktreeManager.remove(path, repo) -> None          # raises WorktreeRemoveError
 
 `remove` runs `git worktree remove --force <path>` then `git worktree prune`. It raises unless both return 0, the path is absent, and `git worktree list --porcelain` no longer names it. Callers `unregister` only after it returns. The failing-removal test makes removal fail for real. `git worktree remove --force` removes locked worktrees, so locking cannot be used. On Windows the test holds an open file handle inside the worktree for the duration of `remove`. On Linux it makes the worktree's parent directory read-only (`chmod 0o555`, restored in a `finally`; skipped with a stated reason when the process runs as root, because root ignores the mode). The test asserts `WorktreeManager.remove` raises `WorktreeRemoveError` and that the registered live entry is NOT unregistered. After the handle is closed or the mode restored, a second `remove` succeeds and the entry can then be unregistered.
 
+On Windows, when deleting an entry fails with `PermissionError` on a read-only file or folder, `remove` retries that one `os.unlink` or `os.rmdir` once, after it adds only the write bit (`S_IWRITE`) to that exact failed ordinary descendant of the worktree. It refuses the retry, and re-raises the original error, for a symbolic link, a reparse point (also as an ancestor), a file with more than one hard link, an entry outside the worktree, and an entry that is not read-only. On Linux it never retries and never calls `chmod`. A failed removal raises `WorktreeRemoveError` chained to the cause.
+
 ---
 
 ## `records.py` changes

@@ -630,6 +630,9 @@ def _fake_watch(monkeypatch, after, images):
     watch.seen = {}
     watch.parents = {}
     watch.tree = {}
+    watch.unrecorded = []
+    watch.record_error = None
+    watch.poll_error = None
     watch.container = None
     watch._stop = threading.Event()
     watch._thread = threading.Thread(target=lambda: None)
@@ -839,6 +842,7 @@ def test_only_the_qualifying_suspect_gets_the_grace():
 
 
 class _FakeProc:
+    pid = 10
     returncode = 0
 
     def wait(self, timeout=None):

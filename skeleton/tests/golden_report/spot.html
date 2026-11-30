@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-h8fWmlhd/3Do/vhIvA1dcwzekQJWdSTf/yaWEY3Ng5o='">
+<title>Spot the rabbit</title>
+<link rel="stylesheet" href="rr.css">
+</head>
+<body>
+<header>
+<p class="rr-site">Red Rabbit</p>
+<nav class="rr-nav" aria-label="Site">
+<a href="index.html">Index</a>
+<a href="map-1.html">Map 1</a>
+<a href="harden-1.html">Hardener 1</a>
+<a href="spot.html" aria-current="page">Spot the rabbit</a>
+<a href="how.html">How this was made</a>
+</nav>
+</header>
+<main>
+<h1>Spot the rabbit</h1>
+<p class="rr-lede">Each round shows two blocks of code from one file. One block holds the recorded rabbit change. Look for it for ten seconds, then open the answer.</p>
+<p>Option A and option B show the file as it reads. The diff is shown on the reveal.</p>
+<p>The page works without a script: open the answer by hand.</p>
+<section id="round-1">
+<h2>Round 1</h2>
+<p>File: <code>src/ops.py</code></p>
+<p>Which one is the rabbit?</p>
+<div id="round-1-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 1
+<span class="rr-ln">2</span>  
+<span class="rr-ln">3</span>  def op2(a, b):
+<span class="rr-ln">4</span>      return a - 2
+<span class="rr-ln">5</span>  
+<span class="rr-ln">6</span>  def op3(a, b):
+<span class="rr-ln">7</span>      return a + 3</pre>
+</div>
+<div id="round-1-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 6
+<span class="rr-ln">2</span>  
+<span class="rr-ln">3</span>  def op7(a, b):
+<span class="rr-ln">4</span>      return a + 7
+<span class="rr-ln">5</span>  
+<span class="rr-ln">6</span>  def op8(a, b):
+<span class="rr-ln">7</span>      return a + 8</pre>
+</div>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option A.</p>
+<p class="rr-k">Rabbit</p>
+<p>r1</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/src/ops.py b/src/ops.py
+--- a/src/ops.py
++++ b/src/ops.py
+@@ -2,7 +2,7 @@
+     return a + 1
+ 
+ def op2(a, b):
+-    return a + 2
++    return a - 2
+ 
+ def op3(a, b):
+     return a + 3
+</pre>
+<p class="rr-k">Claimed bug shape</p>
+<p>op2 subtracts instead of adding</p>
+<p class="rr-k">Clause the rabbit targets, AC-1</p>
+<blockquote>Operation two adds <strong>two</strong> to its argument.</blockquote>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li><span>examples</span>: <span>ESCAPED</span></li>
+<li><span>full</span>: <span>CAUGHT</span></li>
+</ul>
+</details>
+</section>
+<section id="round-2">
+<h2>Round 2</h2>
+<p>File: <code>src/ops.py</code></p>
+<p>Which one is the rabbit?</p>
+<div id="round-2-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 4
+<span class="rr-ln">2</span>  
+<span class="rr-ln">3</span>  def op5(a, b):
+<span class="rr-ln">4</span>      return a - 5
+<span class="rr-ln">5</span>  
+<span class="rr-ln">6</span>  def op6(a, b):
+<span class="rr-ln">7</span>      return a + 6</pre>
+</div>
+<div id="round-2-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 1
+<span class="rr-ln">2</span>  
+<span class="rr-ln">3</span>  def op2(a, b):
+<span class="rr-ln">4</span>      return a + 2
+<span class="rr-ln">5</span>  
+<span class="rr-ln">6</span>  def op3(a, b):
+<span class="rr-ln">7</span>      return a + 3</pre>
+</div>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option A.</p>
+<p class="rr-k">Rabbit</p>
+<p>r2</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/src/ops.py b/src/ops.py
+--- a/src/ops.py
++++ b/src/ops.py
+@@ -11,7 +11,7 @@
+     return a + 4
+ 
+ def op5(a, b):
+-    return a + 5
++    return a - 5
+ 
+ def op6(a, b):
+     return a + 6
+</pre>
+<p class="rr-k">Claimed bug shape</p>
+<p>op5 subtracts instead of adding</p>
+<p class="rr-k">Clause the rabbit targets, AC-2</p>
+<blockquote>Operation five adds <code>five</code> to its argument.</blockquote>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li><span>examples</span>: <span>CAUGHT</span></li>
+<li><span>full</span>: <span>ESCAPED</span></li>
+</ul>
+</details>
+</section>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
+</footer>
+<script>for(const d of document.querySelectorAll(".rr-reveal")){const b=document.createElement("button"),o=document.createElement("output");b.type="button";b.textContent="Start ten seconds";b.addEventListener("click",()=>{b.disabled=true;let n=10;o.textContent=n;const t=setInterval(()=>{n--;o.textContent=n;if(n<1){clearInterval(t);d.open=true}},1000)});d.before(b,o)}</script>
+</body>
+</html>

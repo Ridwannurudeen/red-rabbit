@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -27,7 +28,7 @@ from redrabbit.mapview import (
     verdict_text,
 )
 from redrabbit.records import drill_record_from_dict
-from redrabbit.report import build, cells
+from redrabbit.report import build, cells, scan
 from redrabbit.report.plan import SitePlan
 from redrabbit.report import scan
 from redrabbit.report import allow
@@ -65,16 +66,16 @@ def test_evidence_parts_come_in_the_specified_order():
     )
     order = [
         "<h3>r1</h3>",
-        "Clause it breaks",
+        "Clause the rabbit targets",
         "<blockquote>Add returns the sum.</blockquote>",
-        "Bug shape",
+        "Claimed bug shape",
         "add subtracts",
         "a = 2, b = 3",
         "Diff",
         '<pre class="rr-pre" role="region" aria-label="Diff, reviewer, r1">',
         "Gate answers",
         'class="rr-answer"',
-        "gate: reviewer",
+        "gate: <span>reviewer</span>",
         "seed: 1",
         "verdict: ESCAPED",
         "reason: all passed",
@@ -91,7 +92,7 @@ def test_evidence_parts_come_in_the_specified_order():
 def test_evidence_leaves_out_an_empty_situation_and_a_missing_reply():
     html = cells.evidence(_rabbit(), "clause", "examples", "")
     assert "reply form" not in html and "reply line" not in html
-    assert html.index("Bug shape") < html.index("add subtracts") < html.index("Diff")
+    assert html.index("Claimed bug shape") < html.index("add subtracts") < html.index("Diff")
     assert "situation" not in html.lower()
 
 
@@ -126,7 +127,7 @@ def test_evidence_text_goes_through_redaction():
 def test_a_synthetic_answer_shows_seed_none_and_the_recorded_reason():
     synthetic = AnswerView("r1", None, "DID_NOT_RUN", "no answer recorded", "", "", None, None)
     html = cells.evidence(_rabbit(answers=[synthetic]), "clause", "full", "")
-    assert "gate: full; seed: none; verdict: DID_NOT_RUN" in html
+    assert "gate: full; seed: none; verdict: DID_NOT_RUN" in parse_page(html).visible_text()
     assert "reason: no answer recorded" in html
 
 
@@ -144,6 +145,24 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
     assert verdict_text("MAYBE") == "MAYBE"
 
 
+@pytest.mark.parametrize("gate", ["/", "a /"])
+def test_an_answer_gate_cannot_fuse_with_its_template_semicolon(gate):
+    html = cells.evidence(_rabbit(answers=[_answer(out="", err="")]), "clause", gate, "")
+    assert f"gate: {gate}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("rabbit_id", ["/", "a /"])
+def test_a_pane_name_cannot_fuse_with_its_unique_suffix(rabbit_id):
+    suffix = "cell 1-1, rabbit 1"
+    html = cells.evidence(_rabbit(rabbit_id=rabbit_id, answers=[]), "clause", "examples", "", suffix=suffix)
+    (pane,) = parse_page(html).tags("pre")
+    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {rabbit_id}")
+    assert pane.attrs["aria-label"].endswith(suffix)
+    assert f"<h3>{h(rabbit_id)}</h3>" in html
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
+
+
 # ---------------------------------------------------------------------------
 # The map cell
 # ---------------------------------------------------------------------------
@@ -152,6 +171,14 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
 def _map_cell(cell, row=None, situations=None, gate="examples", r=1, c=1):
     row = row or _row(cell)
     return cells.map_cell(r, c, gate, row, cell, situations or {}, NumberLedger())
+
+
+@pytest.mark.parametrize("criterion_id", ["/", "a /"])
+def test_a_cell_criterion_cannot_fuse_with_its_template_comma(criterion_id):
+    cell = _cell(label="NOT TESTED", note="no witness")
+    html = _map_cell(cell, row=_row(cell, cid=criterion_id))
+    assert f"{criterion_id}, examples" in parse_page(html).visible_text()
+    assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
 def test_cell_ids_class_and_leading_label():
@@ -200,7 +227,7 @@ def test_an_empty_excerpt_is_one_line_and_never_an_empty_block():
     assert '<pre class="rr-pre"></pre>' not in html
     assert html.count('<pre class="rr-pre" role="region" aria-label="Diff, examples, r1">') == 1
     html = cells.evidence(_rabbit(answers=[_answer(out="3 passed", err="")]), "clause", "examples", "")
-    assert '<p class="rr-k">stdout</p>\n<pre class="rr-pre" role="region" aria-label="stdout, examples, r1, answer 1">3 passed</pre>' in html
+    assert '<p class="rr-k">stdout</p>\n<pre class="rr-pre" role="region" aria-label="stdout, examples, r1 , answer 1">3 passed</pre>' in html
     assert '<p class="rr-k">stderr: empty</p>' in html
 
 
@@ -209,7 +236,7 @@ def test_short_evidence_panes_have_contextual_names_and_no_scroll_tab_stops():
     page = parse_page(html)
     assert [e.attrs for e in page.tags("pre")] == [
         {"class": "rr-pre", "role": "region", "aria-label": label}
-        for label in ("Diff, examples, r1", "stdout, examples, r1, answer 1", "stderr, examples, r1, answer 1")
+        for label in ("Diff, examples, r1", "stdout, examples, r1 , answer 1", "stderr, examples, r1 , answer 1")
     ]
     for label in ("Diff", "stdout", "stderr"):
         assert '<p class="rr-k">' + label + '</p>' in html
@@ -336,6 +363,83 @@ def _map_page_html(d: dict) -> str:
     src = drill_source(d)
     files = build.build_site(SitePlan(title="T", drills=(src,)))
     return files.files["map-1.html"].decode("utf-8")
+
+
+@pytest.mark.parametrize("signoff_text, signed", [
+    ("", False),
+    ("r1: real bug, 2026-11-29, Ridwan", True),
+    ("- r1: real bug, 2026-11-29, RIDWAN  ", True),
+    ("r1: equivalent mutant, 2026-11-29, Ridwan", False),
+    ("r1: wrong clause, 2026-11-29, Ridwan", False),
+    ("r1: real bug, 2026-11-29, someone else", False),
+    ("r1: real bug, Ridwan", False),
+    ("other: real bug, 2026-11-29, Ridwan", False),
+    ("r1: real bug, 2026-11-29, Ridwan\nr1: equivalent mutant, 2026-11-29, Ridwan", False),
+    ("r1: real bug, 2026-11-29, Ridwan" + " " * 4096, False),
+    (None, False),
+    ({"r1": "real bug"}, False),
+])
+def test_report_cells_only_claim_a_bug_with_the_rabbits_signoff(signoff_text, signed):
+    d = make_drill_dict()
+    d["signoff_text"] = signoff_text
+    html = _map_page_html(d)
+    assert ("Clause it breaks" in html) is signed
+    assert ("The bug got through." in html) is signed
+    assert ("Clause the rabbit targets" in html) is not signed
+    assert "The gate passed the rabbit." in html
+    assert "so the gate kept the promise" not in html
+
+
+def test_a_signoff_never_certifies_a_different_rabbit_in_a_mixed_cell():
+    d = make_drill_dict(
+        rabbits=[code_rabbit_dict("r1", "AC-1"), code_rabbit_dict("r2", "AC-1")],
+        answers=[answer_entry(rid, "examples", 0, answer_dict("ESCAPED", "examples", 0))
+                 for rid in ("r1", "r2")],
+        signoff_text="r1: real bug, 2026-11-29, Ridwan",
+    )
+    html = _map_page_html(d)
+    signed, unsigned = html.split("<h3>r1</h3>")[1].split("<h3>r2</h3>")
+    assert "Clause it breaks" in signed
+    assert "Clause the rabbit targets" in unsigned
+    assert "The bug got through." not in html
+
+
+def test_site_wording_only_claims_unsigned_candidates():
+    from _report_g3 import g3_plan
+
+    files = build.build_site(g3_plan()).files
+    for name in ("index.html", "how.html", "spot.html", "harden-1.html"):
+        html = files[name].decode("utf-8")
+        assert "known bug" not in html and "known bugs" not in html
+        assert "Clause it breaks" not in html
+    assert "<dt>Promises</dt>" in files["index.html"].decode("utf-8")
+    for name in ("spot.html", "harden-1.html"):
+        html = files[name].decode("utf-8")
+        assert "Clause the rabbit targets" in html and "Claimed bug shape" in html
+
+
+def test_spot_wording_uses_the_signoff_of_each_rabbit():
+    from _report_g3 import rounds_of, spot_drill_dict
+    from redrabbit.report import spotpage
+    from redrabbit.report.plan import SpotInput
+
+    d = spot_drill_dict()
+    d["signoff_text"] = "r1: real bug, 2026-11-29, Ridwan"
+    page = spotpage.build(SpotInput(1, rounds_of(d)), drill_source(d), NumberLedger())
+    first, second = page.body.split('<section id="round-1">')[1].split('<section id="round-2">')
+    assert "Clause it breaks" in first and "Claimed bug shape" not in first
+    assert "Clause the rabbit targets" in second and "Claimed bug shape" in second
+    assert "Clause it breaks" not in second
+
+
+def test_committed_unsigned_exhibit_still_renders_with_observation_wording():
+    path = Path(__file__).resolve().parents[2] / "apps/line/acceptance-sample-b/drill-record.json"
+    raw = path.read_bytes()
+    record = json.loads(raw)
+    html = _map_page_html(record)
+    assert "Promise map" in html and "Clause the rabbit targets" in html
+    assert "Clause it breaks" not in html and "The bug got through." not in html
+    assert path.read_bytes() == raw
 
 
 def test_a_rabbit_in_the_not_in_spec_row_quotes_not_in_spec_as_its_clause():

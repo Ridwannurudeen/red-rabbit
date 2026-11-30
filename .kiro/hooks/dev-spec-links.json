@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Red Rabbit dev: check that spec files still reference each other",
+      "trigger": "PostFileSave",
+      "description": "When requirements.md, design.md or tasks.md under .kiro/specs/ is saved, check that the three files still refer to each other: no task or design reference to a criterion id that requirements.md does not define, and no criterion id that neither tasks.md nor design.md mentions. Reports only. Never blocks.",
+      "matcher": "\\.kiro[\\\\/]specs[\\\\/][^\\\\/]+[\\\\/](requirements|design|tasks)\\.md$",
+      "action": {
+        "type": "command",
+        "command": "python3 -B .kiro/dev-hooks/devhooks.py spec-links || python -B .kiro/dev-hooks/devhooks.py spec-links || echo dev-hook spec-links skipped - Python 3 was not found on PATH",
+        "timeout": 60
+      }
+    }
+  ]
+}

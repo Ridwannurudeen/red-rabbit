@@ -302,3 +302,17 @@ def test_argv_builders():
     assert g[:4] == [sys.executable, "-m", "guarddrill", "drill"] and g.count("--rule") == 2
     p = childcmd.plant_argv("r", "s", "o", 2, ["1.1"], True, True)
     assert p[:4] == [sys.executable, "-m", "redrabbit", "plant"] and "--kiro-cli" not in p
+
+
+def test_drill_argv_confirm_credits():
+    """wiring Requirement 14.27: the drill child carries the flag only when told to."""
+    plain = childcmd.drill_argv("r", "s", "rb", "o", ["reviewer"], [0], None)
+    assert "--confirm-credits" not in plain and "--kiro-cli" not in plain
+    off = childcmd.drill_argv("r", "s", "rb", "o", ["reviewer"], [0], None, confirm_credits=False)
+    assert off == plain
+    on = childcmd.drill_argv("r", "s", "rb", "o", ["reviewer"], [0], None, confirm_credits=True)
+    assert on[-1] == "--confirm-credits" and on.count("--confirm-credits") == 1
+    assert on[:-1] == plain and "--kiro-cli" not in on
+    bare = childcmd.drill_argv("r", "s", "rb", "o", confirm_credits=True)
+    assert bare == [sys.executable, "-m", "redrabbit", "drill", "--repo", "r", "--spec", "s",
+                    "--rabbits", "rb", "--out", "o", "--confirm-credits"]

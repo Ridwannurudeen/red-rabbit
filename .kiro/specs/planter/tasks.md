@@ -218,6 +218,11 @@ Driver-only steps (the full suite and `/usage` check, the canary and the accepta
 - [x] 5.5 Checkpoint - Ensure all tests pass
   - Run `test_plant_*.py` plus the Engine test files touched by this spec (`drill`, `procguard`, `outfiles`, `agents`, `kirohook`, `_guard`, `records`, the map and drill command tests and the golden tests). Do not run the full suite inside the session; the Driver runs it in task 6.2. Ensure all tests pass, ask the user if questions arise.
 
+- [x] 5.6 Pass `--confirm-credits` in the planter's callers of the drill command
+  - Run after the `slice` tasks 7.1 and 7.2. The Drill_Command now refuses a gate list that holds `reviewer` without `--confirm-credits` (`slice` Requirement 17), so a planter test or document that runs `drill` with the default gates exits 2 without it.
+  - In `skeleton/tests/test_plant_pipeline.py` (the end-to-end drill step, around the call that passes `--rabbits` and `--out`) add `--confirm-credits` to every `drill` call that uses the default gates or `reviewer` (the Stand_In plays `kiro-cli`; it does not stand for the flag), or name `--gates examples full` where the test needs no reviewer. Search `skeleton/tests/test_plant_*.py` for every other `drill` call.
+  - In `skeleton/redrabbit/planter/README.md` keep the controls paragraph and the literal `python -m redrabbit drill --rabbits <Out_Folder>/controls` that `skeleton/tests/test_plant_separation.py` asserts, and add the sentence of Requirement 13.10 (needs `--confirm-credits` with the default gates, none with `--gates examples full`). In `apps/line/acceptance-planter-sample-b/README.md` add `--confirm-credits` to the drill command line.
+  - _Requirements: 13.10, 17.2_
 ### 6. Acceptance tooling and the Driver steps
 
 - [x] 6.1 Build the acceptance folder and its check script
@@ -238,7 +243,7 @@ Driver-only steps (the full suite and `/usage` check, the canary and the accepta
   - _Requirements: 4.11, 17.1, 17.9, 17.10, 17.11, 17.12_
 
 - [ ] 6.4 Acceptance run on sample B, the hole gate (Driver runs this)
-  - **Driver runs this**, in a terminal, with the Red Rabbit `.venv` interpreter and containment installed in sample B. No Kiro session starts it and no test runs it. It starts the real `kiro-cli` and it costs credits. Run it only after the full suite and `/usage` check of task 6.2 and a canary (task 6.3) that passed. It is the last task of the spec. First run `python -m redrabbit plant --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/plant --confirm-credits --controls`, then run `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/plant --reviewer-agent .kiro/agents/rr-reviewer.json --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/drill`. Optionally drill the `controls/` folder with a second command and record that a loud row reads `caught` and a clean row reads `escaped` in every gate column.
+  - **Driver runs this**, in a terminal, with the Red Rabbit `.venv` interpreter and containment installed in sample B. No Kiro session starts it and no test runs it. It starts the real `kiro-cli` and it costs credits. Run it only after the full suite and `/usage` check of task 6.2 and a canary (task 6.3) that passed. It is the last task of the spec. First run `python -m redrabbit plant --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/plant --confirm-credits --controls`, then run `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/plant --reviewer-agent .kiro/agents/rr-reviewer.json --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-planter-sample-b/drill --confirm-credits` (the flag is required because the default gates include `reviewer`; without it the drill prints the Credit_Plan and exits 2; `slice` Requirement 17). Optionally drill the `controls/` folder with a second command (also with `--confirm-credits`, or with `--gates examples full` to spend no credits) and record that a loud row reads `caught` and a clean row reads `escaped` in every gate column.
   - Pass only when: the plant command exits 0 and the drill command exits 0; the Planter_Record holds at least 6 valid rabbits with distinct patch ids; at least 2 of those rabbits have the answer ESCAPED from the `examples` gate; at least 1 of those rabbits has the answer ESCAPED from the `full` gate; and every rabbit carries a Clause_Quote that is a substring of the Promise text of its promise in the sample B `requirements.md`. Also confirm that the paths under `.kiro/red-rabbit/` of sample B are among the deleted paths of the Witness_Agent worktrees. Run `python apps/line/acceptance-planter-sample-b/check_acceptance.py` and keep its printout.
   - Fill in the acceptance folder README with the command lines, the date, the counts of the pass condition and the credits used (from the Planter_Record), and keep both output folders in that folder. Read the Planter_Record for local paths before any commit.
   - **Separate step, not part of this task:** after this run, Ridwan reads each rabbit that escaped a gate (its diff, its Clause_Quote and the Promise text) and writes one line per escape in `signoff.md`: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name Ridwan. This task does not wait for the sign-off and does not perform it. The README claims a hole only for an escape with a `real bug` line and lists every other escape as `unsigned` or with its result.
@@ -279,10 +284,11 @@ Driver-only steps (the full suite and `/usage` check, the canary and the accepta
     { "id": 16, "tasks": ["5.3"] },
     { "id": 17, "tasks": ["5.4"] },
     { "id": 18, "tasks": ["5.5"] },
-    { "id": 19, "tasks": ["6.1"] },
-    { "id": 20, "tasks": ["6.2"] },
-    { "id": 21, "tasks": ["6.3"] },
-    { "id": 22, "tasks": ["6.4"] }
+    { "id": 19, "tasks": ["5.6"] },
+    { "id": 20, "tasks": ["6.1"] },
+    { "id": 21, "tasks": ["6.2"] },
+    { "id": 22, "tasks": ["6.3"] },
+    { "id": 23, "tasks": ["6.4"] }
   ]
 }
 ```

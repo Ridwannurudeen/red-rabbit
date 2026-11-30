@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 
-from redrabbit import agents
+from redrabbit import _guard, agents
 from redrabbit.gateapi import GateContext, did_not_run
 from redrabbit.inputs import InputError
 from redrabbit.readonly import check_read_only
@@ -46,9 +46,7 @@ class UserReviewerConfig:
 
 
 def _git_bytes(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=str(cwd), shell=False, capture_output=True, text=False
-    )
+    return _guard.run_git(args, str(cwd), binary=True)
 
 
 def load_user_reviewer(repo: Path, base_commit: str, agent_arg: Path) -> UserReviewerConfig:
@@ -76,10 +74,11 @@ def load_user_reviewer(repo: Path, base_commit: str, agent_arg: Path) -> UserRev
             f"--reviewer-agent {relpath} is not tracked at commit {base_commit[:12]}; "
             "add and commit it first"
         )
-    shown = _git_bytes(["show", f"{base_commit}:{relpath}"], repo)
+    shown = _guard.read_blob(f"{base_commit}:{relpath}", str(repo))
     if shown.returncode != 0:
+        too_large = f" (larger than {_guard.MAX_BLOB_BYTES} bytes)" if b"larger than" in shown.stderr else ""
         raise InputError(
-            f"--reviewer-agent {relpath} cannot be read at commit {base_commit[:12]}"
+            f"--reviewer-agent {relpath} cannot be read at commit {base_commit[:12]}{too_large}"
         )
     committed = shown.stdout
     try:
@@ -218,6 +217,7 @@ class UserReviewerGate:
                 hook_python=context.hook_python,
                 base_commit=context.base_commit or "HEAD",
                 existing_config=existing,
+                contained=True,
             )
             elapsed = time.monotonic() - started
             common = dict(

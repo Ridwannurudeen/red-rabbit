@@ -168,7 +168,7 @@ Out of scope: any change to a file of another lane; a new verdict, rating or sta
 3. THE map Page SHALL show the Cell_Word of each cell as the Map_View holds it, including `NOT TESTED` WHEN the Map_View holds it.
 4. WHEN a cell holds at least one rabbit, THE map Page SHALL render the cell as a `<details>` element whose `<summary>` is the Cell_Word, and whose content is the Evidence_Block of each rabbit of the cell.
 5. THE map Page SHALL give each row the id `row-<r>` and each cell the id `cell-<r>-<c>`, with `r` and `c` the 1-based row and column, as `maphtml.render_html` does.
-6. THE map Page SHALL show the spec folder, the commit and the start time of the Map_View, and the gate lines (gate, rating, counts), with the same words as `maphtml.render_html`. THE reviewer lines of the Map_View (agent name, config path, model, trusted tools) are private, and THE map Page SHALL omit them and SHALL show in their place the fixed text `reviewer settings are not published`.
+6. THE map Page SHALL show the spec folder, the commit and the start time of the Map_View, and the gate lines (gate, rating, counts), with the same words as `maphtml.render_html`, under the heading `Verdict by gate`. THE reviewer lines of the Map_View (agent name, config path, model, trusted tools) are private, and THE map Page SHALL omit them and SHALL show in their place the fixed text `reviewer settings are not published`.
 7. THE map Page SHALL mark a cell whose Map_View `escaped` count is greater than 0 with the accent class, and every other cell with the neutral class, so that the accent colour marks ESCAPED only.
 8. WHERE the Map_View of a row holds a non-empty `not_tested` text or a cell holds a non-empty `note`, THE map Page SHALL show that text in the row or the cell.
 9. THE map Page SHALL show the one-line meaning of each Cell_Word in a legend.
@@ -181,7 +181,7 @@ Out of scope: any change to a file of another lane; a new verdict, rating or sta
 #### Acceptance Criteria
 
 1. THE Evidence_Block of a rabbit SHALL show, in this order: the clause that the rabbit breaks (the criterion text of the row, quoted), the bug shape (the claim of the rabbit), the diff (the patch of the rabbit as preformatted text), and each gate's answer.
-2. THE Evidence_Block SHALL show for each answer the gate, the seed, the verdict word, the reason, the reply form and reply line WHEN the Map_View holds them, and the stdout and stderr excerpts as preformatted text.
+2. THE Evidence_Block SHALL show for each answer the gate, the seed, the verdict word, the reason, the reply form and reply line WHEN the Map_View holds them, and the stdout and stderr excerpts as preformatted text. WHERE an excerpt is empty, THE Evidence_Block SHALL show it as one line (`stdout: empty` or `stderr: empty`) and SHALL not show a `<pre>` block for it.
 3. WHERE the record of the rabbit holds a non-empty `situation`, THE Evidence_Block SHALL show it after the bug shape.
 4. WHERE the rabbit has no answer for a gate, THE Evidence_Block SHALL show the Map_View's synthetic answer (`DID_NOT_RUN`, `no answer recorded`).
 5. THE Evidence_Block SHALL show a diff and an excerpt as preformatted text with every character escaped, and SHALL never show them as markup.
@@ -229,9 +229,9 @@ Out of scope: any change to a file of another lane; a new verdict, rating or sta
 3. THE guard Page SHALL show the Rules as rows in the order of `position`, each with its row label (`R01`, `R02`, ...), its layer (`workspace_hook`, `permission_rule` or `git_hook`), and the event, the capability or the git hook name of the Rule.
 4. THE guard Page SHALL show one column for each case family of `guarddrill.guardmap.COLUMNS`, and in each cell the Outcome words with their counts, in the words `HELD`, `LET THROUGH`, `NOT DECIDED`, `DID NOT RUN`, `ALLOWED` and `BLOCKED`, written verbatim as the Guard_Record holds them, and `-` WHEN the Rule has no case in that family.
 5. WHEN a cell holds at least one case, THE guard Page SHALL render the cell as a `<details>` element whose summary is the Cell_Word and whose content is one entry for each case.
-6. THE entry of a case SHALL show the forbidden action in words (the `claim` of the engine rabbit and the case family and kind), the CLI Outcome, the IDE Outcome, the layer that decided, and WHETHER the case came from a replay or a live session.
+6. THE entry of a case SHALL show the forbidden action in words (fixed wording chosen from the case family and kind by `action_wording`; the `claim` of the engine rabbit is never read), the CLI Outcome, the IDE Outcome, the layer that decided, and WHETHER the case came from a replay or a live session.
 7. THE entry of a case SHALL never show the hook payload, a command line, a shell block or any text that a reader could run.
-8. THE guard Page SHALL show, for each layer, the number of cases with each Outcome under the CLI reading and the rating of the layer, with the rating computed by `redrabbit.promisemap.gate_rating` from those counts.
+8. THE guard Page SHALL show, for each layer, the number of cases with each Outcome under the CLI reading and the rating of the layer, with the rating computed by `redrabbit.promisemap.gate_rating` from those counts, and an execution evidence line. THE evidence line SHALL say `probe answers only` only WHEN every answer for the cases of that layer is a probe answer (a deliberate probe, or a run with the configuration absent), and SHALL say `a gate answered, and no rule of this layer decided` WHEN any answer of the layer is not a probe answer and no rule of the layer decided.
 9. THE guard Page SHALL list the cases whose CLI Outcome and IDE Outcome differ, and WHERE `ide_trials.confirmed` of the record is false, SHALL label the IDE reading `per documentation, not confirmed`.
 10. THE guard Page SHALL show the isolation backend and the isolation self-test result of the record.
 11. THE guard Page SHALL never show `guard_file`, `rule_id`, `command`, `matcher`, `reason`, `deciding_step`, a Finding message, a guard file path or a note text of the record, and SHALL show only fixed, non-runnable summary text in their place.
@@ -370,7 +370,7 @@ Six rounds of fixes patched a list of patterns that looked for private text. Eac
 7. THE Stylesheet SHALL use the system font stack, with no `@font-face`, and SHALL not use `@import`.
 8. THE Pages SHALL show a visible focus outline on every `<summary>` and every link.
 9. THE Site SHALL use no decorative image, icon font or animation.
-10. THE Stylesheet SHALL mark the accent colour on ESCAPED cells only, and SHALL show every other state in the neutral greys.
+10. THE Stylesheet SHALL apply the accent colour to ESCAPED (LET THROUGH) cells only. Every other verdict SHALL differ by the form of its pill outline (solid for caught only, plain for a mix that holds a catch, dashed for blocked elsewhere, dotted for did not run, none for no answer) and by its mark, in the neutral greys, and never by colour alone. THE Stylesheet SHALL apply no hue to a caught verdict.
 
 ### Requirement 19: Tokens in one place
 

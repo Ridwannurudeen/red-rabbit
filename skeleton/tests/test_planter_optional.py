@@ -79,11 +79,18 @@ def _drill(world, *, hide=True):
     return _cli(world.argv("--gates", "examples", agent=False), hide=hide)
 
 
-def test_no_record_drill_still_runs_without_planter(world):
-    done = _drill(world)
+@pytest.mark.parametrize("hide", [False, True], ids=["planter-present", "planter-hidden"])
+def test_no_record_drill_still_runs_without_planter(world, hide):
+    done = _drill(world, hide=hide)
     assert done.returncode == 0, done.stderr
     with open(world.out / "drill-record.json", encoding="utf-8") as fh:
-        assert "not_tested" not in json.load(fh)
+        record = json.load(fh)
+    assert "not_tested" not in record
+    assert [entry["answer"]["verdict"] for entry in record["baseline_answers"]] == ["ESCAPED"], record
+    assert [
+        (entry["rabbit_id"], entry["gate"], entry["answer"]["verdict"])
+        for entry in record["answers"]
+    ] == [("rabbit-1", "examples", "CAUGHT"), ("rabbit-2", "examples", "CAUGHT")], record
 
 
 def test_supplied_record_fails_closed_without_planter(world):

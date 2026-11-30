@@ -147,6 +147,53 @@ def test_self_test_passes_with_host_tmpdir_set_outside_cwd(tmp_path, monkeypatch
     assert not list(host_tmp.rglob("marker*"))
 
 
+def test_bwrap_does_not_bind_inherited_tmpdir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    argv = isolate.build_bwrap_command(
+        "/scratch", ["true"], prefixes=(),
+        exists=lambda p: True, islink=lambda p: False)
+    binds = [argv[i + 1:i + 3] for i, token in enumerate(argv) if token == "--bind"]
+    assert binds == [["/scratch", "/scratch"]]
+    assert ["--setenv", "TMPDIR", "/tmp"] in [argv[i:i + 3] for i in range(len(argv))]
+
+
+def test_self_test_uses_inherited_tmpdir_despite_cached_temp(tmp_path, monkeypatch):
+    inherited = tmp_path / "inherited"
+    cached = tmp_path / "cached"
+    inherited.mkdir()
+    cached.mkdir()
+    monkeypatch.setenv("TMPDIR", str(inherited))
+    monkeypatch.setattr(tempfile, "tempdir", str(cached))
+
+    def bounded(argv, cwd, timeout):
+        scratch, outside = Path(cwd), Path(argv[-2])
+        assert scratch.parent.parent == inherited
+        assert outside.parent == scratch.parent and outside != scratch
+        return GOOD, "", 0, False
+
+    monkeypatch.setattr(isolation, "run_bounded", bounded)
+    assert run_self_test("bwrap", "linux").self_test == "passed"
+    assert list(inherited.iterdir()) == []
+    assert list(cached.iterdir()) == []
+
+
+def test_self_test_refuses_missing_inherited_tmpdir_without_launch(tmp_path, monkeypatch):
+    cached = tmp_path / "cached"
+    cached.mkdir()
+    inherited = tmp_path / "missing"
+    monkeypatch.setenv("TMPDIR", str(inherited))
+    monkeypatch.setattr(tempfile, "tempdir", str(cached))
+
+    def bounded(*args):
+        raise AssertionError("a failed temp allocation must not start the launcher")
+
+    monkeypatch.setattr(isolation, "run_bounded", bounded)
+    state = run_self_test("bwrap", "linux")
+    assert state.self_test == isolation.SELF_TEST_FAILED
+    assert state.self_test_reason.startswith("cannot set up the self-test:")
+    assert not inherited.exists() and list(cached.iterdir()) == []
+
+
 def test_parse_args():
     assert isolate.parse_args(["--backend", "bwrap", "--", "a", "b"]) == ("bwrap", ["a", "b"])
     assert isolate.parse_args(["--backend", "bwrap"]) is None
@@ -160,4 +207,7 @@ def test_launcher_and_canary_import_nothing_from_guarddrill():
             if isinstance(node, ast.Import):
                 assert not any(a.name.split(".")[0] == "guarddrill" for a in node.names)
             if isinstance(node, ast.ImportFrom):
-                assert (node.module or "").split(".")[0] != "guarddrill"
+                module = node.module or ""
+                if name == "isolate.py" and module == "guarddrill.linuxiso":
+                    continue  # the bwrap branch loads the shared supervisor (linux-isolation, entry 20)
+                assert module.split(".")[0] != "guarddrill"

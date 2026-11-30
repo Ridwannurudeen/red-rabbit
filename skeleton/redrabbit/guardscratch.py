@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from redrabbit import containment, live
+from redrabbit import _guard, containment, live
 from redrabbit.gateapi import GateContext
 from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.procguard import run_contained
@@ -238,18 +238,17 @@ def copy_tree_no_follow(source: Path | str, dest: Path | str, ignore: Sequence[s
 
 
 def _git(args: list[str], cwd: Path | str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=str(cwd), shell=False, capture_output=True,
-        encoding="utf-8", errors="replace",
-    )
+    return _guard.run_git(args, str(cwd))
 
 
 def guard_repo(guard_root: Path | str) -> Path | None:
-    """Toplevel of the git working tree that holds ``guard_root``, or None."""
+    """Toplevel of the git working tree that holds ``guard_root``, or None; raise on refusal."""
     try:
         proc = _git(["rev-parse", "--show-toplevel"], guard_root)
     except OSError:
         return None
+    if isinstance(proc, _guard.GitRefused):
+        raise RepoStateError(f"the guard repository cannot be found: {proc.stderr.strip()}")
     out = proc.stdout.strip()
     return Path(out) if proc.returncode == 0 and out else None
 
@@ -331,11 +330,13 @@ def _sha256_of(path: str) -> str:
 
 
 def git_common_dir(repo: Path | str) -> Path | None:
-    """The common git directory of ``repo`` (shared by all its worktrees), or None."""
+    """The common git directory of ``repo``, or None; raise on a hardened refusal."""
     try:
         proc = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
     except OSError:
         return None
+    if isinstance(proc, _guard.GitRefused):
+        raise RepoStateError(f"the common git directory cannot be found: {proc.stderr.strip()}")
     out = proc.stdout.strip()
     return Path(out) if proc.returncode == 0 and out else None
 
@@ -648,7 +649,10 @@ def _scratch_removed(path: Path) -> None:
 
 
 def _hooks_folder(repo: Path) -> Path | None:
-    proc = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], repo)
+    # Protected: the answer must be the folder real git runs hooks from.
+    proc = _guard.run_git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], str(repo), protected=True)
+    if isinstance(proc, _guard.GitRefused):
+        raise RepoStateError(f"the hooks folder cannot be found: {proc.stderr.strip()}")
     out = proc.stdout.strip()
     if proc.returncode != 0 or not out:
         return None
@@ -711,7 +715,10 @@ def guard_scratch(
         problem = inspect_source_tree(guard_root, GUARD_COPY_IGNORE)
         hooks_source: Path | None = None
         if problem is None and copy_git_hooks and repo is not None:
-            hooks_source = _hooks_folder(repo)
+            try:
+                hooks_source = _hooks_folder(repo)
+            except RepoStateError as exc:
+                problem = str(exc)
             if hooks_source is not None:
                 problem = inspect_source_tree(hooks_source, ())
         if problem is None:

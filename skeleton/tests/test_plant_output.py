@@ -6,6 +6,7 @@ Outcomes are built by hand. No agent, no worktree.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import subprocess
 import tempfile
@@ -170,6 +171,21 @@ def test_rejected_collateral_and_control_diffs_stay_out_of_top_level(tmp_path):
     ctl = json.loads((out / "controls" / "rabbits.json").read_text(encoding="utf-8"))
     assert [e["diff"] for e in ctl["rabbits"]] == ["ctl-loud-1.diff"]
     assert ctl["rabbits"][0]["description"].startswith("control loud")
+
+
+def test_unverified_clean_control_is_exported_even_when_legacy_valid_is_false(tmp_path):
+    control = dataclasses.replace(
+        _control("ctl-clean-1", "clean", valid=False), path="controls/ctl-clean-1.diff",
+        arms={"examples": "CAUGHT", "full": "ESCAPED"},
+        reason="examples caught a control not proven clean",
+    )
+    outcome = PlantOutcome(controls=[control], control_diffs={control.rabbit_id: _diff("control")})
+    out = tmp_path / "out"
+    output.write_out_folder(out, outcome)
+    assert (out / control.path).read_text(encoding="utf-8") == outcome.control_diffs[control.rabbit_id]
+    entries = json.loads((out / "controls/rabbits.json").read_text(encoding="utf-8"))["rabbits"]
+    assert len(entries) == 1 and "unverified" in entries[0]["description"]
+    assert json.loads((out / "rabbits.json").read_text(encoding="utf-8")) == {"rabbits": []}
 
 
 def test_write_order_and_rabbits_json_last(tmp_path, monkeypatch):

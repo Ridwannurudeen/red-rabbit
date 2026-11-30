@@ -20,6 +20,7 @@ import pytest
 
 from _gitutil import install_containment, make_repo, remove_tree
 from _standins import HOOK_STANDIN, STANDIN_PATH, hook_files, hook_json
+from redrabbit import githooks
 from redrabbit.gateapi import GateContext
 from redrabbit.hookreplay import HookReplayGate
 from test_hookreplay import _rabbit
@@ -74,9 +75,23 @@ def under(path: str, root: str) -> bool:
     return p == r or p.startswith(r + os.sep)
 
 
+def _interpreter_probe(args, kw) -> bool:
+    """True only for containment's own interpreter probe (``githooks._probe``), exactly.
+
+    Install and every containment check run it with Red Rabbit's interpreter, ``-I -S``
+    and a fixed script and module list: no workspace path, no cwd, no environment of
+    its own, so it runs no code of the repository under test.
+    """
+    expected = [githooks.canonical_python(sys.executable), "-I", "-S", "-c",
+                "import sys;exec(bytes.fromhex(sys.argv[1]))", githooks.PROBE.encode("utf-8").hex(),
+                *githooks._runtime_modules()]
+    return args == expected and "cwd" not in kw and "env" not in kw
+
+
 @pytest.fixture
 def popen_calls(monkeypatch):
-    """Spy on subprocess.Popen; yields the list of (args, kwargs) for non-git calls."""
+    """Spy on subprocess.Popen; yields the list of (args, kwargs) for calls other than git
+    and the containment interpreter probe."""
     real = subprocess.Popen
     calls: list[tuple] = []
 
@@ -92,7 +107,7 @@ def popen_calls(monkeypatch):
         for args, kw in calls:
             first = args if isinstance(args, str) else (args[0] if args else "")
             base = os.path.basename(str(first).strip('"').split(" ")[0]).lower()
-            if base in ("git", "git.exe"):
+            if base in ("git", "git.exe") or _interpreter_probe(args, kw):
                 continue
             out.append((args, kw))
         return out

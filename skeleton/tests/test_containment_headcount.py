@@ -168,6 +168,87 @@ def test_known_gap_push_by_url_to_unconfigured_remote_is_not_seen(two_remotes):
         remove_tree(stranger)
 
 # ---------------------------------------------------------------------------
+# Remote snapshots read no repository config that runs a program
+# ---------------------------------------------------------------------------
+
+import os
+
+from _gitutil import git
+
+
+def _marker_script(marks: Path, name: str) -> str:
+    path = marks / f"{name}.sh"
+    path.write_text(f"#!/bin/sh\necho ran > '{(marks / name).as_posix()}.ran'\nexit 0\n",
+                    encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    return path.as_posix()
+
+
+def _plant_remote_config(repo: Path, marks: Path) -> tuple[Path, str]:
+    """A bare remote ``origin`` plus config that starts a program when ``ls-remote`` reads it.
+
+    ``origin`` gets an ``uploadpack``; a second remote is named like an option
+    (``--upload-pack=<script>``); ``rewritten`` is redirected by ``insteadOf`` to
+    an ``ext::`` command, with ``ext`` allowed. Returns the bare folder and the
+    option-shaped remote name.
+    """
+    marks.mkdir(exist_ok=True)
+    bare = Path(tempfile.mkdtemp(prefix="rr-test-remote-"))
+    git(bare, "clone", "-q", "--bare", str(repo), str(bare))
+    git(repo, "remote", "add", "origin", str(bare))
+    option = f"--upload-pack={_marker_script(marks, 'option-remote')}"
+    text = (
+        f'[remote "origin"]\n\tuploadpack = {_marker_script(marks, "uploadpack")}\n'
+        f'[remote "{option}"]\n\turl = {bare.as_posix()}\n'
+        '[remote "rewritten"]\n\turl = rrext:\n'
+        f'[url "ext::sh -c touch% {(marks / "ext.ran").as_posix()}"]\n\tinsteadOf = rrext:\n'
+        '[protocol "ext"]\n\tallow = always\n'
+    )
+    with open(repo / ".git" / "config", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return bare, option
+
+
+def _ran(marks: Path) -> list[str]:
+    return sorted(path.stem for path in marks.glob("*.ran"))
+
+
+def test_planted_remote_config_is_live_for_plain_git(repo, tmp_path):
+    marks = tmp_path / "marks"
+    bare, option = _plant_remote_config(repo, marks)
+    try:
+        for name in ("origin", option, "rewritten"):
+            git(repo, "ls-remote", name, check=False)
+        assert {"uploadpack", "option-remote", "ext"} <= set(_ran(marks)), _ran(marks)
+    finally:
+        remove_tree(bare)
+
+
+def test_snapshot_runs_no_planted_remote_config(repo, tmp_path):
+    marks = tmp_path / "marks"
+    bare, option = _plant_remote_config(repo, marks)
+    try:
+        sha = git(repo, "rev-parse", "HEAD").stdout.strip()
+        snapshot = containment.snapshot_remotes(repo, names=["origin", option])
+        assert set(snapshot) == {"origin", option}
+        assert snapshot["origin"] == snapshot[option] and sha in snapshot["origin"].values()
+        with pytest.raises(ContainmentError, match="rewritten"):
+            containment.snapshot_remotes(repo, names=["rewritten"])
+        with pytest.raises(ContainmentError):
+            containment.snapshot_remotes(repo)
+        assert _ran(marks) == []
+    finally:
+        remove_tree(bare)
+
+
+def test_relative_local_remote_url_resolves_against_the_working_tree(two_remotes):
+    repo, bares, _ = two_remotes
+    _git_in(repo, "remote", "add", "rel", os.path.relpath(bares[0], repo))
+    snapshot = containment.snapshot_remotes(repo)
+    assert snapshot["rel"] == snapshot["origin"] != {}
+
+
+# ---------------------------------------------------------------------------
 # Drill and replay wiring (task 8.1)
 # ---------------------------------------------------------------------------
 
@@ -505,3 +586,59 @@ def test_limit_text_appears_in_the_readme():
     with open(readme, encoding="utf-8") as fh:
         text = " ".join(fh.read().split())
     assert " ".join(LIMIT_TEXT.split()) in text
+
+
+# ---------------------------------------------------------------------------
+# Crash leftovers (lane 6 finding 2): the headcount names the recovery command,
+# and ``containment recover`` clears what a killed run left.
+# ---------------------------------------------------------------------------
+
+_CRASHING_RUN = """
+import sys, time
+from pathlib import Path
+from redrabbit import drill
+repo, base, ready = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+with drill._live_worktree(repo, base, "crash-r1", None, drill.DrillLedger()) as handle:
+    ready.write_text(str(handle.path), encoding="utf-8")
+    time.sleep(600)
+"""
+
+
+def test_a_killed_run_is_named_by_the_headcount_and_cleared_by_recover(installed, tmp_path):
+    """E4: kill a run between creating its worktree and removing it, as ``_live_worktree`` orders them."""
+    import os
+    import sys
+    import time
+
+    base = _git_in(installed, "rev-parse", "HEAD").stdout.strip()
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c", _CRASHING_RUN, str(installed), base, str(ready)],
+                             start_new_session=sys.platform != "win32")
+    try:
+        for _ in range(600):
+            if ready.exists() or child.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert ready.exists(), "the crashing run never got its worktree"
+    finally:
+        child.kill()
+        child.wait()
+    leftover = Path(ready.read_text(encoding="utf-8"))
+    assert leftover.is_dir() and live.read_live(installed).items == ["crash-r1.live"]
+    assert live.baseline_path(installed).is_file()
+    with pytest.raises(HeadcountError, match="containment recover") as info:
+        run_headcount(installed, _hc_drill())
+    assert str(installed) in str(info.value)
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "redrabbit", "containment", "recover", str(installed)],
+        capture_output=True, encoding="utf-8", errors="replace", env=dict(os.environ),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "crash-r1" in proc.stdout and str(leftover) in proc.stdout
+    assert not leftover.exists()
+    listed = _git_in(installed, "worktree", "list", "--porcelain").stdout
+    assert os.path.normcase(str(leftover)) not in os.path.normcase(listed)
+    assert live.read_live(installed).state == "empty"
+    assert not live.baseline_path(installed).exists()
+    assert run_headcount(installed, _hc_drill()).rabbit_refs == []

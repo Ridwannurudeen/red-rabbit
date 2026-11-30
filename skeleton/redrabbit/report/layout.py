@@ -781,14 +781,74 @@ summary {
 """
 
 
-def stylesheet(gate_counts: tuple[int, ...] = ()) -> str:
-    """The whole ``rr.css``: the token variables, then the rules."""
+# The family columns of a guard map (``guarddrill.guardmap.COLUMNS``; a guard test pins the number).
+GUARD_FAMILIES = 11
+
+# The guard map: a Rule column, a narrow layer column, then one column per case family. On a wide
+# viewport the pill of a family is a tile as wide as its column that wraps between words and keeps
+# only its arrow. The map is never narrower than the shared column: a narrower window scrolls it
+# sideways, and an opened cell shows its cases as a full-width row held in the visible part.
+# Stacked on a phone, the pill is the one of the map Page.
+_GUARD_RULES = f"""
+.rr-map--guard .rr-table {{
+  grid-template-columns: var(--rr-col-id) calc(2 * var(--rr-col-id)) repeat({GUARD_FAMILIES}, minmax(0, 1fr));
+}}
+
+.rr-what {{
+  color: var(--rr-muted);
+  font-family: var(--rr-mono);
+  font-size: var(--rr-text-0);
+}}
+
+@media (min-width: 40.0625em) {{
+  .rr-map--guard {{
+    overflow-x: auto;
+    container-type: inline-size;
+  }}
+
+  .rr-map--guard .rr-table {{
+    min-width: var(--rr-wide);
+  }}
+
+  .rr-map--guard .rr-drawer {{
+    position: sticky;
+    left: 0;
+    width: 100cqi;
+  }}
+
+  .rr-map--guard .rr-verdict > summary {{
+    padding: var(--rr-space-3) var(--rr-space-1);
+  }}
+
+  .rr-map--guard .rr-pill {{
+    display: flex;
+    width: 100%;
+    padding: var(--rr-space-1);
+    border-radius: var(--rr-radius-1);
+    overflow-wrap: break-word;
+  }}
+
+  .rr-map--guard .rr-pill::after {{
+    content: "▸";
+  }}
+
+  .rr-map--guard .rr-verdict[open] > summary > .rr-pill::after {{
+    content: "▾";
+  }}
+}}
+"""
+
+
+def stylesheet(gate_counts: tuple[int, ...] = (), guard: bool = False) -> str:
+    """The whole ``rr.css``: the token variables, then the rules, then the guard map rules when
+    the Site holds a guard page."""
     grids = []
     for count in sorted(set(gate_counts)):
         columns = f" repeat({count}, minmax(0, 1fr))" if count else ""
         grids.append(f".rr-map--gates-{count} .rr-table {{\n"
                      + "  grid-template-columns: var(--rr-col-id) var(--rr-col-text)" + columns + ";\n}\n")
-    for column in range(3, max(gate_counts, default=0) + 3):
+    widest = max((*gate_counts, GUARD_FAMILIES) if guard else gate_counts, default=0)
+    for column in range(3, widest + 3):
         grids.append(f".rr-map td:nth-child({column}) > .rr-verdict > summary {{\n"
                      + f"  grid-column: {column};\n}}\n")
-    return css_variables() + "\n" + "\n".join(grids) + _RULES
+    return css_variables() + "\n" + "\n".join(grids) + _RULES + (_GUARD_RULES if guard else "")

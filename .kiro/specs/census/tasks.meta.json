@@ -1,0 +1,498 @@
+{
+  "pbtResults": {
+    "5.5 Write `test_census_bwrap_argv.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795501101530
+    },
+    "5.4 Write `test_census_gate.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795501110174
+    },
+    "5.6 Write `test_census_gitenv.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795501180031
+    },
+    "5.12 Write `test_census_licence.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795502866574
+    },
+    "5.17 Write `test_census_verify.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795502964914
+    },
+    "5.18 Write `test_census_notes.py`": {
+      "status": "passed",
+      "lastRunTimestamp": 1795502995672
+    }
+  },
+  "executionHistory": {
+    "1.1 Create the `guarddrill.census` package with constants and vocabularies": [
+      {
+        "executionId": "25037266-9e12-4a3a-974d-77e9ecdbae00",
+        "chatSessionId": "sess_6335e62e-6089-4d98-8c65-d4066acb358f",
+        "timestamp": 1795453775835
+      },
+      {
+        "executionId": "25037266-9e12-4a3a-974d-77e9ecdbae00",
+        "chatSessionId": "sess_6335e62e-6089-4d98-8c65-d4066acb358f",
+        "timestamp": 1795453837029
+      }
+    ],
+    "1.2 Implement `listfile.py`: Census_List parse, print and Labels": [
+      {
+        "executionId": "25037266-9e12-4a3a-974d-77e9ecdbae00",
+        "chatSessionId": "sess_6335e62e-6089-4d98-8c65-d4066acb358f",
+        "timestamp": 1795453839606
+      },
+      {
+        "executionId": "25037266-9e12-4a3a-974d-77e9ecdbae00",
+        "chatSessionId": "sess_6335e62e-6089-4d98-8c65-d4066acb358f",
+        "timestamp": 1795453950908
+      }
+    ],
+    "2.1 Implement `gitenv.py`: the allowlisted Git_Env, child environment and bounded process runner": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454514733
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454593577
+      }
+    ],
+    "2.2 Implement `treecheck.py`: pre-checkout tree validation": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454594058
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454691896
+      }
+    ],
+    "2.3 Implement `clone.py` part 1: locked-down init, local configuration, fetch and sha check": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454599329
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454691924
+      }
+    ],
+    "2.4 Implement `clone.py` part 2: quota, post-checkout size cap and the zero-remote proof": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454701500
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454779771
+      }
+    ],
+    "2.5 Implement `clone.py` part 3: assemble `real_cloner` and the shared helpers": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454780065
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454909584
+      }
+    ],
+    "2.6 Implement the preparation half of `drive.py`": [
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795454909596
+      },
+      {
+        "executionId": "5e182108-155a-4771-bfa9-d4c63ce58989",
+        "chatSessionId": "sess_fdd98d3e-b689-4a25-b677-3242e51a0091",
+        "timestamp": 1795455020761
+      }
+    ],
+    "3.1 Implement `sandbox.py`: the real `bwrap` boundary": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455572600
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455728668
+      }
+    ],
+    "3.2 Implement the Isolation_Gate and the argument parsing in the census `cli.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455739173
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455889183
+      }
+    ],
+    "3.3 Implement the pre-count, the drill child and the rule plan in `drive.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795455889340
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456024745
+      }
+    ],
+    "3.4 Implement `isolation_consistent`, `derive_counts` and the record handling in `drive.py`": [
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456024809
+      },
+      {
+        "executionId": "080c298e-9817-45b0-a781-3bb1ce0dbfea",
+        "chatSessionId": "sess_7e8b5273-92e5-41f9-a895-3174485aeeda",
+        "timestamp": 1795456204097
+      }
+    ],
+    "4.1 Implement `records.py`: the Terminal_Record, the Census_Record and the Commitment": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498405347
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498549779
+      }
+    ],
+    "4.2 Implement `aggregate.py`": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498553749
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498632680
+      }
+    ],
+    "4.3 Implement `publish.py`: Published_View, codec, table and allowlist": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498636780
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498792508
+      }
+    ],
+    "4.4 Implement `notes.py`: private draft Maintainer_Notes": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498636897
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498792527
+      }
+    ],
+    "4.5 Implement `verify.py`": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498795579
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498888474
+      }
+    ],
+    "4.6 Implement `run_census` and finish `cli.main`": [
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795498891601
+      },
+      {
+        "executionId": "10256460-b776-405b-b5de-ae8eb5193205",
+        "chatSessionId": "sess_af340366-d54d-4671-aca7-a63ae15eb431",
+        "timestamp": 1795499044985
+      }
+    ],
+    "5.1 Write `_census_support.py` and the fixtures": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795500648654
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795500997128
+      }
+    ],
+    "5.2 Write `test_census_list.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501001739
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501194792
+      }
+    ],
+    "5.3 Write `test_census_cli.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501001797
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501194802
+      }
+    ],
+    "5.4 Write `test_census_gate.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501001975
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501194895
+      }
+    ],
+    "5.5 Write `test_census_bwrap_argv.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501002725
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501195124
+      }
+    ],
+    "5.6 Write `test_census_gitenv.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501002747
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501195759
+      }
+    ],
+    "5.7 Write `test_census_clone.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501208874
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502728748
+      }
+    ],
+    "5.8 Write `test_census_tree.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501208892
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502728759
+      }
+    ],
+    "5.9 Write `test_census_quota.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501208912
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502728800
+      }
+    ],
+    "5.10 Write `test_census_drive.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501209170
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502729314
+      }
+    ],
+    "5.11 Write `test_census_labels.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795501209359
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502729329
+      }
+    ],
+    "5.12 Write `test_census_licence.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502733100
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502890826
+      }
+    ],
+    "5.13 Write `test_census_aggregate.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502733653
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502891212
+      }
+    ],
+    "5.14 Write `test_census_records.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502734019
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502891828
+      }
+    ],
+    "5.15 Write `test_census_privacy.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502734786
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502892293
+      }
+    ],
+    "5.16 Write `test_census_table.py` and the golden file": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502735047
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502892522
+      }
+    ],
+    "5.17 Write `test_census_verify.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502897351
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503073053
+      }
+    ],
+    "5.18 Write `test_census_notes.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502897900
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503073063
+      }
+    ],
+    "5.19 Write `test_census_containment.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502898513
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503073089
+      }
+    ],
+    "5.20 Write `test_census_scope.py`": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795502898525
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503073107
+      }
+    ],
+    "5.21 Checkpoint - Run the census test suite": [
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503076708
+      },
+      {
+        "executionId": "63e3bb1d-7a88-4578-81fc-54b95aab8fef",
+        "chatSessionId": "sess_7591b228-09a0-4d5d-97b5-b5b1917e7ce1",
+        "timestamp": 1795503170517
+      }
+    ]
+  }
+}

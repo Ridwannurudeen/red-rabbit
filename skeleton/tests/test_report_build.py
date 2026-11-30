@@ -31,6 +31,7 @@ from _report_site import (
     site_text,
     td_text,
 )
+from _report_g3 import harden_dict, harden_source
 from _report_strategies import base_urls, repo_urls, single_line_text, titles
 from _report_support import (
     answer_dict,
@@ -40,6 +41,7 @@ from _report_support import (
     parse_page,
 )
 from redrabbit import promisemap
+from redrabbit.report.plan import SpotInput
 from redrabbit.mapview import build_map_view
 from redrabbit.report import build, howpage, index, scan
 from redrabbit.report.plan import SitePlan, SourceInfo
@@ -135,12 +137,14 @@ def test_every_file_is_utf8_without_bom_or_cr_and_passes_the_scan():
     assert scan.violations(files.files, "https://github.com/acme/red-rabbit") == []
 
 
-def test_harden_and_spot_input_are_not_built_yet():
+def test_a_harden_or_spot_input_that_names_a_drill_the_plan_lacks_is_refused():
+    """Task 3.2 and 3.5 build the hardener and spot pages; a dangling drill number is still refused."""
     plan = golden_plan()
-    with pytest.raises(ValueError, match="not built yet"):
-        build.build_site(SitePlan(title="T", drills=plan.drills, spot=object()))  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="not built yet"):
-        build.build_site(SitePlan(title="T", drills=plan.drills, hardens=(object(),)))  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="drill"):
+        build.build_site(SitePlan(title="T", drills=plan.drills, spot=SpotInput(drill_n=2, rounds=())))
+    with pytest.raises(ValueError, match="drill"):
+        build.build_site(SitePlan(title="T", drills=plan.drills,
+                                  hardens=(dataclasses.replace(harden_source(harden_dict("a" * 64), 2), n=1),)))
 
 
 def test_build_site_is_pure(monkeypatch):

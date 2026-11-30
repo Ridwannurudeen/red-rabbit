@@ -740,7 +740,7 @@ The three markers of Req 13.10 are:
 2. **The id.** `ctl-loud-1` and `ctl-clean-1`. `drillcmd.execute` prints one line after the existing `drill complete` line when any rabbit id starts with `ctl-`: `controls run: a loud control should read caught and a clean control should read escaped in every gate column.` When only some ids start with `ctl-` the line says that controls and rabbits are mixed and that the gate lines count both. The map bytes do not change.
 3. **The description.** `control loud: <text>` or `control clean: <text>`. It reaches the drill record as the rabbit claim, and the HTML map shows it in the cell detail.
 
-How a person reads the result is in `planter/README.md` (Req 13.10): `python -m redrabbit drill --rabbits <Out_Folder>/controls ...` is a second command; a loud row should read `caught` in every gate column, a clean row `escaped`.
+How a person reads the result is in `planter/README.md` (Req 13.10): `python -m redrabbit drill --rabbits <Out_Folder>/controls ...` is a second command; a loud row should read `caught` in every gate column, a clean row `escaped`. With the default gates it needs `--confirm-credits` (the `reviewer` gate starts `kiro-cli`); with `--gates examples full` it spends no credits.
 
 ## Data Models
 

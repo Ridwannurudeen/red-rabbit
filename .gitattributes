@@ -10,3 +10,4 @@ skeleton/tests/fixtures/slice/* -text
 *.png binary
 *.jpg binary
 skeleton/tests/golden_report/** -text
+apps/guarddrill/tests/golden/report-guard.golden.html -text

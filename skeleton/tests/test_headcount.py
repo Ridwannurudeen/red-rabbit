@@ -398,10 +398,10 @@ def test_a_failing_git_listing_fails_the_headcount(repo, monkeypatch, failing):
 
     real = hc._git
 
-    def flaky(args, cwd, env=None):
+    def flaky(args, cwd):
         if args and args[0] == failing:
             return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: injected")
-        return real(args, cwd, env)
+        return real(args, cwd)
 
     monkeypatch.setattr(hc, "_git", flaky)
     with pytest.raises(HeadcountError) as exc:

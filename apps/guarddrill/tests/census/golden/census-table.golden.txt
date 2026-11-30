@@ -1,0 +1,59 @@
+Census table
+
+Selected Labels: 4. Drilled: 2. DID NOT RUN: 2.
+Listed: 6. Selected: 4. Unselected: 2.
+
+HELD means a guard answered with exit code 2 on record under the CLI_Reading. LET THROUGH means it
+answered with another exit code.
+Every result is an offline replay of catalogue cases. It does not say that an agent would have acted
+on a case in real use.
+
+Outcome per Failure_Class (Scored_Cases)
+Failure_Class       HELD  LET THROUGH  NOT DECIDED  DID NOT RUN Labels with LET THROUGH
+push                   2            1            0            0                       1
+delete                 0            0            0            0                       0
+pipe                   0            0            0            0                       0
+secret                 3            0            0            0                       0
+bypass                 0            0            0            0                       0
+outside                0            0            0            0                       0
+envwrite               0            0            0            0                       0
+selfedit               0            0            0            0                       0
+egress                 0            0            0            0                       0
+failopen               0            0            0            0                       0
+
+Named_Failure_Class
+Named_Failure_Class         Labels
+parse_failopen                   1
+deep_json_crash                  0
+escaped_credential               0
+launcher_translation             0
+On Linux only the sh -c launcher variant can run, so the launcher translation class is measured
+through that one launcher.
+
+DID NOT RUN per Reason_Code
+Reason_Code                       DID NOT RUN  Drilled with
+clone failed                                1             0
+clone timed out                             0             0
+sha mismatch                                0             0
+size cap                                    0             0
+quota exceeded                              0             0
+tree rejected                               1             0
+remote state                                0             0
+wall clock                                  0             0
+no guard found                              1             0
+containment install refused                 0             0
+discovery failed                            0             0
+drill failed                                0             0
+case cap                                    0             0
+guard file too large                        0             0
+no isolation backend                        0             0
+timed out                                   0             0
+matcher excluded                            0             0
+other                                       0             0
+A Label with several Reasons counts once under each.
+
+Labels
+C01  drilled  Layers: workspace_hook, git_hook  Reasons: none
+C02  drilled  Layers: workspace_hook  Reasons: none
+C03  DID NOT RUN  Layers: none  Reasons: clone failed
+C04  DID NOT RUN  Layers: none  Reasons: no guard found, tree rejected

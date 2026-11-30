@@ -216,15 +216,11 @@ def run(argv: Sequence[str]) -> int:
         if message:
             _print_safely(message + "\n")
         return code
-    if args.command == "live":
-        if args.out is None:
-            raise UsageError("the following arguments are required: --out")
-        from guarddrill.live import run_live  # imported late: only `live` may start kiro-cli
+    if args.out is None:
+        raise UsageError("the following arguments are required: --out")
+    from guarddrill.live import run_live  # imported late: only `live` may start kiro-cli
 
-        return run_live(Path(args.out), bool(args.confirm_credits), args.kiro_cli)
-    # The other subcommand bodies arrive with later tasks.
-    print(f"error: subcommand {args.command!r} is not implemented yet", file=sys.stderr)
-    return EXIT_FAILURE
+    return run_live(Path(args.out), bool(args.confirm_credits), args.kiro_cli)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

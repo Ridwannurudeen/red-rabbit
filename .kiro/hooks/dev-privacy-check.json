@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Red Rabbit dev: privacy check before hand-over",
+      "trigger": "Stop",
+      "description": "Before work is handed over, scan only added lines from git diff against HEAD for tracked files, and whole untracked files, for absolute user paths and temporary scratch paths. Reports each hit with file and line on stderr every time; never emits a block decision. Only reads git status, git ls-files, git diff and untracked files. Does nothing when git is missing.",
+      "action": {
+        "type": "command",
+        "command": "python3 -B .kiro/dev-hooks/devhooks.py privacy --stop-json || python -B .kiro/dev-hooks/devhooks.py privacy --stop-json || echo dev-hook privacy skipped - Python 3 was not found on PATH 1>&2",
+        "timeout": 120
+      }
+    }
+  ]
+}
