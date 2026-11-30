@@ -5,25 +5,25 @@ access layer: on Windows, any path the guard derives whose absolute form (raw or
 normalized) is at or past the limit -- 260 characters for a file, 256 for a
 directory listing -- is a refusal with ``path too long to check safely``.
 
-Every fixture is built to an exact target length from a *short* private root made
-on the drive root, so the machine's TEMP length never decides the outcome and no
-test skips because TEMP is long. The volume GUID and every UNC spelling are data
-only: nothing here opens a share, and the guard itself never gets past the length
-refusal to touch the device.
+Every fixture is built to an exact target length from a *short* private root: on
+Windows at the drive root, on POSIX in the writable temporary directory. The
+machine's TEMP length never decides the Windows outcome and no test skips because
+TEMP is long. The volume GUID and every UNC spelling are data only: nothing here
+opens a share, and the guard itself never gets past the length refusal to touch
+the device.
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from _report_support import git_env, make_repo
+from _report_support import git_env, make_repo, remove_tree
 from redrabbit import _guard
 
 LP = "\\\\?\\"
@@ -38,12 +38,12 @@ def _drive_root() -> str:
 
 @pytest.fixture
 def short_root():
-    """A fresh short folder on the drive root, removed afterwards. Never goes near TEMP."""
-    root = tempfile.mkdtemp(dir=_drive_root())
+    """A fresh short private folder, removed afterwards. On Windows never goes near TEMP."""
+    root = tempfile.mkdtemp(dir=_drive_root()) if os.name == "nt" else tempfile.mkdtemp(prefix="rr-")
     try:
         yield root
     finally:
-        shutil.rmtree(LP + root, ignore_errors=True)
+        remove_tree(LP + root if os.name == "nt" else root)
 
 
 def _exact_dir(base: str, target: int) -> str:

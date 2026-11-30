@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 
 from _report_g3 import OPS_PATH, ops_text, spot_drill_dict, write_rabbit_folder
-from _report_support import drill_record_bytes, make_repo, temp_folder
+from _report_support import drill_record_bytes, make_repo
 from redrabbit import _guard
 from redrabbit.report import cli, gitblob
+from test_report_g3_longpath_fixes import short_root
 
 TIMEOUT = 1.0
 SLACK = 1.0
@@ -26,9 +27,8 @@ CAP_MESSAGES = ("includes", "files", "path components", "timeout")
 
 
 @pytest.fixture
-def tmp():
-    with temp_folder("rr-g3-include-") as path:
-        yield path
+def tmp(short_root):
+    yield Path(short_root)
 
 
 def _directory_link(path, target):
@@ -315,7 +315,11 @@ def test_an_include_alias_flood_at_a_long_path_is_refused_within_the_timeout(tmp
     outcome, elapsed = _timed(lambda: _default(repo, TIMEOUT))
     assert elapsed <= TIMEOUT + SLACK, f"{flood} long path: {elapsed:.2f}s"
     assert isinstance(outcome, _guard.GitRefused), outcome
-    assert "path too long" in outcome.stderr, outcome.stderr
+    assert outcome.returncode == 128 and outcome.stdout == ""
+    if os.name == "nt":
+        assert "path too long" in outcome.stderr, outcome.stderr
+    else:
+        assert any(cap in outcome.stderr for cap in CAP_MESSAGES), outcome.stderr
 
 
 def test_a_nested_network_include_through_a_long_spelling_is_refused(tmp, monkeypatch):
@@ -330,7 +334,10 @@ def test_a_nested_network_include_through_a_long_spelling_is_refused(tmp, monkey
     done = _default(repo, 5)
     assert isinstance(done, _guard.GitRefused), done
     assert done.returncode == 128 and done.stdout == ""
-    assert "path too long to check safely" in done.stderr, done.stderr
+    if os.name == "nt":
+        assert "path too long to check safely" in done.stderr, done.stderr
+    else:
+        assert "names a network or device path" in done.stderr, done.stderr
 
 
 @pytest.mark.parametrize("route", ["capture", "default"])
