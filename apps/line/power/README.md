@@ -1,6 +1,6 @@
 # Red Rabbit Line power
 
-This Kiro power gives an agent four tools to drill your AI coding pipeline: it plants known bugs per acceptance criterion, sends them through your gates and shows which promises each gate let through. The power starts nothing until a tool is called.
+This Kiro power gives an agent four tools to drill your AI coding pipeline: it plants candidate changes (rabbits) per acceptance criterion, sends them through your gates and shows which promises each gate let through. The power starts nothing until a tool is called.
 
 ## Prerequisites
 

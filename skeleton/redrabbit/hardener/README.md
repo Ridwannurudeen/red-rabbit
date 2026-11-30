@@ -1,6 +1,6 @@
 # hardener
 
-The code behind `python -m redrabbit harden`. After a drill, a promise whose rabbits escaped every gate that ran is a hole. The hardener starts a Kiro agent for each selected hole, lets it add new test files only, and proves the result with four proofs before it calls the promise CLOSED. Nothing is written to the repository. This folder is built in tasks, so only some of the modules below exist yet.
+These modules support the planned `python -m redrabbit harden` command. A hole is a tested promise with at least one rabbit whose recorded answers are all ESCAPED. Rabbits are candidate changes aimed at the spec's acceptance criteria. The planned hardener adds test files and checks four proofs before marking a hole CLOSED. Gate verdicts are observations, not human bug sign-offs. The command and OS boundary are not built yet.
 
 ## Modules present
 
