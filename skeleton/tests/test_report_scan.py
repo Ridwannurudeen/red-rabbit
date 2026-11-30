@@ -123,8 +123,8 @@ PLANTS = [
     ('<p onmouseover=x>t</p>', "on...= attribute"),
     ('<p style="color: red">t</p>', "style= attribute"),
     ('<p data-x="1">t</p>', "data-* attribute"),
-    ('<p title="#ff0000">t</p>', "colour literal"),
-    ('<p title="rgb(1, 2, 3)">t</p>', "colour literal"),
+    ('<p color="#ff0000">t</p>', "colour literal"),
+    ('<p color="rgb(1, 2, 3)">t</p>', "colour literal"),
     ("<style>p { color: #abc }</style>", "colour literal"),
 ]
 
@@ -435,7 +435,7 @@ def test_an_invalid_repo_url_allows_nothing(bad):
         ("<P DATA-X=1>t</P>", "data-* attribute"),
         ("<P ONCLICK=x()>t</P>", "on...= attribute"),
         ("<IFRAME></IFRAME>", "<iframe>"),
-        ("<p title='> #ff0000'>t</p>", "colour literal"),
+        ("<p color='> #ff0000'>t</p>", "colour literal"),
         ("<meta http-equiv='Refresh' content='0'>", "meta http-equiv=refresh"),
         ("<meta http-equiv=' refresh;url=x'>", "meta http-equiv=refresh"),
     ],
@@ -470,6 +470,21 @@ def test_markup_declarations_other_than_the_doctype_are_violations():
 def test_style_body_is_read_for_colour_and_private_text():
     assert "colour literal" in _constructs(_plant("<style>p { color: #abc }</style>"), PAGE)
     assert "email" in _constructs(_plant("<style>/* a@b.example */</style>"), PAGE)
+
+
+@pytest.mark.parametrize("value", ["#106;", "#abc", "#ff0000", "rgb(1, 2, 3)"])
+def test_a_colour_literal_in_a_non_colour_attribute_is_not_a_violation(value):
+    # An aria-label or title may hold a hash or a colour word as ordinary text; only style-,
+    # fill- and color-like attributes declare a colour.
+    snippet = f'<span aria-label="{value}">x</span>'
+    assert violations({PAGE: snippet.encode("utf-8")}) == []
+    assert violations({PAGE: f'<span title="{value}">x</span>'.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("attr", ["style", "color", "fill", "bgcolor", "colour", "border-color", "stop-color"])
+def test_a_colour_literal_in_a_colour_attribute_is_still_a_violation(attr):
+    assert "colour literal" in _constructs(_plant(f'<p {attr}="#abc">t</p>'), PAGE)
+
 
 
 # ---------------------------------------------------------------------------
@@ -635,6 +650,140 @@ def test_private_text_in_a_comment_and_a_style_body_is_read_with_every_pattern()
     assert "win_drive" in _constructs(_plant("<!-- C:\\Users\\alice\\x -->"), PAGE)
     assert "unc" in _constructs(_plant("<style>/* \\\\host\\share\\x */</style>"), PAGE)
     assert "posix_abs" in _constructs(_plant("<style>/* /home/alice/x */</style>"), PAGE)
+
+
+@pytest.mark.parametrize(
+    "snippet, construct",
+    [
+        ("<p>https:/\u200b/<code>/</code>home/alice</p>", "posix_abs"),
+        ("<p>/<code>home/alice</code></p>", "posix_abs"),
+        ("<p>C:<code>\\Users\\alice</code></p>", "win_drive"),
+        ("<p>alice<code>@example.com</code></p>", "email"),
+    ],
+)
+def test_private_text_split_across_inline_elements_is_reported(snippet, construct):
+    assert construct in _constructs(_plant(snippet), PAGE)
+
+
+@pytest.mark.parametrize(
+    "snippet, construct",
+    [
+        ("<p>&#47;<code>home&#47;alice</code></p>", "posix_abs"),
+        ("<p>&#67;<code>&#58;&#92;Users&#92;alice</code></p>", "win_drive"),
+        ("<p>&#92;<code>&#92;host&#92;share&#92;alice</code></p>", "unc"),
+        ("<p>file<code>:</code>///C:/x</p>", "file_url"),
+        ("<p>~<code>alice/x</code></p>", "tilde"),
+        ("<p>alice<code>&#64;example.com</code></p>", "email"),
+        ("<p>Credits <code>(1 of 2)</code></p>", "credits_plan"),
+        ("<p>3/<code>4 credits used</code></p>", "credits_ratio_used"),
+        ("<p>3 <strong>credits</strong> used</p>", "credits_used"),
+        ("<p>3<code> of </code>4 credits</p>", "credits_of"),
+        ("<p>credits<code>:</code> 5</p>", "credits_colon"),
+        ("<p>https<code>:</code>//example.com</p>", "https://"),
+        ("<p>http<code>:</code>//example.com</p>", "http://"),
+        ("<p>file<code>:</code>//example.com</p>", "file://"),
+        ("<p>java<code>script</code>:x</p>", "javascript:"),
+        ("<p>alice<!-- hidden -->@example.com</p>", "email"),
+        ("<p>alice<style>hidden text</style>@example.com</p>", "email"),
+        ("<p>alice<script>hidden text</script>@example.com</p>", "email"),
+    ],
+)
+def test_decoded_visible_inline_text_is_scanned(snippet, construct):
+    assert construct in _constructs(_plant(snippet), PAGE)
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<p>alice<code>@example.com</code>",
+        "<p>ordinary</p>alice<code>@example.com</code>",
+        "alice<code>@example.com",
+        "alice<code>@example.com</code><p>ordinary",
+    ],
+)
+def test_inline_text_is_scanned_at_block_boundaries_and_end_of_input(snippet):
+    assert violations({PAGE: snippet.encode("utf-8")}) == [Violation(PAGE, "email")]
+
+
+def test_entities_split_across_parser_feeds_are_decoded_once_and_scanned():
+    scanner = scan._PageScan(None, frozenset(), None)
+    for fragment in ("<p>ali", "ce<code>&#6", "4;example.com", "</code>"):
+        scanner.feed(fragment)
+    scanner.close()
+    assert scanner.found == {"email"}
+    assert violations({PAGE: b"<p>alice<code>&amp;#64;example.com</code></p>"}) == []
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "p", "td", "th", "li", "dd", "dt", "blockquote", "pre", "summary",
+        "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "aside",
+        "main", "nav", "header", "footer", "table", "tbody", "tr", "caption", "ul", "ol", "dl",
+    ],
+)
+def test_visible_text_does_not_join_independent_blocks(tag):
+    snippet = f"<{tag}>alice</{tag}><{tag}>@example.com</{tag}>"
+    assert violations({PAGE: snippet.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<div>alice<p>ordinary</p>@example.com</div>",
+        "<p>alice<p>@example.com",
+        "<p>alice<p/><code>@example.com</code></p>",
+        "<p>alice<br>@example.com</p>",
+        "<p>alice<hr>@example.com</p>",
+        "<p>alice <code>@example.com</code></p>",
+        "<p>alice<code>&nbsp;@example.com</code></p>",
+        "<p>alice<style>@example.com</style></p>",
+        "<p>alice<!-- @example.com --></p>",
+    ],
+)
+def test_block_boundaries_spaces_and_hidden_text_cannot_create_an_address(snippet):
+    assert violations({PAGE: snippet.encode("utf-8")}) == []
+
+
+def test_script_data_is_checked_without_joining_it_to_visible_text():
+    assert violations({PAGE: b"<p>alice<script>@example.com</script></p>"}) == [Violation(PAGE, "<script")]
+    assert violations({PAGE: b"<script>alice@example.com</script>"}) == [
+        Violation(PAGE, "<script"), Violation(PAGE, "email"),
+    ]
+
+
+@pytest.mark.parametrize("shape", ["nested", "inline", "blocks"])
+def test_200k_html_scans_only_linear_total_visible_text(monkeypatch, shape):
+    ending = "<p>alice<code>@example.com</code></p>"
+    remaining = 200_000 - len(ending)
+    if shape == "nested":
+        depth = remaining // 22
+        body = "<div>" * depth + "a" * (remaining - depth * 11) + "</div>" * depth
+    else:
+        unit = "<span>a</span>" if shape == "inline" else "<p>a</p>"
+        body = unit * (remaining // len(unit)) + "a" * (remaining % len(unit))
+    snippet = body + ending
+    assert len(snippet) == 200_000
+    private_size = 0
+    url_size = 0
+    real_private = scan._private
+    real_urls = scan._url_constructs
+
+    def bounded_private(text, names=scan._PRIVATE_NAMES):
+        nonlocal private_size
+        private_size += len(text)
+        assert private_size <= 3 * len(snippet)
+        return real_private(text, names)
+
+    def bounded_urls(value, *, attribute):
+        nonlocal url_size
+        url_size += len(value)
+        assert url_size <= 2 * len(snippet)
+        return real_urls(value, attribute=attribute)
+
+    monkeypatch.setattr(scan, "_private", bounded_private)
+    monkeypatch.setattr(scan, "_url_constructs", bounded_urls)
+    assert violations({PAGE: snippet.encode("utf-8")}) == [Violation(PAGE, "email")]
 
 
 BASE = "/red-rabbit/"

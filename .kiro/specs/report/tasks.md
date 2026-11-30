@@ -25,6 +25,7 @@ Rules for every task:
 ### 1. Shell foundations: redaction, text, tokens, layout, page frame and scan
 
 - [x] 1.1 Create the package, `redact.py` and `text.py`
+  - Superseded by group 7: the pattern list below is replaced by the allowlist of Requirement 15.
   - Create `skeleton/redrabbit/report/__init__.py` (docstring only) and `skeleton/redrabbit/report/README.md` (what the package does, the two entry points, the privacy rule; later tasks extend it).
   - Create `redact.py` with the `PATTERNS` tuple and `redact(text)` of the design table (`file_url`, `win_drive`, `unc`, `posix_abs`, `tilde`, `email`, `credits_plan`, `credits_ratio_used`, `credits_used`, `credits_of`, `credits_colon`, `url`, `js`), applied in that order, with no allowlist of system paths, the credit patterns case-insensitive and tolerant of any run of whitespace, with the fixed tokens `<path>`, `<email>`, `<credits>` and the U+200B defusing of `https?://` and `javascript:`.
   - Create `text.py` with `h`, `pre` and `NumberLedger`. `h` is `maphtml.esc(redact(value))` and is the only call of `maphtml.esc` in the package.
@@ -46,11 +47,13 @@ Rules for every task:
   - _Requirements: 4.3, 4.4, 12.1, 12.2, 14.3, 14.4, 15.7, 18.1, 18.2_
 
 - [x] 1.4 Create the Output_Scan
+  - The privacy part is superseded by group 7 (task 7.5): the two assertions of Requirement 15.8 replace the private patterns.
   - Create `scan.py` with `Violation` and `violations(files)` of the design: `<script` other than the one `SPOT_SCRIPT` inline script, `http://` and `https://` other than the Repo_Url, the `file_url`, `win_drive` and `unc` patterns anywhere and the `posix_abs`, `tilde`, `email` and `credits_*` patterns in the text nodes of a Page (a tokenizer pass), `file://`, `javascript:`, forbidden elements, a `<link>` other than the Stylesheet, `on...=`, `style=` and `data-*` attributes found inside `<[^>]*>` tags, `attr(`, `@import`, `@font-face` and `url(` in the Stylesheet, a colour literal in a Page, a byte order mark, a CR. It reports file name and construct. Review fix of groups 1 and 2: the manifest is read as JSON and every decoded key and string is checked for every private pattern, URL construct and `<script` (a manifest that does not parse is a violation), and the Stylesheet and every other file that is not a Page are checked for every private pattern in their whole text. Final fix: every private pattern is also read in the decoded text (character references decoded) and in every decoded attribute name and value of a Page; only the `href` of a link that the site generates (the Base_Url of the build and a Page of the site, the exact Stylesheet link, the one README anchor of `how.html`) is exempt, and the command passes its validated `--base-url` to the scan (Requirement 15.8).
   - Create `skeleton/tests/test_report_scan.py`: each construct planted in a copy of a good file is reported with its name; a good file passes; the `SPOT_SCRIPT` constant (task 3.5) holds none of `fetch`, `XMLHttpRequest`, `eval`, `innerHTML`, `document.write`, `location`, `http` and is at most 1000 bytes (this test is skipped with `spot page not built` until task 3.5).
   - _Requirements: 14.5, 14.6, 15.8_
 
 - [x] 1.5 Write property test for redaction
+  - Rewritten for the allowlist by task 7.7.
   - File: `skeleton/tests/test_report_redact.py`.
   - **Property 3: Redaction is idempotent and removes what it names**
   - **Validates: Requirements 15.1, 15.2, 15.3, 15.4, 15.10**
@@ -248,6 +251,46 @@ Rules for every task:
   - Step 7, commit `docs/` on the branch. Do not push, do not merge and do not enable GitHub Pages. Report the branch name, the commit and every comparison of step 5.
   - Separate step, not part of this task: Ridwan enables GitHub Pages for the `/docs` folder of the default branch on Mon 30, after the branch is merged. No task, test or command of this spec does it.
   - _Requirements: 3.1, 12.1, 12.2, 14.7, 15.8, 16.1, 17.1, 17.2, 17.3, 17.4, 18.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7_
+
+### 7. Privacy redesign: an allowlist replaces the pattern list (design call of 28 Nov)
+
+Group 7 supersedes the pattern list of tasks 1.1 and 1.4. Where those tasks name `PATTERNS`, `_di.py`, the U+200B defusing or the `win_drive`, `posix_abs` and `credits_*` patterns, group 7 is what holds. Requirement 15, design D5, the Redaction and scan sections and Properties 3, 15, 16 and 17 are the contract.
+
+- [ ] 7.1 Amend the spec first
+  - Rewrite Requirement 15 and add 13.8, 14.9, 16.8 and 21.16 to 21.18 in `requirements.md`; rewrite D5, the Redaction section, the scan note, Property 3 and add Properties 15 to 17 in `design.md`; add this group. Written before any code.
+  - _Requirements: 13.8, 14.9, 15.1, 15.2, 15.3, 15.4, 15.8, 15.10, 15.11, 15.12, 15.13, 15.14, 15.15, 16.8, 21.16, 21.17, 21.18_
+
+- [ ] 7.2 Create the allowlist model
+  - `allow.py` (the `Privacy` record, the active-record context, the atom lexer, the character set, the `allowed` and `scan_allowed` rules, the digest rule), `_words.py` (the vendored wordlist, data only) and `generator.py` (the Generator_Atoms, read with `ast` from the string constants of the Site_Builder's modules, docstrings excluded). No `re`.
+  - _Requirements: 15.1, 15.11, 15.12_
+
+- [ ] 7.3 Rewrite `redact.py`, `text.py` and delete `_di.py`
+  - `redact.py` is one linear pass with set lookups (chunks, tracked paths, atoms, credit lines, tokens) and no `re`. `text.visible_text` is `redact` and nothing else; `h`, `pre` and `criterion` keep their names. `_di.py`, `INVISIBLE_FORMATS`, `PATTERNS`, `PRIVATE_START`, `CONTROL_REPLACEMENTS` and the U+200B defusing are gone.
+  - _Requirements: 13.8, 15.1, 15.2, 15.3, 15.4, 15.10_
+
+- [ ] 7.4 Record and read the Privacy_Record
+  - `privacyfile.py` (Login_Names, Known_Private_Values, the Privacy_Sidecar reader that refuses a sidecar of another record), `tracked.py` (`python -m redrabbit.tracked`: the Tracked_List from `git ls-tree -r -z --name-only <base_commit>`, the Identifier_Set from `tokenize`, the sidecar writer), `SitePlan.privacy`, the `cli.py` read of the sidecar and `build_site` running inside `using(plan.privacy)`. The call of `tracked.write_sidecar` from the drill itself is task 7.9.
+  - _Requirements: 2.1, 15.12, 15.13, 15.14, 16.8_
+
+- [ ] 7.5 Rewrite the privacy part of `scan.py`
+  - The two assertions of Requirement 15.8 with no `re`; the colour scan fails closed for every attribute but `aria-label`, `title` and `alt`; `_is_colour_attribute` is gone; the `unc` raw-text false positive of the review (m2) cannot occur because the raw-text path check is gone.
+  - _Requirements: 14.5, 14.9, 15.8_
+
+- [ ] 7.6 Fix the root location and the how Page
+  - `build._checked_info` shows a location that holds only `/` or `\\` after redaction as `<path>`, whatever the string held; the PRIVACY section of `howpage.py` describes the allowlist, the tokens and the limit of Requirement 15.15 honestly; the sources locations are tracked.
+  - _Requirements: 15.7, 15.15_
+
+- [ ] 7.7 Write the tests from the spec
+  - `test_report_redact.py` (rewritten), `test_report_allowlist.py` (Properties 15, 16 and 17, the Privacy_Sidecar, no `re`), `test_report_round6.py` (every leak probe of the round-6 review), `test_report_privacy.py` (the real record, a Windows-style record with a fake user name); the other `test_report_*.py` files adjusted to the allowlist; `test_report_regex.py` removed (the regular expressions it tested are gone). Goldens stay byte for byte where the fixed record allows; a golden that must change is regenerated by hand and the reason is written in `REPORT.md`.
+  - **Property 3**, **Property 15**, **Property 16**, **Property 17**
+  - **Validates: Requirements 15.1, 15.2, 15.3, 15.4, 15.8, 15.10, 15.11, 15.12, 15.14, 21.14, 21.16, 21.17, 21.18**
+
+- [ ] 7.8 Checkpoint - Ensure all tests pass
+  - Run every `skeleton/tests/test_report_*.py` file and the tests of the files touched.
+
+- [ ] 7.9 Call `tracked.write_sidecar` from the drill
+  - Needs a one-line call in `drill.py` or `drillcmd.py`, which are Off_Limits_Files (planter lane). Not done by this spec; the owner adds the call after the planter merges. Until then the command `python -m redrabbit.tracked` writes the sidecar by hand.
+  - _Requirements: 15.13_
 
 ## Notes
 

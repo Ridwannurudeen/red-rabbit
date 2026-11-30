@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Mapping, Protocol, Sequence, runtime_checkable
 
 from redrabbit.mapview import MapView
 from redrabbit.records import DrillRecord
+from redrabbit.report.allow import Privacy
 from redrabbit.report.shell import NavItem
 from redrabbit.report.sources import SourceFile
 from redrabbit.report.text import NumberLedger
@@ -98,6 +99,8 @@ class SitePlan:
     hardens: tuple[HardenSource, ...] = ()
     providers: tuple[Provider, ...] = ()
     spot: SpotInput | None = None
+    # The Privacy_Record of the build (Requirement 15.13). None keeps the record that is in force.
+    privacy: Privacy | None = None
 
 
 @dataclass(frozen=True)

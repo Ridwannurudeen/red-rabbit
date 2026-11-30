@@ -29,7 +29,9 @@ from redrabbit.mapview import (
 from redrabbit.records import drill_record_from_dict
 from redrabbit.report import build, cells
 from redrabbit.report.plan import SitePlan
-from redrabbit.report.redact import PATTERNS
+from redrabbit.report import scan
+from redrabbit.report import allow
+from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.text import NumberLedger, h
 
 
@@ -424,6 +426,9 @@ def _criterion_html(text: str) -> str:
         ("delay `base * 2**(k-1)` capped", "delay <code>base * 2**(k-1)</code> capped"),
         ("``a `b` c``", "<code>a `b` c</code>"),
         ("`` `x` ``", "<code>`x`</code>"),
+        ("``  x  ``", "<code> x </code>"),
+        ("``   ``", "<code>   </code>"),
+        ("``a\r\nb``", "<code>a b</code>"),
         (
             "1. **[AC-1] Success path** \u2014 When `fn` returns a value, `retry_call` returns it.",
             "1. <strong>[AC-1] Success path</strong> \u2014 When <code>fn</code> returns a value, "
@@ -455,10 +460,16 @@ def test_raw_html_a_link_an_image_and_a_script_in_a_criterion_stay_text():
     assert html.endswith("<strong>y</strong>")
 
 
+def _strict_html(text: str) -> str:
+    """``_criterion_html`` under a strict Privacy_Record: only the wordlist and the Python words pass."""
+    with allow.using(Privacy()):
+        return _criterion_html(text)
+
+
 def test_the_whole_criterion_is_redacted_before_its_spans_are_read():
-    assert _criterion_html("open `C:\\Users\\alice\\x` now") == "open <code>&lt;path&gt;</code> now"
-    assert _criterion_html("open `/home/alice/x y` now") == "open <code>&lt;path&gt;</code> now"
-    assert _criterion_html("mail **alice@example.com**") == "mail <strong>&lt;email&gt;</strong>"
+    assert _strict_html("open `C:\\Users\\alice\\x` now") == "open <code>&lt;path&gt;</code> now"
+    assert _strict_html("open `/home/alice/x` now") == "open <code>&lt;path&gt;</code> now"
+    assert _strict_html("mail **alice@example.com**") == "mail <strong>&lt;email&gt;</strong>"
 
 
 @pytest.mark.parametrize(
@@ -467,40 +478,60 @@ def test_the_whole_criterion_is_redacted_before_its_spans_are_read():
         ("**C:**\\Users\\alice\\x", "alice"),
         ("`C:`\\Users\\alice", "alice"),
         ("a**@**example.com", "example.com"),
-        ("**/opt/alice**", "alice"),
         ("~`/`alice", "alice"),
         ("https:**//**x.example", "https://"),  # a URL is defused (Requirement 15.10), not removed
     ],
 )
 def test_a_delimiter_cannot_split_private_text_out_of_redaction(text, hidden):
-    html = _criterion_html(text)
+    html = _strict_html(text)
     visible = parse_page(html).visible_text()
     assert hidden not in visible and hidden not in html
     assert "<strong>" not in html and "<code>" not in html
     assert "https://" not in visible
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        (
-            "**open \u201c/home/Jane Person/private.txt\u201d now**",
-            "<strong>open \u201c&lt;path&gt;\u201d now</strong>",
-        ),
-        (
-            "see `\u2018C:\\Users\\Jane Person\\private.txt\u2019` here",
-            "see <code>\u2018&lt;path&gt;\u2019</code> here",
-        ),
-        (
-            "\u201c`/home/Jane Person/private.txt`\u201d and **\u00ab~/Jane Person/x\u00bb**",
-            "\u201c<code>&lt;path&gt;</code>\u201d and <strong>\u00ab&lt;path&gt;\u00bb</strong>",
-        ),
-    ],
-)
-def test_a_typographic_quoted_path_in_a_criterion_span_is_one_token(text, expected):
-    html = _criterion_html(text)
-    assert html == expected
-    assert "Person" not in html and "private" not in html
+def test_a_chunk_that_a_strong_span_holds_whole_is_redacted_inside_the_markup():
+    assert _strict_html("**/opt/alice**") == "<strong>&lt;path&gt;</strong>"
+
+
+@pytest.mark.parametrize("text", [
+    "/home/`zqx`/notes.txt",
+    "C:\\Users\\`zqx`\\notes.txt",
+    "~/`zqx`",
+    "/srv/`zqx`",
+    "/home/`Alice Person`/private.txt",
+    "C:\\Users\\`Alice Person`\\private.txt",
+    "/home/`Alice Person`/`Other Person`/private.txt",
+    '"`/home/Alice` zqx/private.json"',
+    "\u201c`C:\\Users\\Alice` zqx\\private.json\u201d",
+])
+def test_code_inside_a_path_cannot_hide_a_part_of_it(text):
+    """The spans are read from the raw text, and the whole visible text is redacted as well: when the two
+    disagree the result is the plain redacted text, and a part of a path is never shown."""
+    html = _strict_html(text)
+    visible = parse_page(html).visible_text()
+    for word in ("zqx", "Alice", "Person", "Other", "private", "notes", "srv", "Users", "home"):
+        assert word not in visible and word not in html, (text, html)
+    assert not any(ch in visible for ch in "/\\~")
+
+
+@pytest.mark.parametrize("connector", ["and", "or", "to", "THEN"])
+def test_a_path_with_spaces_is_cut_at_each_space_and_the_connector_stays(connector):
+    html = _strict_html("`` /home/Alice Person/x " + connector + " /home/Other Person/y ``")
+    assert html == "<code>&lt;path&gt; &lt;path&gt; " + connector + " &lt;path&gt; &lt;path&gt;</code>"
+
+
+@pytest.mark.parametrize("mark", ["\u0600", "\u200b", "\u2800", "\U00013430", "\u0890", "\ufeff"])
+def test_a_chunk_with_an_invisible_or_format_character_is_redacted_whole(mark):
+    """No table of invisible characters is kept: a character that is not on the list redacts its chunk."""
+    html = _strict_html("see zqx" + mark + "secret now")
+    assert html == "see &lt;redacted&gt; now"
+
+
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_a_web_address_in_a_criterion_is_a_path_and_never_a_link(scheme):
+    html = _strict_html("**open** " + scheme + "://x.example/y now")
+    assert html == "<strong>open</strong> &lt;path&gt; now"
 
 
 def test_the_evidence_clause_renders_the_criterion_spans():
@@ -535,9 +566,8 @@ def test_property_a_criterion_holds_only_strong_and_code_and_no_private_text(tex
     assert all(e.attrs == {} for e in page.elements)
     visible = page.visible_text()
     for node in [visible, *page.text_nodes]:
-        for pattern in PATTERNS:
-            if pattern.name not in ("url", "js"):
-                assert pattern.regex.search(node) is None, (pattern.name, text, html)
+        assert not any(ch in node for ch in "/\\~"), (text, html)  # a chunk with a path character is <path>
+        assert not scan._unlisted(node, EMPTY), (text, html)  # nothing outside the allowlist is shown
         assert "https://" not in node.lower() and "http://" not in node.lower()
         assert "javascript:" not in node.lower()
     if "*" not in text and "`" not in text:

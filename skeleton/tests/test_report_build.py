@@ -9,10 +9,12 @@ import io
 import json
 import re
 import subprocess
+import sys
+import unicodedata
 from html.parser import HTMLParser
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 from _report_site import (
     SENTINEL_AGENT,
@@ -41,10 +43,33 @@ from redrabbit import promisemap
 from redrabbit.mapview import build_map_view
 from redrabbit.report import build, howpage, index, scan
 from redrabbit.report.plan import SitePlan, SourceInfo
-from redrabbit.report.text import h
+from redrabbit.report.text import criterion, h
 
 SENTINEL_TOOL = "SENTINEL-TRUSTED-TOOL"
 SENTINEL_MODEL = "SENTINEL-MODEL"
+WHITESPACE = tuple(chr(code) for code in range(sys.maxunicode + 1) if chr(code).isspace())
+CONTROL_BOUNDARIES = tuple(chr(code) for code in (*range(0x20), *range(0x7F, 0xA0), 0xFFFD))
+FORMAT_CASES = (
+    ("email", "zqx|@example.com", "<email>"),
+    ("email", "zqx@|example.com", "<email>"),
+    ("email", "zqx@example|.com", "<email>"),
+    ("email", "zq|x@example.com", "<email>"),
+    ("email", "zqx@example.co|m", "<email>"),
+    ("win_drive", "C:|\\Users\\zqx\\drill.json", "<path>"),
+    ("win_drive", "C|:\\Users\\zqx\\drill.json", "<path>"),
+    ("unc", "\\|\\nas\\share\\zqx\\drill.json", "<path>"),
+    ("tilde", "~|\\zqx\\drill.json", "<path>"),
+    ("file_url", "fi|le:///home/zqx/drill.json", "<path>"),
+    ("file_url", "file|:C:\\Users\\zqx\\drill.json", "<path>"),
+    ("posix_abs", "/home/zq|x/drill.json", "<path>"),
+    ("credits_used", "5| credits used", "<credits>"),
+    ("credits_colon", "credits:|42", "<credits>"),
+    ("credits_colon", "credits: 1|2", "<credits>"),
+    ("credits_of", "5 of 10| credits", "<credits>"),
+    ("credits_ratio_used", "3|/10 credits used", "<credits>"),
+    ("credits_ratio_used", "3/1|0 credits used", "<credits>"),
+    ("credits_plan", "credits(5 o|f 10 used)", "<credits>"),
+)
 
 
 def _build(plan=None):
@@ -548,6 +573,100 @@ def test_an_ordinary_location_is_kept_word_for_word():
     assert entry["location"] == "records/drill-record.json"
 
 
+@pytest.mark.parametrize("noise", ["\u200b", "\u00ad", "\u2060", "\ufeff"], ids=ascii)
+@pytest.mark.parametrize("family,template,expected", FORMAT_CASES)
+def test_invisible_formats_cannot_hide_private_text_in_a_build(noise, family, template, expected):
+    value = template.replace("|", noise)
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = value
+    record["rabbits"][0]["claim"] = value
+    record["rabbits"][0]["situation"] = value
+    record["answers"][0]["answer"]["reason"] = value
+    record["answers"][0]["answer"]["stdout_excerpt"] = value
+    source = drill_source(record, location=value, name=value)
+    files = build.build_site(SitePlan(title=value, drills=(source,)))
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == expected
+    for name, data in files.files.items():
+        assert b"zqx" not in data and noise.encode("utf-8") not in data, (family, name)
+    assert scan.violations(files.files) == []
+
+
+@pytest.mark.parametrize("noise", ["\u200b", "\u00ad", "\u2060", "\ufeff"], ids=ascii)
+@pytest.mark.parametrize("family,template,expected", FORMAT_CASES)
+def test_invisible_formats_are_scanned_in_every_private_text_surface(noise, family, template, expected):
+    value = template.replace("|", noise)
+    for name, content in (
+        ("x.html", "<p>" + value + "</p>"),
+        ("x.html", "<p>" + value.replace(noise, "&#" + str(ord(noise)) + ";") + "</p>"),
+        ("x.html", "<p>" + value.replace(noise, "<code>" + noise + "</code>") + "</p>"),
+        ("x.html", '<span title="' + value + '">text</span>'),
+        ("x.json", json.dumps({"value": value})),
+        ("x.json", json.dumps({value: "value"})),
+        ("x.css", value),
+    ):
+        assert scan.Violation(name, family) in scan.violations({name: content.encode("utf-8")}), (family, content)
+
+
+@pytest.mark.parametrize("noise", ["\u200b", "\u00ad", "\u2060", "\ufeff"], ids=ascii)
+@pytest.mark.parametrize("control", ["\t", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x1f", "\x85"], ids=ascii)
+@pytest.mark.parametrize("code", [False, True])
+def test_format_deletion_keeps_path_boundaries_through_control_normalization(noise, control, code):
+    value = "x" + noise + "/" + control + "home/zqx/private.txt"
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = "x" + noise + "/`" + control + "home/zqx/private.txt`" if code else value
+    record["rabbits"][0]["claim"] = value
+    source = drill_source(record, location=value)
+    files = build.build_site(SitePlan(title="T", drills=(source,)))
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == "x<path>"
+    assert all(b"zqx" not in data and b"private.txt" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    assert scan.Violation("x.json", "posix_abs") in scan.violations({"x.json": json.dumps(value).encode()})
+
+
+@pytest.mark.parametrize("control", ["\t", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x1f", "\x85"], ids=ascii)
+@pytest.mark.parametrize("family,head,tail", [
+    ("win_drive", "C:\\", "Users\\zqx\\private.txt"),
+    ("unc", "\\\\nas\\", "share\\zqx\\private.txt"),
+    ("tilde", "~/", "zqx/private.txt"),
+    ("file_url", "file:///", "home/zqx/private.txt"),
+    ("posix_abs", "/", "home/zqx/private.txt"),
+])
+def test_control_normalization_cannot_leave_a_private_path_suffix(control, family, head, tail):
+    value = head + control + tail
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = "`" + value + "`"
+    record["rabbits"][0]["claim"] = value
+    files = build.build_site(SitePlan(title="T", drills=(drill_source(record, location=value),)))
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == "<path>"
+    assert all(b"zqx" not in data and b"private.txt" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    assert scan.Violation("x.json", family) in scan.violations({"x.json": json.dumps(value).encode()})
+
+
+@pytest.mark.parametrize("punctuation", list(",;|&!*+#$%^?@-"))
+def test_punctuation_before_an_absolute_path_is_redacted_and_scanned(punctuation):
+    value = "x" + punctuation + "/home/zqx/private.json"
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = value
+    record["rabbits"][0]["claim"] = value
+    record["answers"][0]["answer"]["reason"] = value
+    files = build.build_site(SitePlan(title="T", drills=(drill_source(record, location=value),)))
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == "x" + punctuation + "<path>"
+    assert all(b"zqx" not in data and b"private.json" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    assert scan.Violation("x.html", "posix_abs") in scan.violations({"x.html": ("<p>" + value + "</p>").encode()})
+
+
+def test_markdown_punctuation_in_a_plain_field_cannot_hide_an_absolute_path():
+    value = "https://**/home/zqx/private.json**"
+    record = golden_drill_dict()
+    record["answers"][0]["answer"]["reason"] = value
+    files = build.build_site(plan_of(record))
+    assert all(b"zqx" not in data and b"private.json" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    assert scan.Violation("x.html", "posix_abs") in scan.violations({"x.html": ("<p>" + value + "</p>").encode()})
+
+
 @pytest.mark.parametrize(
     "field, value",
     [
@@ -719,8 +838,228 @@ def test_a_record_held_outside_the_repository_is_not_named_as_a_local_file():
     assert "my drill.json" not in command and "<drill-1>" in command
 
 
+@pytest.mark.parametrize("location, shown", [
+    ("/", "<path>"), ("/ ", "<path> "), ("records / ", "records <path> "),
+    ("//", "<path>"), ("///", "<path>"), ("records // ", "records <path> "),
+    ("x=/\x0c", "x=<path>"), ("(/\x0b", "(<path>"), ("records/x=/\x0c", "records/x=<path>"),
+])
+def test_a_root_path_in_a_location_becomes_a_labelled_placeholder(location, shown):
+    src = drill_source(golden_drill_dict(), 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    how = files.files["how.html"].decode("utf-8")
+    command, _check = shown_commands(how)
+    assert powershell_words(command)[-2:] == ["--drill", "<drill-1>"]
+    assert "template" in parse_page(how).visible_text()
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == shown
+    assert '</span>\n' + h(shown) + '</td>' in how
+    assert "lies in the repository" not in how
+
+
+@pytest.mark.parametrize("location", ["/private/file.json", "//private/file.json", "///private/file.json", "records //private/file.json"])
+def test_an_absolute_path_in_a_location_is_hidden_and_scanned(location):
+    src = drill_source(golden_drill_dict(), 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    how = files.files["how.html"].decode("utf-8")
+    command, _check = shown_commands(how)
+    assert powershell_words(command)[-2:] == ["--drill", "<drill-1>"]
+    assert all(b"private/file.json" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    raw = ("<p>" + location + "</p>").encode("utf-8")
+    assert scan.Violation("map-1.html", "posix_abs") in scan.violations({"map-1.html": raw})
+
+
+@pytest.mark.parametrize("text", ["&lt;b&gt;", "&#47;private/file.json", "&amp;", "'quoted'", '"quoted"', "&amp", "&#38", "&lt"])
+def test_rendering_does_not_decode_literal_entities_or_quotes(text):
+    markup = "<p>" + h(text) + "</p>"
+    assert parse_page(markup).visible_text() == text
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("location, shown", [
+    ("https:///home/alice/private.json", "https:<path>"),
+    ("http:////home/alice/private.json", "http:<path>"),
+    ("HTTPS:////home/alice/private.json", "HTTPS:<path>"),
+    ('"https:///home/Alice Person/private report.json"', '"<path>"'),
+    ('"https:///C:/Users/Alice Person/private report.json"', '"<path>"'),
+    ('"http:////\\\\host\\share\\Alice Person\\private report.json"', '"<path>"'),
+    ('\u201cHTTPS:///file:///home/Alice Person/private report.json\u201d', '\u201c<path>\u201d'),
+    ('"http:////5 credits used/Alice Person/private report.json"', '"<path>"'),
+    ('"https://\x00/home/Alice Person/private report.json"', '"<path>"'),
+])
+def test_malformed_http_locations_and_record_text_are_hidden_and_scanned(location, shown):
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = location
+    record["rabbits"][0]["claim"] = location
+    src = drill_source(record, 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    how = files.files["how.html"].decode("utf-8")
+    command, _check = shown_commands(how)
+    assert powershell_words(command)[-2:] == ["--drill", "<drill-1>"]
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == shown
+    assert '</span>\n' + h(shown) + '</td>' in how
+    for data in files.files.values():
+        assert all(secret not in data for secret in (b"alice", b"Alice", b"Person", b"private"))
+    assert scan.violations(files.files) == []
+    raw_page = ("<p>" + location + "</p>").encode("utf-8")
+    assert scan.Violation("map-1.html", "posix_abs") in scan.violations({"map-1.html": raw_page})
+    raw_manifest = json.dumps({"location": location}).encode("utf-8")
+    assert scan.Violation("rr-site.json", "posix_abs") in scan.violations({"rr-site.json": raw_manifest})
+
+
+@pytest.mark.parametrize("address", [
+    "https://example.com/a", '"https://example.com/a b"', '\u201cHTTP://example.com/a b\u201d',
+])
+def test_ordinary_http_addresses_keep_their_text_and_are_defused(address):
+    markup = "<p>" + h(address) + "</p>"
+    assert parse_page(markup).visible_text() == address.replace("://", ":/\u200b/")
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("boundary", CONTROL_BOUNDARIES, ids=ascii)
+@settings(max_examples=12, deadline=None)
+@given(prefix=st.sampled_from(("", "x", "records/x")), slashes=st.integers(min_value=1, max_value=4))
+def test_property_controls_before_a_slash_cannot_hide_a_path(boundary, prefix, slashes):
+    location = prefix + boundary + "/" * slashes + "home/alice/private.json"
+    shown = prefix + ("\n" if boundary in "\r\n" else "\ufffd") + "<path>"
+    src = drill_source(golden_drill_dict(), 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    how = files.files["how.html"].decode("utf-8")
+    command, _check = shown_commands(how)
+    assert powershell_words(command)[-2:] == ["--drill", "<drill-1>"]
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == shown
+    assert '</span>\n' + h(shown) + '</td>' in how
+    assert parse_page("<p>" + h(location) + "</p>").visible_text() == shown
+    assert all(b"alice" not in data and b"private.json" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    raw_page = ("<p>" + location + "</p>").encode("utf-8")
+    assert scan.Violation("map-1.html", "posix_abs") in scan.violations({"map-1.html": raw_page})
+    raw_manifest = json.dumps({"location": location}).encode("utf-8")
+    assert scan.Violation("rr-site.json", "posix_abs") in scan.violations({"rr-site.json": raw_manifest})
+
+
+@pytest.mark.parametrize("boundary", ["\x00", "\x0c", "\ufffd"], ids=ascii)
+@pytest.mark.parametrize("path", [
+    "/home/Alice Person/private report.json",
+    "C:/Users/Alice Person/private report.json",
+    "\\\\host\\share\\Alice Person\\private report.json",
+    "file:///home/Alice Person/private report.json",
+])
+def test_a_control_at_the_start_of_a_quoted_path_does_not_leave_a_suffix(boundary, path):
+    markup = "<p>" + h('"' + boundary + path + '"') + "</p>"
+    assert parse_page(markup).visible_text() == '"<path>"'
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("boundary", CONTROL_BOUNDARIES, ids=ascii)
+@settings(max_examples=12, deadline=None)
+@given(shape=st.sampled_from(("code-body", "code-slash", "strong-slash")), slashes=st.integers(min_value=1, max_value=4))
+def test_property_a_control_cannot_hide_a_path_across_criterion_spans(boundary, shape, slashes):
+    root = "/" * slashes
+    if shape == "code-body":
+        text = "a " + root + "`" + boundary + "home/alice/private.json`"
+        normalized_boundary = " " if boundary in "\r\n" else "\ufffd"
+    else:
+        mark = "`" if shape == "code-slash" else "**"
+        text = "a " + mark + root + mark + boundary + "home/alice/private.json"
+        normalized_boundary = "\n" if boundary in "\r\n" else "\ufffd"
+    visible = "a " + root + normalized_boundary + "home/alice/private.json"
+    markup = criterion(text)
+    assert parse_page(markup).visible_text() == parse_page(h(visible)).visible_text()
+    if boundary not in "\r\n":
+        assert "alice" not in markup and "private.json" not in markup
+        assert "<code>" not in markup and "<strong>" not in markup
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+def test_normalizing_criterion_spans_keeps_raw_credit_redaction():
+    markup = criterion("3`\x0c` credits used")
+    assert parse_page(markup).visible_text() == "<credits>"
+    assert "<code>" not in markup
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("location", [
+    "ftp://host/alice/private.json", "ssh://git@host/alice/private.json", "s3://bucket/alice/private.json",
+    "//host/share/alice/private.json", "\\\\host\\share\\alice\\private.json",
+    '"ftp://host/Alice Person/private report.json"',
+    '"ssh://C:/Users/Alice Person/private report.json"',
+])
+def test_privacy_explains_conservative_address_masking(location):
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = location
+    src = drill_source(record, 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    shown = json.loads(files.files["rr-site.json"])["sources"][0]["location"]
+    assert "<path>" in shown
+    for data in files.files.values():
+        assert all(secret not in data for secret in (b"alice", b"Alice", b"Person", b"private"))
+    visible = parse_page(files.files["how.html"].decode("utf-8")).visible_text()
+    assert "Other address schemes may also be shown as <path>" in visible
+    assert "An HTTP or HTTPS address inside a record was made inert" in visible
+    assert scan.violations(files.files) == []
+
+
+def test_privacy_mentions_partial_url_masking():
+    # Finding 5: a URL can be partly masked (its path shown as <path>), and PRIVACY says so.
+    from redrabbit.report.howpage import PRIVACY
+
+    assert "part of a web address can be shown as <path>" in PRIVACY
+
+
+@pytest.mark.parametrize("location", ["records/na\u00efve.json", "records/caf\u00e9.json"])
+def test_a_non_ascii_location_is_only_hidden_from_the_command(location):
+    src = drill_source(golden_drill_dict(), 1, location, "drill.json")
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=(src,)))
+    how = files.files["how.html"].decode("utf-8")
+    command, _check = shown_commands(how)
+    assert powershell_words(command)[-2:] == ["--drill", "<drill-1>"]
+    assert json.loads(files.files["rr-site.json"])["sources"][0]["location"] == location
+    assert '</span>\n' + h(location) + '</td>' in how
+    assert "is held at a path that this command does not show exactly" in parse_page(how).visible_text()
+    assert "a path that this site does not show" not in how
+    assert scan.violations(files.files) == []
+
+
+@pytest.mark.parametrize("entity", ["&lt;", "&amp", "&#38", "&lt"])
+@pytest.mark.parametrize("boundary", ["\x00", "\x0c"], ids=ascii)
+def test_a_literal_entity_next_to_a_control_does_not_hide_a_path(entity, boundary):
+    markup = "<p>" + h(entity + boundary + "/home/alice/private.json") + "</p>"
+    assert parse_page(markup).visible_text() == entity + "\ufffd<path>"
+    assert "alice" not in markup and "private.json" not in markup
+    assert scan.violations({"map-1.html": markup.encode("utf-8")}) == []
+
+
+@pytest.mark.parametrize("whitespace", WHITESPACE, ids=ascii)
+@settings(max_examples=20, deadline=None)
+@given(stem=st.text("abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=12), slashes=st.integers(min_value=1, max_value=4))
+def test_property_whitespace_cannot_create_or_hide_a_path_in_the_report(whitespace, stem, slashes):
+    assert ("before" + whitespace + "after").split() == ["before", "after"]
+    root = "/" * slashes
+    private = f"records/{stem}{whitespace}{root}private/file.json"
+    locations = (root + whitespace, private)
+    drills = tuple(drill_source(golden_drill_dict(), n, loc, f"d{n}.json") for n, loc in enumerate(locations, 1))
+    files = build.build_site(SitePlan(title="Red Rabbit report", drills=drills))
+    command, _check = shown_commands(files.files["how.html"].decode("utf-8"))
+    assert powershell_words(command)[5:] == ["--drill", "<drill-1>", "--drill", "<drill-2>"]
+    assert all(b"private/file.json" not in data for data in files.files.values())
+    assert scan.violations(files.files) == []
+    for text, is_path in (
+        (root + whitespace, whitespace not in "\r\n" and unicodedata.category(whitespace) == "Cc"),
+        (private, True),
+        (f"{stem}{whitespace}{root}private/file.json", True),
+        (f"records/{stem}{whitespace}part.json", False),
+        (f"{stem}{whitespace}records/file.json", False),
+        (f"records/{stem}{root}part.json", False),
+    ):
+        found = scan.violations({"map-1.html": ("<p>" + text + "</p>").encode("utf-8")})
+        assert (scan.Violation("map-1.html", "posix_abs") in found) == is_path, (text, found)
+        rendered = ("<p>" + h(text) + "</p>").encode("utf-8")
+        assert scan.violations({"map-1.html": rendered}) == [], text
+
+
 # Feature: report, Property 14: The rebuild command is exact or a labelled template
 @settings(max_examples=100, deadline=None)
+@example(locations=["/\x0c"], title="Red Rabbit report", base_url="", repo_url=None)
 @given(
     locations=st.lists(st.one_of(single_line_text(min_size=1, max_size=40),
                                  st.just("held outside the repository"),

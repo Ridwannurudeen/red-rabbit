@@ -1,21 +1,26 @@
 """Text helpers: the only way a record string reaches markup.
 
-``h`` is the only caller of ``maphtml.esc`` in this package. ``criterion`` renders the two
-Markdown spans that a criterion text may hold, ``**strong**`` and inline code, and passes
-every fragment of the text through ``h``.
+``maphtml.esc`` is the only escaping function used here. ``criterion`` renders the two
+Markdown spans that a criterion text may hold, ``**strong**`` and inline code, and redacts
+every fragment before escaping it.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from redrabbit import maphtml
 from redrabbit.report.redact import redact
 
 
+def visible_text(value: str) -> str:
+    """The text that the reader may see: ``redact`` and nothing else (Requirement 13.8)."""
+    return redact(value)
+
 def h(value: str) -> str:
-    """Redact, then escape, a record string for use as HTML text."""
-    return maphtml.esc(redact(value))
+    """The redacted visible text, escaped for HTML."""
+    return maphtml.esc(visible_text(value))
 
 
 def pre(value: str, cls: str = "rr-pre") -> str:
@@ -31,6 +36,28 @@ _BACKTICKS = re.compile(r"`+")
 _STRONG = "**"
 
 
+def _code_pairs(text: str) -> Iterator[tuple[re.Match[str], re.Match[str]]]:
+    runs = list(_BACKTICKS.finditer(text))
+    following: list[int] = [len(runs)] * len(runs)
+    nearest: dict[int, int] = {}
+    for index in range(len(runs) - 1, -1, -1):
+        width = runs[index].end() - runs[index].start()
+        following[index] = nearest.get(width, len(runs))
+        nearest[width] = index
+    index = 0
+    while index < len(runs):
+        closing = following[index]
+        if closing == len(runs):
+            index += 1
+            continue
+        yield runs[index], runs[closing]
+        index = closing + 1
+
+
+def _code_newlines(content: str) -> str:
+    return content.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+
+
 def _code_spans(text: str) -> list[tuple[str, str]]:
     """``text`` as ("text", s) and ("code", s) parts.
 
@@ -40,30 +67,17 @@ def _code_spans(text: str) -> list[tuple[str, str]]:
     spaces. Nothing inside a span is read as Markdown.
     """
     parts: list[tuple[str, str]] = []
-    plain: list[str] = []
     pos = 0
-    while True:
-        opening = _BACKTICKS.search(text, pos)
-        if opening is None:
-            plain.append(text[pos:])
-            break
-        plain.append(text[pos:opening.start()])
-        width = len(opening.group())
-        closing = next((m for m in _BACKTICKS.finditer(text, opening.end()) if len(m.group()) == width), None)
-        if closing is None:
-            plain.append(opening.group())
-            pos = opening.end()
-            continue
-        content = text[opening.end():closing.start()].replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    for opening, closing in _code_pairs(text):
+        if opening.start() > pos:
+            parts.append(("text", text[pos:opening.start()]))
+        content = _code_newlines(text[opening.end():closing.start()])
         if len(content) >= 2 and content[0] == " " and content[-1] == " " and content.strip(" "):
             content = content[1:-1]
-        if "".join(plain):
-            parts.append(("text", "".join(plain)))
-        plain = []
         parts.append(("code", content))
         pos = closing.end()
-    if "".join(plain):
-        parts.append(("text", "".join(plain)))
+    if pos < len(text):
+        parts.append(("text", text[pos:]))
     return parts
 
 
@@ -112,45 +126,51 @@ def _segments(text: str) -> list[tuple[str, str]]:
         elif can_open:
             openers.append(index)
     segments: list[tuple[str, str]] = []
+    plain: list[str] = []
     for index, (kind, value) in enumerate(items):
         if kind == "delim":
             if index in role:
-                segments.append((role[index], ""))
-                continue
-            kind = "text"
-        if kind == "text" and segments and segments[-1][0] == "text":
-            segments[-1] = ("text", segments[-1][1] + value)
+                kind, value = role[index], ""
+            else:
+                kind = "text"
+        if kind == "text":
+            plain.append(value)
         else:
+            if plain:
+                segments.append(("text", "".join(plain)))
+                plain = []
             segments.append((kind, value))
+    if plain:
+        segments.append(("text", "".join(plain)))
     return segments
 
 
 def criterion(value: str) -> str:
     """A criterion text as HTML, with its ``**strong**`` and inline code spans as markup.
 
-    The whole text is redacted first, then read for its spans; every fragment then goes
-    through ``h``. Raw HTML stays text, and no link, image or attribute is ever made. When
-    the text that a reader would see (the fragments without their delimiters), or one of its
-    fragments, would change under redaction, a delimiter has split private text; the result
-    is then that visible text through ``h``, with no markup.
+    The spans are read from the raw text and every fragment is redacted on its own. The whole
+    visible text is redacted as well. When the two disagree, a delimiter has split private text
+    (``**C:**`` before a path, ``**3** credits``) and the result is the redacted whole text, escaped,
+    with no markup. Raw HTML stays text, and no link, image or attribute is ever made.
     """
-    segments = _segments(redact(value))
-    fragments = [text for kind, text in segments if kind in ("text", "code")]
-    visible = "".join(fragments)
-    if redact(visible) != visible or any(redact(text) != text for text in fragments):
-        return h(visible)
+    segments = _segments(value)
+    visible = "".join(text for kind, text in segments if kind in ("text", "code"))
+    fragments = [visible_text(text) for kind, text in segments if kind in ("text", "code")]
+    whole = visible_text(visible)
+    if whole != "".join(fragments):
+        return maphtml.esc(whole)
+    escaped = iter(map(maphtml.esc, fragments))
     out: list[str] = []
     for kind, text in segments:
         if kind == "text":
-            out.append(h(text))
+            out.append(next(escaped))
         elif kind == "code":
-            out.append("<code>" + h(text) + "</code>")
+            out.append("<code>" + next(escaped) + "</code>")
         elif kind == "open":
             out.append("<strong>")
         else:
             out.append("</strong>")
     return "".join(out)
-
 
 class NumberLedger:
     """Passes every number the builder computes through ``count``."""

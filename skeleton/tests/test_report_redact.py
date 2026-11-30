@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import unicodedata
+
 import pytest
 
-from redrabbit.report.redact import PATTERNS, redact
+from redrabbit.report.redact import CONTROL_REPLACEMENTS, INVISIBLE_FORMATS, PATTERNS, redact
 from redrabbit.report.text import NumberLedger, h, pre
 
 ZW = "\u200b"
@@ -75,7 +78,7 @@ def test_drive_pattern_needs_no_letter_before_it() -> None:
 
 def test_pattern_order_and_names() -> None:
     assert [p.name for p in PATTERNS] == [
-        "file_url", "win_drive", "unc", "posix_abs", "tilde", "email",
+        "file_url", "win_drive", "unc", "win_root", "posix_abs", "tilde", "email",
         "credits_plan", "credits_ratio_used", "credits_used", "credits_of",
         "credits_colon", "url", "js",
     ]
@@ -359,10 +362,12 @@ def test_the_two_reported_leaks_are_closed() -> None:
 
 
 @pytest.mark.parametrize("space", [" ", "\u00a0", "\u202f"])
-@pytest.mark.parametrize("pair", [("\u00ab", "\u00bb"), ("\u2039", "\u203a")], ids=_pair_id)
-def test_a_guillemet_pair_may_hold_one_space_inside(space: str, pair: tuple[str, str]) -> None:
+@pytest.mark.parametrize("pair", [("\u00ab", "\u00bb"), ("\u00bb", "\u00ab"), ("\u00bb", "\u00bb"),
+                                  ("\u2039", "\u203a"), ("\u203a", "\u2039")], ids=_pair_id)
+@pytest.mark.parametrize("path", SPACED_PATHS)
+def test_a_guillemet_pair_may_hold_one_space_inside(space: str, pair: tuple[str, str], path: str) -> None:
     opening, closing = pair
-    text = f"voir {opening}{space}C:\\Users\\Jean Dupont\\notes.txt{space}{closing} ici"
+    text = f"voir {opening}{space}{path}{space}{closing} ici"
     assert redact(text) == f"voir {opening}{space}<path>{space}{closing} ici"
 
 
@@ -463,10 +468,14 @@ def test_property_redaction_is_idempotent_and_removes_what_it_names(s: str) -> N
     once = redact(s)
     assert redact(once) == once
     for pattern in _NAMED_PATTERNS:
-        assert pattern.regex.search(once) is None, (pattern.name, s, once)
+        for value in (once, once.translate(INVISIBLE_FORMATS), once.translate(CONTROL_REPLACEMENTS),
+                      once.translate(INVISIBLE_FORMATS).translate(CONTROL_REPLACEMENTS)):
+            assert pattern.regex.search(value) is None, (pattern.name, s, once)
     assert re.search(r"(?i)https?://", once) is None
     assert re.search(r"(?i)javascript:", once) is None
-    if all(p.regex.search(s) is None for p in PATTERNS):
+    forms = (s, s.translate(INVISIBLE_FORMATS), s.translate(CONTROL_REPLACEMENTS),
+             s.translate(INVISIBLE_FORMATS).translate(CONTROL_REPLACEMENTS))
+    if all(p.regex.search(value) is None for value in forms for p in PATTERNS):
         assert once == s
 
 
@@ -526,3 +535,306 @@ def test_property_a_typographic_pair_keeps_its_marks_around_one_path_token(befor
     once = redact(text)
     assert once == f"{before} {opening}<path>{closing} {after}", (text, once)
     assert redact(once) == once
+
+
+# Round 4: quoted families must survive as a whole until their first replacement.
+@pytest.mark.parametrize("path", [
+    r"\\?\C:\Users\Alice Person\secret.txt",
+    r"\\.\C:\Users\Alice Person\secret.txt",
+    "//?/C:/Users/Alice Person/secret.txt",
+    "//./C:/Users/Alice Person/secret.txt",
+    "https:///home/C:/Users/Alice Person/secret.txt",
+    "/mnt/C:/Users/Alice Person/secret.txt",
+    "~/C:/Users/Alice Person/secret.txt",
+    r"C:\Users\Alice Person\foo file:///x",
+    "~/a=/b/Alice Person/secret.txt",
+    "file:/home/Alice Person/secret.txt",
+    r"file:C:\Users\Alice Person\secret.txt",
+])
+def test_review_quoted_families_are_redacted_before_any_inner_path(path: str) -> None:
+    value = '"' + path + '"'
+    assert redact(value) == '"<path>"'
+    assert h(value) == '&quot;&lt;path&gt;&quot;'
+
+
+@pytest.mark.parametrize("value", [
+    r"\\host/share/alice/secret.txt",
+    "C:/Users/*/alice/secret.txt",
+    r"C:\Users\*\alice\secret.txt",
+    "C:/Users/alice?bob/secret.txt",
+    "/\u200bhome/alice/secret.txt",
+    "x\u200b/home/alice/secret.txt",
+    "https://\u200b/home/alice/secret.txt",
+    "/\u200b\x0chome/alice/secret.txt",
+    "/\u2060\x0chome/alice/secret.txt",
+    "https://\u200b/\x0chome/alice/secret.txt",
+    "https:/\u200b//\u200b\x0chome/alice/secret.txt",
+])
+def test_review_path_boundaries_hide_the_complete_suffix(value: str) -> None:
+    from html import unescape
+
+    from redrabbit import maphtml
+    from redrabbit.report import scan
+    if not any(ch.isspace() for ch in value):
+        assert "secret.txt" not in redact(value)
+    assert "alice" not in h(value)
+    assert any(v.construct in {"unc", "win_drive", "posix_abs"} for v in scan.violations({"x.json": json.dumps(unescape(maphtml.esc(value))).encode()}))
+    assert scan.violations({"x.html": ("<p>" + h(value) + "</p>").encode()}) == []
+
+
+def test_raw_format_boundaries_are_protected_before_normalization_deletes_them() -> None:
+    from redrabbit.report.text import _normalise
+
+    value = "x\u200b/home/alice/secret.txt"
+    assert _normalise(value) == "x/home/alice/secret.txt"
+    assert h(value) == "x&lt;path&gt;"
+
+
+@pytest.mark.parametrize("scheme", ["https", "http", "HTTPS"])
+@pytest.mark.parametrize("slashes", [3, 4])
+@pytest.mark.parametrize("control", ["\t", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x1f", "\x85"])
+def test_review_normalization_cannot_turn_a_defused_address_into_a_private_path(scheme: str, slashes: int, control: str) -> None:
+    from redrabbit.report import scan
+
+    value = scheme + ":" + "/" * slashes + control + "home/alice/private.json"
+    rendered = h(value)
+    assert "alice" not in rendered and "private.json" not in rendered
+    assert scan.violations({"x.html": ("<p>" + rendered + "</p>").encode()}) == []
+
+
+@pytest.mark.parametrize("value", [
+    '"https:///\x0chome/Alice Person/private.json"',
+    '"https://\x0cAlice Person/private.json"',
+])
+def test_review_quoted_http_controls_do_not_leave_a_private_suffix(value: str) -> None:
+    assert "Person" not in h(value) and "private.json" not in h(value)
+
+
+@pytest.mark.parametrize("value", [
+    "https:/\u200b//\ufffdhome/alice/private.json",
+    '"https:/\u200b//\ufffdhome/Alice Person/private.json"',
+    '"https:/\u200b/\ufffdAlice Person/private.json"',
+    '"https:/\u200b/\x0cAlice Person/private.json"',
+    '"https:/\u200b//\x0chome/Alice Person/private.json"',
+    '"https:/\u200b//\thome/Alice Person/private.json"',
+])
+def test_review_already_defused_private_paths_are_scanned_and_redacted(value: str) -> None:
+    from redrabbit.report import scan
+
+    assert any(v.construct == "posix_abs" for v in scan.violations({"x.json": json.dumps(value).encode()}))
+    assert "private.json" not in redact(value)
+    assert "private.json" not in h(value)
+
+
+@pytest.mark.parametrize("value", [
+    "https:///\x0chome/alice/private.json",
+    '"https:///\x0chome/Alice Person/private.json"',
+    '"https://\x0cAlice Person/private.json"',
+    '"\\\\?\\C:\\Users\\Alice Person\\secret.txt"',
+    '"\\\\.\\C:\\Users\\Alice Person\\secret.txt"',
+    '"//?/C:/Users/Alice Person/secret.txt"',
+    '"//./C:/Users/Alice Person/secret.txt"',
+    '"https:///home/C:/Users/Alice Person/secret.txt"',
+    '"/mnt/C:/Users/Alice Person/secret.txt"',
+    '"~/C:/Users/Alice Person/secret.txt"',
+])
+def test_review_private_paths_are_hidden_in_every_built_output(value: str) -> None:
+    from _report_site import drill_source, golden_drill_dict
+    from redrabbit.report import build, scan
+    from redrabbit.report.plan import SitePlan
+
+    record = golden_drill_dict()
+    record["criteria"][0]["text"] = value
+    record["rabbits"][0]["claim"] = value
+    record["answers"][0]["answer"]["reason"] = value
+    source = drill_source(record, location=value, name=value)
+    files = build.build_site(SitePlan(title=value, drills=(source,)))
+    for name, data in files.files.items():
+        assert b"private.json" not in data and b"secret.txt" not in data, name
+        assert b"Person" not in data and b"alice" not in data, name
+    assert scan.violations(files.files) == []
+
+
+@pytest.mark.parametrize("format_char", [chr(code) for code in INVISIBLE_FORMATS if unicodedata.category(chr(code)) == "Cf"])
+def test_every_invisible_format_character_before_a_slash_is_a_scanned_path_boundary(format_char: str) -> None:
+    from redrabbit.report import scan
+
+    value = "x" + format_char + "/home/alice/secret.txt"
+    assert redact(value) == "x" + format_char + "<path>"
+    assert any(v.construct == "posix_abs" for v in scan.violations({"x.json": json.dumps(value).encode()}))
+
+
+def test_commonmark_code_padding_keeps_the_complete_path_quoted() -> None:
+    assert redact("`` /home/Alice Person/private.txt ``") == "`` <path> ``"
+
+
+@pytest.mark.parametrize("value", [r"\/host\share\alice\secret.txt", r"/\host/share/alice/secret.txt"])
+def test_mixed_unc_leading_separators_hide_the_complete_path(value: str) -> None:
+    assert redact(value) == "<path>"
+
+
+# ---------------------------------------------------------------------------
+# Round 6, finding 1: the Default_Ignorable_Code_Point table.
+# ---------------------------------------------------------------------------
+
+_KNOWN_MEMBERS = (
+    [0x00AD, 0x034F, 0x061C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFEFF, 0xFFA0]
+    + list(range(0x180B, 0x1810))
+    + list(range(0x200B, 0x2010))
+    + list(range(0x202A, 0x202F))
+    + list(range(0x2060, 0x2065))   # U+2065 is unassigned, not a format character
+    + list(range(0x2066, 0x2070))
+    + list(range(0xFE00, 0xFE10))
+    + list(range(0x1D173, 0x1D17B))
+    + list(range(0xE0000, 0xE1000))
+)
+
+_KNOWN_NON_MEMBERS = [0x20, 0x00A0, 0x41, 0x61, 0x30, 0x5F]
+
+
+def test_default_ignorable_table_holds_the_documented_members() -> None:
+    from redrabbit.report._di import DEFAULT_IGNORABLE
+
+    for code in _KNOWN_MEMBERS:
+        assert code in DEFAULT_IGNORABLE, hex(code)
+    for code in _KNOWN_NON_MEMBERS:
+        assert code not in DEFAULT_IGNORABLE, hex(code)
+    # The eleven visible Prepended_Concatenation_Mark characters are kept out.
+    for code in (0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605, 0x06DD, 0x070F, 0x08E2, 0x110BD, 0x110CD):
+        assert code not in DEFAULT_IGNORABLE, hex(code)
+
+
+# Six families x the five invisible characters the review named. Each invisible character
+# must neither hide a private pattern nor survive into the published text, and the scan must
+# still name the pattern.
+_DI_MATRIX_CHARS = ("\u034f", "\ufe0f", "\U000e0100", "\u3164", "\u200b")
+
+_DI_MATRIX_CASES = (
+    ("email", "zqx|@example.com", "<email>", "email"),
+    ("win_drive", "C:|\\Users\\zqx\\drill.json", "<path>", "win_drive"),
+    ("unc", "\\\\nas\\share\\|zqx\\drill.json", "<path>", "unc"),
+    ("tilde", "~|\\zqx\\drill.json", "<path>", "tilde"),
+    ("posix_abs", "/home/zq|x/drill.json", "<path>", "posix_abs"),
+    ("credits_used", "5| credits used", "<credits>", "credits_used"),
+)
+
+
+@pytest.mark.parametrize("family,template,expected,construct", _DI_MATRIX_CASES)
+@pytest.mark.parametrize("char", _DI_MATRIX_CHARS, ids=lambda c: format(ord(c), "X"))
+def test_invisible_character_matrix_hides_every_family_and_is_scanned(family, template, expected, construct, char):
+    from redrabbit.report import scan
+
+    value = template.replace("|", char)
+    assert redact(value) == expected, (family, value)
+    assert scan.Violation("x.json", construct) in scan.violations({"x.json": json.dumps(value).encode()})
+    # The character is dropped from the rendered text, not left as a hidden byte.
+    assert char not in h(value)
+
+
+# ---------------------------------------------------------------------------
+# Round 6 findings 2, 3, 4, 5, 6, 7.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mark", ["\u3001", "\u3002", "\u2014", "\u2013", "\u2026", "\u2022", "\u2192",
+                                  "\u00b7", "\u00a7", "\u00b0", "\u00bf", "\u00a1", "\u300a", "\uff1a", "\uff0c"])
+@pytest.mark.parametrize("path", ["/home/zqx/x", "~/zqx/x"])
+def test_unicode_punctuation_or_symbol_before_a_path_is_a_boundary(mark, path):
+    value = "x" + mark + path
+    assert redact(value) == "x" + mark + "<path>"
+    assert "zqx" not in h(value)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("\u6253\u5f00/home/zqx/a.txt", "\u6253\u5f00<path>"),
+    ("\u6587\u4ef6~/zqx/x", "\u6587\u4ef6<path>"),
+    ("\u00e9~/zqx", "\u00e9<path>"),
+])
+def test_cjk_kana_hangul_or_accent_before_a_tilde_is_a_boundary(text, expected):
+    assert redact(text) == expected
+
+
+@pytest.mark.parametrize("text", ["a/home/zqx/x", "1/home/x", "x~/zqx"])
+def test_ascii_alnum_before_a_path_stays_prose(text):
+    assert redact(text) == text
+
+
+@pytest.mark.parametrize("opening,closing", [("\u300c", "\u300d"), ("\u300e", "\u300f"), ("\uff02", "\uff02")])
+def test_cjk_corner_brackets_and_fullwidth_quote_keep_a_spaced_path_whole(opening, closing):
+    assert h(opening + "/home/Al ice/zqx" + closing) == opening + "&lt;path&gt;" + closing
+
+
+@pytest.mark.parametrize("text", [
+    r"C:\Users\John Zqxsmith\proj\test_a.py:12: AssertionError",
+    r"(C:\Users\John Zqxsmith\proj\test_a.py)",
+    r"[C:\Users\John Zqxsmith\proj\test_a.py]",
+    "`C:\\Users\\John Zqxsmith\\proj\\test_a.py' ",
+])
+def test_a_space_inside_an_unquoted_backslash_path_is_hidden(text):
+    assert "Zqxsmith" not in h(text)
+    assert "Zqxsmith" not in redact(text)
+
+
+@pytest.mark.parametrize("text", ["/home/`zqx`/notes.txt", r"C:\Users\**zqx**", "/home/`Alice Person`/private.txt"])
+def test_a_backtick_or_strong_pair_inside_a_plain_path_is_literal(text):
+    assert redact(text) == "<path>"
+    assert "zqx" not in h(text) and "Person" not in h(text)
+
+
+_WEAK_PUNCT_TESTS = (
+    "https://example.com/#/settings",
+    "'#/components/schemas/User'",
+    "+/- 5%",
+    "src/**/*.py",
+    "'@/components/Foo.vue'",
+    "C#/.NET",
+    "F#/OCaml",
+    "50%/50%",
+    "why?/how",
+)
+
+
+@pytest.mark.parametrize("text", _WEAK_PUNCT_TESTS)
+def test_a_weak_punctuation_fragment_or_word_stays_prose(text):
+    out = redact(text)
+    if text.startswith("https://"):
+        # The URL is only defused, its fragment #/settings is not replaced by <path>.
+        assert out == "https:/\u200b/example.com/#/settings"
+    else:
+        assert out == text
+
+
+@pytest.mark.parametrize("punct", list(",;|&!*+#$%^?@-"))
+def test_a_weak_punctuation_multisegment_path_is_still_hidden(punct):
+    value = "x" + punct + "/home/zqx/private.json"
+    assert redact(value) == "x" + punct + "<path>"
+    assert "zqx" not in h(value)
+
+
+@pytest.mark.parametrize("text", [
+    "7,301 credits used", "7e3 credits used", "7.3k credits used", "7.3m credits used",
+    "1,234,567 credits used",
+])
+def test_grouped_exponent_and_suffixed_credit_figures_are_hidden(text):
+    assert redact(text) == "<credits>"
+
+
+@pytest.mark.parametrize("text", [
+    r"\Users\zqx\a.txt", r"\home\zqx\a.txt",
+    "zqx@DESKTOP-ABC1", "ssh zqx@10.0.0.5", "zqx@localhost",
+    "zqx@m\u00fcnchen.de", "zq\u00efx@example.com",
+    r"1C:\Users\zqx", r"xC:\Users\zqx",
+])
+def test_review_leak_forms_are_now_hidden(text):
+    assert "zqx" not in redact(text)
+    assert "zqx" not in h(text)
+
+
+@pytest.mark.parametrize("text", [
+    "the users directory is shared",
+    "following home at last light",
+    "desktop-abc1 is a hostname, not a NetBIOS name",
+    "a number like 1, 2, 3 is prose",
+])
+def test_ordinary_prose_is_not_over_redacted(text):
+    assert redact(text) == text

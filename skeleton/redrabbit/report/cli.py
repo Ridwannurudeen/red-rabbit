@@ -6,7 +6,8 @@ The check order is fixed (Requirement 1.10). The first failure ends the run, and
 1. the arguments: ``--guard``, ``--guard-label``, at least one record, ``--spot`` with its
    partners, and the inputs that are not built yet;
 2. ``--title``, ``--base-url``, ``--repo-url``;
-3. each Source_Record in the order ``--drill``, ``--harden``, then the provider loader;
+3. each Source_Record in the order ``--drill`` (with its Privacy_Sidecar, when there is one),
+   ``--harden``, then the provider loader;
 4. (the links between records, the ``--spot`` inputs: later tasks);
 5. the Out_Folder, then the build in memory, then the preflight of the files to write;
 6. the Output_Scan (exit code 1 on a violation) and, with ``--check``, the compare;
@@ -35,11 +36,12 @@ from typing import Callable, Sequence
 from redrabbit.inputs import InputError
 from redrabbit.mapview import build_map_view
 from redrabbit.records import drill_record_from_dict
-from redrabbit.report import build, outdir, scan
+from redrabbit.report import build, outdir, privacyfile, scan
+from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.index import DEFAULT_TITLE
 from redrabbit.report.plan import DrillSource, Provider, SitePlan
 from redrabbit.report.shell import check_base_url, readme_url
-from redrabbit.report.sources import read_source
+from redrabbit.report.sources import OUTSIDE, read_source
 
 EXIT_OK, EXIT_FAILURE, EXIT_USAGE = 0, 1, 2
 
@@ -106,7 +108,7 @@ def _check_title(title: str) -> str | None:
     return None
 
 
-def _load_drill(path: str, n: int) -> DrillSource:
+def _load_drill(path: str, n: int) -> tuple[DrillSource, Privacy]:
     source = read_source("drill", Path(path))
     try:
         data = json.loads(source.data.decode("utf-8"))
@@ -117,7 +119,11 @@ def _load_drill(path: str, n: int) -> DrillSource:
         view = build_map_view(record)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise InputError(f"--drill {source.name}: {exc}") from exc
-    return DrillSource(source=source, record=record, view=view, n=n)
+    tracked, identifiers = privacyfile.load_sidecar(Path(path), source.sha256, source.run_id)
+    # The repo-relative location of a record is made by read_source, never typed: it is tracked.
+    locations = [] if source.location == OUTSIDE else [source.location]
+    privacy = privacyfile.privacy_of_record(record, [*tracked, *locations], identifiers)
+    return DrillSource(source=source, record=record, view=view, n=n), privacy
 
 
 def _print_written(names: Sequence[str]) -> None:
@@ -183,7 +189,11 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
 
     # 3. The Source_Records: --drill files, then the provider loader.
     try:
-        drills = tuple(_load_drill(path, n) for n, path in enumerate(args.drill, start=1))
+        loaded_drills = [_load_drill(path, n) for n, path in enumerate(args.drill, start=1)]
+        drills = tuple(drill for drill, _ in loaded_drills)
+        privacy = EMPTY
+        for _, found in loaded_drills:
+            privacy = privacy.merged(found)
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
     except InputError as exc:
         return _refuse(str(exc))
@@ -196,7 +206,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         state = outdir.check_out_folder(out)
     except InputError as exc:
         return _refuse(str(exc))
-    plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, providers=loaded)
+    plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, providers=loaded, privacy=privacy)
     try:
         files = build.build_site(plan)
     except (ValueError, UnicodeEncodeError) as exc:
@@ -209,7 +219,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse(str(exc))
 
     # 6. The Output_Scan, then --check. The scan trusts the Base_Url of this run, not the pages.
-    found = scan.violations(files.files, repo_url, base_url=base_url)
+    found = scan.violations(files.files, repo_url, base_url=base_url, privacy=privacy)
     if found:
         for violation in found:
             _say(f"error: {violation}")
