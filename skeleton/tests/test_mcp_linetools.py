@@ -200,12 +200,13 @@ def world():
 def real_run():
     """One real drill through the tool, one direct run of the same command, snapshots."""
     w = _World()
+    table = JobTable()
     try:
         before = _snapshot(w.repo)
-        table = JobTable()
         first = _call(_drill_handler, table, w.args(gates=["examples", "full"], wait_seconds=1))
         first_fields = json.loads(first.text)
         status = _call(_status_handler, table, {"job_id": first.job_id, "wait_seconds": 120})
+        assert json.loads(status.text)["state"] == "done", status.text
         again = _call(_status_handler, table, {"job_id": first.job_id})
         direct_out = w.side / "direct"
         direct = _direct_drill(w.repo, w.rabbits, direct_out, "examples", "full")
@@ -216,6 +217,7 @@ def real_run():
             "before": before, "after": after,
         }
     finally:
+        table.stop_all()
         w.close()
 
 

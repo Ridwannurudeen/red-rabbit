@@ -1,7 +1,7 @@
 """The index Page and the cards of its records.
 
-A drill card takes its gates from ``MapView.columns`` and its ratings and counts from
-``MapView.gate_lines``, in that order. It never calls ``promisemap`` and computes no rating.
+A drill card takes its gates from ``MapView.columns`` and its strength summary from
+the map page renderer, which excludes controls from ratings and counts.
 It never reads the reviewer agent, config path, model or trusted tools.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
+from redrabbit.maptext import control_ids, controls_notice, strength_lines
 from redrabbit.report.drillpage import REVIEWER_NOTE, first_escapes, gate_line
 from redrabbit.report.plan import Card, DrillSource, HardenSource
 from redrabbit.report.shell import HOW_NAME, SPOT_NAME, Page, link
@@ -17,9 +18,9 @@ from redrabbit.report.text import NumberLedger, h
 
 DEFAULT_TITLE = "Red Rabbit report"
 ABOUT = (
-    "Red Rabbit plants one small, known bug in a throwaway copy of a project for each acceptance "
-    "criterion of a spec, sends it through the gates of the project, and reports which gates let "
-    "it through. Each card below is one stored record."
+    "Red Rabbit plants candidate changes in throwaway copies of a project, sends them through "
+    "the gates of the project, and reports which gates let them through. "
+    "Each card below is one stored record."
 )
 NO_GATE = "No gate ran."
 LINK_TEXT = {
@@ -47,8 +48,9 @@ def _gate_item(gate: str, line, ledger: NumberLedger, href: str) -> str:
 def drill_card(source: DrillSource, ledger: NumberLedger, base_url: str) -> Card:
     """The card of one drill: spec, commit, date, Run_Id, and one line per gate."""
     view = source.view
-    by_gate = {g.gate: g for g in view.gate_lines}
-    targets = first_escapes(view)
+    controls = control_ids(source.record)
+    by_gate = {g.gate: g for g in strength_lines(view, source.record, controls)}
+    targets = first_escapes(view, controls)
     if view.columns:
         gates = '<ul class="rr-gates">\n' + "\n".join(
             _gate_item(g, by_gate.get(g), ledger,
@@ -65,6 +67,8 @@ def drill_card(source: DrillSource, ledger: NumberLedger, base_url: str) -> Card
         ("Reviewer", h(REVIEWER_NOTE)),
         ("Gates", gates),
     )
+    if controls:
+        rows += (("Controls", h(controls_notice(controls))),)
     return Card(
         kind="drill",
         heading=h("Drill ") + ledger.count(source.n, "position of the --drill argument"),
@@ -88,7 +92,7 @@ def harden_card(source: HardenSource, ledger: NumberLedger) -> Card:
         ("Base commit", '<code class="rr-hash">' + h(view.base_commit[:12]) + "</code>"),
         ("Date", h(card_date(view.started_at))),
         ("Run id", '<code class="rr-hash">' + h(source.source.run_id) + "</code>"),
-        ("Holes", holes),
+        ("Promises", holes),
     )
     return Card(
         kind="harden",

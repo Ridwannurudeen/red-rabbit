@@ -22,7 +22,7 @@ import re
 from dataclasses import replace
 from typing import Sequence
 
-from redrabbit.report import drillpage, hardenpage, howpage, index, spotpage
+from redrabbit.report import cells, drillpage, hardenpage, howpage, index, spotpage
 from redrabbit.report.layout import stylesheet
 from redrabbit.report.outdir import MANIFEST_FORMAT, MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, Card, Provider, SiteFiles, SitePlan, SourceInfo
@@ -203,7 +203,8 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
     rendered: dict[str, str] = {}
     rendered[INDEX_NAME] = render(index.build(cards, plan.title, base_url, spot=plan.spot is not None), nav_items, base_url)
     for drill in plan.drills:
-        page = drillpage.build(drill.view, drill.record, drill.n, ledger)
+        page = drillpage.build(drill.view, drill.record, drill.n, ledger,
+                               real_bugs=cells.real_bug_signoffs(drill.source.data))
         rendered[page.name] = render(page, nav_items, base_url)
     for harden in plan.hardens:
         page = hardenpage.build(harden, drills_by_n.get(harden.drill_n) if harden.drill_n is not None else None,

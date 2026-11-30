@@ -1579,7 +1579,9 @@ def test_planter_readme_holds_the_controls_paragraph_and_the_tuning_sentence():
     assert "The witness and planter prompts were tuned on sample B." in text
     assert "python -m redrabbit drill --rabbits <Out_Folder>/controls" in text
     assert "A loud row should read `caught` in every gate column." in text
-    assert "A clean row should read `escaped` in every gate column." in text
+    assert "A candidate clean row records the observed verdicts of both pytest arms" in text
+    assert "whose only supported value is `unverified`" in text
+    assert "A clean row should read `escaped` in every gate column." not in text
     assert "the folder `controls/`" in text
     assert "the id prefix `ctl-`" in text
     assert "the description prefix `control `" in text

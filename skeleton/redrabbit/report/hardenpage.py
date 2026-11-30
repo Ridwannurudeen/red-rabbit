@@ -85,9 +85,9 @@ def _fresh(hole: HoleView, ledger: NumberLedger) -> list[str]:
         out += [
             '<div class="rr-evidence">',
             "<h4>" + h(fresh.rabbit_id) + "</h4>",
-            '<p class="rr-k">Bug shape</p>',
+            '<p class="rr-k">Claimed bug shape</p>',
             "<p>" + h(fresh.bug_shape) + "</p>",
-            '<p class="rr-k">Clause it breaks</p>',
+            '<p class="rr-k">Clause the rabbit targets</p>',
             "<blockquote>" + criterion(fresh.quote) + "</blockquote>",
             '<p class="rr-k">Diff</p>',
             pre(fresh.diff),

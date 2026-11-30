@@ -16,6 +16,7 @@ hash that ``script_hash`` returns covers exactly the bytes between the tags.
 from __future__ import annotations
 
 from redrabbit.mapview import CellView, RabbitView, RowView, verdict_text
+from redrabbit.report.cells import real_bug_signoffs
 from redrabbit.report.plan import DrillSource, SpotInput
 from redrabbit.report.redact import redact
 from redrabbit.report.shell import SPOT_NAME, Page, script_source
@@ -34,8 +35,8 @@ SPOT_SCRIPT = (
 )
 
 LEDE = (
-    "Each round shows two blocks of code from one file. One block holds a small, known bug that "
-    "Red Rabbit planted. Look for it for ten seconds, then open the answer."
+    "Each round shows two blocks of code from one file. One block holds the recorded rabbit "
+    "change. Look for it for ten seconds, then open the answer."
 )
 HOW_IT_READS = (
     "Option A and option B show the file as it reads. The diff is shown on the reveal."
@@ -88,6 +89,7 @@ def _block(lines: tuple[str, ...], ledger: NumberLedger) -> str:
 
 
 def _reveal(rnd: Round, source: DrillSource, ledger: NumberLedger) -> str:
+    signed = rnd.rabbit_id in real_bug_signoffs(source.source.data)
     record_rabbit = next((r for r in source.record.rabbits if r.rabbit_id == rnd.rabbit_id), None)
     found = _located(source.view.rows, rnd.rabbit_id)
     if found is not None:
@@ -111,9 +113,9 @@ def _reveal(rnd: Round, source: DrillSource, ledger: NumberLedger) -> str:
         "<p>" + h(rnd.rabbit_id) + "</p>",
         '<p class="rr-k">Diff</p>',
         pre(patch),
-        '<p class="rr-k">Bug shape</p>',
+        '<p class="rr-k">' + ("Bug shape" if signed else "Claimed bug shape") + "</p>",
         "<p>" + h(claim) + "</p>",
-        '<p class="rr-k">Clause it breaks, ' + h(clause_id) + "</p>",
+        '<p class="rr-k">' + ("Clause it breaks" if signed else "Clause the rabbit targets") + ", " + h(clause_id) + "</p>",
         "<blockquote>" + criterion(clause_text) + "</blockquote>",
         '<p class="rr-k">Verdict by gate</p>',
     ]

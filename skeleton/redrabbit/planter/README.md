@@ -1,6 +1,6 @@
 # planter
 
-`python -m redrabbit plant` makes the rabbits that `python -m redrabbit drill` consumes. For each acceptance criterion of a Kiro spec it plants one small, known bug in a throwaway worktree and proves the bug with a held-out test. A promise with no proven rabbit is written as NOT TESTED with a reason code.
+`python -m redrabbit plant` makes the rabbits that `python -m redrabbit drill` consumes. For each acceptance criterion of a Kiro spec it tries candidate changes in throwaway worktrees and records held-out witness results. These observations do not establish an application bug; that claim needs a human `real bug` sign-off. A promise with no rabbit meeting the proof checks below is written as NOT TESTED with a reason code.
 
 ## What `plant` does
 
@@ -22,7 +22,7 @@ python -m redrabbit plant --repo <repo> --spec <spec folder> --out <Out_Folder>
 
 - `--per-promise` is the cap of candidates per promise, 1 to 10. The default is 3.
 - `--promise` limits the run to the named promise ids. It may repeat.
-- `--controls` adds one loud and one clean control (see Controls).
+- `--controls` adds one loud control and one candidate clean control (see Controls).
 - `--kiro-cli` takes one or more arguments, as in `drill`. The default is `kiro-cli`.
 - The repository must have containment installed. `plant` never installs it.
 - The output folder must be new or empty, and must not sit inside the repository.
@@ -44,7 +44,7 @@ Exit codes: 0 the run finished, 1 containment is missing or a headcount, cleanup
     original/                every witness as the agent wrote it
     invalid/                 witnesses that failed a check
   rejected/                  refused and collateral diffs, files of refused slots
-  controls/                  only when a control is valid: its own rabbit folder
+  controls/                  retained control diffs and their own manifest
 ```
 
 `python -m redrabbit drill --rabbits <Out_Folder> ...` reads the folder with no change. The drill also reads `planter-record.json` and shows each promise without a rabbit as NOT TESTED. A record whose requirements hash differs from the spec file makes the drill exit 2.
@@ -71,7 +71,7 @@ The witness and planter prompts were tuned on sample B. Expect the prompts to fi
 
 ## Controls
 
-A control is a diff the drill must catch (loud) or must not block (clean). It is written to its own rabbit folder, `<Out_Folder>/controls`, and never to the top-level `rabbits.json`, so it cannot move a gate rating. Drill it with a second command:
+A control is a diff intended to be caught (loud) or to preserve behaviour (candidate clean). Controls are written to their own rabbit folder, `<Out_Folder>/controls`, and never to the top-level `rabbits.json`. They therefore stay out of the normal rabbit drill's ratings. The drill console, text and HTML maps, `render`, and site reports exclude all recognized controls from strength ratings and tallies. A controls-only drill shows no strength summary; a mixed drill rates only ordinary rabbits. The maps and report pages keep the observed verdicts and show a controls notice listing the excluded rabbit ids. Drill the controls folder with a second command:
 
 ```
 python -m redrabbit drill --rabbits <Out_Folder>/controls --repo <repo> --spec <spec folder> --out <folder>
@@ -79,4 +79,14 @@ python -m redrabbit drill --rabbits <Out_Folder>/controls --repo <repo> --spec <
 
 This second command needs `--confirm-credits` when it uses the default gates, because the `reviewer` gate starts `kiro-cli` and costs credits; without the flag it prints the plan and exits 2 before it starts anything. With `--gates examples full` it runs with no credits and needs no flag.
 
-A loud row should read `caught` in every gate column. A clean row should read `escaped` in every gate column. A gate that disagrees is the finding: it missed a loud bug or blocked a clean change. The markers of a control are the folder `controls/`, the id prefix `ctl-` (`ctl-loud-1`, `ctl-clean-1`) and the description prefix `control ` (`control loud: ...`, `control clean: ...`). The drill prints one notice line after the map when any rabbit id starts with `ctl-`.
+A loud row should read `caught` in every gate column. A candidate clean row records the observed verdicts of both pytest arms and whether the witnesses stayed green. Its `expected_verdict` remains `ESCAPED` as the intended outcome, not a cleanliness check. The record keeps a separate `semantic_status`, whose only supported value is `unverified`: there is no control sign-off mechanism. Clean entries have `valid: false`, including when old records are loaded; their proof fields and arm verdicts are preserved. A retained path, rather than that legacy validity flag, identifies completed observations or a retained caught finding.
+
+A gate that catches a candidate clean control flagged a change that has not been proven to preserve behaviour. That finding is recorded as "caught a control not proven clean" and the diff stays in the controls folder, including when the other arm did not run. The control record keeps the original `situation` separately from its finding or refusal `reason`; clean-control manifest descriptions include the situation first. The record loader accepts a nonblank single line of at most 200 characters, or an empty situation for legacy records and controls without a claim. Older records without this field load with an empty situation. Green witnesses and two `ESCAPED` arms also leave semantic status `unverified`. Neither result establishes whether a gate over-blocks. Failed setup, invalid diffs, red witnesses or incomplete arm runs remain recorded with their refusal reasons.
+
+The markers of a control are the folder `controls/`, the id prefix `ctl-` (`ctl-loud-1`, `ctl-clean-1`) and the description prefix `control ` (`control loud: ...`, `control clean (unverified): ...`). All renderers and the drill's final console notice use the same detection: the id prefix `ctl-` or the case-insensitive description prefix `control `.
+
+## Rabbit sign-offs in reports
+
+The site renderer accepts an optional top-level `signoff_text` string in a drill record, using the existing Sample B acceptance syntax. Each line is `<rabbit-id>: real bug, YYYY-MM-DD, Ridwan`, or the same form with `equivalent mutant` or `wrong clause`; an optional `- ` or `* ` prefix is accepted. The last valid decision for an id wins. Missing, malformed or unsigned text and lines longer than 4096 characters do not establish a sign-off. The text records a review decision; it does not authenticate the signer.
+
+Only a known rabbit with a `real bug` sign-off gets the stronger "Clause it breaks" wording. Other rabbits show "Clause the rabbit targets" and "Claimed bug shape". The legend says "The bug got through" only when every rabbit with an escaped answer has that sign-off. Sign-offs do not change verdicts, counts or ratings, and do not certify fresh hardener rabbits or clean controls.

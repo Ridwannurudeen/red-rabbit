@@ -206,6 +206,12 @@ class ControlEntry:
     proof: Any  # JSON value
     arms: Any  # JSON value
     path: str | None
+    semantic_status: str = "unverified"
+    situation: str = ""
+
+    def __post_init__(self) -> None:
+        if self.mode == "clean":
+            object.__setattr__(self, "valid", False)
 
 
 @dataclass(frozen=True)
@@ -431,6 +437,8 @@ def _control_to(c: ControlEntry) -> dict:
         "promise_id": c.promise_id,
         "expected_verdict": c.expected_verdict,
         "valid": c.valid,
+        "semantic_status": c.semantic_status,
+        "situation": c.situation,
         "reason": c.reason,
         "diff_check": c.diff_check,
         "proof": c.proof,
@@ -781,15 +789,22 @@ def _promise_from(d: object, path: str) -> PromiseEntry:
 
 
 def _control_from(d: object, path: str) -> ControlEntry:
+    if isinstance(d, dict):
+        d = {"semantic_status": "unverified", "situation": "", **d}
     o = _Obj(d, path, ("kind", "mode", "rabbit_id", "promise_id", "expected_verdict", "valid", "reason",
-                       "diff_check", "proof", "arms", "path"))
+                       "diff_check", "proof", "arms", "path", "semantic_status", "situation"))
     if o.str("kind") != "control":
         raise ValueError(f"{o.at('kind')}: expected 'control'")
+    situation = o.str("situation")
+    if len(situation) > 200 or (situation and (
+        not situation.strip() or "\r" in situation or "\n" in situation or len(situation.splitlines()) != 1
+    )):
+        raise ValueError(f"{o.at('situation')}: expected a single line of at most 200 characters")
     return ControlEntry(
-        "control", o.str("mode"), o.str("rabbit_id"), o.str("promise_id"),
+        "control", o.choice("mode", ("loud", "clean")), o.str("rabbit_id"), o.str("promise_id"),
         o.choice("expected_verdict", ("CAUGHT", "ESCAPED")), o.bool("valid"), o.str("reason"),
         o.str("diff_check"), _json_value(o.raw("proof"), o.at("proof")), _json_value(o.raw("arms"), o.at("arms")),
-        o.opt_str("path"),
+        o.opt_str("path"), o.choice("semantic_status", ("unverified",)), situation,
     )
 
 

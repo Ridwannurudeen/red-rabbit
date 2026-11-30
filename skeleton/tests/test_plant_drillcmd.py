@@ -21,6 +21,14 @@ from test_plant_record import COMMIT, make_record, not_tested, valid_entry
 replay_module = importlib.import_module("redrabbit.replay")
 
 
+def test_control_notices_do_not_certify_cleanliness():
+    from redrabbit.drillcmd import CONTROLS_MIXED_NOTICE, CONTROLS_NOTICE
+
+    for notice in (CONTROLS_NOTICE, CONTROLS_MIXED_NOTICE):
+        assert "unverified" in notice and "observations" in notice
+        assert "clean control should read escaped" not in notice
+
+
 @pytest.fixture
 def world(monkeypatch):
     w = World()
@@ -136,12 +144,21 @@ def _rename_to_controls(world, names: dict[str, str]) -> None:
     (world.rabbits / "rabbits.json").write_text(json.dumps({"rabbits": entries}), encoding="utf-8")
 
 
-def test_controls_notice_when_every_id_is_a_control(world, capsys):
-    _rename_to_controls(world, {"rabbit-1": "ctl-loud-1", "rabbit-2": "ctl-clean-1"})
+@pytest.mark.parametrize("names", [
+    {"rabbit-1": "ctl-loud-1", "rabbit-2": "ctl-clean-1"},
+    {"rabbit-1": "marked-loud", "rabbit-2": "marked-clean"},
+])
+def test_controls_notice_when_every_id_is_a_control(world, capsys, names):
+    _rename_to_controls(world, names)
     code, out, err = _run(world, capsys)
     assert code == 0, err
-    assert ("controls run: a loud control should read caught and a clean control should read "
-            "escaped in every gate column.") in out.splitlines()
+    assert ("controls run: a loud control should read caught; clean controls are unverified. "
+            "Gate verdicts are observations, not proof of cleanliness.") in out.splitlines()
+    for name in ("promise-map.txt", "promise-map.html"):
+        page = " ".join((world.out / name).read_text(encoding="utf-8").split())
+        assert "AWAKE" not in page and " - caught " not in page
+        assert "Controls are excluded from gate strength ratings and tallies." in page
+        assert "Excluded rabbit ids: " + ", ".join(sorted(names.values())) in page
 
 
 def test_mixed_notice_when_only_some_ids_are_controls(world, capsys):
@@ -155,8 +172,12 @@ def test_mixed_notice_when_only_some_ids_are_controls(world, capsys):
     code, out, err = _run(world, capsys)
     assert code == 0, err
     lines = [ln for ln in out.splitlines() if "mixed" in ln]
-    assert len(lines) == 1 and "gate lines count both" in lines[0]
+    assert len(lines) == 1 and "gate strength ratings and tallies exclude controls" in lines[0]
     assert not any(ln.startswith("controls run:") for ln in out.splitlines())
+    for name in ("promise-map.txt", "promise-map.html"):
+        page = " ".join((world.out / name).read_text(encoding="utf-8").split())
+        assert "examples: AWAKE - caught 1, escaped 0 | did not run 0" in page
+        assert "Excluded rabbit ids: ctl-loud-1" in page
 
 
 def test_no_notice_without_control_ids(world, capsys):
