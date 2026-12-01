@@ -1,0 +1,17 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..2fca89a 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -92,12 +92,6 @@ def _scan(
+             index += 1
+             continue
+         if current_id is None:
+-            result.warnings.append(
+-                ParseWarning(
+-                    message=f"Indented line outside any criterion: {line!r}",
+-                    lines=[number],
+-                )
+-            )
+             index += 1
+             continue
+         current_lines.extend(pending_blanks)

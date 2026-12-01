@@ -1,0 +1,15 @@
+{
+  "pin": "51296d916ca671e0e1fbe711e9657ae0b956eec3",
+  "spec": ".kiro/specs/skeleton-core/requirements.md",
+  "files": {
+    ".kiro/specs/skeleton-core/requirements.md": "a01e6d8c55cceafcdef691498688adc6a91adc32039df9b2e1ffaaffd82f90ac",
+    "skeleton/redrabbit/parser.py": "392aff8e1fa0924954f386db61d176b5fe72fdf3444bb964da6d2a3ca2e4d55d",
+    "skeleton/tests/conftest.py": "663910ce4f5f0bb82b0ef66323016f6033e72ace31346a2672cb65238d52bfdf",
+    "skeleton/tests/fixtures/requirements/kiro-native.md": "b4df6db51d299400949b2a9d6189ff9a9ca260cf158c7384700a4a35843944e7",
+    "skeleton/tests/fixtures/requirements/sample-a.md": "4886cec87448e769093b890437d01aee919681dff1c9c0f7325ef71733ee3750",
+    "skeleton/tests/fixtures/requirements/sample-b.md": "529d880ba97bdc0af66b354209f55d48f927acb27ee26e064164703273b00370",
+    "skeleton/tests/fixtures/requirements/single-section.md": "7632986d780d701d4a775eaa8d3a67507287a6062740f5ea43586b92f17b91dc",
+    "skeleton/tests/test_parser.py": "b371e7e22db23a4fb0ed5781ae83e11e865e207f76e876242db12a87c78fcc74",
+    "skeleton/tests/test_properties.py": "31b440ed9bf31c57e6a54800e796d4fb45c26c8bf41c25887e72069f510459c5"
+  }
+}

@@ -1,0 +1,200 @@
+# Exhibit: Red Rabbit on its own spec
+
+This exhibit points the drill at Red Rabbit itself. The target is one of the project's own Kiro specs, `skeleton-core`, and one of its own modules, the promise parser. Six small bugs ("rabbits"), each breaking one written acceptance criterion of that spec, are planted one at a time in a throwaway worktree. The project's own tests are the gates.
+
+Everything here is data a reader can check: the pinned commit, the spec text, the six diffs and the commands. The exhibit holds no drill result until the Driver fills in the `Results` section at the end of this file. The only checks recorded before a drill are in `REPORT.md` of the run that wrote the exhibit, and they are not drill results.
+
+## Pinned commit
+
+All six rabbits apply to one commit of this repository:
+
+```
+51296d916ca671e0e1fbe711e9657ae0b956eec3
+```
+
+The drill reads `requirements.md` from the HEAD of the checkout it is given. The run below makes a throwaway checkout of this commit and adds one setup commit on top of it, which adds only `pytest.ini`. The diffs touch only `skeleton/redrabbit/parser.py`, which the setup commit does not change.
+
+`pin.json` records the sha256 of every file the exhibit depends on at the pin: the spec, the target module, the target test files, their fixtures and the test `conftest.py`. A pin can be checked by content, not only by SHA.
+
+**History scrub and re-pin.** The history scrub before the repository goes public rewrites commit SHAs, so this SHA will not exist afterwards. `../tests/test_exhibit_self.py` skips the checks that need the commit, with a reason, when it is missing. The Driver re-pins after the scrub:
+
+1. Pick a commit of the scrubbed history in which every path listed in `pin.json` has the recorded content: `git show <commit>:<path>` piped to a sha256 tool gives the recorded value for each path.
+2. Replace the SHA in `pin.json` and in this file, in the `Pinned commit` section and in the run commands.
+3. Run `../tests/test_exhibit_self.py`. It checks each hash and applies each diff to a checkout of the new pin.
+
+If any hash differs, the diffs were made against other content and must be made again.
+
+## The target spec and why it was picked
+
+Spec: `.kiro/specs/skeleton-core/requirements.md`. It has 29 acceptance criteria, `AC-1` to `AC-29`, and parses with zero warnings. The first seven, `AC-1` to `AC-7`, are the promises of the promise parser. Six of them get a rabbit. `AC-5` (both fixture formats parse) is a statement about two fixture files, not about parser behaviour that a one-line diff can break, so it gets none. The drill map will list the other 23 criteria without a rabbit.
+
+| Measure | Value |
+| --- | --- |
+| Criteria in the spec | 29 |
+| Criteria with a rabbit | 6 (`AC-1`, `AC-2`, `AC-3`, `AC-4`, `AC-6`, `AC-7`) |
+| Module | `skeleton/redrabbit/parser.py`, 7640 bytes, 199 lines |
+| Test files the gate runs | `skeleton/tests/test_parser.py` (26 example tests), `skeleton/tests/test_properties.py` (2 Hypothesis tests, selected by name) |
+| Tests per gate arm | `examples`: 26. `full`: 28 |
+| Measured test time | 2 to 5 seconds per arm on a clean copy of the pin (pytest run only, repeated runs on Windows 11) |
+
+Why this target. The whole Red Rabbit suite is far larger: collecting the tree at the pin with the gate's command gave 9813 tests in 304 files before the collection stopped with exit code 2. A drill that runs it for every rabbit and every arm is not a few-minute job. The parser is one module with one public function, `parse_requirements`, and its promises are written as testable sentences (`WHEN ... SHALL ...`). Its tests run in seconds. The spec `reviewer-block-location-scoring` was ruled out because its folder holds `bugfix.md` and no `requirements.md`, and the drill refuses a spec folder without one. The `permissionrule.py` and `replyparse.py` criteria sit inside larger specs and were not measured.
+
+The `full` arm adds only the two Hypothesis tests, which check that every promise's recorded source line and text agree with the input. The two arms are different runs here, but only slightly.
+
+## The setup commit
+
+The drill's gate calls pytest with the worktree directory as the explicit target (`pytest --rootdir=<worktree> --confcutdir=<worktree> --hypothesis-seed=N [-m "not hypothesis"] <worktree>`, built in `skeleton/redrabbit/gate.py`). pytest ignores the `testpaths` option whenever it is given an explicit target, so a `pytest.ini` that only sets `testpaths` would still run the whole tree.
+
+That was checked on a throwaway copy of the pin, not assumed. The gate's collect command with an ini holding only `testpaths = skeleton/tests/test_parser.py` collected 9813 tests in 304 files. The same command with the ini below collected 28 tests in 2 files. The ini therefore restricts collection with `python_files` (the file name patterns pytest takes from a directory it walks) and `-k` (which keeps the parser tests and the two parser property tests), and the gate's `-m "not hypothesis"` is applied on top of them for the `examples` arm. The file is `setup/pytest.ini`:
+
+```ini
+[pytest]
+python_files = test_parser.py test_properties.py
+addopts = -k "test_parser or p5_parser"
+```
+
+The pin has no `pytest.ini`, so the setup commit adds a file and merges nothing. The setup commit is made in the throwaway checkout only.
+
+## The six rabbits
+
+Each diff is a minimal edit of `skeleton/redrabbit/parser.py` at the pin. The last column quotes the promise it breaks; each quote is a substring of the criterion text in the spec.
+
+| Criterion | Rabbit | What the diff changes | Promise (`skeleton-core` requirements) |
+| --- | --- | --- | --- |
+| AC-1 | `sc-rabbit-1.diff` | `_scan` treats an indented line that starts with a number and a dot as the start of a new criterion. | "it SHALL never split a criterion across multiple promises" |
+| AC-2 | `sc-rabbit-2.diff` | `_legacy_id` returns the bracket label upper-cased instead of as written. | "the parser SHALL use that label verbatim as the promise id" |
+| AC-3 | `sc-rabbit-3.diff` | `flush` strips trailing whitespace from the last line of the promise text. | "reproduced verbatim with no normalisation, trimming, or reformatting" |
+| AC-4 | `sc-rabbit-4.diff` | `_scan` records the 0-based line index as the promise's source line. | "record the 1-based line number in the source file at which that criterion begins" |
+| AC-6 | `sc-rabbit-5.diff` | `_scan` drops an indented line that belongs to no criterion without adding a `ParseWarning`. | "it SHALL never silently discard any line from the Acceptance Criteria section" |
+| AC-7 | `sc-rabbit-6.diff` | `parse_requirements` returns an empty promise list with no `ParseWarning` when the file has no Acceptance Criteria section. | "the parser SHALL return an empty promise list and one `ParseWarning`" |
+
+### Why none is an equivalent mutant
+
+Each rabbit changes the output of `parse_requirements` for a concrete input, so a test that states the promise can tell it from the clean module. The inputs below were run on a clean copy and on a patched copy of the pin, and each pair of outputs differs.
+
+| Rabbit | Input (text given to `parse_requirements`) | Clean module | Patched module |
+| --- | --- | --- | --- |
+| `sc-rabbit-1.diff` | `## Acceptance Criteria`, then `1. a`, then `   2. b` | one promise, id `1`, text `1. a` plus the indented line | two promises, ids `1` and `2` |
+| `sc-rabbit-2.diff` | `## Acceptance Criteria`, then `1. **[ac-1]** a` | id `ac-1` | id `AC-1` |
+| `sc-rabbit-3.diff` | `## Acceptance Criteria`, then `1. a` followed by two spaces | text `1. a` followed by two spaces | text `1. a` |
+| `sc-rabbit-4.diff` | `## Acceptance Criteria`, then `1. a` | source line 2 | source line 1 |
+| `sc-rabbit-5.diff` | `## Acceptance Criteria`, then `  stray`, then `1. a` | one promise, one warning | one promise, no warning |
+| `sc-rabbit-6.diff` | `# T` | no promise, one warning | no promise, no warning |
+
+The spec itself is not affected by any rabbit that the drill plants: the drill process reads and parses `requirements.md` with its own, unpatched copy of the parser. A rabbit exists only inside the throwaway worktree that the gates run in.
+
+## Files
+
+- `rabbits.json`: the manifest in the drill's format: `diff`, `criterion` and `description` per rabbit.
+- `sc-rabbit-1.diff` to `sc-rabbit-6.diff`: the rabbits, in `git diff` format against the pin.
+- `pin.json`: the pinned commit and the sha256 of each file the exhibit depends on.
+- `setup/pytest.ini`: the one file of the setup commit.
+- `../tests/test_exhibit_self.py`: checks that the exhibit is well formed and that every diff applies to a checkout of the pin. It runs no gate, drill or Red Rabbit test, and never starts `kiro-cli`.
+
+The spec is not copied into this folder, because the target checkout already holds it.
+
+## Running the drill
+
+Placeholders:
+
+- `<RR_SOURCE>`: a checkout of this repository that holds `apps/line/exhibit-self`, with the pin's objects in its history.
+- `<OUT>`: a new folder, outside `<RR_SOURCE>`, that receives the run log and the drill output.
+- `<VENV>`: a Python 3.12 virtual environment with `pytest` and `hypothesis==6.150.0`, with no Red Rabbit installed in it, editable installs included.
+- `<CHECKOUT>`: the throwaway checkout of the pin. The script below creates it at `/opt/ct` on a private tmpfs inside the namespace.
+
+The script is for Linux, or WSL, as a normal user with `bwrap` and `unshare` installed. It runs inside private mount and network namespaces, with no network. Every step that executes target code goes through `isolate.py --backend bwrap`. The setup is the same as in the cachetools drill, except that the checkout is made by a fetch of the pin and the setup commit adds `pytest.ini`.
+
+```bash
+#!/usr/bin/env bash
+# Usage: bash drill-self.sh <RR_SOURCE> <OUT> <VENV>
+set -euo pipefail
+exec unshare -Urmn -- bash -s "$1" "$2" "$3" <<'EOS'
+set -euo pipefail
+rr_source=$1; out=$2; venv=$3
+pin=51296d916ca671e0e1fbe711e9657ae0b956eec3
+mkdir -p "$out"
+exec > >(tee "$out/run-log.txt") 2>&1
+
+test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
+test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
+mount --make-rprivate /
+mount -t tmpfs -o size=1073741824 tmpfs /opt
+mount -t tmpfs -o size=16777216 tmpfs /run
+test -x /usr/bin/bwrap
+
+export GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='"
+export GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
+
+# Venv copy whose only Red Rabbit import path is the tmpfs source copy.
+cp -a "$venv" /opt/rr-venv
+site=/opt/rr-venv/lib/python3.12/site-packages
+rm -f "$site"/__editable__*.pth "$site"/__editable___*_finder.py
+printf '%s\n' /opt/rr-source/skeleton /opt/rr-source/apps/guarddrill > "$site/rr-source.pth"
+mkdir -p /opt/rr-source /opt/rr-home /opt/out
+(cd "$rr_source" && tar --exclude=__pycache__ --exclude=.pytest_cache --exclude=.hypothesis \
+    -cf - skeleton apps/guarddrill apps/line/exhibit-self) | tar -xf - -C /opt/rr-source
+
+# Throwaway checkout of the pin (a depth-1 fetch of that commit), then the setup commit.
+git init -q -b main /opt/ct
+git -C /opt/ct fetch -q --depth 1 "$rr_source" "$pin"
+git -C /opt/ct checkout -q -B main FETCH_HEAD
+test "$(git -C /opt/ct rev-parse HEAD)" = "$pin"
+cp /opt/rr-source/apps/line/exhibit-self/setup/pytest.ini /opt/ct/pytest.ini
+git -C /opt/ct add pytest.ini
+git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
+    commit -q -m "Add pytest.ini for the self-drill exhibit"
+test "$(git -C /opt/ct diff --name-only HEAD~1 HEAD)" = "pytest.ini"
+echo "checkout: /opt/ct, pin $pin, setup commit $(git -C /opt/ct rev-parse HEAD)"
+
+run_env=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=/opt/rr-home
+    PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1
+    PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTEST_PLUGINS=_hypothesis_pytestplugin
+    GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0
+    GIT_AUTHOR_NAME="Red Rabbit drill" GIT_AUTHOR_EMAIL=drill@localhost
+    GIT_COMMITTER_NAME="Red Rabbit drill" GIT_COMMITTER_EMAIL=drill@localhost
+    "GIT_CONFIG_PARAMETERS=$GIT_CONFIG_PARAMETERS")
+py=/opt/rr-venv/bin/python
+contained() {
+    (cd /opt && "${run_env[@]}" "$py" -B /opt/rr-source/apps/guarddrill/guarddrill/isolate.py \
+        --backend bwrap -- "$@")
+}
+
+echo "--- containment install"
+contained "$py" -B -m redrabbit containment install /opt/ct
+
+echo "--- drill (examples, full)"
+set +e
+contained "$py" -B -m redrabbit drill --repo /opt/ct --spec .kiro/specs/skeleton-core \
+    --rabbits /opt/rr-source/apps/line/exhibit-self --out /opt/out/drill --gates examples full
+drill_rc=$?
+set -e
+echo "DRILL_EXIT $drill_rc"
+cp -a /opt/out/drill "$out/out" 2>/dev/null || echo "no drill output folder"
+git -C /opt/ct worktree list
+exit $drill_rc
+EOS
+```
+
+The `--gates examples full` run costs no credits and starts no `kiro-cli`. It prints the promise map and writes `promise-map.txt`, `promise-map.html` and `drill-record.json` to `<OUT>/out`. The drill plants each rabbit in a throwaway worktree under the temp folder and removes it before the map is written; no rabbit reaches a branch of the checkout.
+
+### Optional: the reviewer gate
+
+The reviewer gate starts `kiro-cli` and costs credits, so the drill refuses it without `--confirm-credits` (it prints its plan and exits 2). It needs the network, so it cannot run in the namespace above. Run it from a normal shell, with a venv as described for `<VENV>` activated and `PYTHONPATH` set to `<RR_SOURCE>/skeleton` and `<RR_SOURCE>/apps/guarddrill` (separated by the platform's path separator). Make `<CHECKOUT>` with the same fetch, copy of `setup/pytest.ini` and setup commit as above, in a new folder outside `<RR_SOURCE>` and outside any synced folder. Then, from `<RR_SOURCE>`:
+
+```
+python -m redrabbit containment install "<CHECKOUT>"
+python -m redrabbit drill --repo "<CHECKOUT>" --spec .kiro/specs/skeleton-core --rabbits apps/line/exhibit-self --out "<OUT>/reviewer" --gates examples full reviewer --confirm-credits
+```
+
+## Results
+
+Not run yet. The Driver fills in this section from `<OUT>/out/promise-map.txt` and `drill-record.json` after the run: the drill folder name, the baseline of each gate, and one answer per rabbit and gate.
+
+| Rabbit | Criterion | examples | full | reviewer (optional) |
+| --- | --- | --- | --- | --- |
+| `sc-rabbit-1.diff` | AC-1 | | | |
+| `sc-rabbit-2.diff` | AC-2 | | | |
+| `sc-rabbit-3.diff` | AC-3 | | | |
+| `sc-rabbit-4.diff` | AC-4 | | | |
+| `sc-rabbit-5.diff` | AC-6 | | | |
+| `sc-rabbit-6.diff` | AC-7 | | | |
