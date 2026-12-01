@@ -184,6 +184,65 @@ def test_rules_come_from_the_validated_argv() -> None:
         *derived["read_exec"], *derived["scratch"], "/tmp"}
 
 
+@pytest.mark.parametrize("options,granted", [
+    (["--unshare-all", "--proc", "/proc", "--cap-drop", "ALL"], True),
+    (["--cap-drop", "ALL", "--proc", "/proc", "--unshare-all"], True),
+    (["--unshare-all", "--cap-drop", "ALL", "--tmpfs", "/proc", "--proc", "/proc"], True),
+    (["--unshare-all", "--cap-drop", "ALL", "--proc", "/proc", "--tmpfs", "/process"], True),
+    (["--unshare-all", "--cap-drop", "ALL", "--proc", "/proc", "--setenv", "VALUE", "/proc"], True),
+    (["--unshare-all", "--proc", "/proc"], False),
+    (["--unshare-all", "--proc", "/proc", "--cap-drop", "CAP_SYS_PTRACE"], False),
+    (["--unshare-all", "--proc", "/proc", "--", "--cap-drop", "ALL"], False),
+    (["--unshare-all", "--proc", "/proc", "--setenv", "VALUE", "--cap-drop"], False),
+    (["--proc", "/proc"], False),
+    (["--unshare-all"], False),
+    (["--unshare-all", "--", "--proc", "/proc"], False),
+    (["--proc", "/proc", "--", "--unshare-all"], False),
+    (["--proc", "/proc", "--setenv", "VALUE", "--unshare-all"], False),
+])
+def test_proc_read_rule_requires_a_fresh_mount_and_private_pid_namespace(options, granted) -> None:
+    derived = supervisor.rules_from_options(options)
+    assert ("/proc" in derived["read_exec"]) is granted
+    assert ("/proc" in derived["validated"]) is granted
+    assert "/proc" not in derived["scratch"]
+    if granted:
+        rules = landlock.build_rules(derived["read_exec"], derived["scratch"], {}, 6,
+                                     validated=derived["validated"])
+        assert next(r.access for r in rules if r.path == "/proc") == {"READ_FILE", "READ_DIR"}
+
+
+@pytest.mark.parametrize("replacement", [
+    ["--tmpfs", "/proc"],
+    ["--tmpfs", "/proc/child"],
+    ["--dev", "/proc"],
+    ["--proc", "/proc/child"],
+    ["--bind", "/source", "/proc"],
+    ["--bind", "/source", "/proc/child"],
+    ["--ro-bind", "/source", "/proc/child"],
+    ["--symlink", "/source", "/proc"],
+    ["--symlink", "/source", "/proc/child"],
+    ["--bind-fd", "7", "/proc"],
+    ["--ro-bind-fd", "7", "/proc/child"],
+])
+def test_later_proc_destination_drops_the_fresh_proc_read_rule(replacement) -> None:
+    prefix = ["--unshare-all", "--cap-drop", "ALL"]
+    derived = supervisor.rules_from_options([*prefix, "--proc", "/proc", *replacement])
+    assert derived == supervisor.rules_from_options([*prefix, *replacement])
+    assert "/proc" not in derived["read_exec"]
+
+
+def test_bwrap_builder_drops_all_capabilities() -> None:
+    from guarddrill import isolate
+    from guarddrill.census import sandbox
+
+    argv = isolate.build_bwrap_command("/work", ["true"], prefixes=(),
+                                       exists=lambda p: False, islink=lambda p: False)
+    index = argv.index("--cap-drop")
+    assert argv[index:index + 2] == ["--cap-drop", "ALL"]
+    assert sandbox.parse_bwrap(argv).unshare_all
+    assert "/proc" in supervisor.rules_from_options(argv[1:])["read_exec"]
+
+
 def test_unvalidated_rule_path_refuses() -> None:
     with pytest.raises(landlock.LandlockError):
         landlock.build_rules(["/usr", "/home/x"], ["/w"], landlock.DEVICE_FILES, 3,

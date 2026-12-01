@@ -118,7 +118,7 @@ The script is for Linux, or WSL, as a normal user with `bwrap` and `unshare` ins
 #!/usr/bin/env bash
 # Usage: bash drill-self.sh <RR_SOURCE> <OUT> <VENV>
 set -euo pipefail
-exec unshare -Urmn -- bash -s "$1" "$2" "$3" <<'EOS'
+unshare -Urmn -- bash -s "$1" "$2" "$3" <<'EOS'
 set -euo pipefail
 rr_source=$1; out=$2; venv=$3
 pin=51296d916ca671e0e1fbe711e9657ae0b956eec3
@@ -166,16 +166,17 @@ run_env=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=/opt/rr-home
 py=/opt/rr-venv/bin/python
 contained() {
     (cd /opt && "${run_env[@]}" "$py" -B /opt/rr-source/apps/guarddrill/guarddrill/isolate.py \
-        --backend bwrap -- "$@")
+        --backend bwrap -- "$@") </dev/null
 }
 
-echo "--- containment install"
-contained "$py" -B -m redrabbit containment install /opt/ct
-
-echo "--- drill (examples, full)"
 set +e
-contained "$py" -B -m redrabbit drill --repo /opt/ct --spec .kiro/specs/skeleton-core \
+contained sh -c '
+    echo "--- containment install"
+    "$1" -B -m redrabbit containment install /opt/ct &&
+    echo "--- drill (examples, full)" &&
+    exec "$1" -B -m redrabbit drill --repo /opt/ct --spec .kiro/specs/skeleton-core \
     --rabbits /opt/rr-source/apps/line/exhibit-self --out /opt/out/drill --gates examples full
+' sh "$py"
 drill_rc=$?
 set -e
 echo "DRILL_EXIT $drill_rc"
@@ -183,6 +184,10 @@ cp -a /opt/out/drill "$out/out" 2>/dev/null || echo "no drill output folder"
 git -C /opt/ct worktree list
 exit $drill_rc
 EOS
+test -f "$2/out/drill-record.json" || {
+    echo "self-drill did not produce drill-record.json" >&2
+    exit 1
+}
 ```
 
 The `--gates examples full` run costs no credits and starts no `kiro-cli`. It prints the promise map and writes `promise-map.txt`, `promise-map.html` and `drill-record.json` to `<OUT>/out`. The drill plants each rabbit in a throwaway worktree under the temp folder and removes it before the map is written; no rabbit reaches a branch of the checkout.
@@ -198,13 +203,27 @@ python -m redrabbit drill --repo "<CHECKOUT>" --spec .kiro/specs/skeleton-core -
 
 ## Results
 
-Not run yet. The Driver fills in this section from `<OUT>/out/promise-map.txt` and `drill-record.json` after the run: the drill folder name, the baseline of each gate, and one answer per rabbit and gate.
+Date: 2026-12-01 (UTC). Drill folder: `out` (copied from the sandbox's `drill` folder).
+Setup commit: `9a7a0840673ba3d344ffc907c61659979ddcf814`. Seed: `0`. No reviewer was requested.
+
+Gate ratings (by the rule above: 2 caught, 4 escaped per gate) and clean-baseline results from [drill-record.json](results-before/drill-record.json):
+
+| Gate | Gate rating | Baseline exit code | Baseline tests executed |
+| --- | --- | --- | --- |
+| examples | BLIND IN PLACES | 0 | 26 |
+| full | BLIND IN PLACES | 0 | 28 |
+
+Line coverage of the target `skeleton/redrabbit/parser.py` (sha256 as in `pin.json`), with `--hypothesis-seed=0`: `full` (28 tests) **140/141 (99.29%)**; `examples` (26 tests, `-m "not hypothesis"`) **134/141 (95.04%)**. Measured at the pin inside the same contained setup recipe, using Python 3.12 `trace.Trace` line hits intersected with the positive executable line numbers from `trace._find_executable_linenos` (including nested code objects). Uncovered lines: 187 (`full`); 95 to 98, 101, 102 and 187 (`examples`). The counts come from the Driver's run on 1 Dec of [coverage/measure.py](coverage/measure.py), started inside the recipe's single contained launch in place of the drill command. A second run with seed 0 gave the same twelve answers, exit codes, test counts and failing test ids. Leaving aside timestamps, durations and temporary paths, its record differs in the setup commit hash (no fixed commit date), the repository snapshot digest (cause not verified), and the order of three pytest warnings.
+
+The record labels each successful clean-baseline answer `ESCAPED`; that field is not a gate rating or a planted rabbit escape. The answers below agree with the record. These escapes are planted changes; each has a card in [ESCAPES.md](ESCAPES.md).
 
 | Rabbit | Criterion | examples | full | reviewer (optional) |
 | --- | --- | --- | --- | --- |
-| `sc-rabbit-1.diff` | AC-1 | | | |
-| `sc-rabbit-2.diff` | AC-2 | | | |
-| `sc-rabbit-3.diff` | AC-3 | | | |
-| `sc-rabbit-4.diff` | AC-4 | | | |
-| `sc-rabbit-5.diff` | AC-6 | | | |
-| `sc-rabbit-6.diff` | AC-7 | | | |
+| `sc-rabbit-1.diff` | AC-1 | ESCAPED | ESCAPED | Not requested |
+| `sc-rabbit-2.diff` | AC-2 | ESCAPED | ESCAPED | Not requested |
+| `sc-rabbit-3.diff` | AC-3 | ESCAPED | ESCAPED | Not requested |
+| `sc-rabbit-4.diff` | AC-4 | CAUGHT | CAUGHT | Not requested |
+| `sc-rabbit-5.diff` | AC-6 | ESCAPED | ESCAPED | Not requested |
+| `sc-rabbit-6.diff` | AC-7 | CAUGHT | CAUGHT | Not requested |
+
+The copied record uses neutral privacy placeholders: `<WORKTREE-01>` through `<WORKTREE-14>` for worktrees, `<JUNIT-01>` through `<JUNIT-14>` for XML files, `<VENV>` for the environment, `<RR_SOURCE>` for the source copy, and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths, or host names remain. Verdicts, counts, commands apart from path substitutions, dates and versions are preserved.

@@ -443,6 +443,15 @@ def test_readme_holds_the_exact_setup_ini_and_the_gate_commands():
     assert "--gates examples full reviewer --confirm-credits" in text
     assert "containment install" in text
     assert "--backend bwrap" in text
+    assert '--backend bwrap -- "$@") </dev/null' in text
+    assert text.count("\ncontained ") == 1
+    assert "contained sh -c '" in text
+    assert '"$1" -B -m redrabbit containment install /opt/ct &&' in text
+    assert 'exec "$1" -B -m redrabbit drill --repo /opt/ct' in text
+    assert "' sh \"$py\"\ndrill_rc=$?" in text
+    assert '\nunshare -Urmn -- bash -s "$1" "$2" "$3"' in text
+    assert '\nEOS\ntest -f "$2/out/drill-record.json" || {' in text
+    assert 'echo "self-drill did not produce drill-record.json" >&2' in text
     assert "--spec .kiro/specs/skeleton-core" in text
     assert "apps/line/exhibit-self" in text
 
