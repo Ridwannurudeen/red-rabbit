@@ -2,7 +2,7 @@
 
 Red Rabbit plants rabbits, small candidate changes each aimed at one acceptance criterion of a spec, and shows which of a team's own gates catch them. The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off. It runs each rabbit in a throwaway git worktree, so no rabbit reaches a real branch.
 
-It has two applications on one engine. The slice drill (`apps/line`) plants one rabbit per acceptance criterion of a Kiro spec and sends it through example tests, the full test suite and a headless Kiro reviewer agent. Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against a team's own Kiro hooks, agent permission rules and git hooks.
+It has two applications on one engine. The slice drill (`apps/line`) plants rabbits (candidate changes), each aimed at one acceptance criterion of a Kiro spec, and sends them through example tests, the full test suite and a headless Kiro reviewer agent. Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against a team's own Kiro hooks, agent permission rules and git hooks.
 
 ## Status
 
@@ -193,7 +193,7 @@ Guard Drill lists these four development hooks as `workspace_hook` rules marked 
 
 | Kiro feature | Its one job here | The file that proves it |
 |---|---|---|
-| Specs | State what each build promises, so that each acceptance criterion gets one rabbit and each task names the criteria it implements. | `.kiro/specs/` |
+| Specs | State what each build promises, so that rabbits can each aim at one acceptance criterion and each task names the criteria it implements. | `.kiro/specs/` |
 | Steering | Fix the language, input and output, worktree and product rules that every agent session follows. | `.kiro/steering/` |
 | Custom agents | Run the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
 | Hooks | Act on a Kiro event with no person in the loop: refuse a forbidden tool call (the guard hook is not tracked: `python -m redrabbit containment install . --portable-hook` writes it locally; plain `containment install` writes no Kiro hook), and drill a finished task (blocked: the task ID is unproven, see T10). | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py`, `apps/line/docs/post-task-drill.json` |
