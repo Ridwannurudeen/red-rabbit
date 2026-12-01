@@ -30,9 +30,9 @@ Rules that apply to every task:
 
 - [x] 2. The command line and the Engine delegation
   - [x] 2.1 Implement the parser and the namespace builders
-    - Create `line/cli.py`: `UsageError`, `LineParser` (error raises `UsageError` with the usage text), `build_parser` (subcommands `plant`, `drill`, `render` and `acceptance`; options, types, `nargs` and required options exactly as the Legacy_Parser; `--gates`, `--seeds` and `--kiro-cli` of `drill` and `--per-promise` of `plant` default to `None`; `--kiro-cli` of `plant` takes `nargs="*"`), `drill_namespace`, `plant_namespace`, `render_namespace` (new lists for defaults, given values unchanged), `run` and `main`.
+    - Create `line/cli.py`: `UsageError`, `LineParser` (error raises `UsageError` with the usage text; it forces `allow_abbrev=False`, Requirement 3.6), `build_parser` (subcommands `plant`, `drill`, `render` and `acceptance`; options, types, `nargs` and required options exactly as the Legacy_Parser; `--gates`, `--seeds` and `--kiro-cli` of `drill` and `--per-promise` of `plant` default to `None`; `--kiro-cli` of `plant` takes `nargs="*"`), `drill_namespace`, `plant_namespace`, `render_namespace` (new lists for defaults, given values unchanged), `run` and `main`.
     - `main` prints the usage and `line: error: <reason>` for a `UsageError` and returns 2, returns the integer code of a `SystemExit`, and prints the subcommand list when no subcommand is given.
-    - _Requirements: 1.3, 1.4, 1.5, 1.7, 3.1, 3.2, 4.3 to 4.6, 5.1, 6.1, 7.1, 8.1, 8.2_
+    - _Requirements: 1.3, 1.4, 1.5, 1.7, 3.1, 3.2, 3.6, 4.3 to 4.6, 5.1, 6.1, 7.1, 8.1, 8.2_
 
   - [x] 2.2 Implement the Engine delegation
     - Create `line/commands.py`: `run_drill`, `run_plant` and `run_render` that take the Engine_Namespace and call `drillcmd.run_drill`, `planter.cli.run_plant` (imported inside the function; a missing `redrabbit.planter` gives one message and code 1; any other import failure is raised) and `rendercmd.run_render` once each, through one `_guarded` helper that passes the integer through, turns an unhandled `Exception` into one `line: error: <Type>: <message>` line and code 1, and lets `BaseException` through.
@@ -59,7 +59,7 @@ Rules that apply to every task:
   - [x] 5.1 Write the defaults and parser tests
     - File: `tests/test_line_defaults.py` (values, parity with the Engine's constants and the Legacy_Parser defaults) and `tests/test_line_cli.py` (options, required options, `nargs`, `--help` exit 0, no subcommand, unknown subcommand, `UsageError` text, `python -m line --help` child process).
     - **Property 1: Parser parity.** **Property 2: Defaults apply exactly when the option is absent.** File: `tests/test_line_properties.py`.
-    - _Requirements: 1.3, 1.4, 1.5, 3.1, 3.2, 4.3 to 4.7, 12.5_
+    - _Requirements: 1.3, 1.4, 1.5, 3.1, 3.2, 3.6, 4.3 to 4.7, 12.5_
 
   - [x] 5.2 Write the delegation tests
     - File: `tests/test_line_commands.py`: spies for the three Engine functions (one call, Namespace, return value), unhandled exception, `KeyboardInterrupt`, missing planter (`None` in `sys.modules`), `render` of the Rabbit_Set record by the app and by `replay.main` (same bytes), `drill` with a missing repo (exit 2), `plant` without `--confirm-credits` on a small temporary repo (plan and credits line, exit 2, no process of the stand-in started), `python -m line render` and `python -m redrabbit render` as child processes.

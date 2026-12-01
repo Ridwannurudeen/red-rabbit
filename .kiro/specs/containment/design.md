@@ -127,6 +127,14 @@ Human-only recovery. `remove <repo> <id>`:
 
 The engine and the agents never call it. Agents have no shell.
 
+`python -m redrabbit containment recover <repo>` is the second human-only recovery command. It removes a stale entry only when its registering process (exact creation identity), every recorded process and Windows job, and every process group and session the run created are gone. A group or session the runner inherited does not count, and 0 (led from outside a pid namespace) is accepted. On Linux it also refuses while the entry's run cgroup is populated, or while a process of the current user that started at or after the runner has its working directory under the worktree or carries the entry's marker in `RR_LIVE_RUN`. Processes of other users and processes older than the runner are not read past their status, and a process of the current user that cannot be inspected keeps the entry.
+
+It removes a worktree only when the ownership record in `~/.redrabbit/worktree-owners/<sha256 of the path>.json` names that worktree, the repository's common dir, the entry id and the runner's exact pid and creation identity of that entry; git lists it; it is a `redrabbit-wt-*` folder directly in the system temp folder; no other entry naming it may still be running; and on Windows the folder can be renamed away and back (no process holds it). An entry naming a worktree that another entry owns is left until that entry has been cleared. Recovery deletes `.<id>.live-*` staging files in `.git/red-rabbit/` whose entry no longer exists. The ownership record replaces any creation marker inside the worktree (such as `red-rabbit-owner.json`): a marker had deterministic contents and any same-user process could write one.
+
+Hostile live entries. Recovery reads each live entry and each ownership record only as a regular file of at most 8 MiB, opened without following a final symbolic link and without blocking; a FIFO, socket, device or folder is refused and never waited on. Any failure to read, decode, parse (including JSON nested too deeply) or check one entry, or to judge or clear it, leaves that entry and its worktree in place, names it, and continues with the other entries, so one planted entry never stops the recovery of the rest. A recorded run cgroup is accepted only as `/sys/fs/cgroup/<parts>/redrabbit-run-<pid>-<12 hex>` whose every part between the root and the run folder is a non-empty printable name other than `.` and `..`. When recovery clears an entry it prints that a run process of this user that left the run cgroup, cleared its environment and changed directory before the runner recorded it (on Windows, that broke away from the run's job) is not found. A runner whose own active entry is no longer a small regular file holding the entry it wrote raises `LiveListError` (so `run_contained` raises `ContainError`), never a parser error.
+
+A planted entry is left in place (quarantined by name), not moved aside: it may be a real run's entry in a format recovery does not trust, and leaving it keeps the headcount refusing until a human inspects it with `live list` and removes it with `live remove` (which reads it the same bounded way and refuses an unreadable one) or by hand.
+
 ---
 
 ## `_guard.py`
@@ -181,6 +189,14 @@ Residual risk: if Kiro cannot start the wrapper at all (no `sh` or no `cmd`), Ki
 
 `ALLOWED_TOOLS` is a literal set. `test_kirohook.py` loads every fixture in `tests/fixtures/kiro_payloads/` and asserts `ALLOWED_TOOLS <= captured names`, and that `execute_pwsh` and every name not read or file-write are absent.
 
+### File access layer and the path-length refusal
+
+Every filesystem call in `_guard.py` goes through one small module-level access layer (`_fs_*`, plus `_length_problem` and `_checked`). No other code in the file calls `os.stat`, `lstat`, `listdir`, `scandir`, `readlink`, `open`, `os.path.exists`, `isfile`, `isdir`, `realpath` or any other filesystem primitive. `test_no_direct_filesystem_calls_outside_the_access_layer` enforces this by parsing `_guard.py` with `ast`. The layer serves every file check the guard makes on a repository: includes, alternates, a gitfile, `commondir`, packed refs, hooks and the network and device walk (`reaches_network`).
+
+The layer refuses a Windows path by length before it touches the filesystem. An absolute spelling, raw or normalized, at or past 260 characters for a file (`stat`, `lstat`, `open`, `readlink`, `realpath`, exists, is-file, is-dir), or at or past 256 characters for a directory listing (`scandir`, `listdir`), is a `ValueError` refusal with the reason `path too long to check safely`, raised before any stat, lstat, listing, readlink or realpath of that path. The limits were probed on Python 3.12.10 with `LongPathsEnabled=0`: `os.stat`, `open` and `lstat` fail with `FileNotFoundError` (WinError 3) at 260, and `os.listdir` and `os.scandir` (`FindFirstFile`) fail at 256.
+
+A stat or listing error other than a confirmed absence (`FileNotFoundError`, `NotADirectoryError`) of a path under the threshold is a refusal, never "absent". The is-file and is-dir checks use `os.stat`, not the error-swallowing `os.path.isfile` and `os.path.isdir`. The network and device walk runs on the plain spelling and refuses a path at or past the limit with the same reason instead of reading past it. It recognizes a link or junction from `st_reparse_tag` of the plain `lstat`, which is populated for any link the guard still inspects. The guard no longer reads through the `\\?\` extended-length form: that left two routes with two length limits, so git could read through a link that the plain walk could not see. A repository deep enough that a path the guard must check reaches the limit is refused with that reason, and every repository whose checked paths stay under the limit is unchanged. On POSIX the behaviour is unchanged: `_length_problem` returns `None` and the access layer is a thin wrapper over `os`.
+
 ---
 
 ## `githooks.py`
@@ -220,6 +236,7 @@ exit "$rc"
 - Any non-zero guard status, including 126 and 127, exits immediately.
 - `reference-transaction` runs on every ref update, so its script stays this small; the guard returns early on `committed` and `aborted`.
 - File written with `open(path, "w", encoding="utf-8", newline="\n")`, no BOM, `chmod 0o755`. No extension.
+- `githooks._hook_shell` obtains Git's executable directory through `_guard.run_git(["--exec-path"])`. The read needs no repository and receives the runner's existing environment restrictions, strict Git overrides and default deadline and refusal behaviour. A hardened refusal becomes the helper's existing `ValueError` and keeps its reason. No hardening-test exemption is added.
 
 ### Install
 
@@ -487,7 +504,7 @@ For generated valid ids, creating the same id twice raises `LiveListError` and l
 ## Decisions (made by the driver)
 
 1. **Explicit install.** `redrabbit containment install <repo>` and `uninstall`. Replay and every drill refuse to start when containment is missing or invalid. Nothing auto-installs, and the replay target's tracked files and `.gitignore` are never edited.
-2. **Human-only recovery.** `live list` and `live remove <id>` stay. `remove` validates the id strictly and refuses while that entry's worktree still exists.
+2. **Human-only recovery.** `live list` and `live remove <id>` stay. `remove` validates the id strictly and refuses while that entry's worktree still exists. `containment recover <repo>` is added; its rules are in the `live list` and `live remove` section above.
 3. **Kiro hook command form.** The wrapper is `sh -c` or `cmd /d /c`, so the unknown hook shell does not matter.
 4. **Lifecycle order.** The order is allocate, create (at the base commit), register, apply. The path is allocated first so the live entry holds the real path. The worktree is created before registration and the patch is applied only after it, so the entry exists before any rabbit change does. Creation before registration is not forced by `reference-transaction`: `git worktree add --detach` at the base commit updates a ref to a commit reachable from the baseline, which the hook allows.
 

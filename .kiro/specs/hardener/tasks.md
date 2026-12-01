@@ -370,7 +370,7 @@ Rules for every task:
 
 - [ ] 6.5 Driver task: harden a real hole on sample B and show it CLOSED
   - The Driver runs this task by hand. A Kiro session and the test suite never run it. It needs the planter merged (`caps.check() == []`), a Kiro login and credits. This task starts `kiro-cli`, so it is not part of any automated test.
-  - Sample B is `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b` with the spec `.kiro/specs/retry-backoff`. Do not change sample B and apply no Proposed_Diff to it.
+  - Sample B is the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec `.kiro/specs/retry-backoff`. Do not change sample B and apply no Proposed_Diff to it.
   - Step 1, the planter's hole-gate run: start from the planter's acceptance output on sample B (its `plant` run). Run the drill with `--gates examples full` (no credits) so the record's holes escaped every gate that ran. Record this run for the video (screen recording or transcript).
   - Step 2: from that `drill-record.json`, pick at least one promise whose rabbit escaped the full suite and is a Hole under Requirement 2.
   - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on Linux, AppContainer on Windows 11); with none, every proof is `did not run` and the result is recorded as it is.
