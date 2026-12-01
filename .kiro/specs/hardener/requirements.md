@@ -73,7 +73,7 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 - **Headcount_Record**: the `DrillRecord` that the Hardener builds in memory to feed `run_headcount`.
 - **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
 - **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off the new test (Requirement 21).
-- **Sample_B**: the repository `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b` with the spec folder `.kiro/specs/retry-backoff`.
+- **Sample_B**: the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec folder `.kiro/specs/retry-backoff`.
 - **Off_Limits_Files**: every file that the `planter` spec or the `wiring` spec creates or changes.
 
 ## Requirements

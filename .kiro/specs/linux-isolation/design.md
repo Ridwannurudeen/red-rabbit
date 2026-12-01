@@ -18,8 +18,8 @@ The result: every Linux limit that the repository states (requirements.md, Backg
 | # | Decision | Reason |
 |---|---|---|
 | 1 | A guest shim inside `bwrap`, not a policy applied by the supervisor. | Landlock and seccomp restrict the calling thread and its descendants. The supervisor lives outside the sandbox and needs its own freedom. `bwrap` must first make the mounts, which needs `mount` and `unshare`, which seccomp then denies. |
-| 2 | Modules enter the sandbox by `--ro-bind-data`, not by a path bind. | A path bind of the Red Rabbit checkout is a Protected_Location and `check_argv` refuses it. A data bind needs no host path and no pinned directory descriptor. The supervisor checks each module's SHA-256 first. |
-| 3 | Landlock is judged on the real object, so `/proc` is simply not granted. | Landlock rules attach to inodes of file hierarchies. `/proc/self/root/home/x` resolves to the real `/home/x` and is judged there. Denying `/proc` removes `/proc/1/fd` and `/proc/<ppid>/environ` in one rule and needs no alias list at run time. The alias scanner (Requirement 7) covers the bind list before launch, where Landlock is not yet in effect. |
+| 2 | Modules enter the sandbox by `--ro-bind-data`, not by a path bind. | A path bind of the Red Rabbit checkout is a Protected_Location and `check_argv` refuses it. A data bind needs no host path and no pinned directory descriptor. The supervisor checks each module's SHA-256 first. That comparison is a consistency check between the four module files and `digests.json` in the same trusted directory; it catches mismatched bundles. Replacing a module together with its matching digest is trusted code replacement and passes the check, so the digest file is not an independent authenticity or integrity trust root. |
+| 3 | Landlock is judged on the real object, so `/proc` is simply not granted. | Landlock judges the resolved object and the access requested, not the path spelling. Rules attach to inodes of file hierarchies, so `/proc/self/root/home/x` resolves to the real `/home/x` and is judged there. No rule grants access to proc objects such as status, environment or descriptor directories, so those need no alias list at run time. A route through proc or an fd link to an object that already has a grant, or to an available guard pipe, can still succeed; a route to an ungranted protected file stays denied. The alias scanner (Requirement 7) covers the bind list before launch, where Landlock is not yet in effect. |
 | 4 | Higher ABI features are applied when present and recorded when absent. | The rights of ABI 4 and 6 are depth over `--unshare-all`. Refusing on their absence would refuse safe kernels. The record names the covering layer. |
 | 5 | One opt-out, honoured only at ABI 0, recorded in four places. | A flag that also worked at ABI 1 or more would let a user turn a working layer off. |
 | 6 | The terminal verdict stays the `bwrap` status exit code. Bridge records are evidence. | A forged record cannot change a verdict. The run key and Landlock keep the guard from reading the key; the status stream makes the forgery harmless where they do not. |
@@ -55,12 +55,12 @@ flowchart LR
 ### Trust boundaries
 
 - The Supervisor trusts only: its own policy, the `bwrap` status stream, and Bridge records that pass the strict parser. It reads no file the sandbox wrote.
-- The Guest_Shim is trusted until step (11). After that point it is a sibling process of the guard in the same namespace and the same Landlock domain, with `PR_SET_DUMPABLE=0`. It is not a defence against a guard that has already broken the sandbox; D6 keeps the verdict independent of it.
+- The Guest_Shim is the guard's parent, not its sibling. It remains trusted code, but after step (11) it shares the guard's PID namespace and Landlock domain, runs with `PR_SET_DUMPABLE=0`, and is subject to interference by the guard (a signal, a stop). The PID namespace hides host processes. The SIGNAL scope does not stop the guard from signalling the shim inside the shared domain, so the Supervisor accepts no completion for a signalled shim and refuses a stopped shim at its deadline (Requirements 3.5 and 8.9). The shim is not a defence against a guard that has already broken the sandbox; D6 keeps the verdict independent of it.
 - The Guard_Command is untrusted. It sees: Scratch, the read-only system folders, `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random`, three pipes, nothing else.
 
 ### Ordering rules
 
-1. The supervisor validates the argument list (`check_argv`, the new Alias and Receiver checks) before it opens any pin.
+1. During validation preparation the supervisor records each source's `(st_dev, st_ino)`, pins it by an `O_PATH | O_NOFOLLOW` component walk and compares the leaf with that recorded identity. It then validates the argument list (`check_argv`, the new Alias and Receiver checks) against those same retained objects, using the inode ancestry captured by the descriptor walk and the pinned mount ID, and never reopens the source spelling. Every bind occurrence uses its retained descriptor, and pins close exactly once on failure (Requirement 7.6). Both bind sources and destinations are checked against Protected_Locations.
 2. The supervisor reads the payload (bounded) before `bwrap` starts, so the sandbox never reads the host's standard input.
 3. Inside the shim the order is fixed (Requirement 10.1) and is a tuple constant, `guest.STEPS`, that a test compares with the requirement.
 4. Landlock is applied before seccomp, because applying Landlock needs `landlock_*` and `prctl`, which stay allowed, and because a failed Landlock must be reported with a record that seccomp does not affect. seccomp is applied last so that nothing after it can undo a previous layer.
@@ -80,7 +80,7 @@ New package `apps/guarddrill/guarddrill/linuxiso/`:
 | `aliases.py` | supervisor and tests | `resolve_identity`, `is_alias_of`, `parse_mountinfo`, `overlay_dirs`. |
 | `receivers.py` | supervisor and tests | `RECEIVER_HANDLING`, `scrub_environment`, `refuse_special_bind`. |
 | `supervisor.py` | outside | `run(policy, command, cwd, receipt)`: build argv, start `bwrap`, read the Bridge and the status stream, replay output, publish receipt. The census launcher and `isolate.py` both call it. |
-| `digests.json` | data | SHA-256 of `landlock.py`, `seccomp.py`, `bridge.py`, `guest.py`. A test recomputes it. |
+| `digests.json` | data | SHA-256 of `landlock.py`, `seccomp.py`, `bridge.py`, `guest.py`. A test recomputes it. It is a consistency check, not a trust root (Design decision 2). |
 
 Edited files are listed in Requirement 14.3.
 
@@ -105,7 +105,7 @@ def build_program(arch: str) -> bytes                    # the packed sock_filte
 def install(program: bytes, prctl=None) -> None          # raises SeccompError
 
 # bridge.py
-MAX_RECORD_BYTES = 65536; MAX_BRIDGE_BYTES = 8_388_608; MAX_CHUNK = 32768
+MAX_RECORD_BYTES = 65536; MAX_BRIDGE_BYTES = 2 * 4 * ((GUARD_OUTPUT_CAP + 2) // 3) + MAX_OUTPUT_RECORDS * 256 + 8 * (MAX_RECORD_BYTES + 4); MAX_CHUNK = 32768
 KINDS: Mapping[str, tuple[tuple[str, type | tuple], ...]]   # the fixed schema
 def encode(seq: int, kind: str, **fields) -> bytes
 class Reader:                                              # incremental, state machine
@@ -142,8 +142,8 @@ def run(policy, command, cwd, receipt, *, spawn=subprocess.Popen) -> int
 | 9 | report seccomp | `seccomp` | (cannot fail) |
 | 10 | create stdin, stdout, stderr pipes | none | `refused` `pipes` |
 | 11 | `subprocess.Popen(cmd, close_fds=True, ...)` | `started` | `refused` `spawn` |
-| 12 | pump output, cut at `GUARD_OUTPUT_CAP` | `output`... | `refused` is impossible after `started`; an error sends `exit` with `code: null` |
-| 13 | wait | `exit`, `end` | |
+| 12 | poll the guard's pidfd and its pipes; coalesce output to 32,768 bytes or 20 ms; cut each stream at `GUARD_OUTPUT_CAP` and the output-record budget (excess is drained and marked `truncated`); after the guard exits, stop feeding stdin and drain: a pipe with no writer to EOF, a pipe held by a live descendant cut after 100 ms, every stream cut within 2 seconds | `output`... | `refused` is impossible after `started`; an error sends `exit` with `code: null` |
+| 13 | send the guard's actual exit status; a pipe writer held by a detached descendant never delays it | `exit`, `end` | |
 
 After step 6 the shim can no longer read `/.rr` or `/proc`. Anything it still needs (the pipes, the Bridge descriptor, `subprocess` internals already imported) is held open or imported in step 4. A test (`test_census_guest.py::test_shim_imports_everything_before_landlock`) runs the shim with a wrapper that fails any `import` after step 5.
 
@@ -164,7 +164,9 @@ Handled file system rights: every right of the detected ABI (13 at ABI 1, plus `
 
 Never granted on any path: `MAKE_CHAR`, `MAKE_BLOCK`, `IOCTL_DEV`. Network: no `NET_PORT` rule. `build_rules` takes the already validated bind destinations, so a rule path that was not validated is a programming error and refuses (Requirement 2.7).
 
-Consequences, stated so they are not hidden. A guard that reads `/proc/self/...` (including `/dev/stdin`, `/dev/fd/N` and `/proc/self/exe`) gets `EACCES`; a guard that needs `/etc/passwd`, `/etc/resolv.conf`, `/etc/ssl` or `/sys` gets `EACCES`; a guard that needs the network gets `EACCES` or no route. These are the intended effects, are listed in the census README's compatibility note, and are not isolation limits.
+Landlock judges the resolved object and the access requested, not the path spelling. No rule grants access to proc objects such as status, environment or descriptor directories. A route through `/proc/self/root/...`, `/proc/thread-self/root/...`, `/proc/<pid>/cwd/...`, `/proc/<pid>/fd/<n>`, `/dev/fd/<n>` or `/dev/stdin` can nevertheless succeed when its resolved target already has a grant or is an available guard pipe. `readlink /proc/self/exe` can also succeed. A route to an ungranted protected file remains denied. Missing namespace paths may return `ENOENT`; an ungranted content read returns `EACCES`. `/etc/passwd`, `/etc/resolv.conf`, `/etc/ssl` and `/sys` have no content grants. A network attempt is constrained by the private network namespace and, at ABI 4 or later, the Landlock TCP policy. These are access-specific behaviours, not blanket failures for every operation involving those path strings. They are listed in the census README's compatibility note and are not isolation limits.
+
+Landlock does not mediate `stat()` metadata queries or `inotify_add_watch()` registration. These calls can succeed on visible objects whose file contents cannot be read. They do not confer content read or write grants. Read-only mounts still constrain metadata modification; private tmpfs objects can have mutable metadata. The seccomp filter denies `fanotify_init` and allows `personality` only for the full argument value `PER_LINUX` (zero).
 
 ### The bridge (exact)
 
@@ -186,16 +188,17 @@ record  = {"v":1, "seq":<int>, "kind":<kind>, ...kind fields}
 | `refused` | `step` str, `reason` str (at most 300 characters) |
 | `end` | `records` int |
 
-State machine: `hello` (landlock | seccomp | fds)* (started | refused) output* exit? end. `refused` is followed by `end` and no `exit`. `landlock`, `seccomp` and `fds` each at most once. The reader tracks `seq`, the byte total and the state; each violation raises `BridgeError(code)`, where `code` is one of a closed list (`frame`, `size`, `json`, `schema`, `order`, `seq`, `total`, `eof`) so a reason text never carries bridge content.
+State machine: after `hello`, exactly one each of `landlock`, `seccomp` and `fds` precede `started`, in any order; then `output`* `exit` `end`. A refusal before `started` may carry only the evidence already available, followed by `refused` and `end`, with no `exit`. Duplicate or missing evidence, out-of-order records and incomplete streams refuse. The reader tracks `seq`, the byte total and the state. In `bridge.py` the Reader accepts `end` straight from `running`, without `exit`; the supervisor (`supervisor.py`) rejects such a stream later, so the missing `exit` is refused at the supervisor layer and not by the Reader. Every other violation in the Reader raises `BridgeError(code)`, where `code` is one of a closed list (`frame`, `size`, `json`, `schema`, `order`, `seq`, `total`, `eof`) so a reason text never carries bridge content.
 
 ### The Supervisor flow
 
-1. Parse the policy (`LaunchPolicy.from_json`, version 2). Read the payload from standard input, at most `MAX_PAYLOAD_BYTES`.
-2. `build_launch` as today, then `check_argv` plus the new Alias and Receiver checks. Refuse before any pin.
-3. Create the Bridge pipe (`os.pipe`, close-on-exec), the status pipe, and memfd or pipe descriptors for the `--ro-bind-data` entries (shim modules, `payload`, `run`). `pass_fds` is exactly: bridge write, status write, the pinned bind fds, the data fds.
+1. Parse the policy (`LaunchPolicy.from_json`, version 2). Read the payload from standard input, at most `MAX_PAYLOAD_BYTES`. An `OSError` or `ValueError` while reading, including after a partial read, refuses with `payload unreadable`; no partial payload is launched.
+2. `build_launch` as today, then pin and validate as Ordering rule 1 states: identities recorded, pins retained, and `check_argv` with the Alias and Receiver checks judged on the same retained objects. Refuse on any mismatch.
+3. Create the Bridge pipe (`os.pipe`, close-on-exec), the status pipe, and memfd or pipe descriptors for the `--ro-bind-data` entries (shim modules, `payload`, `run`). `pass_fds` is exactly: bridge write, status write, the pinned bind fds, the data fds. The supervisor's stderr goes only through its stderr mapping, never in `pass_fds`, and each owned reader is closed exactly once.
 4. Start `bwrap --json-status-fd S ... --ro-bind-data F /.rr/guest.py ... -- python -I /.rr/guest.py --bridge-fd B --mode required|opt-out --ro ... -- COMMAND`.
-5. Read the Bridge and the status stream, with the existing size bound on the status and the Bridge cap. On a refused record or a parse error: kill the sandbox, publish no completion, return 125.
-6. Replay `output` records to the supervisor's own standard output and error. Compare the `exit` record to the status exit code. Publish the receipt (with the Bridge digest). Return the exit code.
+5. Read the Bridge and the status stream, with the existing size bound on the status and the Bridge cap. On a refused record or a parse error: kill the sandbox, publish no completion, return 125. Supervision and waiting run under a deadline (the caller's timeout up to 3,600 seconds, default 3,600). On timeout the supervisor kills the sandbox, bounds each reap wait to one second, publishes no completion and refuses with `isolation supervisor deadline exceeded` (125). The deadline does not bound a blocking trusted-host payload read or output replay.
+6. Before accepting completion, require independently: exactly one of each evidence record before `started`; the effective Landlock mode; ABI >= 1 in `required` mode, or ABI 0 with empty handled and applied lists in `opt-out` mode (an opt-out request on an ABI >= 1 host has effective mode `required`); the exact ordered seccomp `DENIED` list for the reported architecture; `fds.open == fds.closed`; the full ordered rights for the reported ABI minus explicit withheld rights; and, in `required` mode, nonempty applied paths including the private `/tmp` (Requirement 6.11). The bridge run id and the waited, status and record exit checks stay mandatory.
+7. Replay `output` records to the supervisor's own standard output and error. Compare the `exit` record to the status exit code. Publish the receipt (with the Bridge digest). Return the exit code.
 
 `bwrap` consumes the bind and data descriptors during setup. The bridge descriptor is the only one that `bwrap` leaves for the shim, and the shim closes everything else at step 2. A test proves the guard's descriptor table (Requirement 6.2).
 
@@ -203,11 +206,11 @@ State machine: `hello` (landlock | seccomp | fds)* (started | refused) output* e
 
 `is_alias_of(candidate, protected, mountinfo)` returns the route or None. It does three independent checks and refuses on any:
 
-1. **Lexical and `/proc` routes.** The candidate (normalised) lies under `/proc`, `/sys`, `/run`, `/var/run`, `/dev/shm`, `/dev/mqueue` or is `/dev/fd/...`: refused whatever it names (`route = "runtime folder"`). `/proc/self/root`, `/proc/<pid>/root`, `/proc/<pid>/cwd` and `/proc/<pid>/fd/<n>` are named separately for the message.
-2. **Identity.** `resolve_identity` opens each component with `O_PATH | O_NOFOLLOW`, then compares `(st_dev, st_ino)` of the candidate and of each of its ancestors (walked through `..` on the descriptor) with the identity of each Protected_Location. A bind mount shows the same pair at two paths, so the alias is caught. A candidate that lies under an object with a protected identity is an alias too.
+1. **Lexical and `/proc` routes.** The original route is checked before canonical rewriting: resolution inspects each component, symlink expansion and parent step so that a runtime route cannot be erased by normalisation (Requirement 7.10). The candidate (normalised) lies under `/proc`, `/sys`, `/run`, `/var/run`, `/dev/shm`, `/dev/mqueue` or is `/dev/fd/...`: refused whatever it names (`route = "runtime folder"`). `/proc/self/root`, `/proc/<pid>/root`, `/proc/<pid>/cwd` and `/proc/<pid>/fd/<n>` are named separately for the message.
+2. **Identity.** `is_alias_of` resolves links internally before judging identity and ancestry, and does not lexically collapse `..` before resolving a link, so a symlink followed by `..` keeps its kernel meaning (Requirement 7.1). `resolve_identity` opens each component with `O_PATH | O_NOFOLLOW`, then compares `(st_dev, st_ino)` of the candidate and of each of its ancestors (walked through `..` on the descriptor) with the identity of each Protected_Location. A bind mount shows the same pair at two paths, so the alias is caught. A candidate that lies under an object with a protected identity is an alias too.
 3. **Mount table.** `parse_mountinfo` reads `/proc/self/mountinfo` (fields: mount id, parent id, `major:minor`, root, mount point, options, optional fields, `-`, fs type, source, super options). A source whose mount has the same `major:minor` as a Protected_Location's mount and a `root` that equals or contains the Protected_Location's root is an alias (bind mount through another path). For `overlay`, the super options `lowerdir=a:b`, `upperdir=`, `workdir=` are split and each directory compared by identity: a candidate in an overlay that has a Protected_Location as a layer is an alias. A malformed or unreadable table raises `MountInfoError`, and the caller refuses (fail closed). A launcher started inside another mount namespace is judged by this table and by identity only.
 
-The scanner runs on the host before launch. Inside the sandbox, Landlock judges real objects, so the same aliases cannot be used at run time even if one were bound.
+The scanner runs on the host before launch. Inside the sandbox, Landlock judges the resolved object, so a protected target stays denied by any route. An allowed target does not become forbidden merely because it was reached through proc or an fd link.
 
 ### Receiver handling
 
@@ -217,10 +220,10 @@ The scanner runs on the host before launch. Inside the sandbox, Landlock judges 
 | inherited sockets | refused / made unreachable | no socket passed; `*_SOCK`, `*_SOCKET`, `*_ADDRESS`, `SSH_AUTH_SOCK`, `DBUS_*`, `XDG_RUNTIME_DIR` dropped; socket bind refused; abstract sockets in the network namespace and (ABI 6) scoped | `test_inherited_socket_is_not_reachable` |
 | shared memory, `/dev/shm`, SysV, POSIX | unreachable | own IPC namespace, own `/dev/shm`, no host bind, no Landlock rule | `test_host_shm_segment_is_unreachable` |
 | message queues, `mqueue` | unreachable | own IPC namespace, no `mqueue` mount | `test_host_message_queue_is_unreachable` |
-| environment files | refused | allowlist env; path-valued variables confined to Scratch or `/dev/null`; startup-file variables dropped | `test_env_file_variables_do_not_reach_the_guard` |
+| environment files | refused | census: allowlist (`GUARD_ENV_KEEP` and fixed entries), path-valued variables confined to Scratch or `/dev/null`, startup-file variables dropped. Plain backend: a bounded explicit allowlist that keeps the Engine's synthetic credential and its disabled git credential helper, sets `HOME` and `TMPDIR` to the private `/tmp`, and keeps only `PATH` entries under bound folders (Requirements 8.6 and 8.12). Both drop `PULSE_SERVER`, `WSL_INTEROP` and every `*_SERVER` | `test_env_file_variables_do_not_reach_the_guard`, `test_real_hook_receives_the_synthetic_credential` |
 | cgroup files | unreachable | no `/sys`, own cgroup namespace, no Landlock rule | `test_cgroup_files_are_unreachable` |
 | special-file binds | refused | `_pin_fd` accepts only directories and regular files; sockets, FIFOs, devices refused earlier | `test_special_file_binds_refused` |
-| other processes (as writer) | denied | `ptrace`, `process_vm_*` by seccomp; signals by Landlock scope or PID namespace | `test_ptrace_denied` |
+| other processes (as writer) | denied for host processes; the shim is refused, not shielded | `ptrace`, `process_vm_*` by seccomp; the PID namespace hides host processes and the Landlock SIGNAL scope (ABI 6) limits signals to the domain. The guard can still signal its shim parent in the shared domain: a signalled shim yields no accepted completion and a stopped shim a bounded supervisor refusal | `test_ptrace_denied`, `test_stopped_or_signalled_shim_is_a_bounded_refusal` |
 
 `receivers.RECEIVER_HANDLING` holds this table and the README prints it.
 
@@ -235,10 +238,13 @@ ld  [nr]
 for each denied name n:  jeq n -> EPERM
 jeq clone:   ld [args0]; jset NS_FLAGS -> EPERM; ALLOW
 jeq clone3 -> ERRNO(ENOSYS)
+jeq personality: ld [args0] (both 32-bit words); any non-zero -> EPERM; ALLOW
+jeq socket | socketpair: domain (both words) must be 1, 2, 10 or 16, else EPERM;
+                         domain 16 also needs protocol (both words) 0 (NETLINK_ROUTE), else EPERM; ALLOW
 ALLOW
 ```
 
-`NS_FLAGS` is `CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET`. The filter has about 40 instructions, far under the 4096 limit. Denied names that do not exist on an architecture (no `io_uring` number on a very old table) are skipped only if the table lists them as absent; an unknown name is a build error.
+`NS_FLAGS` is `CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET`. The instruction count is verified at build time to be below `BPF_MAXINSNS` (4096), and the build refuses a longer program. Denied names that do not exist on an architecture (no `io_uring` number on a very old table) are skipped only if the table lists them as absent; an unknown name is a build error.
 
 | Denied (`EPERM`) | Why Landlock does not cover it |
 |---|---|
@@ -248,6 +254,11 @@ ALLOW
 | `mount`, `umount2`, `pivot_root`, `chroot`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `move_mount`, `open_tree`, `mount_setattr` | change the mount tree that Landlock judges |
 | `unshare`, `setns`, `clone` with `CLONE_NEW*` | give a new namespace and, in a new user namespace, new capabilities |
 | `io_uring_setup`, `io_uring_enter`, `io_uring_register` | ring operations bypass several Landlock and seccomp hooks in older kernels |
+| `syslog`, `kexec_load`, `kexec_file_load`, `init_module`, `finit_module`, `delete_module`, `acct`, `swapon`, `swapoff`, `reboot`, `iopl`, `ioperm`, `quotactl`, `lookup_dcookie` | host-wide kernel state, not a path (`iopl` and `ioperm` are absent from the aarch64 and generic table and are omitted there) |
+| `name_to_handle_at`, `open_by_handle_at` | a file handle names an object without a path walk |
+| `fanotify_init` | a filesystem notification group; `stat` and `inotify_add_watch` are not denied (see the compatibility note) |
+| `personality` with any value but `PER_LINUX` (0) | execution-domain flags such as `READ_IMPLIES_EXEC` |
+| `socket`, `socketpair` with a family other than AF_UNIX, AF_INET, AF_INET6 or AF_NETLINK with protocol NETLINK_ROUTE | AF_VSOCK and AF_ALG are covered neither by the private network namespace nor by Landlock |
 | `clone3` (`ENOSYS`) | namespace flags are in a struct the filter cannot read; `ENOSYS` makes glibc use `clone` |
 
 ### procguard on Linux (Requirement 12)
@@ -277,7 +288,7 @@ Adds `landlock_mode: str = "required"` and `landlock_abi: int = -1`. `-1` means 
 
 ### Constants
 
-`MAX_RECORD_BYTES = 65536`, `MAX_BRIDGE_BYTES = 8388608`, `MAX_CHUNK = 32768`, `GUARD_OUTPUT_CAP = 1048576` (per stream), `MAX_PAYLOAD_BYTES = 1048576`, `REASON_LIMIT = 300`.
+`MAX_RECORD_BYTES = 65536`, `MAX_OUTPUT_RECORDS = 8192` (4,096 per stream, including a reserved truncation record), `MAX_BRIDGE_BYTES = 2 * 4 * ((GUARD_OUTPUT_CAP + 2) // 3) + MAX_OUTPUT_RECORDS * 256 + 8 * (MAX_RECORD_BYTES + 4)` (5,417,680), `MAX_CHUNK = 32768`, `GUARD_OUTPUT_CAP = 1048576` (per stream), `MAX_PAYLOAD_BYTES = 1048576`, `REASON_LIMIT = 300`.
 
 ## Correctness Properties
 
@@ -285,7 +296,7 @@ PBT applies to the bridge codec and parser, the feature table, the BPF encoder, 
 
 ### Property 1: The bridge parser accepts exactly what the encoder makes
 
-*For any* valid sequence of records, `Reader.feed(encode(...))` returns equal records; *for any* byte string or single-byte mutation of a valid stream, the parser returns the records of a valid stream or raises `BridgeError`, and never another exception. **Validates: Requirements 5.1 to 5.8**
+*For any* valid sequence of records, `Reader.feed(encode(...))` returns equal records; *for any* byte string or single-byte mutation of a valid stream, the parser returns the records of a valid stream or raises `BridgeError`, and never another exception. **Validates: Requirements 5.1 to 5.9**
 
 ### Property 2: Unknown or duplicate fields never parse
 
@@ -309,11 +320,11 @@ PBT applies to the bridge codec and parser, the feature table, the BPF encoder, 
 
 ### Property 7: The BPF program matches a model
 
-*For any* syscall number and architecture value, a Python interpreter of the encoded program returns `EPERM` for exactly the denied set (and for x32 numbers), `ENOSYS` for `clone3`, `KILL_PROCESS` for a foreign architecture, and `ALLOW` for every other number. **Validates: Requirements 9.2 to 9.5**
+*For any* syscall number and architecture value, a Python interpreter of the encoded program returns `EPERM` for exactly the denied set (and for x32 numbers), `ENOSYS` for `clone3`, `KILL_PROCESS` for a foreign architecture, `EPERM` for a `personality` argument other than zero (both halves) and for a `socket` or `socketpair` family or netlink protocol outside the allowed set, and `ALLOW` for every other number. **Validates: Requirements 9.2 to 9.5, 9.10**
 
 ### Property 8: An alias spelling is refused as the plain path is
 
-*For any* spelling of a Protected_Location (extra slashes, `/./`, `a/../`, trailing slash, `/proc/self/root` prefix), `is_alias_of` returns a route. *For any* path with no protected ancestor and no identity match, it returns None. **Validates: Requirements 7.1, 7.2, 7.9**
+*For any* spelling of a Protected_Location (extra slashes, `/./`, `a/../`, trailing slash, `/proc/self/root` prefix), `is_alias_of` returns a route. *For any* path with no protected ancestor and no identity match, it returns None. **Validates: Requirements 7.1, 7.2, 7.9, 7.10**
 
 ### Property 9: Mount table parsing fails closed
 
@@ -321,7 +332,7 @@ PBT applies to the bridge codec and parser, the feature table, the BPF encoder, 
 
 ### Property 10: The scrubbed environment is a subset of the allowlist with confined paths
 
-*For any* environment, `scrub_environment` returns only allowlisted keys plus the fixed ones, drops every startup-file and `LD_*` variable, and keeps a path value only inside Scratch or `/dev/null`. **Validates: Requirements 8.3, 8.6**
+*For any* environment, `scrub_environment` returns only allowlisted keys plus the fixed ones, drops every startup-file and `LD_*` variable, and keeps a path value only inside Scratch or `/dev/null`. **Validates: Requirements 8.3, 8.6, 8.12, 8.13**
 
 ### Property 11: A refused step starts nothing
 
@@ -341,6 +352,7 @@ PBT applies to the bridge codec and parser, the feature table, the BPF encoder, 
 | seccomp install error, unknown architecture | `refused seccomp`, DID NOT RUN | 9.8 |
 | a bridge record is malformed, out of order, too big, or the stream ends without `end` | kill, no completion, DID NOT RUN `bridge refused: <code>` | 5.7 |
 | `exit` record differs from the status exit code | no completion, 125 | 6.10 |
+| supervision or waiting exceeds the deadline (a stopped or signalled shim, an unreapable process) | kill, bounded reaps, no completion, 125, `isolation supervisor deadline exceeded` | 3.5, 6.3, 10.9 |
 | payload over the cap | DID NOT RUN `payload over the size cap` | 6.4 |
 | module digest differs from `digests.json` | refuse before `bwrap` | 6.5 |
 | a bind is an Alias, a socket, a FIFO or a device | `LaunchRefused` with the route | 7, 8.8 |
@@ -358,6 +370,7 @@ All reasons are one line, at most 300 characters, with control characters replac
 - A test that needs `bwrap`, Landlock or seccomp is Linux-only; on a Linux host with `bwrap` it fails, not skips, when the feature is missing, as in the census spec (Requirements 1.6 and 14.6).
 - Each Hostile_Target is a stdlib-only Python file written into a temporary Scratch at test time. It reports `{"attempt": "failed"|"succeeded"}` lines and writes a Marker where it succeeds. The test chooses the Marker path outside Scratch before the run and asserts the file does not exist afterwards, and that every canary's SHA-256 is unchanged.
 - Hypothesis tests that call git or pytest use `@settings(max_examples=10, deadline=None)`. Pure Hypothesis tests use the defaults.
+- AF_UNIX test sockets live in a separately allocated short temporary directory, even when pytest's TEMP or TMPDIR is long. Descriptor-scan coverage is never reduced to make a test pass.
 
 ### Test modules (new)
 
@@ -397,7 +410,7 @@ This section lists every edit that other specs and files need once this spec is 
 | # | File and region today | Edit |
 |---|---|---|
 | 1 | `.kiro/specs/guard-drill/design.md`, Open limitations, item 15 ("Isolation is only as good as the host ... The standard library cannot sandbox. The Linux backend needs `bwrap` and unprivileged user namespaces ...") | Replace the Linux sentences with: the Linux backend needs `bwrap`, unprivileged user namespaces and, unless `--allow-no-landlock` is given on a kernel without it, Landlock; every layer is applied by the guest shim and proved by the self-test. Keep the Windows sentences (S1). |
-| 2 | the same file, item 16 ("Isolation limits ... They do not block reads of files that the backend leaves visible (on Linux ...)") | Replace the Linux part with the Landlock read policy (design.md of this spec, "Landlock policy"). Keep the sentence about the output excerpt, now: guard output reaches the record only through Bridge `output` records, capped. Keep the Windows sentence. |
+| 2 | the same file, item 16 ("Isolation limits ... They do not block reads of files that the backend leaves visible (on Linux ...)") | Replace the Linux part with the Landlock read policy (design.md of this spec, "Landlock policy"); a proc or fd route to a granted object works and a route to an ungranted protected object stays denied. Keep the sentence about the output excerpt, now: guard output reaches the record only through Bridge `output` records, capped. Keep the Windows sentence. |
 | 3 | `.kiro/specs/guard-drill/design.md`, the Linux row of the backend table (around line 169: `bwrap --die-with-parent --new-session --unshare-all ...`) and the paragraph at line 163 | Add the shim, Landlock, seccomp and the Bridge to the row. Remove "The standard library cannot sandbox" and say `ctypes` reaches Landlock and seccomp. |
 | 4 | `.kiro/specs/guard-drill/requirements.md`, Requirement 17.1 and Isolation_Self_Test glossary entry (line 66: "canary ... tries to create a marker ... connect ...") | 17.1: the Isolation_Backend also denies reads outside the Landlock read policy and the calls of the seccomp denial list. Glossary: the canary tries the attempts of Requirement 11.1 of this spec. Requirement 17.11 stays true (payload only through the standard input of a process the backend started). |
 | 5 | `.kiro/specs/guard-drill/requirements.md`, Requirement 9.14 to 9.16 (isolation select, refuse, start inside) | Add to 9.15 the reasons `landlock required but unavailable` and `isolation step refused`, mapped to the existing `no isolation backend` prefix for the Reason_Code. |
@@ -434,7 +447,7 @@ The phrases that the test treats as removed (Requirement 13.2) must not appear i
 1. **Gate-process scope (Requirement 12).** The brief lists five items; the three Linux limits of `procguard.py` (L7 to L9) are not among them. Requirement 12 closes them with a PID namespace. If you want the five items only, remove Requirement 12 and tasks 11.x, and L7 to L9 stay as stated limits, which conflicts with "no isolation item left as a listed limit".
 2. **`bwrap` for gate runs.** Requirement 12 makes `bwrap` and user namespaces required for Linux gate runs. Hosts that forbid unprivileged user namespaces (some hardened distributions) would answer DID NOT RUN for every gate run. A cgroup v2 `cgroup.kill` alternative needs a delegated cgroup that most hosts do not give.
 3. **`/proc` denial and compatibility.** Denying `/proc` means `/dev/stdin`, `/dev/fd/N` and tools that read `/proc/self` fail. Whether `/proc/self` can be granted safely (the rule is on a pid path that exists only at run time) needs a kernel test on a real host; the design keeps it denied.
-4. **Landlock on pipes and the descriptors that remain.** Landlock does not restrict reads and writes on already-open descriptors or on `pipefs` objects. The design relies on closing descriptors (Requirement 6.2) rather than on Landlock for them. Confirm on the target kernels that opening `/proc/<pid>/fd/<n>` is refused with `/proc` ungranted.
+4. **Landlock on pipes and the descriptors that remain.** Landlock does not restrict reads and writes on already-open descriptors or on `pipefs` objects. The design relies on closing descriptors (Requirement 6.2) rather than on Landlock for them. Confirm on the target kernels that a `/proc/<pid>/fd/<n>` route to a protected object without a grant confers no content access, while a route to a granted object or an available guard pipe may work (Landlock judges the resolved object).
 5. **Seccomp on the shim itself.** The shim runs under the filter from step 8. `subprocess` in Python 3.12 may use `clone3` through `posix_spawn` or `vfork` paths. The `ENOSYS` fallback must be exercised on the target libc versions (glibc and musl); the smoke test of Requirement 9.5 covers glibc only.
 6. **Where `isolate.py` finds the package.** Requirement 11.5 has `isolate.py` import the shared supervisor by adding the package root to `sys.path`. If you prefer `python -m guarddrill.linuxiso.supervisor` as the prefix, `PYTHONPATH` must be set in the engine's launcher prefix environment (the census does this through `-P -m` today).
 7. **Constants not verified here.** The Landlock and seccomp constants in this document are from memory of the kernel documentation, because this run had no network. Task 1.1 and 4.1 verify each against `Documentation/userspace-api/landlock.rst`, `linux/landlock.h`, `linux/seccomp.h` and `asm/unistd_64.h` on the host.

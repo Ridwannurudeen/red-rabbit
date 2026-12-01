@@ -87,7 +87,7 @@ Write `skeleton/tests/test_guard_git.py`:
 - An internal error returns 1.
 - `_guard.py` source has no `import redrabbit` and no `from redrabbit` (checked with `ast`).
 
-Acceptance criteria covered: AC-9, AC-10, AC-11, AC-33, AC-37.
+Acceptance criteria covered: AC-9, AC-10, AC-11, AC-33, AC-37, AC-48.
 
 ### [x] Task 3.2 — Implement `githooks.py` and its tests
 

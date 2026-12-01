@@ -22,63 +22,70 @@ Rules for every task:
 ### 1. The pure layers
 
 - [x] 1.1 Create the `guarddrill.linuxiso` package and verify the constants
-  - Create `apps/guarddrill/guarddrill/linuxiso/__init__.py` with the constants `MAX_RECORD_BYTES`, `MAX_BRIDGE_BYTES`, `MAX_CHUNK`, `GUARD_OUTPUT_CAP`, `MAX_PAYLOAD_BYTES`, `REASON_LIMIT` (Data Models, Constants) and `README.md` (the layers, each with the test that proves it).
+  - Create `apps/guarddrill/guarddrill/linuxiso/__init__.py` with the constants `MAX_RECORD_BYTES`, `MAX_BRIDGE_BYTES`, `MAX_CHUNK`, `GUARD_OUTPUT_CAP`, `MAX_OUTPUT_RECORDS`, `MAX_PAYLOAD_BYTES`, `REASON_LIMIT` (Data Models, Constants) and `README.md` (the layers, each with the test that proves it).
   - On the Linux host, compare every Landlock and seccomp constant of `design.md` (system call numbers, right bits, ABI table, `SECCOMP_RET_*`, `AUDIT_ARCH_*`, `PR_*`) with `linux/landlock.h`, `linux/seccomp.h`, `linux/prctl.h` and `asm/unistd_64.h` of the host and record the result in the module comments. Change `design.md` only through an approved edit if a constant differs.
   - _Requirements: 1.1, 9.1, 14.1_
 
 - [x] 1.2 Implement `landlock.py`
   - `detect_abi(syscall=None)`, `features(abi)`, `attr_size(abi)`, `Rule`, `build_rules`, `apply`, `LandlockError`, `DetectionFailure`, with `ctypes` structures `landlock_ruleset_attr` and a packed `landlock_path_beneath_attr`. `apply` opens each rule path with `O_PATH | O_CLOEXEC | O_NOFOLLOW`, creates the ruleset with the ABI's size, adds one rule per path, calls `landlock_restrict_self` once, and never retries with fewer rights.
-  - `apply` returns `Applied` with `handled`, `applied`, `not_supported` and `covered_by` (`network namespace`, `pid namespace`).
+  - `apply` returns `Applied` with `handled`, `applied`, `not_supported` and `covered_by` (`network namespace`, `pid namespace for host processes; shim interference refuses by exit or deadline`).
   - The `syscall` argument is the injection point of the tests (default `ctypes.CDLL(None, use_errno=True).syscall`).
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8, 3.1, 3.2, 3.3, 3.5, 3.6_
 
 - [x] 1.3 Implement `bridge.py`
   - `encode`, `Reader` (feed, finish), `BridgeError` with the closed code list, the schema table `KINDS`, the state machine, `stream_digest`. Use `json.loads` with an `object_pairs_hook` that refuses duplicates and `parse_constant` that refuses `NaN`, `Infinity` and `-Infinity`. A depth check and a string-length check run after parsing. No `eval`, `exec`, `pickle`, `marshal`, `yaml` or `ast.literal_eval` anywhere in the module.
   - Types are strict: `type(value) is int` (so a boolean is not an integer).
-  - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6_
+  - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.9_
 
 - [x] 1.4 Implement `seccomp.py`
   - `DENIED`, `syscall_table(arch)` for `x86_64` and `aarch64` (a literal table with the numbers verified in task 1.1; an unknown name is a build error), `build_program(arch)` (architecture check, x32 check on `x86_64`, one `jeq` per denied name, the `clone` flag test, `clone3` to `ENOSYS`, allow), `install(program, prctl=None)` (`PR_SET_NO_NEW_PRIVS`, then `PR_SET_SECCOMP`).
+  - Fix rounds: `DENIED` also holds `syslog`, `kexec_load`, `kexec_file_load`, `init_module`, `finit_module`, `delete_module`, `acct`, `swapon`, `swapoff`, `reboot`, `iopl`, `ioperm`, `quotactl`, `lookup_dcookie`, `name_to_handle_at`, `open_by_handle_at` and `fanotify_init` (42 names); `iopl` and `ioperm` are absent from the aarch64 table and are omitted from its record. A conditional rule lets `personality` through only for a full 64-bit zero (`PER_LINUX`). `socket` and `socketpair` accept only AF_UNIX, AF_INET, AF_INET6 and AF_NETLINK with protocol NETLINK_ROUTE, judged on full 64-bit arguments. The program length is build-verified below `BPF_MAXINSNS`, and every table number is checked against the installed headers (Requirements 9.2 and 9.10).
   - Add `interpret(program, nr, arch, args)`, a small Python BPF interpreter used only by the tests (Property 7); it lives in the module so that the test needs no helper package.
-  - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.8_
+  - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.8, 9.10, 2.11_
 
 ### 2. The shim, the supervisor and the wiring
 
 - [x] 2.1 Implement `guest.py`
   - `STEPS` (the 13 steps of the design table) and `main(argv)`. Arguments: `--bridge-fd N --mode required|opt-out --rule-file /.rr/rules --cwd DIR -- COMMAND...`. The rules are a JSON file bound by `--ro-bind-data` (strict, bounded, validated like `LaunchPolicy`). The shim imports every module it needs before step 5 and, after step 6, does only what the open descriptors and the already imported code allow.
+  - Fix rounds: the shim polls the guard's pidfd (bounded 20 ms polling when `pidfd_open` returns `ENOSYS`), tracks `POLLHUP` per pipe, cuts a pipe held by a live descendant after 100 ms and every stream within 2 seconds of the guard's exit, starts the guard in its own process group, and coalesces output to 32,768 bytes or 20 ms with a record budget (Requirements 5.2, 6.2 and 10.6 to 10.10).
   - A refusal sends `refused` and `end` and exits 125. An unexpected exception does the same. The shim sets `PR_SET_DUMPABLE 0`, and starts the guard with `close_fds=True`, three in-sandbox pipes, `start_new_session=False`, and the allowlisted environment it received from the supervisor on `--env-file /.rr/env`.
-  - _Requirements: 4.1, 4.4, 6.2, 6.3, 6.6, 6.7, 10.1, 10.2, 10.3_
+  - _Requirements: 4.1, 4.4, 6.2, 6.3, 6.6, 6.7, 10.1, 10.2, 10.3, 10.6, 10.7, 10.8, 10.10_
 
 - [x] 2.2 Implement `supervisor.py`
   - `run(policy, command, cwd, receipt, spawn=...)`: read the payload (bounded), build and validate the argument list (reusing `launcher.build_launch` pieces moved here or imported), build the `--ro-bind-data` descriptors (shim modules with digest check, payload, run id, rules, env), create the Bridge and the status pipe, start `bwrap` with exact `pass_fds`, read both streams with their caps, parse with `bridge.Reader`, replay output, compare the `exit` record with the status exit, publish the receipt with the Bridge digest, return the code.
+  - Fix rounds: the supervisor judges completion evidence independently (exactly one `landlock`, `seccomp` and `fds` record, effective mode and ABI, exact ordered denial list, `fds.open == fds.closed`, applied paths), enforces the caller's deadline with one-second bounded reaps, forwards a caller timeout up to 3,600 seconds, passes stderr only through its mapping and closes each owned reader exactly once (Requirements 6.3, 6.11, 6.12, 10.9). Regressions: `test_census_supervision_fix.py`, `test_census_fix2b.py`.
   - Any refusal kills the sandbox, publishes no completion and returns `LAUNCHER_FAILURE` with a closed reason.
-  - _Requirements: 5.2, 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.8, 6.10, 10.4, 10.5_
+  - _Requirements: 5.2, 5.7, 6.1, 6.3, 6.4, 6.5, 6.7, 6.8, 6.10, 6.11, 6.12, 10.4, 10.5, 10.9_
 
 - [x] 2.3 Policy version 2, the option and the records
   - `policy.py`: `POLICY_VERSION = 2`, field `landlock` (`required` | `opt-out`), `from_json` rejects version 1 and any other mode; `build_policy` takes `landlock=`. `census/cli.py`: option `--allow-no-landlock` (default off). `census/publish.py`: the opt-out line. `record.py` and `model.py`: the `isolation.landlock`, `isolation.seccomp` and `isolation.bridge` fields of the Guard_Record. `census/receipt.py`: the `bridge_sha256` field and its validation in `read_completed`.
+  - Tests of this task that exist: `test_census_cli.py::test_allow_no_landlock_option`, `test_census_publish.py::test_opt_out_line_is_published`, `test_census_policy.py::test_policy_v2_carries_the_landlock_mode`, `test_census_policy.py::test_policy_rejects_an_unknown_landlock_mode`. The other tests named in group 6.9 remain planned.
   - _Requirements: 4.3, 4.4, 6.8, 11.6_
 
 - [x] 2.4 Wire the census launcher to the supervisor
   - `census/launcher.py`: `main` calls `supervisor.run`; `build_sandbox_env` is replaced by `receivers.scrub_environment`; the `--proc /proc` pair is dropped in `opt-out` mode; `--print-policy` prints the exact policy text; `--allow-no-landlock` is read only from the policy. `census/runtimegate.py`: the new refusal reasons map to DID NOT RUN; a receipt without the Bridge digest is DID NOT RUN.
+  - The census policy is the sole per-run source of the opt-out. Its ABI-0 preflight invokes the shared plain self-test in the selected mode, carried by the internal `isolate.py --landlock-mode opt-out` prefix; at a positive ABI the public flag is ignored and the preflight uses `required` mode. Real-gate ABI-0 tests use an injected ABI result and are not evidence of an ABI-0 kernel run (Requirements 4.3 and 4.6).
+  - Tests of this task that exist: `test_census_bwrap_argv.py::test_opt_out_drops_proc`, `test_census_bwrap_argv.py::test_unshare_all_stays_for_every_abi`. The other tests named in group 6.9 remain planned.
   - _Requirements: 3.4, 4.1, 4.2, 4.5, 4.7, 6.8, 10.4, 10.5_
 
 - [x] 2.5 The plain `bwrap` backend uses the same supervisor
-  - `isolate.py`: the `bwrap` branch adds its package root to `sys.path` and calls `supervisor.run` with a plain policy (the working directory is the only writable folder, `TMPDIR=/tmp`, mode `required`); the Windows branch and the exit-code contract (125 for launcher failure) are unchanged. Update the docstring.
-  - _Requirements: 11.5_
+  - `isolate.py`: the `bwrap` branch adds its package root to `sys.path` and calls `supervisor.run` with a plain policy (the working directory is the only writable folder, `TMPDIR=/tmp`, mode `required`); the Windows branch and the exit-code contract (125 for launcher failure) are unchanged. Update the docstring. It accepts the internal `--landlock-mode opt-out` prefix that carries the census preflight choice (Requirement 4.6) and builds the guard environment as Requirement 8.12 states.
+  - _Requirements: 11.5, 8.12_
 
 ### 3. Scanner hardening
 
 - [x] 3.1 Implement `aliases.py`
   - `resolve_identity`, `is_alias_of`, `parse_mountinfo` (with `MountEntry`), `overlay_dirs`, `MountInfoError`. The `/proc` route names, the runtime folder list, the ancestor walk through descriptors, the mount-table `major:minor` and `root` comparison, the overlay layer comparison, the fail-closed behaviour for an unreadable or malformed table.
-  - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.9_
+  - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.9, 7.10_
 
 - [x] 3.2 Implement `receivers.py`
   - `RECEIVER_HANDLING`, `scrub_environment(base, policy)` (allowlist, path-valued confinement, startup-file and `LD_*` drop, socket and bus variables drop), `refuse_special_bind(path)` (socket, FIFO, device, mount-bearing read-write directory).
-  - _Requirements: 8.1, 8.3, 8.6, 8.8, 8.11_
+  - _Requirements: 8.1, 8.3, 8.6, 8.8, 8.11, 8.12, 8.13_
 
 - [x] 3.3 Integrate the checks into `sandbox.check_argv` and the launcher
   - `sandbox.py`: `check_argv` calls `aliases.is_alias_of` for every bind source, destination and scratch root, refuses runtime folders, `/dev/shm`, `/dev/mqueue`, `/sys`, socket sources, and allows `--ro-bind-data` only under `/.rr`; `parse_bwrap` learns `--ro-bind-data` and `--bind-data` (arity 3, fails closed on an unknown option as today). `launcher.py`: the pin compares identity with the earlier `stat`; policy paths must be canonical on the host.
-  - _Requirements: 6.5, 7.2, 7.3, 7.4, 7.6, 7.7, 8.3, 8.4, 8.5, 8.7, 8.8_
+  - Pin and validation order follow Requirements 7.6 and 7.10: sources are recorded by `(st_dev, st_ino)`, pinned by an `O_PATH | O_NOFOLLOW` walk and judged as retained objects, sources and destinations are both checked against Protected_Locations, and pins close exactly once on failure. Regressions: `test_census_pin_fix.py` (both replacement timings, the protected destination, exact-once close, inheritable-flag failure).
+  - _Requirements: 6.5, 7.2, 7.3, 7.4, 7.6, 7.7, 7.10, 8.3, 8.4, 8.5, 8.7, 8.8_
 
 ### 4. The proof inside the product
 
@@ -88,6 +95,7 @@ Rules for every task:
 
 - [ ] 4.2 Extend `isolation.py`
   - `ATTEMPTS` (the full list), `IsolationState.landlock_mode` and `landlock_abi`, `evaluate_report` (every attempt must be `failed`, a missing attempt fails), `run_self_test` (runs through the supervisor in the run's mode and records the mode), `launcher_prefix` for the plain backend, `refuse_unisolated` (a mode mismatch is not passed).
+  - Model and decoder support for the optional Guard_Record `isolation.landlock`, `isolation.seccomp` and `isolation.bridge` objects is not a producer. The per-run producer (Requirement 11.6) and the mode and ABI attestation in `IsolationState` (Requirements 11.3 and 4.6) are this task's work; the mode plumbing of the fix rounds does not complete it.
   - _Requirements: 4.6, 11.1, 11.2, 11.3_
 
 ### 5. The gate-process container (Requirement 12)
@@ -108,33 +116,35 @@ Rules for every task:
 
 - [x] 6.2 Write `test_census_landlock_real.py`
   - Real `bwrap`, shim and kernel: `test_hostile_target_is_confined_to_scratch`, `test_canaries_in_protected_locations_stay_unread`, `test_proc_is_not_readable`, `test_proc_root_alias_of_a_home_file_is_refused`, `test_policy_applies_to_a_grandchild`, `test_policy_is_applied_before_the_command_starts`, `test_guard_cannot_read_the_rr_folder`, `test_tcp_bind_and_connect_are_denied`, `test_abstract_socket_and_signal_are_scoped`, `test_covering_layers_block_without_the_feature`, `test_command_never_starts_when_landlock_fails`, `test_opt_out_has_no_proc_and_still_runs_seccomp`, `test_real_tests_fail_and_do_not_skip_without_landlock`.
-  - **Validates: Requirements 1.6, 2.1, 2.6, 2.9, 2.10, 3.1, 3.2, 3.5, 4.1, 4.5, 6.6**
+  - **Validates: Requirements 1.6, 2.1, 2.6, 2.9, 2.10, 2.11, 3.1, 3.2, 3.5, 4.1, 4.5, 6.6**
 
 - [x] 6.3 Write `test_census_bridge.py` and `test_prop_bridge.py`
   - The framing, caps, schema, parser-limit and state-machine tests, the static no-eval test, and Properties 1 and 2.
   - **Property 1: The bridge parser accepts exactly what the encoder makes**
   - **Property 2: Unknown or duplicate fields never parse**
-  - **Validates: Requirements 5.1 to 5.8**
+  - **Validates: Requirements 5.1 to 5.9**
 
 - [x] 6.4 Write `test_census_bridge_real.py` and extend `test_census_launcher.py`, `test_census_receipt.py`, `test_census_receipt_gate.py`
   - `test_bridge_end_is_not_inherited_by_the_guard`, `test_output_travels_only_in_records`, `test_payload_reaches_stdin_through_bind_data`, `test_forged_records_stay_output_data`, `test_hello_run_id_must_match`; in the launcher tests `test_pass_fds_are_exactly_the_expected_set`, `test_refused_bridge_publishes_no_completion`, `test_oversized_payload_refuses`, `test_module_digest_mismatch_refuses`, `test_exit_record_must_equal_the_status_exit`, `test_refused_record_is_did_not_run`, `test_missing_started_is_did_not_run`; in the receipt tests the Bridge digest and `test_guard_exit_125_after_started_keeps_its_verdict`.
-  - **Validates: Requirements 5.7, 6.1 to 6.5, 6.8 to 6.10, 10.4, 10.5**
+  - **Validates: Requirements 5.7, 6.1 to 6.5, 6.8 to 6.12, 10.4 to 10.10**
 
 - [x] 6.5 Write `test_census_aliases.py` and `test_census_aliases_real.py`
   - Pure tests on fixture `mountinfo` and a fake `stat` (Property 8 and 9); then the seven `test_marker_never_written_via_*` tests, each running `hostile_alias.py <route>` and asserting that no Marker exists outside Scratch and that the canary hash is unchanged. `test_real_bind_alias_via_bwrap_refused` goes in `test_census_launch_real.py`.
+  - Fix-round regressions: the source-swap test in `test_census_launcher.py`, both replacement timings and the protected-destination regression in `test_census_pin_fix.py`, and the `link/../secret` and runtime-route normalization cases in `test_census_aliases.py`.
   - **Property 8: An alias spelling is refused as the plain path is**
   - **Property 9: Mount table parsing fails closed**
-  - **Validates: Requirements 7.1 to 7.9**
+  - **Validates: Requirements 7.1 to 7.10**
 
 - [x] 6.6 Write `test_census_receivers.py` and `test_census_receivers_real.py`
   - The table-completeness test, `test_leaked_fd_in_the_guest_is_closed`, and one real test per class: `test_inherited_socket_is_not_reachable`, `test_host_shm_segment_is_unreachable`, `test_host_message_queue_is_unreachable`, `test_env_file_variables_do_not_reach_the_guard`, `test_cgroup_files_are_unreachable`; `test_socket_binds_and_socket_variables_refused`, `test_dev_shm_bind_refused`, `test_mqueue_bind_refused`, `test_sys_bind_refused` in `test_census_sandbox.py`; `test_path_valued_environment_is_confined`, `test_startup_file_variables_are_dropped`, `test_special_file_binds_refused` in `test_census_launcher.py`. Property 10.
   - **Property 10: The scrubbed environment is a subset of the allowlist with confined paths**
-  - **Validates: Requirements 8.1 to 8.11**
+  - **Validates: Requirements 8.1 to 8.13**
 
 - [x] 6.7 Write `test_census_seccomp.py` and `test_census_seccomp_real.py`
   - Encoder, denied set, architecture tests and Property 7 (with `seccomp.interpret`); real: `test_each_denied_call_returns_eperm` (one parameter per call), the clone tests, `test_ordinary_programs_run_under_the_filter`, `test_filter_is_inherited_by_a_grandchild`, `test_hostile_target_has_no_second_route`, `test_ptrace_denied`, `test_command_never_starts_when_seccomp_fails`.
+  - Fix-round tests: `test_review_calls_are_denied_on_each_architecture`, `test_table_numbers_equal_the_kernel_header`, `test_personality_only_allows_exactly_zero`, `test_personality_matches_a_64_bit_model`, the socket-family model tests for each syscall, family, upper-word alias and protocol word, and the real probes `test_each_review_call_returns_eperm` and `test_real_personality_only_allows_exactly_zero`.
   - **Property 7: The BPF program matches a model**
-  - **Validates: Requirements 9.1 to 9.9, 8.9**
+  - **Validates: Requirements 9.1 to 9.10, 8.9**
 
 - [x] 6.8 Write `test_census_guest.py`
   - `test_step_order`, `test_each_step_failure_refuses_and_starts_nothing` (a parameter per step, a fixture command that writes a Marker), `test_unexpected_exception_refuses`, `test_shim_imports_everything_before_landlock`, Property 11.
@@ -187,6 +197,7 @@ Rules for every task:
 ## Notes
 
 - All tasks are mandatory. A test that needs `bwrap`, Landlock or seccomp is skipped only where the host is not Linux (reason `landlock needs Linux` or `bwrap not available`). On a Linux host it fails when the feature is missing.
+- The fix rounds (part-1 corrections, Fix round 2 and Fix round 2b) changed code and tests of the ticked groups and completed no unticked task. The per-run producer of the Guard_Record isolation objects and the mode and ABI attestation in `IsolationState` (task 4.2), the extended canary attempts (task 4.1), the other README policy blocks (task 7.1) and the `procguard` changes (task 5.1) remain open, and their stated limits stay until their code and tests exist. No real-kernel validation on ABI 0, ABI 4 or later, ABI 6 or later, aarch64 or musl is claimed. The 18 known wide-run failure names on the WSL host are preserved as they are, not weakened.
 - `requirements.md` is the single normative source. `design.md` refines it and does not override it.
 - Each task references requirements. Each property test references a property of `design.md`.
 - Files this plan creates: the files of `apps/guarddrill/guarddrill/linuxiso/`, the test files named above and the fixture programs under `apps/guarddrill/tests/census/fixtures/`.
@@ -199,7 +210,7 @@ Rules for every task:
 | 1.1 to 1.5 (detection, table, size, record) | 1.2 | 6.1 |
 | 1.6 (real tests fail, not skip) | 1.2 | 6.2, 6.9 |
 | 2.1 to 2.8 (policy, rules, device files, `/proc`) | 1.2, 2.1 | 6.1, 6.2 |
-| 2.9, 2.10 (hostile fs target) | 2.1 | 6.2 |
+| 2.9 to 2.11 (hostile fs target, metadata queries) | 1.4, 2.1 | 6.2, 6.7 |
 | 3.1 to 3.3, 3.5, 3.6 (TCP, scopes, covering layers) | 1.2, 2.1 | 6.1, 6.2 |
 | 3.4 (`--unshare-all` stays) | 2.4 | 6.9 |
 | 4.1, 4.2 (fail closed, opt-out only at ABI 0) | 1.2, 2.1, 2.4 | 6.1, 6.2, 6.4 |
@@ -207,13 +218,13 @@ Rules for every task:
 | 4.5 (opt-out drops `/proc`) | 2.4 | 6.2, 6.9 |
 | 4.6 (self-test mode) | 4.2 | 6.9 |
 | 4.7 (exact policy text) | 2.4, 7.1 | 6.11 |
-| 5.1 to 5.8 (bridge codec) | 1.3, 2.2 | 6.3 |
+| 5.1 to 5.9 (bridge codec, evidence limits) | 1.3, 2.2 | 6.3 |
 | 6.1 to 6.7 (fds, pipes, payload, data binds, dumpable, run id) | 2.1, 2.2, 3.3 | 6.2, 6.4 |
-| 6.8 to 6.10 (receipt, forged records, exit mismatch) | 2.2, 2.3, 2.4 | 6.4 |
-| 7.1 to 7.9 (aliases) | 3.1, 3.3 | 6.5 |
-| 8.1 to 8.11 (receivers) | 3.2, 3.3 | 6.6, 6.7 |
-| 9.1 to 9.9 (seccomp) | 1.4, 2.1 | 6.7 |
-| 10.1 to 10.5 (order, refusal) | 2.1, 2.2 | 6.4, 6.8 |
+| 6.8 to 6.12 (receipt, forged records, exit mismatch, completion evidence, descriptor ownership) | 2.2, 2.3, 2.4 | 6.4 |
+| 7.1 to 7.10 (aliases) | 3.1, 3.3 | 6.5 |
+| 8.1 to 8.13 (receivers) | 2.5, 3.2, 3.3 | 6.6, 6.7 |
+| 9.1 to 9.10 (seccomp) | 1.4, 2.1 | 6.7 |
+| 10.1 to 10.10 (order, refusal, drain, process group, deadline) | 2.1, 2.2 | 6.4, 6.8 |
 | 11.1 to 11.3 (self-test) | 4.1, 4.2 | 6.9 |
 | 11.4 to 11.7 (hostile hook test, plain backend, record, sweep) | 2.3, 2.5 | 6.9 |
 | 12.1 to 12.6 (gate-process container) | 5.1, 5.2 | 6.10, 6.11 |
