@@ -97,6 +97,7 @@ The spec itself is not affected by any rabbit that the drill plants: the drill p
 
 - `rabbits.json`: the manifest in the drill's format: `diff`, `criterion` and `description` per rabbit.
 - `sc-rabbit-1.diff` to `sc-rabbit-6.diff`: the rabbits, in `git diff` format against the pin.
+- [ESCAPES.md](ESCAPES.md): the escape cards, one per planted change the gates let through, plus a note on the two the gates caught.
 - `pin.json`: the pinned commit and the sha256 of each file the exhibit depends on.
 - `setup/pytest.ini`: the one file of the setup commit.
 - `../tests/test_exhibit_self.py`: checks that the exhibit is well formed and that every diff applies to a checkout of the pin. It runs no gate, drill or Red Rabbit test, and never starts `kiro-cli`.
