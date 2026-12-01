@@ -55,6 +55,16 @@ addopts = -k "test_parser or p5_parser"
 
 The pin has no `pytest.ini`, so the setup commit adds a file and merges nothing. The setup commit is made in the throwaway checkout only.
 
+After checking out the pin in `<CHECKOUT>`, run these commands before starting the drill or starting the drill:
+
+```sh
+cp "<RR_SOURCE>/apps/line/exhibit-self/setup/pytest.ini" "<CHECKOUT>/pytest.ini"
+git -C "<CHECKOUT>" add pytest.ini
+git -C "<CHECKOUT>" -c user.name="Red Rabbit drill" -c user.email=drill@localhost commit -m "Add pytest.ini for the self-drill exhibit"
+```
+
+Commit only `pytest.ini` so each gate worktree receives the parser test scope from HEAD.
+
 ## The six rabbits
 
 Each diff is a minimal edit of `skeleton/redrabbit/parser.py` at the pin. The last column quotes the promise it breaks; each quote is a substring of the criterion text in the spec.

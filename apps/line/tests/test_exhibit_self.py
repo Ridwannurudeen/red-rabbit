@@ -437,8 +437,8 @@ def test_readme_table_quotes_each_promise_and_names_each_rabbit():
 
 
 def test_readme_holds_the_exact_setup_ini_and_the_gate_commands():
-    text = _read(README)
-    assert _read(INI).strip() in text
+    text = _read(README).replace("\r\n", "\n")
+    assert _read(INI).replace("\r\n", "\n").strip() in text
     assert "--gates examples full" in text
     assert "--gates examples full reviewer --confirm-credits" in text
     assert "containment install" in text

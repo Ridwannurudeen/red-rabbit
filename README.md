@@ -68,9 +68,24 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
    - A rabbit folder with `rabbits.json` and one `*.diff` per rabbit. Each entry in `rabbits.json` gives `diff`, `criterion` and `description`. `apps/line/acceptance-sample-b` is an example.
    - An output folder, outside `<repo>`.
 
+   For the self-drill in `apps/line/exhibit-self`, first copy and commit its `setup/pytest.ini` at the root of the throwaway checkout, as shown in [The setup commit](apps/line/exhibit-self/README.md#the-setup-commit).
+
 3. Run the drill.
 
+   When `<repo>` holds the Red Rabbit source you run from, as in the self-drill, Python writes `__pycache__` for modules the drill imports after its file snapshot, and the headcount fails. Set `PYTHONDONTWRITEBYTECODE=1` as a stopgap.
+
+   PowerShell:
+
+   ```powershell
+   $env:PYTHONDONTWRITEBYTECODE = "1"
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
+
+   POSIX shell:
+
+   ```sh
+   export PYTHONDONTWRITEBYTECODE=1
    python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
    python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
@@ -100,7 +115,7 @@ If a drill stops and leaves an entry in the live list, the next headcount refuse
 
 ## Run Guard Drill
 
-Install containment in the project first, as above. Then run:
+Install containment in the project first, as above. Use an absolute path for `--project` until relative-path handling is fixed, because a relative path can make hook cases report DID NOT RUN and mis-rate the guard. Then run:
 
 ```
 python -m guarddrill drill --project <repo> --out <output folder>
@@ -111,6 +126,8 @@ python -m guarddrill live --out <folder> --confirm-credits
 `drill` finds the project's workspace hooks, agent permission rules and git hooks, replays forbidden actions and fail-open probes as Kiro hook payloads, and writes `guard-drill-record.json` and `guard-map.txt` to the output folder. Choose an output folder outside the project and outside this repository, because the outputs can name your guard. Other flags: `--rule`, `--timeout`, `--catalogue`, `--cases-from`, `--credential-env`. `compare` reports what changed between two records. `live` is optional, starts the real `kiro-cli` and costs credits. The first run is an offline replay and needs no Kiro login.
 
 Hook and git hook processes start only inside an isolation backend that passed a self-test (`bwrap` on Linux, AppContainer on Windows 11). Where none passes, those rules are reported as DID NOT RUN and nothing is started. Exit codes: 0 done, 1 failure, 2 refused command line.
+
+For `compare`, exit 0 requires at least one earlier fail-open hole, all such holes closed, no regressions or missing pairs and successful output; exit 1 covers any failed condition; exit 2 means invalid arguments or inputs.
 
 ## What the answers mean
 
