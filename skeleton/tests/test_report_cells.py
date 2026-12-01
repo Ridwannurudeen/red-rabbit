@@ -365,15 +365,15 @@ def _map_page_html(d: dict) -> str:
 
 @pytest.mark.parametrize("signoff_text, signed", [
     ("", False),
-    ("r1: real bug, 2026-11-29, Ridwan", True),
-    ("- r1: real bug, 2026-11-29, RIDWAN  ", True),
-    ("r1: equivalent mutant, 2026-11-29, Ridwan", False),
-    ("r1: wrong clause, 2026-11-29, Ridwan", False),
+    ("r1: real bug, 2026-11-29, Maintainer", True),
+    ("- r1: real bug, 2026-11-29, MAINTAINER  ", True),
+    ("r1: equivalent mutant, 2026-11-29, Maintainer", False),
+    ("r1: wrong clause, 2026-11-29, Maintainer", False),
     ("r1: real bug, 2026-11-29, someone else", False),
-    ("r1: real bug, Ridwan", False),
-    ("other: real bug, 2026-11-29, Ridwan", False),
-    ("r1: real bug, 2026-11-29, Ridwan\nr1: equivalent mutant, 2026-11-29, Ridwan", False),
-    ("r1: real bug, 2026-11-29, Ridwan" + " " * 4096, False),
+    ("r1: real bug, Maintainer", False),
+    ("other: real bug, 2026-11-29, Maintainer", False),
+    ("r1: real bug, 2026-11-29, Maintainer\nr1: equivalent mutant, 2026-11-29, Maintainer", False),
+    ("r1: real bug, 2026-11-29, Maintainer" + " " * 4096, False),
     (None, False),
     ({"r1": "real bug"}, False),
 ])
@@ -393,7 +393,7 @@ def test_a_signoff_never_certifies_a_different_rabbit_in_a_mixed_cell():
         rabbits=[code_rabbit_dict("r1", "AC-1"), code_rabbit_dict("r2", "AC-1")],
         answers=[answer_entry(rid, "examples", 0, answer_dict("ESCAPED", "examples", 0))
                  for rid in ("r1", "r2")],
-        signoff_text="r1: real bug, 2026-11-29, Ridwan",
+        signoff_text="r1: real bug, 2026-11-29, Maintainer",
     )
     html = _map_page_html(d)
     signed, unsigned = html.split("<h3>r1</h3>")[1].split("<h3>r2</h3>")
@@ -422,7 +422,7 @@ def test_spot_wording_uses_the_signoff_of_each_rabbit():
     from redrabbit.report.plan import SpotInput
 
     d = spot_drill_dict()
-    d["signoff_text"] = "r1: real bug, 2026-11-29, Ridwan"
+    d["signoff_text"] = "r1: real bug, 2026-11-29, Maintainer"
     page = spotpage.build(SpotInput(1, rounds_of(d)), drill_source(d), NumberLedger())
     first, second = page.body.split('<section id="round-1">')[1].split('<section id="round-2">')
     assert "Clause it breaks" in first and "Claimed bug shape" not in first

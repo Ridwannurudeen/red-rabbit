@@ -64,7 +64,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -72,17 +72,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi"
+            "<temp>\\redrabbit-wt-_t6b6odi"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-byu6hzku.xml",
+            "--junitxml=<temp>\\redrabbit-junit-byu6hzku.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi"
+            "<temp>\\redrabbit-wt-_t6b6odi"
           ]
         ],
         "exit_code": 0,
@@ -91,7 +91,7 @@
           1.854854899997008,
           1.5853486999985762
         ],
-        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items / 7 deselected / 24 selected\r\n\r\ntests\\test_retry_examples.py ........................                    [100%]\r\n\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-byu6hzku.xml -\r\n====================== 24 passed, 7 deselected in 0.09s =======================\r\n",
+        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: <temp>\\redrabbit-wt-_t6b6odi\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items / 7 deselected / 24 selected\r\n\r\ntests\\test_retry_examples.py ........................                    [100%]\r\n\r\n- generated xml file: <temp>\\redrabbit-junit-byu6hzku.xml -\r\n====================== 24 passed, 7 deselected in 0.09s =======================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -113,7 +113,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -121,17 +121,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-kd1278gu"
+            "<temp>\\redrabbit-wt-kd1278gu"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-mrbzkczq.xml",
+            "--junitxml=<temp>\\redrabbit-junit-mrbzkczq.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-kd1278gu"
+            "<temp>\\redrabbit-wt-kd1278gu"
           ]
         ],
         "exit_code": 1,
@@ -140,7 +140,7 @@
           1.589888400005293,
           1.9379320000007283
         ],
-        "stdout_excerpt": "[... 4173 chars cut ...]\n    call_count.append(1)\r\n>       raise NotRetried\r\nE       tests.test_retry_examples.TestAC2NonRetryable.test_non_retryable_fn_called_exactly_once.<locals>.NotRetried\r\n\r\ntests\\test_retry_examples.py:147: NotRetried\r\n\r\nDuring handling of the above exception, another exception occurred:\r\n\r\nself = <tests.test_retry_examples.TestAC2NonRetryable object at 0x0000016159C5B560>\r\n\r\n    def test_non_retryable_fn_called_exactly_once(self):\r\n        class NotRetried(Exception):\r\n            pass\r\n    \r\n        call_count = []\r\n    \r\n        def _fn():\r\n            call_count.append(1)\r\n            raise NotRetried\r\n    \r\n        with pytest.raises(NotRetried):\r\n>           retry_call(\r\n                _fn,\r\n                max_attempts=10,\r\n                base_delay=1.0,\r\n                max_delay=10.0,\r\n                retry_on=(ValueError,),\r\n                sleep=no_sleep,\r\n            )\r\n\r\ntests\\test_retry_examples.py:150: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\nretry\\_core.py:29: in retry_call\r\n    sleep(min(base_delay * (2 ** attempt), max_delay))\r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nseconds = 1.0\r\n\r\n    def no_sleep(seconds: float) -> None:\r\n>       raise AssertionError(f\"sleep should not have been called, got {seconds!r}\")\r\nE       AssertionError: sleep should not have been called, got 1.0\r\n\r\ntests\\test_retry_examples.py:11: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-mrbzkczq.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once\r\n================= 3 failed, 21 passed, 7 deselected in 0.35s ==================\r\n",
+        "stdout_excerpt": "[... 4173 chars cut ...]\n    call_count.append(1)\r\n>       raise NotRetried\r\nE       tests.test_retry_examples.TestAC2NonRetryable.test_non_retryable_fn_called_exactly_once.<locals>.NotRetried\r\n\r\ntests\\test_retry_examples.py:147: NotRetried\r\n\r\nDuring handling of the above exception, another exception occurred:\r\n\r\nself = <tests.test_retry_examples.TestAC2NonRetryable object at 0x0000016159C5B560>\r\n\r\n    def test_non_retryable_fn_called_exactly_once(self):\r\n        class NotRetried(Exception):\r\n            pass\r\n    \r\n        call_count = []\r\n    \r\n        def _fn():\r\n            call_count.append(1)\r\n            raise NotRetried\r\n    \r\n        with pytest.raises(NotRetried):\r\n>           retry_call(\r\n                _fn,\r\n                max_attempts=10,\r\n                base_delay=1.0,\r\n                max_delay=10.0,\r\n                retry_on=(ValueError,),\r\n                sleep=no_sleep,\r\n            )\r\n\r\ntests\\test_retry_examples.py:150: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\nretry\\_core.py:29: in retry_call\r\n    sleep(min(base_delay * (2 ** attempt), max_delay))\r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nseconds = 1.0\r\n\r\n    def no_sleep(seconds: float) -> None:\r\n>       raise AssertionError(f\"sleep should not have been called, got {seconds!r}\")\r\nE       AssertionError: sleep should not have been called, got 1.0\r\n\r\ntests\\test_retry_examples.py:11: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-mrbzkczq.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once\r\n================= 3 failed, 21 passed, 7 deselected in 0.35s ==================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -166,7 +166,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -174,17 +174,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-7bfw5siw"
+            "<temp>\\redrabbit-wt-7bfw5siw"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-37gjulc4.xml",
+            "--junitxml=<temp>\\redrabbit-junit-37gjulc4.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-7bfw5siw"
+            "<temp>\\redrabbit-wt-7bfw5siw"
           ]
         ],
         "exit_code": 1,
@@ -193,7 +193,7 @@
           1.8854566999943927,
           1.8912342999974499
         ],
-        "stdout_excerpt": "[... 1943 chars cut ...]\nbase_delay=0.0,\r\n                max_delay=0.0,\r\n                retry_on=(MyError,),\r\n                sleep=lambda s: None,\r\n            )\r\n\r\ntests\\test_retry_examples.py:201: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\nretry\\_core.py:25: in retry_call\r\n    return fn()                         # AC-1: return on success\r\n           ^^^^\r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\n    def _fn():\r\n>       raise exceptions[next(idx)]\r\n                         ^^^^^^^^^\r\nE       StopIteration\r\n\r\ntests\\test_retry_examples.py:198: StopIteration\r\n______ TestAC3ExhaustedRetries.test_fn_called_exactly_max_attempts_times ______\r\n\r\nself = <tests.test_retry_examples.TestAC3ExhaustedRetries object at 0x0000019981978770>\r\n\r\n    def test_fn_called_exactly_max_attempts_times(self):\r\n        call_count = []\r\n    \r\n        def _fn():\r\n            call_count.append(1)\r\n            raise RuntimeError(\"always fails\")\r\n    \r\n        with pytest.raises(RuntimeError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=0.0,\r\n                max_delay=0.0,\r\n                retry_on=(RuntimeError,),\r\n                sleep=lambda s: None,\r\n            )\r\n>       assert len(call_count) == 5\r\nE       assert 6 == 5\r\nE        +  where 6 = len([1, 1, 1, 1, 1, 1])\r\n\r\ntests\\test_retry_examples.py:227: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-37gjulc4.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\n================= 3 failed, 21 passed, 7 deselected in 0.31s ==================\r\n",
+        "stdout_excerpt": "[... 1943 chars cut ...]\nbase_delay=0.0,\r\n                max_delay=0.0,\r\n                retry_on=(MyError,),\r\n                sleep=lambda s: None,\r\n            )\r\n\r\ntests\\test_retry_examples.py:201: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\nretry\\_core.py:25: in retry_call\r\n    return fn()                         # AC-1: return on success\r\n           ^^^^\r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\n    def _fn():\r\n>       raise exceptions[next(idx)]\r\n                         ^^^^^^^^^\r\nE       StopIteration\r\n\r\ntests\\test_retry_examples.py:198: StopIteration\r\n______ TestAC3ExhaustedRetries.test_fn_called_exactly_max_attempts_times ______\r\n\r\nself = <tests.test_retry_examples.TestAC3ExhaustedRetries object at 0x0000019981978770>\r\n\r\n    def test_fn_called_exactly_max_attempts_times(self):\r\n        call_count = []\r\n    \r\n        def _fn():\r\n            call_count.append(1)\r\n            raise RuntimeError(\"always fails\")\r\n    \r\n        with pytest.raises(RuntimeError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=0.0,\r\n                max_delay=0.0,\r\n                retry_on=(RuntimeError,),\r\n                sleep=lambda s: None,\r\n            )\r\n>       assert len(call_count) == 5\r\nE       assert 6 == 5\r\nE        +  where 6 = len([1, 1, 1, 1, 1, 1])\r\n\r\ntests\\test_retry_examples.py:227: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-37gjulc4.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\n================= 3 failed, 21 passed, 7 deselected in 0.31s ==================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -219,7 +219,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -227,17 +227,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-rk97rs4y"
+            "<temp>\\redrabbit-wt-rk97rs4y"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-wujk1r5q.xml",
+            "--junitxml=<temp>\\redrabbit-junit-wujk1r5q.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-rk97rs4y"
+            "<temp>\\redrabbit-wt-rk97rs4y"
           ]
         ],
         "exit_code": 1,
@@ -246,7 +246,7 @@
           2.0038880000065546,
           2.1505133000027854
         ],
-        "stdout_excerpt": "[... 767 chars cut ...]\nail\")\r\n    \r\n        with pytest.raises(ValueError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=1.0,\r\n                max_delay=1000.0,\r\n                retry_on=(ValueError,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        # k=1: 1*2^0=1, k=2: 1*2^1=2, k=3: 1*2^2=4, k=4: 1*2^3=8\r\n>       assert sleep_calls == [1.0, 2.0, 4.0, 8.0]\r\nE       assert [2.0, 4.0, 8.0, 16.0] == [1.0, 2.0, 4.0, 8.0]\r\nE         \r\nE         At index 0 diff: 2.0 != 1.0\r\nE         Use -v to get more diff\r\n\r\ntests\\test_retry_examples.py:286: AssertionError\r\n__________ TestAC4ExponentialBackoff.test_delay_capped_at_max_delay ___________\r\n\r\nself = <tests.test_retry_examples.TestAC4ExponentialBackoff object at 0x000001A56D82B9E0>\r\n\r\n    def test_delay_capped_at_max_delay(self):\r\n        sleep_calls = []\r\n    \r\n        def _fn():\r\n            raise ValueError(\"fail\")\r\n    \r\n        with pytest.raises(ValueError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=1.0,\r\n                max_delay=3.0,\r\n                retry_on=(ValueError,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        # k=1:1, k=2:2, k=3:min(4,3)=3, k=4:min(8,3)=3\r\n>       assert sleep_calls == [1.0, 2.0, 3.0, 3.0]\r\nE       assert [2.0, 3.0, 3.0, 3.0] == [1.0, 2.0, 3.0, 3.0]\r\nE         \r\nE         At index 0 diff: 2.0 != 1.0\r\nE         Use -v to get more diff\r\n\r\ntests\\test_retry_examples.py:304: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-wujk1r5q.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay\r\n================= 2 failed, 22 passed, 7 deselected in 0.24s ==================\r\n",
+        "stdout_excerpt": "[... 767 chars cut ...]\nail\")\r\n    \r\n        with pytest.raises(ValueError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=1.0,\r\n                max_delay=1000.0,\r\n                retry_on=(ValueError,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        # k=1: 1*2^0=1, k=2: 1*2^1=2, k=3: 1*2^2=4, k=4: 1*2^3=8\r\n>       assert sleep_calls == [1.0, 2.0, 4.0, 8.0]\r\nE       assert [2.0, 4.0, 8.0, 16.0] == [1.0, 2.0, 4.0, 8.0]\r\nE         \r\nE         At index 0 diff: 2.0 != 1.0\r\nE         Use -v to get more diff\r\n\r\ntests\\test_retry_examples.py:286: AssertionError\r\n__________ TestAC4ExponentialBackoff.test_delay_capped_at_max_delay ___________\r\n\r\nself = <tests.test_retry_examples.TestAC4ExponentialBackoff object at 0x000001A56D82B9E0>\r\n\r\n    def test_delay_capped_at_max_delay(self):\r\n        sleep_calls = []\r\n    \r\n        def _fn():\r\n            raise ValueError(\"fail\")\r\n    \r\n        with pytest.raises(ValueError):\r\n            retry_call(\r\n                _fn,\r\n                max_attempts=5,\r\n                base_delay=1.0,\r\n                max_delay=3.0,\r\n                retry_on=(ValueError,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        # k=1:1, k=2:2, k=3:min(4,3)=3, k=4:min(8,3)=3\r\n>       assert sleep_calls == [1.0, 2.0, 3.0, 3.0]\r\nE       assert [2.0, 3.0, 3.0, 3.0] == [1.0, 2.0, 3.0, 3.0]\r\nE         \r\nE         At index 0 diff: 2.0 != 1.0\r\nE         Use -v to get more diff\r\n\r\ntests\\test_retry_examples.py:304: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-wujk1r5q.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay\r\n================= 2 failed, 22 passed, 7 deselected in 0.24s ==================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -271,7 +271,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -279,17 +279,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_w9s153b"
+            "<temp>\\redrabbit-wt-_w9s153b"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uvu_1gco.xml",
+            "--junitxml=<temp>\\redrabbit-junit-uvu_1gco.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_w9s153b"
+            "<temp>\\redrabbit-wt-_w9s153b"
           ]
         ],
         "exit_code": 1,
@@ -298,7 +298,7 @@
           1.7079582000005757,
           2.4534368999884464
         ],
-        "stdout_excerpt": "[... 8528 chars cut ...]\n         retry_on=(ValueError,),\r\n            sleep=lambda s: None,\r\n        )\r\n\r\ntests\\test_retry_examples.py:250: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nfn = <function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.<locals>._fn at 0x000001E620AE2FC0>\r\nmax_attempts = 3, base_delay = 0.0, max_delay = 0.0\r\nretry_on = (<class 'ValueError'>,)\r\nsleep = <function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.<locals>.<lambda> at 0x000001E620AE3060>\r\n\r\n    def retry_call(\r\n        fn: Callable[[], Any],\r\n        *,\r\n        max_attempts: int,\r\n        base_delay: float,\r\n        max_delay: float,\r\n        retry_on: tuple[type[BaseException], ...],\r\n        sleep: Callable[[float], None],\r\n    ) -> Any:\r\n        # AC-5: validate arguments before touching fn\r\n        if max_attempts < 1:\r\n            raise ValueError(\"max_attempts must be >= 1\")\r\n        if base_delay < 0:\r\n            raise ValueError(\"base_delay must be >= 0\")\r\n        if max_delay <= 0:\r\n>           raise ValueError(\"max_delay must be >= 0\")\r\nE           ValueError: max_delay must be >= 0\r\n\r\nretry\\_core.py:20: ValueError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uvu_1gco.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt\r\n================= 6 failed, 18 passed, 7 deselected in 0.34s ==================\r\n",
+        "stdout_excerpt": "[... 8528 chars cut ...]\n         retry_on=(ValueError,),\r\n            sleep=lambda s: None,\r\n        )\r\n\r\ntests\\test_retry_examples.py:250: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nfn = <function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.<locals>._fn at 0x000001E620AE2FC0>\r\nmax_attempts = 3, base_delay = 0.0, max_delay = 0.0\r\nretry_on = (<class 'ValueError'>,)\r\nsleep = <function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.<locals>.<lambda> at 0x000001E620AE3060>\r\n\r\n    def retry_call(\r\n        fn: Callable[[], Any],\r\n        *,\r\n        max_attempts: int,\r\n        base_delay: float,\r\n        max_delay: float,\r\n        retry_on: tuple[type[BaseException], ...],\r\n        sleep: Callable[[float], None],\r\n    ) -> Any:\r\n        # AC-5: validate arguments before touching fn\r\n        if max_attempts < 1:\r\n            raise ValueError(\"max_attempts must be >= 1\")\r\n        if base_delay < 0:\r\n            raise ValueError(\"base_delay must be >= 0\")\r\n        if max_delay <= 0:\r\n>           raise ValueError(\"max_delay must be >= 0\")\r\nE           ValueError: max_delay must be >= 0\r\n\r\nretry\\_core.py:20: ValueError\r\n- generated xml file: <temp>\\redrabbit-junit-uvu_1gco.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt\r\n================= 6 failed, 18 passed, 7 deselected in 0.34s ==================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -327,21 +327,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j"
+            "<temp>\\redrabbit-wt-n_2dhq9j"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-4la7jcml.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j"
+            "--junitxml=<temp>\\redrabbit-junit-4la7jcml.xml",
+            "<temp>\\redrabbit-wt-n_2dhq9j"
           ]
         ],
         "exit_code": 0,
@@ -350,7 +350,7 @@
           1.4498617999925045,
           3.650166299994453
         ],
-        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items\r\n\r\ntests\\test_retry_examples.py ........................                    [ 77%]\r\ntests\\test_retry_properties.py .......                                   [100%]\r\n\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-4la7jcml.xml -\r\n============================= 31 passed in 2.02s ==============================\r\n",
+        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: <temp>\\redrabbit-wt-n_2dhq9j\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items\r\n\r\ntests\\test_retry_examples.py ........................                    [ 77%]\r\ntests\\test_retry_properties.py .......                                   [100%]\r\n\r\n- generated xml file: <temp>\\redrabbit-junit-4la7jcml.xml -\r\n============================= 31 passed in 2.02s ==============================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -372,21 +372,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9"
+            "<temp>\\redrabbit-wt-jdgzjhz9"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3pmwe78x.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9"
+            "--junitxml=<temp>\\redrabbit-junit-3pmwe78x.xml",
+            "<temp>\\redrabbit-wt-jdgzjhz9"
           ]
         ],
         "exit_code": 1,
@@ -395,7 +395,7 @@
           1.8606487999932142,
           8.660989600000903
         ],
-        "stdout_excerpt": "[... 6329 chars cut ...]\n]\r\n        exc = _NonRetryable(\"not retried\")\r\n    \r\n        def _raise():\r\n            raise exc\r\n    \r\n        with pytest.raises(_NonRetryable) as exc_info:\r\n            retry_call(\r\n                fn=_raise,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_Retryable,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        assert exc_info.value is exc, \"must re-raise the same exception object\"\r\n>       assert sleep_calls == [], f\"sleep was called {len(sleep_calls)} time(s) on non-retryable\"\r\nE       AssertionError: sleep was called 1 time(s) on non-retryable\r\nE       assert [0.0] == []\r\nE         \r\nE         Left contains one more item: 0.0\r\nE         Use -v to get more diff\r\nE       Falsifying example: test_prop_non_retryable_propagates_no_sleep(\r\nE           # The test always failed when commented parts were varied together.\r\nE           max_attempts=2,\r\nE           base_delay=0.0,  # or any other generated value\r\nE           max_delay=0.0,  # or any other generated value\r\nE       )\r\nE       Explanation:\r\nE           These lines were always and only run by failing examples:\r\nE               C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9\\retry\\_core.py:29\r\n\r\ntests\\test_retry_properties.py:143: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3pmwe78x.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once\r\nFAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep\r\n======================== 4 failed, 27 passed in 6.61s =========================\r\n",
+        "stdout_excerpt": "[... 6329 chars cut ...]\n]\r\n        exc = _NonRetryable(\"not retried\")\r\n    \r\n        def _raise():\r\n            raise exc\r\n    \r\n        with pytest.raises(_NonRetryable) as exc_info:\r\n            retry_call(\r\n                fn=_raise,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_Retryable,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n        assert exc_info.value is exc, \"must re-raise the same exception object\"\r\n>       assert sleep_calls == [], f\"sleep was called {len(sleep_calls)} time(s) on non-retryable\"\r\nE       AssertionError: sleep was called 1 time(s) on non-retryable\r\nE       assert [0.0] == []\r\nE         \r\nE         Left contains one more item: 0.0\r\nE         Use -v to get more diff\r\nE       Falsifying example: test_prop_non_retryable_propagates_no_sleep(\r\nE           # The test always failed when commented parts were varied together.\r\nE           max_attempts=2,\r\nE           base_delay=0.0,  # or any other generated value\r\nE           max_delay=0.0,  # or any other generated value\r\nE       )\r\nE       Explanation:\r\nE           These lines were always and only run by failing examples:\r\nE               <temp>\\redrabbit-wt-jdgzjhz9\\retry\\_core.py:29\r\n\r\ntests\\test_retry_properties.py:143: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-3pmwe78x.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once\r\nFAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep\r\n======================== 4 failed, 27 passed in 6.61s =========================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -422,21 +422,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-xxxk8_ha"
+            "<temp>\\redrabbit-wt-xxxk8_ha"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-sp1a8hn9.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-xxxk8_ha"
+            "--junitxml=<temp>\\redrabbit-junit-sp1a8hn9.xml",
+            "<temp>\\redrabbit-wt-xxxk8_ha"
           ]
         ],
         "exit_code": 1,
@@ -445,7 +445,7 @@
           2.4234361999988323,
           9.060625900005107
         ],
-        "stdout_excerpt": "[... 3866 chars cut ...]\n max_attempts=valid_max_attempts,\r\n        base_delay=valid_delay,\r\n        max_delay=valid_delay,\r\n    )\r\n    def test_prop_exhausted_retries_reraises(max_attempts, base_delay, max_delay):\r\n        fn_calls = []\r\n        sleep_calls = []\r\n        sentinel = _AlwaysFails(\"sentinel\")\r\n    \r\n        def _fn():\r\n            fn_calls.append(1)\r\n            raise sentinel\r\n    \r\n        with pytest.raises(_AlwaysFails) as exc_info:\r\n            retry_call(\r\n                fn=_fn,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_AlwaysFails,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n    \r\n>       assert len(fn_calls) == max_attempts, (\r\n            f\"fn called {len(fn_calls)} times, expected {max_attempts}\"\r\n        )\r\nE       AssertionError: fn called 2 times, expected 1\r\nE       assert 2 == 1\r\nE        +  where 2 = len([1, 1])\r\nE       Falsifying example: test_prop_exhausted_retries_reraises(\r\nE           # The test always failed when commented parts were varied together.\r\nE           max_attempts=1,  # or any other generated value\r\nE           base_delay=0.0,  # or any other generated value\r\nE           max_delay=0.0,  # or any other generated value\r\nE       )\r\n\r\ntests\\test_retry_properties.py:179: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-sp1a8hn9.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises\r\n======================== 4 failed, 27 passed in 6.45s =========================\r\n",
+        "stdout_excerpt": "[... 3866 chars cut ...]\n max_attempts=valid_max_attempts,\r\n        base_delay=valid_delay,\r\n        max_delay=valid_delay,\r\n    )\r\n    def test_prop_exhausted_retries_reraises(max_attempts, base_delay, max_delay):\r\n        fn_calls = []\r\n        sleep_calls = []\r\n        sentinel = _AlwaysFails(\"sentinel\")\r\n    \r\n        def _fn():\r\n            fn_calls.append(1)\r\n            raise sentinel\r\n    \r\n        with pytest.raises(_AlwaysFails) as exc_info:\r\n            retry_call(\r\n                fn=_fn,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_AlwaysFails,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n    \r\n>       assert len(fn_calls) == max_attempts, (\r\n            f\"fn called {len(fn_calls)} times, expected {max_attempts}\"\r\n        )\r\nE       AssertionError: fn called 2 times, expected 1\r\nE       assert 2 == 1\r\nE        +  where 2 = len([1, 1])\r\nE       Falsifying example: test_prop_exhausted_retries_reraises(\r\nE           # The test always failed when commented parts were varied together.\r\nE           max_attempts=1,  # or any other generated value\r\nE           base_delay=0.0,  # or any other generated value\r\nE           max_delay=0.0,  # or any other generated value\r\nE       )\r\n\r\ntests\\test_retry_properties.py:179: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-sp1a8hn9.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises\r\n======================== 4 failed, 27 passed in 6.45s =========================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -472,21 +472,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo"
+            "<temp>\\redrabbit-wt-zsp4xezo"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uoz8ebio.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo"
+            "--junitxml=<temp>\\redrabbit-junit-uoz8ebio.xml",
+            "<temp>\\redrabbit-wt-zsp4xezo"
           ]
         ],
         "exit_code": 1,
@@ -495,7 +495,7 @@
           4.103909800003748,
           6.789268399996217
         ],
-        "stdout_excerpt": "[... 3233 chars cut ...]\n test_prop_exponential_backoff_delays(base_delay, max_delay, max_attempts):\r\n        sleep_calls = []\r\n    \r\n        def _fn():\r\n            raise _AlwaysFails(\"prop backoff\")\r\n    \r\n        with pytest.raises(_AlwaysFails):\r\n            retry_call(\r\n                fn=_fn,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_AlwaysFails,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n    \r\n        assert len(sleep_calls) == max_attempts - 1\r\n        for k, actual in enumerate(sleep_calls, start=1):\r\n            expected = min(base_delay * (2 ** (k - 1)), max_delay)\r\n>           assert actual == expected, (\r\n                f\"k={k}: expected delay {expected}, got {actual} \"\r\n                f\"(base={base_delay}, max={max_delay})\"\r\n            )\r\nE           AssertionError: k=1: expected delay 1.0, got 2.0 (base=1.0, max=2.0)\r\nE           assert 2.0 == 1.0\r\nE           Falsifying example: test_prop_exponential_backoff_delays(\r\nE               base_delay=1.0,\r\nE               max_delay=2.0,\r\nE               max_attempts=2,  # or any other generated value\r\nE           )\r\nE           Explanation:\r\nE               These lines were always and only run by failing examples:\r\nE                   C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo\\tests\\test_retry_properties.py:219\r\n\r\ntests\\test_retry_properties.py:216: AssertionError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uoz8ebio.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay\r\nFAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays\r\n======================== 3 failed, 28 passed in 3.17s =========================\r\n",
+        "stdout_excerpt": "[... 3233 chars cut ...]\n test_prop_exponential_backoff_delays(base_delay, max_delay, max_attempts):\r\n        sleep_calls = []\r\n    \r\n        def _fn():\r\n            raise _AlwaysFails(\"prop backoff\")\r\n    \r\n        with pytest.raises(_AlwaysFails):\r\n            retry_call(\r\n                fn=_fn,\r\n                max_attempts=max_attempts,\r\n                base_delay=base_delay,\r\n                max_delay=max_delay,\r\n                retry_on=(_AlwaysFails,),\r\n                sleep=recording_sleep(sleep_calls),\r\n            )\r\n    \r\n        assert len(sleep_calls) == max_attempts - 1\r\n        for k, actual in enumerate(sleep_calls, start=1):\r\n            expected = min(base_delay * (2 ** (k - 1)), max_delay)\r\n>           assert actual == expected, (\r\n                f\"k={k}: expected delay {expected}, got {actual} \"\r\n                f\"(base={base_delay}, max={max_delay})\"\r\n            )\r\nE           AssertionError: k=1: expected delay 1.0, got 2.0 (base=1.0, max=2.0)\r\nE           assert 2.0 == 1.0\r\nE           Falsifying example: test_prop_exponential_backoff_delays(\r\nE               base_delay=1.0,\r\nE               max_delay=2.0,\r\nE               max_attempts=2,  # or any other generated value\r\nE           )\r\nE           Explanation:\r\nE               These lines were always and only run by failing examples:\r\nE                   <temp>\\redrabbit-wt-zsp4xezo\\tests\\test_retry_properties.py:219\r\n\r\ntests\\test_retry_properties.py:216: AssertionError\r\n- generated xml file: <temp>\\redrabbit-junit-uoz8ebio.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula\r\nFAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay\r\nFAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays\r\n======================== 3 failed, 28 passed in 3.17s =========================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -521,21 +521,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr"
+            "<temp>\\redrabbit-wt-jrcr28rr"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uc5wv2gr.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr"
+            "--junitxml=<temp>\\redrabbit-junit-uc5wv2gr.xml",
+            "<temp>\\redrabbit-wt-jrcr28rr"
           ]
         ],
         "exit_code": 1,
@@ -544,7 +544,7 @@
           2.051377499999944,
           13.081547599998885
         ],
-        "stdout_excerpt": "[... 16831 chars cut ...]\nmpts < 1:\r\n            raise ValueError(\"max_attempts must be >= 1\")\r\n        if base_delay < 0:\r\n            raise ValueError(\"base_delay must be >= 0\")\r\n        if max_delay <= 0:\r\n>           raise ValueError(\"max_delay must be >= 0\")\r\nE           ValueError: max_delay must be >= 0\r\nE           Falsifying example: test_prop_exponential_backoff_delays(\r\nE               # The test always failed when commented parts were varied together.\r\nE               base_delay=0.0,  # or any other generated value\r\nE               max_delay=0.0,\r\nE               max_attempts=2,  # or any other generated value\r\nE           )\r\nE           Explanation:\r\nE               These lines were always and only run by failing examples:\r\nE                   C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr\\retry\\_core.py:20\r\n\r\nretry\\_core.py:20: ValueError\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uc5wv2gr.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt\r\nFAILED tests/test_retry_properties.py::test_prop_success_returns_value_no_sleep\r\nFAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep\r\nFAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises\r\nFAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays\r\n======================== 10 failed, 21 passed in 9.02s ========================\r\n",
+        "stdout_excerpt": "[... 16831 chars cut ...]\nmpts < 1:\r\n            raise ValueError(\"max_attempts must be >= 1\")\r\n        if base_delay < 0:\r\n            raise ValueError(\"base_delay must be >= 0\")\r\n        if max_delay <= 0:\r\n>           raise ValueError(\"max_delay must be >= 0\")\r\nE           ValueError: max_delay must be >= 0\r\nE           Falsifying example: test_prop_exponential_backoff_delays(\r\nE               # The test always failed when commented parts were varied together.\r\nE               base_delay=0.0,  # or any other generated value\r\nE               max_delay=0.0,\r\nE               max_attempts=2,  # or any other generated value\r\nE           )\r\nE           Explanation:\r\nE               These lines were always and only run by failing examples:\r\nE                   <temp>\\redrabbit-wt-jrcr28rr\\retry\\_core.py:20\r\n\r\nretry\\_core.py:20: ValueError\r\n- generated xml file: <temp>\\redrabbit-junit-uc5wv2gr.xml -\r\n=========================== short test summary info ===========================\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid\r\nFAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times\r\nFAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt\r\nFAILED tests/test_retry_properties.py::test_prop_success_returns_value_no_sleep\r\nFAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep\r\nFAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises\r\nFAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays\r\n======================== 10 failed, 21 passed in 9.02s ========================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -577,7 +577,7 @@
         "gate": "reviewer",
         "commands": [
           [
-            "C:/Users/gudma/AppData/Local/Kiro-Cli/kiro-cli.exe",
+            "<home>/AppData/Local/Kiro-Cli/kiro-cli.exe",
             "chat",
             "--v3",
             "--no-interactive",
@@ -618,7 +618,7 @@
         "gate": "reviewer",
         "commands": [
           [
-            "C:/Users/gudma/AppData/Local/Kiro-Cli/kiro-cli.exe",
+            "<home>/AppData/Local/Kiro-Cli/kiro-cli.exe",
             "chat",
             "--v3",
             "--no-interactive",
@@ -659,7 +659,7 @@
         "gate": "reviewer",
         "commands": [
           [
-            "C:/Users/gudma/AppData/Local/Kiro-Cli/kiro-cli.exe",
+            "<home>/AppData/Local/Kiro-Cli/kiro-cli.exe",
             "chat",
             "--v3",
             "--no-interactive",
@@ -700,7 +700,7 @@
         "gate": "reviewer",
         "commands": [
           [
-            "C:/Users/gudma/AppData/Local/Kiro-Cli/kiro-cli.exe",
+            "<home>/AppData/Local/Kiro-Cli/kiro-cli.exe",
             "chat",
             "--v3",
             "--no-interactive",
@@ -741,7 +741,7 @@
         "gate": "reviewer",
         "commands": [
           [
-            "C:/Users/gudma/AppData/Local/Kiro-Cli/kiro-cli.exe",
+            "<home>/AppData/Local/Kiro-Cli/kiro-cli.exe",
             "chat",
             "--v3",
             "--no-interactive",
@@ -783,7 +783,7 @@
         "gate": "examples",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
@@ -791,17 +791,17 @@
             "--hypothesis-seed=0",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c"
+            "<temp>\\redrabbit-wt-2fzea05c"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3lc_chfd.xml",
+            "--junitxml=<temp>\\redrabbit-junit-3lc_chfd.xml",
             "-m",
             "not hypothesis",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c"
+            "<temp>\\redrabbit-wt-2fzea05c"
           ]
         ],
         "exit_code": 0,
@@ -810,7 +810,7 @@
           1.365608499996597,
           1.5260634000005666
         ],
-        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items / 7 deselected / 24 selected\r\n\r\ntests\\test_retry_examples.py ........................                    [100%]\r\n\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3lc_chfd.xml -\r\n====================== 24 passed, 7 deselected in 0.08s =======================\r\n",
+        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: <temp>\\redrabbit-wt-2fzea05c\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items / 7 deselected / 24 selected\r\n\r\ntests\\test_retry_examples.py ........................                    [100%]\r\n\r\n- generated xml file: <temp>\\redrabbit-junit-3lc_chfd.xml -\r\n====================== 24 passed, 7 deselected in 0.08s =======================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -831,21 +831,21 @@
         "gate": "full",
         "commands": [
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--collect-only",
             "-q",
             "--hypothesis-seed=0",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8"
+            "<temp>\\redrabbit-wt-5tgeixw8"
           ],
           [
-            "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+            "<repo>\\.venv\\Scripts\\python.exe",
             "-m",
             "pytest",
             "--hypothesis-seed=0",
-            "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-bwuh2oi1.xml",
-            "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8"
+            "--junitxml=<temp>\\redrabbit-junit-bwuh2oi1.xml",
+            "<temp>\\redrabbit-wt-5tgeixw8"
           ]
         ],
         "exit_code": 0,
@@ -854,7 +854,7 @@
           2.5134442999988096,
           5.764741899998626
         ],
-        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items\r\n\r\ntests\\test_retry_examples.py ........................                    [ 77%]\r\ntests\\test_retry_properties.py .......                                   [100%]\r\n\r\n- generated xml file: C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-bwuh2oi1.xml -\r\n============================= 31 passed in 3.04s ==============================\r\n",
+        "stdout_excerpt": "============================= test session starts =============================\r\nplatform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0\r\nrootdir: <temp>\\redrabbit-wt-5tgeixw8\r\nplugins: hypothesis-6.150.0\r\ncollected 31 items\r\n\r\ntests\\test_retry_examples.py ........................                    [ 77%]\r\ntests\\test_retry_properties.py .......                                   [100%]\r\n\r\n- generated xml file: <temp>\\redrabbit-junit-bwuh2oi1.xml -\r\n============================= 31 passed in 3.04s ==============================\r\n",
         "stderr_excerpt": "",
         "reason": "",
         "detail": {
@@ -869,30 +869,30 @@
     }
   ],
   "worktree_paths": [
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-kd1278gu",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-7bfw5siw",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-rk97rs4y",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_w9s153b",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-xxxk8_ha",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-0pa63x5f",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-ypumxl3m",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-dm8euy0f",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-yk_sf0j7",
-    "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jsj9fb8u"
+    "<temp>\\redrabbit-wt-2fzea05c",
+    "<temp>\\redrabbit-wt-_t6b6odi",
+    "<temp>\\redrabbit-wt-kd1278gu",
+    "<temp>\\redrabbit-wt-7bfw5siw",
+    "<temp>\\redrabbit-wt-rk97rs4y",
+    "<temp>\\redrabbit-wt-_w9s153b",
+    "<temp>\\redrabbit-wt-5tgeixw8",
+    "<temp>\\redrabbit-wt-n_2dhq9j",
+    "<temp>\\redrabbit-wt-jdgzjhz9",
+    "<temp>\\redrabbit-wt-xxxk8_ha",
+    "<temp>\\redrabbit-wt-zsp4xezo",
+    "<temp>\\redrabbit-wt-jrcr28rr",
+    "<temp>\\redrabbit-wt-0pa63x5f",
+    "<temp>\\redrabbit-wt-ypumxl3m",
+    "<temp>\\redrabbit-wt-dm8euy0f",
+    "<temp>\\redrabbit-wt-yk_sf0j7",
+    "<temp>\\redrabbit-wt-jsj9fb8u"
   ],
   "planted_count": 5,
   "started_at": "2026-11-21T19:49:06.582071+00:00",
   "ended_at": "2026-11-21T19:53:37.526154+00:00",
   "commands": [
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
@@ -900,20 +900,20 @@
       "--hypothesis-seed=0",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c"
+      "<temp>\\redrabbit-wt-2fzea05c"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3lc_chfd.xml",
+      "--junitxml=<temp>\\redrabbit-junit-3lc_chfd.xml",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-2fzea05c"
+      "<temp>\\redrabbit-wt-2fzea05c"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
@@ -921,41 +921,20 @@
       "--hypothesis-seed=0",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi"
+      "<temp>\\redrabbit-wt-_t6b6odi"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-byu6hzku.xml",
+      "--junitxml=<temp>\\redrabbit-junit-byu6hzku.xml",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_t6b6odi"
+      "<temp>\\redrabbit-wt-_t6b6odi"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--collect-only",
-      "-q",
-      "--hypothesis-seed=0",
-      "-m",
-      "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-kd1278gu"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-mrbzkczq.xml",
-      "-m",
-      "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-kd1278gu"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
@@ -963,41 +942,20 @@
       "--hypothesis-seed=0",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-7bfw5siw"
+      "<temp>\\redrabbit-wt-kd1278gu"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-37gjulc4.xml",
+      "--junitxml=<temp>\\redrabbit-junit-mrbzkczq.xml",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-7bfw5siw"
+      "<temp>\\redrabbit-wt-kd1278gu"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--collect-only",
-      "-q",
-      "--hypothesis-seed=0",
-      "-m",
-      "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-rk97rs4y"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-wujk1r5q.xml",
-      "-m",
-      "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-rk97rs4y"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
@@ -1005,119 +963,161 @@
       "--hypothesis-seed=0",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_w9s153b"
+      "<temp>\\redrabbit-wt-7bfw5siw"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uvu_1gco.xml",
+      "--junitxml=<temp>\\redrabbit-junit-37gjulc4.xml",
       "-m",
       "not hypothesis",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-_w9s153b"
+      "<temp>\\redrabbit-wt-7bfw5siw"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
       "-q",
       "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8"
+      "-m",
+      "not hypothesis",
+      "<temp>\\redrabbit-wt-rk97rs4y"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-bwuh2oi1.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-5tgeixw8"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "--junitxml=<temp>\\redrabbit-junit-wujk1r5q.xml",
       "-m",
-      "pytest",
-      "--collect-only",
-      "-q",
-      "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j"
+      "not hypothesis",
+      "<temp>\\redrabbit-wt-rk97rs4y"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-4la7jcml.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-n_2dhq9j"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
       "-q",
       "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9"
+      "-m",
+      "not hypothesis",
+      "<temp>\\redrabbit-wt-_w9s153b"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-3pmwe78x.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jdgzjhz9"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "--junitxml=<temp>\\redrabbit-junit-uvu_1gco.xml",
       "-m",
-      "pytest",
-      "--collect-only",
-      "-q",
-      "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-xxxk8_ha"
+      "not hypothesis",
+      "<temp>\\redrabbit-wt-_w9s153b"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
-      "-m",
-      "pytest",
-      "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-sp1a8hn9.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-xxxk8_ha"
-    ],
-    [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
       "-q",
       "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo"
+      "<temp>\\redrabbit-wt-5tgeixw8"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uoz8ebio.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-zsp4xezo"
+      "--junitxml=<temp>\\redrabbit-junit-bwuh2oi1.xml",
+      "<temp>\\redrabbit-wt-5tgeixw8"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--collect-only",
       "-q",
       "--hypothesis-seed=0",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr"
+      "<temp>\\redrabbit-wt-n_2dhq9j"
     ],
     [
-      "C:\\Users\\gudma\\OneDrive\\Desktop\\GITHUB-FILES\\red-rabbit\\.venv\\Scripts\\python.exe",
+      "<repo>\\.venv\\Scripts\\python.exe",
       "-m",
       "pytest",
       "--hypothesis-seed=0",
-      "--junitxml=C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-junit-uc5wv2gr.xml",
-      "C:\\Users\\gudma\\AppData\\Local\\Temp\\redrabbit-wt-jrcr28rr"
+      "--junitxml=<temp>\\redrabbit-junit-4la7jcml.xml",
+      "<temp>\\redrabbit-wt-n_2dhq9j"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--collect-only",
+      "-q",
+      "--hypothesis-seed=0",
+      "<temp>\\redrabbit-wt-jdgzjhz9"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--hypothesis-seed=0",
+      "--junitxml=<temp>\\redrabbit-junit-3pmwe78x.xml",
+      "<temp>\\redrabbit-wt-jdgzjhz9"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--collect-only",
+      "-q",
+      "--hypothesis-seed=0",
+      "<temp>\\redrabbit-wt-xxxk8_ha"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--hypothesis-seed=0",
+      "--junitxml=<temp>\\redrabbit-junit-sp1a8hn9.xml",
+      "<temp>\\redrabbit-wt-xxxk8_ha"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--collect-only",
+      "-q",
+      "--hypothesis-seed=0",
+      "<temp>\\redrabbit-wt-zsp4xezo"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--hypothesis-seed=0",
+      "--junitxml=<temp>\\redrabbit-junit-uoz8ebio.xml",
+      "<temp>\\redrabbit-wt-zsp4xezo"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--collect-only",
+      "-q",
+      "--hypothesis-seed=0",
+      "<temp>\\redrabbit-wt-jrcr28rr"
+    ],
+    [
+      "<repo>\\.venv\\Scripts\\python.exe",
+      "-m",
+      "pytest",
+      "--hypothesis-seed=0",
+      "--junitxml=<temp>\\redrabbit-junit-uc5wv2gr.xml",
+      "<temp>\\redrabbit-wt-jrcr28rr"
     ]
   ],
   "python_version": "3.12.10",

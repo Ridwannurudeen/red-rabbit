@@ -265,7 +265,7 @@ def test_property_4_unhandled_exception_gives_one_line_and_code_1(command, kind,
 # ------------------------------------------------------------------ acceptance properties
 
 RESULTS = ["real bug", "equivalent mutant", "wrong clause"]
-NAMES = ["Ridwan", "ridwan", "RIDWAN", "Someone Else", "Bob", "Ridwan K"]
+NAMES = ["Maintainer", "maintainer", "MAINTAINER", "Someone Else", "Bob", "Maintainer K"]
 RABBIT_ID = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,8}", fullmatch=True)
 
 
@@ -281,14 +281,14 @@ RABBIT_ID = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,8}", fullmatch=True)
     ),
     noise=st.lists(st.sampled_from([
         "", "# heading", "<rabbit id>: real bug | equivalent mutant | wrong clause, <date>, <name>",
-        "r1: maybe, 2026-01-02, Ridwan", "r1: real bug, 02/01/2026, Ridwan",
+        "r1: maybe, 2026-01-02, Maintainer", "r1: real bug, 02/01/2026, Maintainer",
     ]), max_size=4),
 )
 def test_property_5_signoff_round_trip(lines, noise) -> None:
     text_lines = [f"{bullet}{rid}: {result}, {day.isoformat()}, {name}" for rid, result, day, name, bullet in lines]
     expected: dict[str, str] = {}
     for rid, result, _day, name, _bullet in lines:
-        if name.casefold() == "ridwan":
+        if name.casefold() == "maintainer":
             expected[rid] = result
     assert acceptance.parse_signoff("\n".join(noise + text_lines)) == expected
 
@@ -328,7 +328,7 @@ def test_property_6_escapes_are_exactly_what_every_seed_let_through(drilled, sig
         "rabbits": [{"rabbit_id": rid, "patch_id": f"p-{rid}"} for rid in ids],
         "answers": [{"rabbit_id": r, "gate": g, "seed": s, "answer": {"verdict": v}} for (r, g, s), v in table.items()],
     }
-    signoff = "\n".join(f"r{n}: {res}, 2026-01-02, Ridwan" for n, res in signed.items() if res != "unsigned")
+    signoff = "\n".join(f"r{n}: {res}, 2026-01-02, Maintainer" for n, res in signed.items() if res != "unsigned")
     result = acceptance.findings(planter, drill, REQUIREMENTS, plant_exit=plant_exit,
                                  drill_exit=drill_exit, signoff_text=signoff)
 

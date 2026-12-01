@@ -2,6 +2,8 @@
 
 This folder holds the rabbit set for the acceptance run against the `retry-backoff` spec in `red-rabbit-sample-b`.
 
+Owner paths in the stored drill record and its rendered HTML map use `<home>`, `<repo>` and `<temp>` placeholders. The recorded outcomes are unchanged.
+
 - `b-rabbit-1.diff` to `b-rabbit-5.diff`: five patches copied byte for byte (LF line endings) from `red-rabbit-spike/tools`.
 - `rabbits.json`: the manifest. Each entry names one diff, the criterion it breaks and a one-line description.
 

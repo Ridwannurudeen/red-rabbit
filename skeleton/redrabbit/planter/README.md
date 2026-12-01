@@ -87,6 +87,6 @@ The markers of a control are the folder `controls/`, the id prefix `ctl-` (`ctl-
 
 ## Rabbit sign-offs in reports
 
-The site renderer accepts an optional top-level `signoff_text` string in a drill record, using the existing Sample B acceptance syntax. Each line is `<rabbit-id>: real bug, YYYY-MM-DD, Ridwan`, or the same form with `equivalent mutant` or `wrong clause`; an optional `- ` or `* ` prefix is accepted. The last valid decision for an id wins. Missing, malformed or unsigned text and lines longer than 4096 characters do not establish a sign-off. The text records a review decision; it does not authenticate the signer.
+The site renderer accepts an optional top-level `signoff_text` string in a drill record, using the existing Sample B acceptance syntax. Each line is `<rabbit-id>: real bug, YYYY-MM-DD, Maintainer`, or the same form with `equivalent mutant` or `wrong clause`; an optional `- ` or `* ` prefix is accepted. The last valid decision for an id wins. Missing, malformed or unsigned text and lines longer than 4096 characters do not establish a sign-off. The text records a review decision; it does not authenticate the signer.
 
 Only a known rabbit with a `real bug` sign-off gets the stronger "Clause it breaks" wording. Other rabbits show "Clause the rabbit targets" and "Claimed bug shape". The legend says "The bug got through" only when every rabbit with an escaped answer has that sign-off. Sign-offs do not change verdicts, counts or ratings, and do not certify fresh hardener rabbits or clean controls.
