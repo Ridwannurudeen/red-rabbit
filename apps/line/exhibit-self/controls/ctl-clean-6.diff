@@ -1,0 +1,16 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..74daf5b 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -56,9 +56,9 @@ def _scan(
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+-        current_id = None
+-        current_lines = []
+         pending_blanks = []
++        current_lines = []
++        current_id = None
+ 
+     index = start
+     while index < len(lines):

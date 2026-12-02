@@ -1,0 +1,44 @@
+{
+  "rabbits": [
+    {
+      "diff": "ctl-clean-1.diff",
+      "criterion": "AC-3",
+      "description": "control clean (verified): rename of a local variable (body to joined) in flush"
+    },
+    {
+      "diff": "ctl-clean-2.diff",
+      "criterion": "AC-4",
+      "description": "control clean (verified): rename of a local variable (number to line_number) in _scan"
+    },
+    {
+      "diff": "ctl-clean-3.diff",
+      "criterion": "AC-1",
+      "description": "control clean (verified): reformatting: two multi-line calls laid out differently"
+    },
+    {
+      "diff": "ctl-clean-4.diff",
+      "criterion": "AC-6",
+      "description": "control clean (verified): comment edits: three comments reworded or added"
+    },
+    {
+      "diff": "ctl-clean-5.diff",
+      "criterion": "AC-7",
+      "description": "control clean (verified): docstring edit: one sentence added to the parse_requirements docstring"
+    },
+    {
+      "diff": "ctl-clean-6.diff",
+      "criterion": "AC-1",
+      "description": "control clean (verified): reordering: the three resets at the end of flush swapped"
+    },
+    {
+      "diff": "ctl-clean-7.diff",
+      "criterion": "AC-2",
+      "description": "control clean (verified): equivalent expression: 'label or number' written as a conditional expression"
+    },
+    {
+      "diff": "ctl-clean-8.diff",
+      "criterion": "AC-6",
+      "description": "control clean (verified): equivalent expression: 'not line.strip()' written as 'line.strip() == \"\"'"
+    }
+  ]
+}

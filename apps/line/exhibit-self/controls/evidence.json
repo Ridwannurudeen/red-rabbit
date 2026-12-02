@@ -1,0 +1,149 @@
+{
+  "note": "Hand-written control files in the planter's control format (manifest, diffs, semantic_status, evidence kind, evidence model). The planter's own control generation needs a Kiro session per run and builds one clean control per run from the rules paren_wrap and rename_local, so it was not used to make all 8. The two renames match the planter's rename_local rule (mutations.recognise returns rename_local), but full planter admission at the pin rejects both ('the slice imports os', a conservative same-name analysis collision), so they are not trusted_transformation. All eight are neutral_evaluation, backed by the 6005-document differential run.",
+  "controls": {
+    "ctl-clean-1": {
+      "criterion": "AC-3",
+      "situation": "rename of a local variable (body to joined) in flush",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": false,
+        "trusted_rule_recognises_edit": "rename_local"
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-2": {
+      "criterion": "AC-4",
+      "situation": "rename of a local variable (number to line_number) in _scan",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": false,
+        "trusted_rule_recognises_edit": "rename_local"
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-3": {
+      "criterion": "AC-1",
+      "situation": "reformatting: two multi-line calls laid out differently",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": true,
+        "ast_identical_without_docstrings": true,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-4": {
+      "criterion": "AC-6",
+      "situation": "comment edits: three comments reworded or added",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": true,
+        "ast_identical_without_docstrings": true,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-5": {
+      "criterion": "AC-7",
+      "situation": "docstring edit: one sentence added to the parse_requirements docstring",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": true,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-6": {
+      "criterion": "AC-1",
+      "situation": "reordering: the three resets at the end of flush swapped",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": false,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-7": {
+      "criterion": "AC-2",
+      "situation": "equivalent expression: 'label or number' written as a conditional expression",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": false,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    },
+    "ctl-clean-8": {
+      "criterion": "AC-6",
+      "situation": "equivalent expression: 'not line.strip()' written as 'line.strip() == \"\"'",
+      "semantic_status": "verified",
+      "evidence": "neutral_evaluation",
+      "mutation": null,
+      "evidence_model": "out-of-pytest differential evaluation under bwrap (evidence_runner.py): the base parser and the patched parser each parsed the same 6005 documents (4 fixtures, the pinned spec and 6000 seeded random ones; 4000 give promises, 4833 give warnings); the promise ids, texts, source lines, warning messages and warning lines were compared. The same corpus tells each of the six planted rabbits from the base. Holds for the tested documents only: it does not prove equivalence for every input; it does not cover source text, positions, tracebacks, frames, local names, code objects or __doc__.",
+      "checks": {
+        "documents_different": 0,
+        "ast_identical": false,
+        "ast_identical_without_docstrings": false,
+        "trusted_rule_recognises_edit": null
+      },
+      "tests": {
+        "examples": "26 passed, exit 0",
+        "full": "28 passed, exit 0"
+      }
+    }
+  }
+}

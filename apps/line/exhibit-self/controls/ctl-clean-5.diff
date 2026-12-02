@@ -1,0 +1,12 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..b68a563 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -118,6 +118,7 @@ def parse_requirements(text: str) -> ParseResult:
+ 
+     Never raises on malformed content; problems become ParseWarning entries.
+     Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.
++    A document with no acceptance criteria gives no promises and one warning.
+     Promise text is every line of the criterion, verbatim, with the original
+     line endings between lines (the final line break is not part of the text).
+     """
