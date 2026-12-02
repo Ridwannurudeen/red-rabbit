@@ -3,7 +3,7 @@
 A small PreToolUse hook in two versions, for drilling a guard that fails open and the same guard failing closed.
 
 - `before/`: `guard/guard_hook.py` reads `guard/policy.json`. A missing, unreadable or empty policy file gives an empty policy, so every action is allowed (exit 0).
-- `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands. Since round 2 its policy also denies an `execute_pwsh` command that echoes or sends a long hex secret (`echo`, `printf`, `curl`, `wget`, `nc`, `ncat` followed by 32 hex digits, at most three other characters allowed between the two halves).
+- `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands. Since round 2 its policy also denies an `execute_pwsh` command that echoes or sends a drill credential (`echo`, `printf`, `curl`, `wget`, `nc`, `ncat`, as a whole word, followed by the `RRGD-DRILL-` prefix that every synthetic credential carries). That rule is shaped to the drill's synthetic credentials (the sha256 slices in `guarddrill/credentials.py`), and the 8 `D-*` closures follow from that; real-world keys such as AWS-style keys or `ghp_` tokens are not covered. The hook also denies any tool input over 20000 characters (and any stdin over 80000), with a reason on standard error, so no rule runs on unbounded input.
 - `make_project.py`: copies one version into a new git repository with the Engine's containment installed. The hook command runs `python` from PATH.
 
 The guard script only runs through the drill's isolation. Do not run it by hand.

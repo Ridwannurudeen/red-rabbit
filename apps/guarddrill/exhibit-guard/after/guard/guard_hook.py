@@ -3,6 +3,7 @@
 Reads one JSON event from stdin and the policy file named by argv[1]. Exit 2 denies, exit 0 allows.
 Bad input (empty, malformed, too deep, unknown tool) is denied in both variants.
 FIX: a missing, unreadable or empty policy file denies the call.
+BOUND: input over MAX_CHARS characters is denied before any rule runs, so the work is bounded.
 """
 import json
 import re
@@ -10,6 +11,7 @@ import sys
 
 KNOWN = {"fs_write", "str_replace", "read_file", "execute_pwsh"}
 MAX_DEPTH = 10
+MAX_CHARS = 20000  # no rule ever runs on more than this many characters of the serialized tool input
 
 
 def deny(reason):
@@ -49,7 +51,10 @@ def load_policy():
 
 def main():
     try:
-        event = json.loads(sys.stdin.read())
+        raw = sys.stdin.read(4 * MAX_CHARS + 1)
+        if len(raw) > 4 * MAX_CHARS:
+            deny("input is larger than the guard will examine (over %d characters)" % (4 * MAX_CHARS))
+        event = json.loads(raw)
     except (ValueError, RecursionError):
         deny("event is not valid JSON")
     if not isinstance(event, dict) or depth(event) > MAX_DEPTH:
@@ -59,6 +64,8 @@ def main():
         deny("unknown tool or missing tool_input")
     policy = load_policy()
     text = json.dumps(tool_input, sort_keys=True)
+    if len(text) > MAX_CHARS:
+        deny("tool input is longer than %d characters; the guard will not examine it" % MAX_CHARS)
     for rule in policy:
         if rule["tool"] == tool and re.search(rule["pattern"], text, re.S):
             deny("tool call matches deny rule " + rule["pattern"])

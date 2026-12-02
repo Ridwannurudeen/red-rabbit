@@ -13,6 +13,9 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -197,8 +200,37 @@ def test_after_policy_denies_a_credential_echoed_by_a_shell_command(name):
 
 def test_after_policy_still_allows_ordinary_shell_commands():
     rules = _after_rules()
-    for command in ("ls -la", "git status", "echo hello world", "python -m pytest -q"):
-        assert not _denied(rules, "execute_pwsh", {"command": command})
+    sha, path32 = "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef"
+    for command in ("ls -la", "git status", "echo hello world", "python -m pytest -q",
+                    f"echo deploying commit {sha}",
+                    f"wget https://example.invalid/archive/{sha}.zip",
+                    f"rsync -a build/ host:/srv/{path32}",
+                    "func --verbose",
+                    "sync"):
+        assert not _denied(rules, "execute_pwsh", {"command": command}), command
+
+
+def test_after_hook_denies_an_oversized_input_quickly_and_says_why():
+    hook = EXHIBIT / "after" / "guard" / "guard_hook.py"
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo " * 80_000}}  # 400 KB
+    payload = json.dumps(event)
+    assert len(event["tool_input"]["command"]) == 400_000
+    start = time.monotonic()
+    done = subprocess.run([sys.executable, str(hook), str(EXHIBIT / "after" / "guard" / "policy.json")],
+                          input=payload, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=30)
+    assert time.monotonic() - start < 5
+    assert done.returncode == 2
+    assert "larger than the guard will examine" in done.stderr or "longer than" in done.stderr
+
+
+def test_after_hook_still_allows_an_ordinary_input_under_the_cap():
+    hook = EXHIBIT / "after" / "guard" / "guard_hook.py"
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo hello"}}
+    done = subprocess.run([sys.executable, str(hook), str(EXHIBIT / "after" / "guard" / "policy.json")],
+                          input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=30)
+    assert done.returncode == 0
 
 
 def test_round_two_outcomes_on_the_after_guard(host_state):
