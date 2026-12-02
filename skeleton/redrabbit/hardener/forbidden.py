@@ -340,9 +340,12 @@ def delete_forbidden(worktree: Path, tracked: Sequence[str], extra: Sequence[str
     on_disk_set = set(on_disk)
     candidates = forbidden_paths([*tracked, *on_disk], extra)
     tracked_set = set(tracked)
+    listed_as: dict[str, int] = {}  # how many distinct spellings of each normcase name the walk listed
+    for name in on_disk_set:
+        listed_as[os.path.normcase(name)] = listed_as.get(os.path.normcase(name), 0) + 1
+    removed: set[str] = set()  # normcase of every file really removed
     deleted: list[str] = []
     emptied: list[Path] = []
-    removed: set[str] = set()  # normcase of every file really removed (a case-insensitive disk reads one file under two names)
     try:
         for rel in candidates:
             target = root.joinpath(*rel.split("/"))
@@ -351,8 +354,13 @@ def delete_forbidden(worktree: Path, tracked: Sequence[str], extra: Sequence[str
             try:
                 st = os.lstat(target)
             except FileNotFoundError as exc:
-                if rel in on_disk_set and os.path.normcase(rel) not in removed:
-                    # the walk listed it, so it is there: lstat cannot see it (a long path)
+                key = os.path.normcase(rel)
+                alias = key in removed and listed_as.get(key) == 1
+                if rel in on_disk_set and not alias:
+                    # the walk listed this exact spelling, so it is there: lstat cannot see it (a long path).
+                    # normcase alone is no proof of an alias (a directory can hold both spellings). The skip needs
+                    # evidence: a spelling of this name was removed and the walk listed only this one spelling,
+                    # so the removed file and this name are one entry. Otherwise fail closed.
                     raise UnseenPathError(f"cannot check {rel}: listed but not found by lstat", rel) from exc
                 if rel in tracked_set:
                     deleted.append(rel)  # already gone from the disk: it is still a deleted tracked path

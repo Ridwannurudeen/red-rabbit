@@ -694,6 +694,26 @@ def test_an_index_holding_both_a_and_lowercase_a_folders_still_reports_two_delet
     assert not (root / "a" / "rabbits.json").exists()
 
 
+def test_a_missing_spelling_that_only_matches_a_removed_file_by_case_is_refused(tmp_path, monkeypatch):
+    root = tmp_path / "tree"
+    root.mkdir()
+    listing = [("Rabbits.json", None), ("rabbits.json", None)]  # the walk names two distinct spellings
+    (root / "Rabbits.json").write_bytes(b"{}")
+    monkeypatch.setattr(forbidden, "_walk", lambda _r: iter(listing))
+    real = os.lstat
+
+    def second_is_missing(path, *a, **k):
+        if os.path.basename(str(path)) == "rabbits.json":
+            raise FileNotFoundError(3, "path not found")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(forbidden.os, "lstat", second_is_missing)
+    with pytest.raises(forbidden.UnseenPathError) as info:
+        forbidden.delete_forbidden(root, [], [])
+    assert not (root / "Rabbits.json").exists()
+    assert "Rabbits.json" in info.value.deleted
+
+
 def test_deletions_made_before_a_fault_are_still_reported(tmp_path, monkeypatch):
     root = tmp_path / "tree"
     root.mkdir()
