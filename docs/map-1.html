@@ -25,7 +25,7 @@
 <h1>Promise map</h1>
 <p class="rr-lede">Each row is a promise of the spec and each column is a gate. A cell says what the gate did with the rabbit planted for that promise. Open a cell for its evidence.</p>
 <dl class="rr-meta">
-<div><dt>Spec folder</dt><dd>&lt;path&gt;</dd></div>
+<div><dt>Spec folder</dt><dd>.kiro/specs/skeleton-core</dd></div>
 <div><dt>Commit</dt><dd><code class="rr-hash">9a7a0840673b</code></dd></div>
 <div><dt>Started</dt><dd><time datetime="2026-12-01T17:02:33+00:00">2026-12-01 17:02:33 UTC</time></dd></div>
 <div><dt>Reviewer</dt><dd>reviewer settings are not published</dd></div>
@@ -41,25 +41,25 @@
 <thead><tr><th scope="col">ID</th><th scope="col">Criterion</th><th scope="col">examples</th><th scope="col">full</th></tr></thead>
 <tbody>
 <tr id="row-1">
-<th scope="row">&lt;redacted&gt;-1</th>
+<th scope="row">AC-1</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>1. <strong>[&lt;redacted&gt;-1] Single promise per numbered criterion</strong>
-   WHEN the parser reads a <code>&lt;redacted&gt;.md</code> file, it &lt;redacted&gt; return one <code>Promise</code> per numbered acceptance criterion; AND it &lt;redacted&gt; never split a criterion across multiple promises, even when the criterion text contains several clauses joined by &lt;redacted&gt;, <code>AND</code>, or similar &lt;redacted&gt;.</p>
+<p>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</p>
 </td>
 <td id="cell-1-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-1-1-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-1</span>, examples</p>
+<p class="rr-k"><span>AC-1</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-1</h3>
+<h3>sc-rabbit-1</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>1. <strong>[&lt;redacted&gt;-1] Single promise per numbered criterion</strong>
-   WHEN the parser reads a <code>&lt;redacted&gt;.md</code> file, it &lt;redacted&gt; return one <code>Promise</code> per numbered acceptance criterion; AND it &lt;redacted&gt; never split a criterion across multiple promises, even when the criterion text contains several clauses joined by &lt;redacted&gt;, <code>AND</code>, or similar &lt;redacted&gt;.</blockquote>
+<blockquote>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-1, examples, &lt;redacted&gt;-rabbit-1 , cell 1-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, examples, sc-rabbit-1 , cell 1-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..acd50cf 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
@@ -84,14 +84,14 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-1, examples, &lt;redacted&gt;-rabbit-1 , cell 1-1, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-1, examples, sc-rabbit-1 , cell 1-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-02&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 
-&lt;path&gt; ..........................                 [100%]
+skeleton/tests/test_parser.py ..........................                 [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
@@ -103,11 +103,11 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-01&gt; -------------
+------------ generated xml file: &lt;JUNIT-01&gt; -------------
 ================= 26 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -119,17 +119,17 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 <td id="cell-1-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
 <details class="rr-verdict"><summary id="cell-1-2-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-1</span>, full</p>
+<p class="rr-k"><span>AC-1</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-1</h3>
+<h3>sc-rabbit-1</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>1. <strong>[&lt;redacted&gt;-1] Single promise per numbered criterion</strong>
-   WHEN the parser reads a <code>&lt;redacted&gt;.md</code> file, it &lt;redacted&gt; return one <code>Promise</code> per numbered acceptance criterion; AND it &lt;redacted&gt; never split a criterion across multiple promises, even when the criterion text contains several clauses joined by &lt;redacted&gt;, <code>AND</code>, or similar &lt;redacted&gt;.</blockquote>
+<blockquote>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-1, full, &lt;redacted&gt;-rabbit-1 , cell 1-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, full, sc-rabbit-1 , cell 1-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..acd50cf 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
@@ -154,19 +154,19 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-1, full, &lt;redacted&gt;-rabbit-1 , cell 1-2, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-1, full, sc-rabbit-1 , cell 1-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-09&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 
-&lt;path&gt; ..........................                 [ 92%]
-&lt;path&gt; ..                                     [100%]
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -178,7 +178,7 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-07&gt; -------------
+------------ generated xml file: &lt;JUNIT-07&gt; -------------
 ================= 28 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -189,24 +189,24 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 </td>
 </tr>
 <tr id="row-2">
-<th scope="row">&lt;redacted&gt;-2</th>
+<th scope="row">AC-2</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>2. <strong>[&lt;redacted&gt;-2] Promise id from source label</strong>
-   WHEN a numbered criterion &lt;redacted&gt; an explicit &lt;redacted&gt; label (e.&lt;redacted&gt;. <code>[&lt;redacted&gt;-3]</code>) in the source, the parser &lt;redacted&gt; use that label &lt;redacted&gt; as the promise id; AND WHEN no &lt;redacted&gt; label is present, the parser &lt;redacted&gt; use the &lt;redacted&gt; number (e.&lt;redacted&gt;. <code>3</code>) as the promise id.</p>
+<p>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</p>
 </td>
 <td id="cell-2-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-2-1-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-2</span>, examples</p>
+<p class="rr-k"><span>AC-2</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-2</h3>
+<h3>sc-rabbit-2</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>2. <strong>[&lt;redacted&gt;-2] Promise id from source label</strong>
-   WHEN a numbered criterion &lt;redacted&gt; an explicit &lt;redacted&gt; label (e.&lt;redacted&gt;. <code>[&lt;redacted&gt;-3]</code>) in the source, the parser &lt;redacted&gt; use that label &lt;redacted&gt; as the promise id; AND WHEN no &lt;redacted&gt; label is present, the parser &lt;redacted&gt; use the &lt;redacted&gt; number (e.&lt;redacted&gt;. <code>3</code>) as the promise id.</blockquote>
+<blockquote>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>The promise id from a &lt;redacted&gt; label is upper-cased instead of used &lt;redacted&gt;.</p>
+<p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-2, examples, &lt;redacted&gt;-rabbit-2 , cell 2-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -225,14 +225,14 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-2, examples, &lt;redacted&gt;-rabbit-2 , cell 2-1, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-03&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 
-&lt;path&gt; ..........................                 [100%]
+skeleton/tests/test_parser.py ..........................                 [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
@@ -240,7 +240,7 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -248,7 +248,7 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-02&gt; -------------
+------------ generated xml file: &lt;JUNIT-02&gt; -------------
 ================= 26 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -260,16 +260,16 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 <td id="cell-2-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
 <details class="rr-verdict"><summary id="cell-2-2-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-2</span>, full</p>
+<p class="rr-k"><span>AC-2</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-2</h3>
+<h3>sc-rabbit-2</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>2. <strong>[&lt;redacted&gt;-2] Promise id from source label</strong>
-   WHEN a numbered criterion &lt;redacted&gt; an explicit &lt;redacted&gt; label (e.&lt;redacted&gt;. <code>[&lt;redacted&gt;-3]</code>) in the source, the parser &lt;redacted&gt; use that label &lt;redacted&gt; as the promise id; AND WHEN no &lt;redacted&gt; label is present, the parser &lt;redacted&gt; use the &lt;redacted&gt; number (e.&lt;redacted&gt;. <code>3</code>) as the promise id.</blockquote>
+<blockquote>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>The promise id from a &lt;redacted&gt; label is upper-cased instead of used &lt;redacted&gt;.</p>
+<p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-2, full, &lt;redacted&gt;-rabbit-2 , cell 2-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -288,19 +288,19 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-2, full, &lt;redacted&gt;-rabbit-2 , cell 2-2, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-10&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 
-&lt;path&gt; ..........................                 [ 92%]
-&lt;path&gt; ..                                     [100%]
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -312,7 +312,7 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-08&gt; -------------
+------------ generated xml file: &lt;JUNIT-08&gt; -------------
 ================= 28 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -323,24 +323,24 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 </td>
 </tr>
 <tr id="row-3">
-<th scope="row">&lt;redacted&gt;-3</th>
+<th scope="row">AC-3</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>3. <strong>[&lt;redacted&gt;-3] &lt;redacted&gt; promise text</strong>
-   WHEN the parser &lt;redacted&gt; a promise, the promise text &lt;redacted&gt; be every line that belongs to that criterion, &lt;redacted&gt; &lt;redacted&gt; with no &lt;redacted&gt;, &lt;redacted&gt;, or &lt;redacted&gt;; AND the original line endings (CRLF, CR or LF) &lt;redacted&gt; be kept between the lines of the text (the line break that ends the criterion is not part of it).</p>
+<p>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</p>
 </td>
 <td id="cell-3-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-3-1-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-3</span>, examples</p>
+<p class="rr-k"><span>AC-3</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-3</h3>
+<h3>sc-rabbit-3</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>3. <strong>[&lt;redacted&gt;-3] &lt;redacted&gt; promise text</strong>
-   WHEN the parser &lt;redacted&gt; a promise, the promise text &lt;redacted&gt; be every line that belongs to that criterion, &lt;redacted&gt; &lt;redacted&gt; with no &lt;redacted&gt;, &lt;redacted&gt;, or &lt;redacted&gt;; AND the original line endings (CRLF, CR or LF) &lt;redacted&gt; be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<blockquote>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
 <p class="rr-k">Planted change</p>
-<p>The promise text has trailing whitespace stripped from its last line instead of being &lt;redacted&gt; &lt;redacted&gt;.</p>
+<p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-3, examples, &lt;redacted&gt;-rabbit-3 , cell 3-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -359,14 +359,14 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-3, examples, &lt;redacted&gt;-rabbit-3 , cell 3-1, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-04&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 
-&lt;path&gt; ..........................                 [100%]
+skeleton/tests/test_parser.py ..........................                 [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
@@ -374,7 +374,7 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -382,7 +382,7 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-03&gt; -------------
+------------ generated xml file: &lt;JUNIT-03&gt; -------------
 ================= 26 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -394,16 +394,16 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 <td id="cell-3-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
 <details class="rr-verdict"><summary id="cell-3-2-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-3</span>, full</p>
+<p class="rr-k"><span>AC-3</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-3</h3>
+<h3>sc-rabbit-3</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>3. <strong>[&lt;redacted&gt;-3] &lt;redacted&gt; promise text</strong>
-   WHEN the parser &lt;redacted&gt; a promise, the promise text &lt;redacted&gt; be every line that belongs to that criterion, &lt;redacted&gt; &lt;redacted&gt; with no &lt;redacted&gt;, &lt;redacted&gt;, or &lt;redacted&gt;; AND the original line endings (CRLF, CR or LF) &lt;redacted&gt; be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<blockquote>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
 <p class="rr-k">Planted change</p>
-<p>The promise text has trailing whitespace stripped from its last line instead of being &lt;redacted&gt; &lt;redacted&gt;.</p>
+<p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-3, full, &lt;redacted&gt;-rabbit-3 , cell 3-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -422,19 +422,19 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-3, full, &lt;redacted&gt;-rabbit-3 , cell 3-2, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-11&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 
-&lt;path&gt; ..........................                 [ 92%]
-&lt;path&gt; ..                                     [100%]
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -446,7 +446,7 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-09&gt; -------------
+------------ generated xml file: &lt;JUNIT-09&gt; -------------
 ================= 28 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -457,24 +457,24 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 </td>
 </tr>
 <tr id="row-4">
-<th scope="row">&lt;redacted&gt;-4</th>
+<th scope="row">AC-4</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>4. <strong>[&lt;redacted&gt;-4] Source line recorded</strong>
-   WHEN the parser &lt;redacted&gt; a promise, it &lt;redacted&gt; record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> &lt;redacted&gt; as breaks (for example form feed or &lt;redacted&gt;+2028) do not start a new line.</p>
+<p>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</p>
 </td>
 <td id="cell-4-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-4-1-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-4</span>, examples</p>
+<p class="rr-k"><span>AC-4</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-4</h3>
+<h3>sc-rabbit-4</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>4. <strong>[&lt;redacted&gt;-4] Source line recorded</strong>
-   WHEN the parser &lt;redacted&gt; a promise, it &lt;redacted&gt; record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> &lt;redacted&gt; as breaks (for example form feed or &lt;redacted&gt;+2028) do not start a new line.</blockquote>
+<blockquote>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-4, examples, &lt;redacted&gt;-rabbit-4 , cell 4-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, examples, sc-rabbit-4 , cell 4-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -493,10 +493,10 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-4, examples, &lt;redacted&gt;-rabbit-4 , cell 4-1, rabbit 1, answer 1">[... 5038 chars cut ...]
- &lt;redacted&gt; open a session.
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, examples, sc-rabbit-4 , cell 4-1, rabbit 1, answer 1">[... 5038 chars cut ...]
+ SHALL open a session.
 
-&lt;path&gt;: AssertionError
+skeleton/tests/test_parser.py:164: AssertionError
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
   &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
@@ -507,19 +507,19 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-04&gt; -------------
+------------ generated xml file: &lt;JUNIT-04&gt; -------------
 =========================== short test summary info ============================
-FAILED &lt;path&gt; - &lt;redacted&gt;...
-FAILED &lt;path&gt; - ...
-FAILED &lt;path&gt;
-FAILED &lt;path&gt; - A...
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - &lt;redacted&gt;...
+FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
+FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
+FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
+FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines
+FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
+FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
 ============ 7 failed, 19 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -531,16 +531,16 @@ FAILED &lt;path&gt;
 <td id="cell-4-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-4-2-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-4</span>, full</p>
+<p class="rr-k"><span>AC-4</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-4</h3>
+<h3>sc-rabbit-4</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>4. <strong>[&lt;redacted&gt;-4] Source line recorded</strong>
-   WHEN the parser &lt;redacted&gt; a promise, it &lt;redacted&gt; record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> &lt;redacted&gt; as breaks (for example form feed or &lt;redacted&gt;+2028) do not start a new line.</blockquote>
+<blockquote>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-4, full, &lt;redacted&gt;-rabbit-4 , cell 4-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -559,7 +559,7 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-4, full, &lt;redacted&gt;-rabbit-4 , cell 4-2, rabbit 1, answer 1">[... 7012 chars cut ...]
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1, answer 1">[... 7012 chars cut ...]
 ========================== warnings summary ===============================
 &lt;&lt;path&gt;
   &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
@@ -570,20 +570,20 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-10&gt; -------------
+------------ generated xml file: &lt;JUNIT-10&gt; -------------
 =========================== short test summary info ============================
-FAILED &lt;path&gt; - &lt;redacted&gt;...
-FAILED &lt;path&gt; - ...
-FAILED &lt;path&gt;
-FAILED &lt;path&gt; - A...
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - &lt;redacted&gt;...
+FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
+FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
+FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
+FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines
+FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
+FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
+FAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid
 ============ 8 failed, 20 passed, 7 deselected, 3 warnings in 1.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -594,10 +594,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-5">
-<th scope="row">&lt;redacted&gt;-5</th>
+<th scope="row">AC-5</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>&lt;credits&gt;. [&lt;redacted&gt;-&lt;credits&gt;] Both fixture formats parsed
-   WHEN the parser is given sample-a.md (plain numbered list, no &lt;redacted&gt; labels), it &lt;redacted&gt; parse all six promises with ids &lt;redacted&gt; AND WHEN it is given sample-b.md (&lt;redacted&gt; labels &lt;redacted&gt; it &lt;redacted&gt; parse all five promises with ids &lt;redacted&gt;</p>
+<p>&lt;credits&gt;. [AC-&lt;credits&gt;] Both fixture formats parsed
+   WHEN the parser is given sample-a.md (plain numbered list, no bracket labels), it SHALL parse all six promises with ids &lt;redacted&gt; AND WHEN it is given sample-b.md (bracket labels &lt;redacted&gt; it SHALL parse all five promises with ids &lt;redacted&gt;</p>
 </td>
 <td id="cell-5-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -607,24 +607,24 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-6">
-<th scope="row">&lt;redacted&gt;-6</th>
+<th scope="row">AC-6</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>6. <strong>[&lt;redacted&gt;-6] &lt;redacted&gt; content reported, not &lt;redacted&gt;</strong>
-   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot &lt;redacted&gt; as a numbered criterion, it &lt;redacted&gt; add a <code>ParseWarning</code> to the result describing the &lt;redacted&gt; lines and their line numbers; AND it &lt;redacted&gt; still return all promises it could successfully parse; AND it &lt;redacted&gt; never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an &lt;redacted&gt; non-header line inside the Acceptance Criteria section &lt;redacted&gt; produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a &lt;redacted&gt; rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>&lt;redacted&gt;.md</code> of this spec &lt;redacted&gt; parse with zero warnings.</p>
+<p>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</p>
 </td>
 <td id="cell-6-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
 <details class="rr-verdict"><summary id="cell-6-1-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-6</span>, examples</p>
+<p class="rr-k"><span>AC-6</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-5</h3>
+<h3>sc-rabbit-5</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>6. <strong>[&lt;redacted&gt;-6] &lt;redacted&gt; content reported, not &lt;redacted&gt;</strong>
-   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot &lt;redacted&gt; as a numbered criterion, it &lt;redacted&gt; add a <code>ParseWarning</code> to the result describing the &lt;redacted&gt; lines and their line numbers; AND it &lt;redacted&gt; still return all promises it could successfully parse; AND it &lt;redacted&gt; never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an &lt;redacted&gt; non-header line inside the Acceptance Criteria section &lt;redacted&gt; produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a &lt;redacted&gt; rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>&lt;redacted&gt;.md</code> of this spec &lt;redacted&gt; parse with zero warnings.</blockquote>
+<blockquote>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>An indented line that belongs to no criterion is &lt;redacted&gt; without a ParseWarning.</p>
+<p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-6, examples, &lt;redacted&gt;-rabbit-5 , cell 6-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -647,14 +647,14 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-6, examples, &lt;redacted&gt;-rabbit-5 , cell 6-1, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-06&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 
-&lt;path&gt; ..........................                 [100%]
+skeleton/tests/test_parser.py ..........................                 [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
@@ -666,11 +666,11 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-05&gt; -------------
+------------ generated xml file: &lt;JUNIT-05&gt; -------------
 ================= 26 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -682,16 +682,16 @@ collected 35 items &lt;path&gt; 9 deselected &lt;path&gt; 26 selected
 <td id="cell-6-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
 <details class="rr-verdict"><summary id="cell-6-2-evidence"><span class="rr-pill">escaped</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-6</span>, full</p>
+<p class="rr-k"><span>AC-6</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-5</h3>
+<h3>sc-rabbit-5</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>6. <strong>[&lt;redacted&gt;-6] &lt;redacted&gt; content reported, not &lt;redacted&gt;</strong>
-   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot &lt;redacted&gt; as a numbered criterion, it &lt;redacted&gt; add a <code>ParseWarning</code> to the result describing the &lt;redacted&gt; lines and their line numbers; AND it &lt;redacted&gt; still return all promises it could successfully parse; AND it &lt;redacted&gt; never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an &lt;redacted&gt; non-header line inside the Acceptance Criteria section &lt;redacted&gt; produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a &lt;redacted&gt; rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>&lt;redacted&gt;.md</code> of this spec &lt;redacted&gt; parse with zero warnings.</blockquote>
+<blockquote>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>An indented line that belongs to no criterion is &lt;redacted&gt; without a ParseWarning.</p>
+<p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-6, full, &lt;redacted&gt;-rabbit-5 , cell 6-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
@@ -714,15 +714,15 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-6, full, &lt;redacted&gt;-rabbit-5 , cell 6-2, rabbit 1, answer 1">============================= test session starts ==============================
-platform linux -- Python 3.12.3, pytest-9.2.0, &lt;redacted&gt;-1.7.0
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
 rootdir: &lt;WORKTREE-13&gt;
-configfile: pytest.&lt;redacted&gt;
+configfile: pytest.ini
 plugins: hypothesis-6.150.0
 collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 
-&lt;path&gt; ..........................                 [ 92%]
-&lt;path&gt; ..                                     [100%]
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
 
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
@@ -730,7 +730,7 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -738,7 +738,7 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-11&gt; -------------
+------------ generated xml file: &lt;JUNIT-11&gt; -------------
 ================= 28 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; =================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -749,61 +749,61 @@ collected 35 items &lt;path&gt; 7 deselected &lt;path&gt; 28 selected
 </td>
 </tr>
 <tr id="row-7">
-<th scope="row">&lt;redacted&gt;-7</th>
+<th scope="row">AC-7</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>7. <strong>[&lt;redacted&gt;-7] Empty or missing Acceptance Criteria section</strong>
-   WHEN a <code>&lt;redacted&gt;.md</code> file contains no Acceptance Criteria section, the parser &lt;redacted&gt; return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser &lt;redacted&gt; return an empty promise list and zero warnings.</p>
+<p>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</p>
 </td>
 <td id="cell-7-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-7-1-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-7</span>, examples</p>
+<p class="rr-k"><span>AC-7</span>, examples</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-6</h3>
+<h3>sc-rabbit-6</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>7. <strong>[&lt;redacted&gt;-7] Empty or missing Acceptance Criteria section</strong>
-   WHEN a <code>&lt;redacted&gt;.md</code> file contains no Acceptance Criteria section, the parser &lt;redacted&gt; return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser &lt;redacted&gt; return an empty promise list and zero warnings.</blockquote>
+<blockquote>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>A &lt;redacted&gt; file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-7, examples, &lt;redacted&gt;-rabbit-6 , cell 7-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, examples, sc-rabbit-6 , cell 7-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..a044473 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
          index += 1
  
      if not found:
--        result.warnings.append(ParseWarning(message=&lt;redacted&gt;, lines=[]))
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
          return result
  
-     # Native ids must be unique across the file. A repeated number in the source (a &lt;redacted&gt;
+     # Native ids must be unique across the file. A repeated number in the source (a typo
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-7, examples, &lt;redacted&gt;-rabbit-6 , cell 7-1, rabbit 1, answer 1">[... 754 chars cut ...]
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-7, examples, sc-rabbit-6 , cell 7-1, rabbit 1, answer 1">[... 754 chars cut ...]
  = len([])
 E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
 
-&lt;path&gt;: AssertionError
-&lt;redacted&gt; &lt;redacted&gt; &lt;redacted&gt;
+skeleton/tests/test_parser.py:53: AssertionError
+&lt;redacted&gt; test_missing_section_warning_names_both_layouts &lt;redacted&gt;
 
-    def &lt;redacted&gt;() -&gt; None:
+    def test_missing_section_warning_names_both_layouts() -&gt; None:
 &gt;       message = parse_requirements(&quot;# &lt;path&gt;
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
-&lt;path&gt;: IndexError
+skeleton/tests/test_parser.py:196: IndexError
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
   &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -811,10 +811,10 @@ E       IndexError: list index out of range
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-06&gt; -------------
+------------ generated xml file: &lt;JUNIT-06&gt; -------------
 =========================== short test summary info ============================
-FAILED &lt;path&gt; - &lt;redacted&gt;...
-FAILED &lt;path&gt;
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - &lt;redacted&gt;...
+FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
 ============ 2 failed, 24 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -826,49 +826,49 @@ FAILED &lt;path&gt;
 <td id="cell-7-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-7-2-evidence"><span class="rr-pill">caught</span></summary>
 <div class="rr-drawer">
-<p class="rr-k"><span>&lt;redacted&gt;-7</span>, full</p>
+<p class="rr-k"><span>AC-7</span>, full</p>
 <div class="rr-evidence">
-<h3>&lt;redacted&gt;-rabbit-6</h3>
+<h3>sc-rabbit-6</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>7. <strong>[&lt;redacted&gt;-7] Empty or missing Acceptance Criteria section</strong>
-   WHEN a <code>&lt;redacted&gt;.md</code> file contains no Acceptance Criteria section, the parser &lt;redacted&gt; return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser &lt;redacted&gt; return an empty promise list and zero warnings.</blockquote>
+<blockquote>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>A &lt;redacted&gt; file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, &lt;redacted&gt;-7, full, &lt;redacted&gt;-rabbit-6 , cell 7-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, full, sc-rabbit-6 , cell 7-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..a044473 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
          index += 1
  
      if not found:
--        result.warnings.append(ParseWarning(message=&lt;redacted&gt;, lines=[]))
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
          return result
  
-     # Native ids must be unique across the file. A repeated number in the source (a &lt;redacted&gt;
+     # Native ids must be unique across the file. A repeated number in the source (a typo
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
 <p>reason: </p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, &lt;redacted&gt;-7, full, &lt;redacted&gt;-rabbit-6 , cell 7-2, rabbit 1, answer 1">[... 834 chars cut ...]
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-7, full, sc-rabbit-6 , cell 7-2, rabbit 1, answer 1">[... 834 chars cut ...]
  = len([])
 E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
 
-&lt;path&gt;: AssertionError
-&lt;redacted&gt; &lt;redacted&gt; &lt;redacted&gt;
+skeleton/tests/test_parser.py:53: AssertionError
+&lt;redacted&gt; test_missing_section_warning_names_both_layouts &lt;redacted&gt;
 
-    def &lt;redacted&gt;() -&gt; None:
+    def test_missing_section_warning_names_both_layouts() -&gt; None:
 &gt;       message = parse_requirements(&quot;# &lt;path&gt;
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
-&lt;path&gt;: IndexError
+skeleton/tests/test_parser.py:196: IndexError
 =============================== warnings summary ===============================
 &lt;&lt;path&gt;
-  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 &lt;&lt;path&gt;
@@ -880,10 +880,10 @@ E       IndexError: list index out of range
     self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
 -- Docs: &lt;path&gt;
------------- generated xml file: &lt;&lt;redacted&gt;-12&gt; -------------
+------------ generated xml file: &lt;JUNIT-12&gt; -------------
 =========================== short test summary info ============================
-FAILED &lt;path&gt; - &lt;redacted&gt;...
-FAILED &lt;path&gt;
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - &lt;redacted&gt;...
+FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
 ============ 2 failed, 26 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -894,10 +894,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-8">
-<th scope="row">&lt;redacted&gt;-8</th>
+<th scope="row">AC-8</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>8. <strong>[&lt;redacted&gt;-8] Rabbit record fields</strong>
-   WHEN a rabbit record is created, it &lt;redacted&gt; carry exactly these fields: <code>rabbit_id</code> (unique string per rabbit, e.&lt;redacted&gt;. a UUID or sequential &lt;redacted&gt;; two rabbits may share the same <code>promise_id</code>), <code>promise_id</code> (string), <code>patch</code> (unified-diff string), <code>&lt;redacted&gt;</code> (non-empty lowercase hex string, the first whitespace-separated field of the output of <code>git patch-id --&lt;redacted&gt;</code> run on the whole patch), <code>claim</code> (single-line string, containing neither CR nor LF, describing what the &lt;redacted&gt; did), <code>situation</code> (string describing what code situation the patch targets), and <code>status</code> (one of the literal strings <code>&quot;planted&quot;</code>, <code>&quot;&lt;redacted&gt;&quot;</code>, <code>&quot;failed&quot;</code>). Loading a rabbit whose <code>&lt;redacted&gt;</code> is not lowercase hex or whose <code>claim</code> contains CR or LF &lt;redacted&gt; raise <code>ValueError</code>.</p>
+<p>8. <strong>[AC-8] Rabbit record fields</strong>
+   WHEN a rabbit record is created, it SHALL carry exactly these fields: <code>rabbit_id</code> (unique string per rabbit, e.g. a UUID or sequential slug; two rabbits may share the same <code>promise_id</code>), <code>promise_id</code> (string), <code>patch</code> (unified-diff string), <code>patch_id</code> (non-empty lowercase hex string, the first whitespace-separated field of the output of <code>git patch-id --stable</code> run on the whole patch), <code>claim</code> (single-line string, containing neither CR nor LF, describing what the planter did), <code>situation</code> (string describing what code situation the patch targets), and <code>status</code> (one of the literal strings <code>&quot;planted&quot;</code>, <code>&quot;witnessed&quot;</code>, <code>&quot;failed&quot;</code>). Loading a rabbit whose <code>patch_id</code> is not lowercase hex or whose <code>claim</code> contains CR or LF SHALL raise <code>ValueError</code>.</p>
 </td>
 <td id="cell-8-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -907,10 +907,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-9">
-<th scope="row">&lt;redacted&gt;-9</th>
+<th scope="row">AC-9</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>9. <strong>[&lt;redacted&gt;-9] JSON round-&lt;redacted&gt;</strong>
-   WHEN a rabbit record is &lt;redacted&gt; to JSON and then &lt;redacted&gt;, the resulting object &lt;redacted&gt; be equal to the original in every field.</p>
+<p>9. <strong>[AC-9] JSON round-trip</strong>
+   WHEN a rabbit record is serialised to JSON and then deserialised, the resulting object SHALL be equal to the original in every field.</p>
 </td>
 <td id="cell-9-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -920,10 +920,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-10">
-<th scope="row">&lt;redacted&gt;-10</th>
+<th scope="row">AC-10</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>10. <strong>[&lt;redacted&gt;-10] &lt;redacted&gt; worktree under temp</strong>
-    WHEN the worktree manager creates a worktree, it &lt;redacted&gt; resolve <code>tempfile.&lt;redacted&gt;()</code> and &lt;redacted&gt; it with <code>&lt;redacted&gt;</code> if any path component starts with <code>&quot;&lt;&lt;redacted&gt;&gt;&quot;</code> (so <code>&lt;&lt;redacted&gt;&gt; - Org</code> counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling <code>tempfile.mkdtemp()</code>; nothing &lt;redacted&gt; be created on disk when a check fails; AND it &lt;redacted&gt; create the worktree under the system temp directory (<code>mkdtemp(dir=&lt;resolved temp directory&gt;)</code>); AND it &lt;redacted&gt; use a &lt;redacted&gt; HEAD pointing to the given commit; AND it &lt;redacted&gt; never create a worktree inside the repository directory.</p>
+<p>10. <strong>[AC-10] Detached worktree under temp</strong>
+    WHEN the worktree manager creates a worktree, it SHALL resolve <code>tempfile.gettempdir()</code> and reject it with <code>WorktreeError</code> if any path component starts with <code>&quot;&lt;&lt;redacted&gt;&gt;&quot;</code> (so <code>&lt;&lt;redacted&gt;&gt; - Org</code> counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling <code>tempfile.mkdtemp()</code>; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (<code>mkdtemp(dir=&lt;resolved temp directory&gt;)</code>); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.</p>
 </td>
 <td id="cell-10-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -933,10 +933,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-11">
-<th scope="row">&lt;redacted&gt;-11</th>
+<th scope="row">AC-11</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>11. <strong>[&lt;redacted&gt;-11] Patch applied &lt;redacted&gt;</strong>
-    WHEN a patch is supplied to the worktree manager at creation time, it &lt;redacted&gt; apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch &lt;redacted&gt; be &lt;redacted&gt; to <code>git -&lt;redacted&gt; core.&lt;redacted&gt;=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager &lt;redacted&gt; remove the worktree and raise <code>&lt;redacted&gt;</code> (a <code>&lt;redacted&gt;</code>) &lt;redacted&gt; the git error text.</p>
+<p>11. <strong>[AC-11] Patch applied cleanly</strong>
+    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.autocrlf=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
 </td>
 <td id="cell-11-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -946,10 +946,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-12">
-<th scope="row">&lt;redacted&gt;-12</th>
+<th scope="row">AC-12</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>12. <strong>[&lt;redacted&gt;-12] Git invocations use argument lists</strong>
-    WHEN the worktree manager calls git, it &lt;redacted&gt; do so via argument lists (a <code>list</code> passed to <code>subprocess.run</code> or equivalent); AND it &lt;redacted&gt; never use <code>shell=True</code>.</p>
+<p>12. <strong>[AC-12] Git invocations use argument lists</strong>
+    WHEN the worktree manager calls git, it SHALL do so via argument lists (a <code>list</code> passed to <code>subprocess.run</code> or equivalent); AND it SHALL never use <code>shell=True</code>.</p>
 </td>
 <td id="cell-12-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -959,10 +959,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-13">
-<th scope="row">&lt;redacted&gt;-13</th>
+<th scope="row">AC-13</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>13. <strong>[&lt;redacted&gt;-13] Removal is &lt;redacted&gt;</strong>
-    WHEN the remove method is called on an already-removed worktree, it &lt;redacted&gt; return without raising an exception. The implementation &lt;redacted&gt; check whether the path exists on disk first: if the path is already &lt;redacted&gt;, it runs <code>git worktree &lt;redacted&gt;</code> and returns; otherwise it runs <code>git worktree remove --force</code> then <code>git worktree &lt;redacted&gt;</code>.</p>
+<p>13. <strong>[AC-13] Removal is idempotent</strong>
+    WHEN the remove method is called on an already-removed worktree, it SHALL return without raising an exception. The implementation SHALL check whether the path exists on disk first: if the path is already gone, it runs <code>git worktree prune</code> and returns; otherwise it runs <code>git worktree remove --force</code> then <code>git worktree prune</code>.</p>
 </td>
 <td id="cell-13-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -972,10 +972,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-14">
-<th scope="row">&lt;redacted&gt;-14</th>
+<th scope="row">AC-14</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>14. <strong>[&lt;redacted&gt;-14] Removal leaves no trace</strong>
-    WHEN the remove method completes, the worktree directory &lt;redacted&gt; not exist on disk; AND git &lt;redacted&gt; not list the worktree in <code>git worktree list</code>.</p>
+<p>14. <strong>[AC-14] Removal leaves no trace</strong>
+    WHEN the remove method completes, the worktree directory SHALL not exist on disk; AND git SHALL not list the worktree in <code>git worktree list</code>.</p>
 </td>
 <td id="cell-14-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -985,10 +985,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-15">
-<th scope="row">&lt;redacted&gt;-15</th>
+<th scope="row">AC-15</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>15. <strong>[&lt;redacted&gt;-15] Two &lt;redacted&gt;</strong>
-    WHEN the gate is invoked, it &lt;redacted&gt; support exactly two &lt;redacted&gt;: <code>&quot;examples&quot;</code> (adds <code>-m &quot;not hypothesis&quot;</code> to the pytest command) and <code>&quot;full&quot;</code> (runs the whole suite with no marker filter); AND any other arm &lt;redacted&gt; raise <code>ValueError</code>; AND the gate &lt;redacted&gt; run pytest with the import roots of the worktree prepended to <code>&lt;redacted&gt;</code>, before any existing value, where an import root is every directory inside the worktree that contains a <code>&lt;redacted&gt;.&lt;redacted&gt;</code> or <code>setup.py</code> (the worktree root first when it has one), so that the code under test is imported from the worktree and never from the original &lt;redacted&gt;.</p>
+<p>15. <strong>[AC-15] Two arms</strong>
+    WHEN the gate is invoked, it SHALL support exactly two arms: <code>&quot;examples&quot;</code> (adds <code>-m &quot;not hypothesis&quot;</code> to the pytest command) and <code>&quot;full&quot;</code> (runs the whole suite with no marker filter); AND any other arm SHALL raise <code>ValueError</code>; AND the gate SHALL run pytest with the import roots of the worktree prepended to <code>PYTHONPATH</code>, before any existing value, where an import root is every directory inside the worktree that contains a <code>pyproject.toml</code> or <code>setup.py</code> (the worktree root first when it has one), so that the code under test is imported from the worktree and never from the original checkout.</p>
 </td>
 <td id="cell-15-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -998,10 +998,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-16">
-<th scope="row">&lt;redacted&gt;-16</th>
+<th scope="row">AC-16</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>16. <strong>[&lt;redacted&gt;-16] Hypothesis seed</strong>
-    WHEN the gate is invoked, it &lt;redacted&gt; pass <code>--hypothesis-seed=N</code> to pytest, where <code>N</code> is the integer seed supplied by the caller.</p>
+<p>16. <strong>[AC-16] Hypothesis seed</strong>
+    WHEN the gate is invoked, it SHALL pass <code>--hypothesis-seed=N</code> to pytest, where <code>N</code> is the integer seed supplied by the caller.</p>
 </td>
 <td id="cell-16-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1011,10 +1011,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-17">
-<th scope="row">&lt;redacted&gt;-17</th>
+<th scope="row">AC-17</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>17. <strong>[&lt;redacted&gt;-17] Baseline check before mutant</strong>
-    WHEN a rabbit is about to be tested for a given arm and seed, the function <code>&lt;redacted&gt;</code> in <code>&lt;path&gt;</code> (the baseline owner, used by &lt;redacted&gt;) &lt;redacted&gt; first run the same arm and seed against the clean base commit in its own &lt;redacted&gt; worktree; AND <code>&lt;redacted&gt;</code> &lt;redacted&gt; cache the baseline result for each <code>(arm, seed)</code> pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed &lt;redacted&gt; be <code>DID_NOT_RUN</code> without running any mutant; AND the drill record &lt;redacted&gt; store the baseline <code>&lt;redacted&gt;</code> for each <code>(arm, seed)</code> pair in a &lt;redacted&gt; <code>&lt;redacted&gt;</code> field; AND &lt;redacted&gt; &lt;redacted&gt; obtain every baseline and mutant answer by calling <code>&lt;redacted&gt;</code>, which &lt;redacted&gt; up the baseline worktree in a <code>finally</code> block before running the &lt;redacted&gt; and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit&#x27;s patch does not apply to the clean base commit, <code>&lt;redacted&gt;</code> &lt;redacted&gt; answer <code>DID_NOT_RUN</code> for it, record the git error for that <code>rabbit_id</code> in the &lt;redacted&gt; (<code>&lt;redacted&gt;</code>), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green &lt;redacted&gt; be recorded as skipped (<code>&lt;redacted&gt;</code>).</p>
+<p>17. <strong>[AC-17] Baseline check before mutant</strong>
+    WHEN a rabbit is about to be tested for a given arm and seed, the function <code>run_gate_with_baseline</code> in <code>&lt;path&gt;</code> (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND <code>run_gate_with_baseline</code> SHALL cache the baseline result for each <code>(arm, seed)</code> pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be <code>DID_NOT_RUN</code> without running any mutant; AND the drill record SHALL store the baseline <code>GateAnswer</code> for each <code>(arm, seed)</code> pair in a dedicated <code>baseline_answers</code> field; AND replay SHALL obtain every baseline and mutant answer by calling <code>run_gate_with_baseline</code>, which cleans up the baseline worktree in a <code>finally</code> block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit&#x27;s patch does not apply to the clean base commit, <code>run_gate_with_baseline</code> SHALL answer <code>DID_NOT_RUN</code> for it, record the git error for that <code>rabbit_id</code> in the ledger (<code>plant_errors</code>), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (<code>skipped_ids</code>).</p>
 </td>
 <td id="cell-17-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1024,10 +1024,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-18">
-<th scope="row">&lt;redacted&gt;-18</th>
+<th scope="row">AC-18</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>18. <strong>[&lt;redacted&gt;-18] Answer &lt;redacted&gt;</strong>
-    WHEN the gate produces an answer for a rabbit, the answer &lt;redacted&gt; be exactly one of three values: <code>CAUGHT</code> (the test suite exits with code 1 and at least one test was executed), <code>ESCAPED</code> (the test suite exits with code 0 and at least one test was executed), or <code>DID_NOT_RUN</code>.</p>
+<p>18. <strong>[AC-18] Answer vocabulary</strong>
+    WHEN the gate produces an answer for a rabbit, the answer SHALL be exactly one of three values: <code>CAUGHT</code> (the test suite exits with code 1 and at least one test was executed), <code>ESCAPED</code> (the test suite exits with code 0 and at least one test was executed), or <code>DID_NOT_RUN</code>.</p>
 </td>
 <td id="cell-18-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1037,10 +1037,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-19">
-<th scope="row">&lt;redacted&gt;-19</th>
+<th scope="row">AC-19</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>19. <strong>[&lt;redacted&gt;-19] DID_NOT_RUN conditions</strong>
-    The gate &lt;redacted&gt; record <code>DID_NOT_RUN</code>, and &lt;redacted&gt; never record <code>ESCAPED</code>, when any of the following conditions holds: pytest exits with code 2 (collection error due to import failure or syntax error); pytest exits with code 3 (internal &lt;redacted&gt;); pytest exits with code 4 (usage error); pytest exits with code 5 (no tests collected); a timeout &lt;redacted&gt;; or zero tests are executed. A test counts as executed only when its &lt;redacted&gt; &lt;redacted&gt; passed, failed or &lt;redacted&gt;; skipped and deselected tests do not count, so an all-skipped suite has zero executed tests and is <code>DID_NOT_RUN</code>.</p>
+<p>19. <strong>[AC-19] DID_NOT_RUN conditions</strong>
+    The gate SHALL record <code>DID_NOT_RUN</code>, and SHALL never record <code>ESCAPED</code>, when any of the following conditions holds: pytest exits with code 2 (collection error due to import failure or syntax error); pytest exits with code 3 (internal crash); pytest exits with code 4 (usage error); pytest exits with code 5 (no tests collected); a timeout expires; or zero tests are executed. A test counts as executed only when its JUnit testcase passed, failed or errored; skipped and deselected tests do not count, so an all-skipped suite has zero executed tests and is <code>DID_NOT_RUN</code>.</p>
 </td>
 <td id="cell-19-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1050,10 +1050,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-20">
-<th scope="row">&lt;redacted&gt;-20</th>
+<th scope="row">AC-20</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>20. <strong>[&lt;redacted&gt;-20] Gate metadata</strong>
-    WHEN the gate produces an answer, it &lt;redacted&gt; also record: the full pytest command list (including both the <code>--collect-only</code> command and the full run command) as a list of lists of strings, the exit code (or <code>null</code> on timeout), the seed, the &lt;redacted&gt;-clock &lt;redacted&gt; in seconds, the number of tests selected by the marker filter (from the collect pass), the number of tests actually executed (from the &lt;redacted&gt; XML), and the ids of any failing tests (from the &lt;redacted&gt; XML).</p>
+<p>20. <strong>[AC-20] Gate metadata</strong>
+    WHEN the gate produces an answer, it SHALL also record: the full pytest command list (including both the <code>--collect-only</code> command and the full run command) as a list of lists of strings, the exit code (or <code>null</code> on timeout), the seed, the wall-clock duration in seconds, the number of tests selected by the marker filter (from the collect pass), the number of tests actually executed (from the JUnit XML), and the ids of any failing tests (from the JUnit XML).</p>
 </td>
 <td id="cell-20-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1063,10 +1063,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-21">
-<th scope="row">&lt;redacted&gt;-21</th>
+<th scope="row">AC-21</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>21. <strong>[&lt;redacted&gt;-21] Seed-override warning</strong>
-    WHEN the gate collects the test suite and finds any test decorated with <code>@seed(...)</code>, or any <code>hypothesis.settings</code> call with <code>&lt;redacted&gt;=True</code>, or any settings profile registered or loaded in <code>conftest.py</code>, it &lt;redacted&gt; add a <code>&lt;redacted&gt;</code> to the gate result naming those tests; AND it &lt;redacted&gt; still run and score normally.</p>
+<p>21. <strong>[AC-21] Seed-override warning</strong>
+    WHEN the gate collects the test suite and finds any test decorated with <code>@seed(...)</code>, or any <code>hypothesis.settings</code> call with <code>derandomize=True</code>, or any settings profile registered or loaded in <code>conftest.py</code>, it SHALL add a <code>SeedWarning</code> to the gate result naming those tests; AND it SHALL still run and score normally.</p>
 </td>
 <td id="cell-21-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1076,10 +1076,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-22">
-<th scope="row">&lt;redacted&gt;-22</th>
+<th scope="row">AC-22</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>22. <strong>[&lt;redacted&gt;-22] Drill record fields</strong>
-    WHEN a drill completes, it &lt;redacted&gt; produce a JSON file containing: <code>base_commit</code> (full 40-character lowercase hex &lt;redacted&gt; resolved via <code>git &lt;redacted&gt;-parse &lt;commit&gt;^{commit}</code>; loading any other value raises <code>ValueError</code>), <code>&lt;redacted&gt;</code> (path string) and <code>&lt;redacted&gt;</code> (hex &lt;redacted&gt;-256 of the spec file contents; a &lt;redacted&gt; has no spec file, so it stores the diff folder path in <code>&lt;redacted&gt;</code> and, in <code>&lt;redacted&gt;</code>, the &lt;redacted&gt;-256 of the diff texts in &lt;redacted&gt; file-name order joined by <code>&quot;&lt;path&gt;&quot;</code>), every rabbit record (each &lt;redacted&gt; a <code>rabbit_id</code>), every gate answer indexed by <code>(rabbit_id, arm, seed)</code>, <code>&lt;redacted&gt;</code> (a dict of <code>(arm, seed)</code> → <code>&lt;redacted&gt;</code> for each baseline run), <code>&lt;redacted&gt;</code> (list of every worktree path the drill created), <code>&lt;redacted&gt;</code> (the number of distinct rabbits successfully planted, that is, whose patch applied), <code>&lt;redacted&gt;</code> (rabbit_id to the error of a patch that did not apply), <code>&lt;redacted&gt;</code> (rabbits never planted because every baseline was red), <code>started_at</code> and <code>ended_at</code> (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.</p>
+<p>22. <strong>[AC-22] Drill record fields</strong>
+    WHEN a drill completes, it SHALL produce a JSON file containing: <code>base_commit</code> (full 40-character lowercase hex SHA resolved via <code>git rev-parse &lt;commit&gt;^{commit}</code>; loading any other value raises <code>ValueError</code>), <code>spec_file</code> (path string) and <code>spec_hash</code> (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in <code>spec_file</code> and, in <code>spec_hash</code>, the SHA-256 of the diff texts in lexicographic file-name order joined by <code>&quot;&lt;path&gt;&quot;</code>), every rabbit record (each carrying a <code>rabbit_id</code>), every gate answer indexed by <code>(rabbit_id, arm, seed)</code>, <code>baseline_answers</code> (a dict of <code>(arm, seed)</code> → <code>GateAnswer</code> for each baseline run), <code>worktree_paths</code> (list of every worktree path the drill created), <code>planted_count</code> (the number of distinct rabbits successfully planted, that is, whose patch applied), <code>plant_errors</code> (rabbit_id to the error of a patch that did not apply), <code>skipped_rabbit_ids</code> (rabbits never planted because every baseline was red), <code>started_at</code> and <code>ended_at</code> (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.</p>
 </td>
 <td id="cell-22-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1089,10 +1089,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-23">
-<th scope="row">&lt;redacted&gt;-23</th>
+<th scope="row">AC-23</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>23. <strong>[&lt;redacted&gt;-23] Drill record is self-contained</strong>
-    WHEN the drill record JSON is read in &lt;redacted&gt; (without access to the original repository or spec file), it &lt;redacted&gt; contain enough information to understand what was run, what was found, and what each gate &lt;redacted&gt;.</p>
+<p>23. <strong>[AC-23] Drill record is self-contained</strong>
+    WHEN the drill record JSON is read in isolation (without access to the original repository or spec file), it SHALL contain enough information to understand what was run, what was found, and what each gate decided.</p>
 </td>
 <td id="cell-23-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1102,10 +1102,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-24">
-<th scope="row">&lt;redacted&gt;-24</th>
+<th scope="row">AC-24</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>24. <strong>[&lt;redacted&gt;-24] No worktree left</strong>
-    WHEN the &lt;redacted&gt; runs at the end of a drill, it &lt;redacted&gt; verify that every worktree the drill created has been removed. The drill record &lt;redacted&gt; store the path of every worktree it created (<code>&lt;redacted&gt;: list[str]</code>); the &lt;redacted&gt; &lt;redacted&gt; fail if any path in <code>&lt;redacted&gt;</code> is still registered in <code>git worktree list --&lt;redacted&gt;</code> OR still exists on disk, comparing <code>Path.resolve()</code> of both &lt;redacted&gt; to handle mixed slash &lt;redacted&gt;. A path registered but missing on disk fails; a path on disk but not registered fails. WHEN any worktree remains, it &lt;redacted&gt; fail the drill with a &lt;redacted&gt; error.</p>
+<p>24. <strong>[AC-24] No worktree left</strong>
+    WHEN the headcount runs at the end of a drill, it SHALL verify that every worktree the drill created has been removed. The drill record SHALL store the path of every worktree it created (<code>worktree_paths: list[str]</code>); the headcount SHALL fail if any path in <code>worktree_paths</code> is still registered in <code>git worktree list --porcelain</code> OR still exists on disk, comparing <code>Path.resolve()</code> of both sides to handle mixed slash styles. A path registered but missing on disk fails; a path on disk but not registered fails. WHEN any worktree remains, it SHALL fail the drill with a descriptive error.</p>
 </td>
 <td id="cell-24-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1115,12 +1115,12 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-25">
-<th scope="row">&lt;redacted&gt;-25</th>
+<th scope="row">AC-25</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>25. <strong>[&lt;redacted&gt;-25] No &lt;redacted&gt; reaches a rabbit tree</strong>
-    WHEN the &lt;redacted&gt; runs, it &lt;redacted&gt; enumerate every commit reachable from HEAD (covered explicitly, including a &lt;redacted&gt; HEAD), every branch, every tag, and every &lt;redacted&gt; entry (including each &lt;redacted&gt;&#x27;s index parent and &lt;redacted&gt;-files parent) using <code>git &lt;redacted&gt;-list</code>. For each reachable commit, the &lt;redacted&gt; &lt;redacted&gt; check whether a rabbit&#x27;s patch applies &lt;redacted&gt; in reverse (<code>git apply --cached --check -&lt;redacted&gt;</code>) against that commit&#x27;s tree, using a fresh temporary index for each commit, kept as <code>&lt;&lt;path&gt;</code> inside a private <code>tempfile.&lt;redacted&gt;</code> (set as <code>&lt;redacted&gt;</code>) that is deleted when the check ends. WHEN any such check succeeds, the &lt;redacted&gt; &lt;redacted&gt; fail the drill with the &lt;redacted&gt; name and the matching rabbit id.
+<p>25. <strong>[AC-25] No ref reaches a rabbit tree</strong>
+    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash&#x27;s index parent and untracked-files parent) using <code>git rev-list</code>. For each reachable commit, the headcount SHALL check whether a rabbit&#x27;s patch applies cleanly in reverse (<code>git apply --cached --check -R</code>) against that commit&#x27;s tree, using a fresh temporary index for each commit, kept as <code>&lt;&lt;path&gt;</code> inside a private <code>tempfile.TemporaryDirectory</code> (set as <code>GIT_INDEX_FILE</code>) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.
 
-    <code>&lt;redacted&gt;</code> &lt;redacted&gt; return a <code>&lt;redacted&gt;</code> (planted count, counted-back count, leftover &lt;redacted&gt;, &lt;redacted&gt; that &lt;redacted&gt; a rabbit) when every check passes, and &lt;redacted&gt; raise <code>&lt;redacted&gt;</code> on any &lt;redacted&gt;.</p>
+    <code>run_headcount</code> SHALL return a <code>HeadcountReport</code> (planted count, counted-back count, leftover worktrees, refs that reach a rabbit) when every check passes, and SHALL raise <code>HeadcountError</code> on any mismatch.</p>
 </td>
 <td id="cell-25-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1130,10 +1130,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-26">
-<th scope="row">&lt;redacted&gt;-26</th>
+<th scope="row">AC-26</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>26. <strong>[&lt;redacted&gt;-26] Rabbit count matches</strong>
-    WHEN the &lt;redacted&gt; runs, it &lt;redacted&gt; verify that the number of rabbit records stored in the drill record (re-read from disk) equals the <code>&lt;redacted&gt;</code> stored in that same drill record (the number of distinct rabbits successfully planted), not counting rabbits listed in <code>&lt;redacted&gt;</code>; AND WHEN the counts differ, it &lt;redacted&gt; fail the drill with both numbers and with the recorded <code>&lt;redacted&gt;</code>.</p>
+<p>26. <strong>[AC-26] Rabbit count matches</strong>
+    WHEN the headcount runs, it SHALL verify that the number of rabbit records stored in the drill record (re-read from disk) equals the <code>planted_count</code> stored in that same drill record (the number of distinct rabbits successfully planted), not counting rabbits listed in <code>skipped_rabbit_ids</code>; AND WHEN the counts differ, it SHALL fail the drill with both numbers and with the recorded <code>plant_errors</code>.</p>
 </td>
 <td id="cell-26-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1143,10 +1143,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-27">
-<th scope="row">&lt;redacted&gt;-27</th>
+<th scope="row">AC-27</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>27. <strong>[&lt;redacted&gt;-27] &lt;redacted&gt; invocation</strong>
-    WHEN the &lt;redacted&gt; command is invoked as <code>python -m redrabbit &lt;redacted&gt; &lt;repo&gt; &lt;base-commit&gt; &lt;diff-folder&gt; --&lt;redacted&gt; 0 1 2 --out &lt;path&gt;</code>, it &lt;redacted&gt; &lt;redacted&gt; every <code>.diff</code> file under <code>&lt;diff-folder&gt;</code> (each named <code>&lt;rabbit_id&gt;.diff</code> with a matching <code>&lt;rabbit_id&gt;.json</code> rabbit record in the same folder), check out <code>&lt;base-commit&gt;</code> as a &lt;redacted&gt; worktree, run both &lt;redacted&gt; for each seed for each diff, and write the drill record to <code>&lt;path&gt;</code>; AND it &lt;redacted&gt; then call the &lt;redacted&gt; and fail &lt;redacted&gt; (non-zero exit) on a &lt;redacted&gt;; AND the &lt;redacted&gt; function &lt;redacted&gt; return the drill record together with the <code>&lt;redacted&gt;</code> that the &lt;redacted&gt; returned. Every read and write of a <code>.diff</code> file &lt;redacted&gt; use <code>encoding=&quot;utf-8&quot;</code> and <code>newline=&quot;&quot;</code>. &lt;redacted&gt; &lt;redacted&gt; compute each rabbit&#x27;s <code>&lt;redacted&gt;</code> with <code>git patch-id --&lt;redacted&gt;</code> on the loaded <code>.diff</code> (which must be in <code>git diff</code> format with a <code>diff --git</code> header, otherwise <code>ValueError</code>); a non-empty <code>&lt;redacted&gt;</code> in the JSON record that differs from the computed one &lt;redacted&gt; raise <code>ValueError</code>, and an empty or missing one is replaced. &lt;redacted&gt; &lt;redacted&gt; remove and &lt;redacted&gt; every worktree it created through <code>&lt;redacted&gt;.remove(path, repo)</code>, so none &lt;redacted&gt; registered with git, even one whose directory is already &lt;redacted&gt;.</p>
+<p>27. <strong>[AC-27] CLI invocation</strong>
+    WHEN the replay command is invoked as <code>python -m redrabbit replay &lt;repo&gt; &lt;base-commit&gt; &lt;diff-folder&gt; --seeds 0 1 2 --out &lt;path&gt;</code>, it SHALL locate every <code>.diff</code> file under <code>&lt;diff-folder&gt;</code> (each named <code>&lt;rabbit_id&gt;.diff</code> with a matching <code>&lt;rabbit_id&gt;.json</code> rabbit record in the same folder), check out <code>&lt;base-commit&gt;</code> as a detached worktree, run both arms for each seed for each diff, and write the drill record to <code>&lt;path&gt;</code>; AND it SHALL then call the headcount and fail loudly (non-zero exit) on a mismatch; AND the replay function SHALL return the drill record together with the <code>HeadcountReport</code> that the headcount returned. Every read and write of a <code>.diff</code> file SHALL use <code>encoding=&quot;utf-8&quot;</code> and <code>newline=&quot;&quot;</code>. Replay SHALL compute each rabbit&#x27;s <code>patch_id</code> with <code>git patch-id --stable</code> on the loaded <code>.diff</code> (which must be in <code>git diff</code> format with a <code>diff --git</code> header, otherwise <code>ValueError</code>); a non-empty <code>patch_id</code> in the JSON record that differs from the computed one SHALL raise <code>ValueError</code>, and an empty or missing one is replaced. Replay SHALL remove and prune every worktree it created through <code>WorktreeManager.remove(path, repo)</code>, so none stays registered with git, even one whose directory is already gone.</p>
 </td>
 <td id="cell-27-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1156,10 +1156,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-28">
-<th scope="row">&lt;redacted&gt;-28</th>
+<th scope="row">AC-28</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>28. <strong>[&lt;redacted&gt;-28] Reviewer answers excluded</strong>
-    WHEN &lt;redacted&gt; writes its drill record, it &lt;redacted&gt; not include any reviewer (Kiro agent) answers; AND the drill record format &lt;redacted&gt; make clear that reviewer answers are absent.</p>
+<p>28. <strong>[AC-28] Reviewer answers excluded</strong>
+    WHEN replay writes its drill record, it SHALL not include any reviewer (Kiro agent) answers; AND the drill record format SHALL make clear that reviewer answers are absent.</p>
 </td>
 <td id="cell-28-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1169,10 +1169,10 @@ FAILED &lt;path&gt;
 </td>
 </tr>
 <tr id="row-29">
-<th scope="row">&lt;redacted&gt;-29</th>
+<th scope="row">AC-29</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>29. <strong>[&lt;redacted&gt;-29] &lt;redacted&gt; &lt;redacted&gt;</strong>
-    WHEN the same <code>&lt;base-commit&gt;</code> and the same set of diffs are &lt;redacted&gt; with the same &lt;redacted&gt; on the same machine, the pytest answers for each <code>(rabbit_id, arm, seed)</code> triple &lt;redacted&gt; be identical to those in the original drill record (assuming no changes to test code or dependencies).</p>
+<p>29. <strong>[AC-29] Replay reproducibility</strong>
+    WHEN the same <code>&lt;base-commit&gt;</code> and the same set of diffs are replayed with the same seeds on the same machine, the pytest answers for each <code>(rabbit_id, arm, seed)</code> triple SHALL be identical to those in the original drill record (assuming no changes to test code or dependencies).</p>
 </td>
 <td id="cell-29-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>

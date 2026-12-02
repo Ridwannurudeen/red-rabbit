@@ -119,6 +119,63 @@ def write_sidecar(record_path: Path, repo: Path) -> Path:
     return target
 
 
+SPEC_PREFIX = ".kiro/specs/"
+SPEC_SUFFIX = ".md"
+
+
+def spec_words(repo: Path, rev: str, tracked: Iterable[str]) -> list[str]:
+    """The words and ids of the tracked spec files at ``rev``: each run of ASCII letters and
+    digits that starts with a letter (``AC``, ``SHALL``, ``requirements``). A word is only a
+    candidate for the Identifier_Set; the Redaction still refuses a Login_Name or a hex atom."""
+    found: set[str] = set()
+    for path in tracked:
+        if not (path.startswith(SPEC_PREFIX) and path.endswith(SPEC_SUFFIX)):
+            continue
+        text = _blob_text(repo, rev, path)
+        if text is None:
+            continue
+        word = ""
+        for ch in text + " ":
+            if (ch.isascii() and ch.isalnum()) or (word and ch == "_"):
+                word += ch
+                continue
+            if word and word[0].isalpha():
+                found.add(word)
+            word = ""
+    return sorted(found)
+
+
+def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
+    """Write the Privacy_Sidecar of the record from the public files of ``repo`` at ``rev``.
+
+    For a site that publishes the repository's own text: the Tracked_List is
+    ``git ls-tree -r -z --name-only <rev>`` of the repository itself, and the Identifier_Set holds
+    the NAMEs of its tracked Python source, of the patches of the record, and the words and ids of
+    its tracked spec files. The allowlist, scan and redaction rules of the report are unchanged.
+    """
+    from redrabbit.records import drill_record_from_dict
+
+    record_path = Path(record_path)
+    data = record_path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    record = drill_record_from_dict(json.loads(data.decode("utf-8")))
+    repo = check_repo(Path(repo))
+    commit = _git(repo, "rev-parse", "--verify", rev + "^{commit}").strip()
+    tracked = list_tracked(repo, commit)
+    patches = [getattr(rabbit, "patch", "") or "" for rabbit in record.rabbits]
+    identifiers = set(identifiers_of(repo, commit, tracked, patches)) | set(spec_words(repo, commit, tracked))
+    tracked = sorted(set(tracked) | {record.spec_file})  # the spec folder that the record itself names
+    try:  # the commit that the drill drilled, when this repository holds it (the exhibit does)
+        base_tracked = list_tracked(repo, record.base_commit)
+        identifiers |= set(identifiers_of(repo, record.base_commit, base_tracked, ()))
+        tracked = sorted(set(tracked) | set(base_tracked))
+    except TrackedError:
+        pass
+    target = sidecar_path(record_path, digest[:12])
+    target.write_text(sidecar_text(digest, tracked, sorted(identifiers)), encoding="utf-8", newline="\n")
+    return target
+
+
 def sidecar_after_drill(record_path: Path, repo: Path) -> Path | None:
     """Write the Privacy_Sidecar right after the drill wrote its record (task 7.9).
 
@@ -140,9 +197,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--repo", required=True, metavar="FOLDER", help="the repository that the drill drilled")
     parser.add_argument("--record", required=True, metavar="FILE", help="the drill-record.json")
+    parser.add_argument("--public", metavar="REV", help="take the tracked paths and words from the repository's own public files at REV (for a site that publishes the repository)")
     args = parser.parse_args(argv)
     try:
-        target = write_sidecar(Path(args.record), Path(args.repo))
+        if args.public:
+            target = write_public_sidecar(Path(args.record), Path(args.repo), args.public)
+        else:
+            target = write_sidecar(Path(args.record), Path(args.repo))
     except (OSError, ValueError, KeyError, TypeError, TrackedError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

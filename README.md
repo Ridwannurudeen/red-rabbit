@@ -25,6 +25,7 @@ python -m guarddrill drill --project <absolute repo path> --out <output folder>
 - The self-drill exhibit: [`apps/line/exhibit-self/README.md`](apps/line/exhibit-self/README.md)
 - [Run Guard Drill](#run-guard-drill)
 - The Kiro feature table: [#how-each-kiro-feature-is-used](#how-each-kiro-feature-is-used)
+- Rebuilding `docs/`: the how page gives the command; the privacy sidecars it reads, and how to rewrite them with `python -m redrabbit.tracked --repo . --record <drill-record.json> --public HEAD`, are in [`skeleton/redrabbit/report/README.md`](skeleton/redrabbit/report/README.md)
 
 ## Status
 

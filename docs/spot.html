@@ -36,7 +36,7 @@
 <h3>Option A</h3>
 <pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln"> 1</span> <span class="rr-source-text">                result.warnings.append(</span></span>
 <span class="rr-source-line"><span class="rr-ln"> 2</span> <span class="rr-source-text">                    ParseWarning(</span></span>
-<span class="rr-source-line"><span class="rr-ln"> 3</span> <span class="rr-source-text">                        message=f&quot;&lt;redacted&gt; line in Acceptance Criteria section: {line!r}&quot;,</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 3</span> <span class="rr-source-text">                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,</span></span>
 <span class="rr-source-line"><span class="rr-ln"> 4</span> <span class="rr-source-text">                        lines=[number],</span></span>
 <span class="rr-source-line"><span class="rr-ln"> 5</span> <span class="rr-source-text">                    )</span></span>
 <span class="rr-source-line"><span class="rr-ln"> 6</span> <span class="rr-source-text">                )</span></span>
@@ -70,7 +70,7 @@
 <summary>Show the answer</summary>
 <p>The rabbit is Option B.</p>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt;-rabbit-1</p>
+<p>sc-rabbit-1</p>
 <p class="rr-k">Verdict by gate</p>
 <ul>
 <li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
@@ -78,12 +78,12 @@
 </ul>
 <p class="rr-k">What the planted change targets</p>
 <p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
-<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-1</p>
-<blockquote>1. <strong>[&lt;redacted&gt;-1] Single promise per numbered criterion</strong>
-   WHEN the parser reads a <code>&lt;redacted&gt;.md</code> file, it &lt;redacted&gt; return one <code>Promise</code> per numbered acceptance criterion; AND it &lt;redacted&gt; never split a criterion across multiple promises, even when the criterion text contains several clauses joined by &lt;redacted&gt;, <code>AND</code>, or similar &lt;redacted&gt;.</blockquote>
+<p class="rr-k">Clause the rabbit targets, AC-1</p>
+<blockquote>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
+index &lt;redacted&gt;..acd50cf 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
@@ -136,17 +136,17 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <summary>Show the answer</summary>
 <p>The rabbit is Option B.</p>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt;-rabbit-2</p>
+<p>sc-rabbit-2</p>
 <p class="rr-k">Verdict by gate</p>
 <ul>
 <li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
 <li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
 </ul>
 <p class="rr-k">What the planted change targets</p>
-<p>The promise id from a &lt;redacted&gt; label is upper-cased instead of used &lt;redacted&gt;.</p>
-<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-2</p>
-<blockquote>2. <strong>[&lt;redacted&gt;-2] Promise id from source label</strong>
-   WHEN a numbered criterion &lt;redacted&gt; an explicit &lt;redacted&gt; label (e.&lt;redacted&gt;. <code>[&lt;redacted&gt;-3]</code>) in the source, the parser &lt;redacted&gt; use that label &lt;redacted&gt; as the promise id; AND WHEN no &lt;redacted&gt; label is present, the parser &lt;redacted&gt; use the &lt;redacted&gt; number (e.&lt;redacted&gt;. <code>3</code>) as the promise id.</blockquote>
+<p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
+<p class="rr-k">Clause the rabbit targets, AC-2</p>
+<blockquote>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
@@ -195,17 +195,17 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <summary>Show the answer</summary>
 <p>The rabbit is Option B.</p>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt;-rabbit-3</p>
+<p>sc-rabbit-3</p>
 <p class="rr-k">Verdict by gate</p>
 <ul>
 <li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
 <li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
 </ul>
 <p class="rr-k">What the planted change targets</p>
-<p>The promise text has trailing whitespace stripped from its last line instead of being &lt;redacted&gt; &lt;redacted&gt;.</p>
-<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-3</p>
-<blockquote>3. <strong>[&lt;redacted&gt;-3] &lt;redacted&gt; promise text</strong>
-   WHEN the parser &lt;redacted&gt; a promise, the promise text &lt;redacted&gt; be every line that belongs to that criterion, &lt;redacted&gt; &lt;redacted&gt; with no &lt;redacted&gt;, &lt;redacted&gt;, or &lt;redacted&gt;; AND the original line endings (CRLF, CR or LF) &lt;redacted&gt; be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
+<p class="rr-k">Clause the rabbit targets, AC-3</p>
+<blockquote>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
@@ -254,7 +254,7 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <summary>Show the answer</summary>
 <p>The rabbit is Option A.</p>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt;-rabbit-4</p>
+<p>sc-rabbit-4</p>
 <p class="rr-k">Verdict by gate</p>
 <ul>
 <li><span>examples</span>: <span>CAUGHT</span></li>
@@ -262,9 +262,9 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 </ul>
 <p class="rr-k">What the planted change targets</p>
 <p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
-<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-4</p>
-<blockquote>4. <strong>[&lt;redacted&gt;-4] Source line recorded</strong>
-   WHEN the parser &lt;redacted&gt; a promise, it &lt;redacted&gt; record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> &lt;redacted&gt; as breaks (for example form feed or &lt;redacted&gt;+2028) do not start a new line.</blockquote>
+<p class="rr-k">Clause the rabbit targets, AC-4</p>
+<blockquote>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644

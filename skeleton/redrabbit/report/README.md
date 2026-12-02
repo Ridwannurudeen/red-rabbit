@@ -58,6 +58,26 @@ Coverage measurements from the exhibit Results are bound to each exact digest.
 Spot always uses the before record. The how page names both setup commits and
 the parser pin, and its rebuild command includes `--after`.
 
+### Publishing the repository's own site: the sidecar
+
+The command reads the Privacy_Sidecar `<record>.<sha256 prefix>.privacy.json` that
+lies beside each `--drill` record. With no sidecar the Tracked_List is empty, and
+the site shows `<path>` for the spec folder and `<redacted>` for ids such as `AC-1`
+and for spec words. The rebuild command needs no extra flag: the sidecars are
+committed beside the records and found by name. Write them again, for each
+`--drill` record, whenever a record or a tracked file changes:
+
+```text
+python -m redrabbit.tracked --repo . --record apps/line/exhibit-self/results-before/drill-record.json --public HEAD
+```
+
+`--public REV` takes the Tracked_List from `git ls-tree -r` of the repository itself
+(and of the record's base commit when the repository holds it), and the Identifier_Set
+from the NAMEs of the tracked Python source, the record's patches, and the words and ids
+of the tracked spec files. The allowlist, the scan and the Redaction are unchanged;
+a Login_Name, a home or temp path, a credit figure and a non-public hex value are still
+removed. The git calls take about two minutes per record. Run the build, then `--check`.
+
 The checks run in a fixed order and the first failure ends the run: the
 arguments, `--title`, `--base-url` and `--repo-url`, each record (`--drill`
 files, `--harden` files, then the provider loader of the Guard command), the
