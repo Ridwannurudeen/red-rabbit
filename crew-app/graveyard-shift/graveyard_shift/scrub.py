@@ -58,6 +58,15 @@ _URL_CRED = re.compile(r"(?i)(://)[^\s/@:]*+:[^\s/@]*+@")
 
 _SECRET_WORDS = r"(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|auth|credential|private[_-]?key)"
 
+# The credential run of an Authorization header stops in front of a token that starts another header
+# or a key=value pair whose name holds a secret word (`X-Authorization:`, `Proxy-Authorization:`,
+# `password:`), so that rule's own pattern removes that value. A token that merely ends in a colon
+# (`<credential>: rejected`) is still swallowed. Linear: the first lookahead scans one token once,
+# and the name check tiles that token in separator-ended pieces with no overlap.
+_NOT_A_HEADER = (
+    r"(?!(?:proxy-)?authorization\b)"
+    r"(?!(?=[A-Za-z0-9+/._~-]*+\s*+[:=])(?:[A-Za-z0-9+/~]*+[-_.])*?(?:authorization|" + _SECRET_WORDS + r"))"
+)
 # Secrets. Each entry is (pattern, replacement).
 _SECRET_PATTERNS = (
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"), SECRET_MARK),
@@ -73,9 +82,11 @@ _SECRET_PATTERNS = (
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}+(?:\.[A-Za-z0-9_-]{8,}+\.?[A-Za-z0-9_-]*+)?"), SECRET_MARK),
     (
         # An Authorization (or Proxy-Authorization) header: scheme and credential together, so a
-        # Basic/Bearer/Digest credential is not left behind. Runs before the bearer and key=value
-        # rules, which would otherwise stop at the first space and leave the credential.
-        re.compile(r"(?i)\b((?:proxy-)?authorization)\b\s*+[:=]\s*+(?!\[secret\])\S++(?:\s++(?!(?:proxy-)?authorization\b)[A-Za-z0-9+/._~=-]{6,}+)*+"),
+        # Basic/Bearer/Digest credential is not left behind. The first word after the scheme is the
+        # credential whatever its length; later words are taken from six characters up. Runs before
+        # the bearer and key=value rules, which would otherwise stop at the first space and leave the
+        # credential.
+        re.compile(r"(?i)\b((?:proxy-)?authorization)\b\s*+[:=]\s*+(?!\[secret\])\S++(?:\s++" + _NOT_A_HEADER + r"[A-Za-z0-9+/._~=-]++)?+(?:\s++" + _NOT_A_HEADER + r"[A-Za-z0-9+/._~=-]{6,}+)*+"),
         r"\1: " + SECRET_MARK,
     ),
     (re.compile(r"(?i)\bbearer\s++[A-Za-z0-9._~+/=-]{6,}+"), "Bearer " + SECRET_MARK),

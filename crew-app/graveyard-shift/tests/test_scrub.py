@@ -330,3 +330,34 @@ def test_two_headers_in_a_row_lose_both_credentials(text):
 def test_find_leaks_flags_a_surviving_credential(tail):
     assert find_leaks(f"Authorization: Basic AAAAbbbbCCCC1111{tail}") == ["secret"]
     assert find_leaks("Authorization: [secret] ok") == []
+
+
+@pytest.mark.parametrize(
+    "text, values",
+    [
+        ("Authorization: Basic AAAAbbbbCCCC1111 X-Authorization: Basic ZZZZyyyy", ["AAAAbbbbCCCC1111", "ZZZZyyyy"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 X-Authorization: Basic Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 password: ZZZZyyyy", ["AAAAbbbbCCCC1111", "ZZZZyyyy"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 password: Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 X-Api-Key=Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 secret : Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111 Proxy-Authorization: Basic Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: AAAAbbbbCCCC1111 X-Authorization: Basic Zz9", ["AAAAbbbbCCCC1111", "Zz9"]),
+        ("Authorization: Basic AAAAtokenBBBB1111: rejected", ["AAAAtokenBBBB1111"]),
+        ("Authorization: Basic AAAAbbbbCCCC1111\nX-Authorization: Basic Zz9\n", ["AAAAbbbbCCCC1111", "Zz9"]),
+    ],
+)
+def test_a_header_name_after_a_credential_does_not_hide_the_next_value(text, values):
+    out = scrub(text)
+    for value in values:
+        assert value not in out
+    assert find_leaks(out) == []
+
+
+def test_header_like_hostile_input_of_100k_characters_finishes_fast():
+    for unit in ("auth-", "token ", "a:", "Authorization: Basic AAAAbbbbCCCC1111 ", "authauth", "x-password "):
+        text = (unit * (100_000 // len(unit) + 1))[:100_000]
+        start = perf_counter()
+        scrub(text)
+        one_line(text)
+        assert perf_counter() - start < 5
