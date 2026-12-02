@@ -1,0 +1,111 @@
+# Requirements: Graveyard Shift
+
+Graveyard Shift is a Kiro Crew app. Every night it runs a Red Rabbit drill on one configured repository. It posts a short report that says which planted bugs the tests caught and which got through, and which gates stopped catching a bug they caught the night before.
+
+## Glossary
+
+- **Drill**: one run of `python -m redrabbit drill`. It plants known bugs ("rabbits") in throwaway worktrees and records what each gate said.
+- **Gate**: one check a rabbit is sent through. The allowed gates are `examples`, `full` and `reviewer`.
+- **Credit gate**: a gate that starts kiro-cli and spends Kiro credits. Only `reviewer` is one.
+- **Record**: the `drill-record.json` file a drill writes.
+- **Night**: one run of the app, stored in its own folder under the output folder.
+- **Fell asleep**: a gate that caught a rabbit on the previous night and did not catch the same rabbit tonight.
+- **Output folder**: the one folder the app writes to (`out_dir` in the config).
+
+## Requirements
+
+### R1. Manifest
+
+1. The `app.json` file SHALL contain only fields documented in the Kiro Crew App Kit manifest reference as read for this project: `name`, `version`, `displayName`, `description`, `agents`, `skills`, `mcpServers`, `crons`, `ui` and `permissions`.
+2. The manifest SHALL have a kebab-case `name`, a semver `version`, and a non-empty `displayName` and `description`.
+3. Every path the manifest lists (agent file, skill folder, UI entry source) SHALL exist in the package, except the UI build output `ui/dist/index.mjs`, which the owner builds.
+4. The manifest SHALL list exactly one agent, one skill and one cron.
+
+### R2. Cron and approvals
+
+1. The manifest SHALL set `permissions.cron` to `true` and define one cron with a nightly schedule.
+2. The cron SHALL ask the agent to call the `run_nightly` tool and post the returned report.
+3. The package SHALL NOT contain any approval bypass: no `approval_mode: auto`, no auto-approval setting and no `allowedTools` entry for `run_nightly`.
+4. The agent SHALL list in `allowedTools` only read-only tools (`latest_report`, `list_nights`, `get_night`, `check_config`).
+5. A standalone script entry (`python -m graveyard_shift nightly`) SHALL run the same job without a model, so an operating-system scheduler can run it with no Kiro requests.
+
+### R3. Credits
+
+1. WHEN the configured gates do not include `reviewer`, THE drill command line SHALL NOT contain `--confirm-credits`.
+2. WHEN the configured gates include `reviewer`, THE drill command line SHALL contain `--confirm-credits` exactly once.
+3. THE default gates SHALL be `examples` and `full`.
+4. WHEN a night used the `reviewer` gate, THE report SHALL say that Kiro credits were used. Otherwise it SHALL say that none were used.
+5. THE app SHALL NOT start kiro-cli itself and SHALL NOT pass `--kiro-cli` or `--reviewer-agent` to the drill.
+6. No tool argument or message SHALL be able to change the gates. The gates come only from the config.
+
+### R4. Configuration and validation
+
+1. THE config SHALL accept only these keys: `repo`, `spec`, `rabbits`, `out_dir`, `gates`, `seeds`, `label`, `timeout_secs`, `keep_runs`, `python`. Any other key SHALL be rejected.
+2. IF `repo`, `rabbits`, `out_dir` or `python` is not an absolute path, THEN THE config SHALL be rejected.
+3. IF a path is a network path (UNC, device path, or a drive of remote type), THEN THE config SHALL be rejected. The check SHALL apply to the path as written and to the resolved path.
+4. IF `repo` does not exist, is not a folder, or holds no `.git` entry, THEN THE config SHALL be rejected.
+5. IF `spec` is absolute, contains `..`, starts with `-`, does not exist in the repository, or resolves outside the repository, THEN THE config SHALL be rejected.
+6. IF `rabbits` does not exist or is not a folder, THEN THE config SHALL be rejected.
+7. IF `gates` is empty, is not a list of strings, or holds a name outside the allowed list, THEN THE config SHALL be rejected.
+8. IF `out_dir` is inside the repository, contains the repository, or is a filesystem root, THEN THE config SHALL be rejected.
+9. IF a value holds a NUL or control character, or is longer than 1024 characters, THEN THE config SHALL be rejected.
+10. IF `seeds`, `timeout_secs`, `keep_runs`, `label` or `python` is out of range or of the wrong type (a boolean is not an integer), THEN THE config SHALL be rejected.
+11. WHEN the config is rejected, THE app SHALL NOT start a drill.
+12. IF the config file is JSON nested too deeply, THEN THE config SHALL be rejected with a message that says so.
+
+### R5. Containment
+
+1. THE app SHALL run the drill only as `python -m redrabbit drill ...`, built as an argument list with no shell.
+2. THE app SHALL write only inside the output folder. It SHALL NOT write to the drilled repository, the spec folder or the rabbits folder.
+3. THE app SHALL pass a `--out` folder inside the output folder.
+4. THE app SHALL delete only night folders it created (names of the form `YYYYMMDDTHHMMSSZ`), only inside `<out_dir>/nights`, only real folders whose real path is inside the output folder, and only to keep the newest `keep_runs`. It SHALL NOT follow or delete a link. The recursive delete SHALL act through a per-entry handle that is not followed when the entry is a link, so a subfolder swapped for a link during the delete is removed as a link and not followed.
+5. WHILE a drill is running, a second drill SHALL NOT start. A lock file in the output folder enforces this, and a lock older than the timeout plus 300 seconds is stale.
+6. IF the drill runs longer than `timeout_secs`, THEN THE app SHALL stop it and report a timeout.
+7. Before any write, delete or read under the output folder, THE app SHALL check each entry from the output folder down to the target without following links, and SHALL refuse a symlink, a junction, a hard-linked file (more than one link) and a real path outside the output folder. `nights` and each night folder are included.
+8. THE app SHALL write each file through a fresh staging file created exclusively (`O_CREAT|O_EXCL`) and checked like the destination.
+9. THE drill SHALL get an output folder that already exists and has passed the check in 7.
+
+### R6. Report
+
+1. THE report SHALL show, per gate, the counts caught, escaped and did not run, taken from the record only.
+2. THE report SHALL list each escaped rabbit with its id, promise id, a short claim and the gates it got through.
+3. THE report SHALL compare tonight's record with the previous valid record. A rabbit is compared only when its id and patch id are the same on both nights, a gate is compared only when it ran on both nights, and a rabbit's verdict is compared only when that gate ran for that rabbit on both nights.
+4. WHEN a gate caught a rabbit last night and let it escape tonight, THE report SHALL list it as "fell asleep" and put that section before the totals.
+5. WHEN a gate let a rabbit escape last night and catches it tonight, THE report SHALL list it as "woke up".
+6. WHEN there is no previous valid record, THE report SHALL say it is the first night and SHALL NOT list any change.
+7. WHEN the base commit differs from the previous night, THE report SHALL say the code changed between the nights.
+8. THE report SHALL NOT contain an absolute path (one segment such as `/data`, a rooted Windows path with no drive such as `\Users\...`, and a profile path whose user folder holds a space such as `C:\Users\First Last\...`, all included), a user name, a personal name, an e-mail address or a secret (an `Authorization:` header with a `Basic`, `Bearer` or `Digest` credential included). Text taken from a record SHALL be cut to 4,096 characters before any pattern runs and scrubbed, runs of two or more name words (capitalised, all-caps, initials or honorifics, and two names joined by a comma) SHALL be replaced as possible names, and the finished report SHALL be scanned again before it is stored or returned. Every pattern SHALL run in time linear in its input.
+9. THE report SHALL NOT contain command output or log text.
+10. A verdict the app does not recognise SHALL count as "did not run", never as caught.
+11. Per rabbit and gate, the verdict across seeds SHALL be caught if any seed caught it, otherwise escaped if any seed let it escape, otherwise did not run. The result SHALL NOT depend on the order of the answers.
+12. Control rabbits (id starting `ctl-`) SHALL be left out of the counts.
+13. A verdict of "did not run" on either night SHALL NOT be reported as a change. THE report SHALL count such verdicts of paired rabbits on a "Not compared" line.
+14. THE stored `report.json` SHALL stay small enough to read back whatever the number of rabbits: its per-rabbit lists SHALL be capped and the full counts stored beside them. A night with many escaped rabbits SHALL still be recognised as a valid night and usable as the previous night's baseline, and SHALL NOT be shown as having no report.
+
+### R7. Failed nights
+
+1. IF the drill exits non-zero, times out, cannot start, or writes no readable record, THEN THE app SHALL post a short failure report that names the category and the exit code, and SHALL keep the raw output in a log inside the night folder.
+2. A failed night SHALL NOT be used as the previous night.
+3. THE failure report SHALL NOT contain log text.
+4. IF the output folder fails the check in R5.7, THEN THE night SHALL fail with the category `unsafe_output`, and THE app SHALL store nothing more for it.
+5. IF a record is JSON nested too deeply, THEN THE night SHALL fail as `bad_record`.
+
+### R8. Tools and agent
+
+1. THE MCP server SHALL speak newline-delimited JSON-RPC 2.0 over stdio and answer `initialize`, `ping`, `tools/list` and `tools/call`.
+2. THE server SHALL offer `run_nightly`, `latest_report`, `list_nights`, `get_night` and `check_config`.
+3. IF a request is malformed, is JSON nested too deeply, or names an unknown method or tool, THEN THE server SHALL answer with a JSON-RPC error and keep running. No input line SHALL end the server.
+4. `get_night` SHALL accept only an id of the form `YYYYMMDDTHHMMSSZ`, and SHALL refuse a night folder or report that fails the check in R5.7.
+5. THE agent SHALL explain a night's result from the stored reports and SHALL NOT call `run_nightly` unless the user asks for a run in the same conversation.
+6. THE skill SHALL describe how to read the report and what each section means.
+
+### R9. UI (optional)
+
+1. THE package SHALL include UI page source under `ui/` and a `package.json`. The page SHALL show the latest report and the list of nights through the app's own tools.
+2. THE app SHALL work without the UI build: agent, cron, tools and report do not depend on it.
+
+### R10. Stand-alone repository
+
+1. THE package SHALL NOT import, and SHALL NOT refer by path to, the Red Rabbit source tree.
+2. THE package SHALL use only the Python standard library at run time.
+3. THE tests SHALL use a stand-in `redrabbit` module on a temporary `PYTHONPATH`, so no real drill and no kiro-cli runs.
