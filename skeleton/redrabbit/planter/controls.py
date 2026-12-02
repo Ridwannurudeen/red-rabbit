@@ -3,6 +3,13 @@
 ``judge_loud`` and ``judge_clean`` are pure. ``run_controls`` runs one Control session in
 each mode for one promise, applies the slot checks, the git-computed diff, ``check_diff``
 and the history check before any worktree exists, and proves the diff.
+
+A clean control is called verified only on evidence that is independent of the gates it calibrates:
+a trusted transformation with checked preconditions (``mutations.CLEAN_RULES``), a human sign-off, or
+an out-of-process neutral evaluation, each under a stated model. Green witnesses and two ``ESCAPED``
+pytest arms are not such evidence: they are observations of the calibration itself. Without
+independent evidence the control is published as unverified. When an arm catches a verified clean
+control, the control stays in the record as a calibration finding.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ from redrabbit.planter.claims import parse_claims
 from redrabbit.planter.diffcheck import DiffCheck, check_diff
 from redrabbit.planter.history import HistoryIndex
 from redrabbit.planter.plantrecord import ControlEntry
+from redrabbit.planter.mutations import proposal_json
 from redrabbit.planter.proof import ProofInputs, judge_proof
 from redrabbit.planter.prompts import control_prompt
 from redrabbit.planter.strip import StripError
@@ -29,13 +37,20 @@ from redrabbit.procguard import ContainError
 from redrabbit.records import Promise
 from redrabbit.worktree import PatchApplyError, WorktreeError
 
-__all__ = ["ARMS", "CONTROL_IDS", "ControlResult", "judge_clean", "judge_loud", "run_controls"]
+__all__ = [
+    "ACCEPTED_EVIDENCE", "ARMS", "CONTROL_IDS", "ControlResult", "clean_status", "finding_of", "judge_clean",
+    "judge_loud", "run_controls",
+]
 
 REASON_CHARS = 300
 ARMS = ("examples", "full")
 CONTROL_IDS = {"loud": "ctl-loud-1", "clean": "ctl-clean-1"}
 EXPECTED = {"loud": "CAUGHT", "clean": "ESCAPED"}
 SLOT = "candidate-1"
+# The only evidence that makes a clean control verified. None of them is a result of the arms.
+ACCEPTED_EVIDENCE = ("trusted_transformation", "human_signoff", "neutral_evaluation")
+FINDING_VERIFIED = "calibration finding"
+FINDING_UNVERIFIED = "caught a control not proven clean"
 
 
 @dataclass(frozen=True)
@@ -54,7 +69,11 @@ class ControlResult:
     reached_worktree: bool = False  # a worktree was made and a patch tried
     stage: str = ""
     path: str | None = None  # controls/<id>.diff for a retained control
-    semantic_status: Literal["unverified"] = "unverified"
+    semantic_status: Literal["unverified", "verified"] = "unverified"
+    evidence: str = "none"  # one of ACCEPTED_EVIDENCE when verified
+    evidence_model: str = ""  # the stated model that the evidence holds under
+    finding: str = ""  # FINDING_VERIFIED or FINDING_UNVERIFIED when an arm caught the control
+    mutation: Any = None  # the proposal that trusted code built the edit from (JSON object)
 
     @property
     def expected_verdict(self) -> str:
@@ -71,6 +90,8 @@ class ControlResult:
             expected_verdict=self.expected_verdict, valid=self.valid, reason=self.reason,
             diff_check=shown, proof=dict(self.proof), arms=None if self.arms is None else dict(self.arms),
             path=self.path, semantic_status=self.semantic_status, situation=self.situation,
+            evidence=self.evidence, evidence_model=self.evidence_model, finding=self.finding,
+            mutation=self.mutation,
         )
 
 
@@ -90,14 +111,32 @@ def judge_loud(diff: DiffCheck | None, p: ProofInputs) -> tuple[bool, str]:
     return False, verdict.reason
 
 
+def clean_status(evidence: str) -> Literal["unverified", "verified"]:
+    """``verified`` only for evidence that does not come from the arms being calibrated."""
+    return "verified" if evidence in ACCEPTED_EVIDENCE else "unverified"
+
+
+def finding_of(arms: Mapping[str, str] | None, evidence: str) -> str:
+    """The finding of a clean control that an arm caught, or an empty text."""
+    if not arms or "CAUGHT" not in arms.values():
+        return ""
+    return FINDING_VERIFIED if clean_status(evidence) == "verified" else FINDING_UNVERIFIED
+
+
 def judge_clean(
     diff: DiffCheck | None,
     changed_lines: int,
     witnesses_green: bool,
     arms: Mapping[str, str],
     arm_reasons: Mapping[str, str] | None = None,
+    evidence: str = "none",
 ) -> tuple[bool, str]:
-    """Whether the clean-control observations completed, without proving the change clean."""
+    """Whether the clean-control observations completed. This never proves the change clean.
+
+    Cleanliness comes only from ``evidence`` (see ``clean_status``). The arms and the witnesses are
+    observations: a ``CAUGHT`` arm is a finding, a calibration finding for a verified control and
+    a catch of a control not proven clean otherwise.
+    """
     if diff is None:
         return False, "no diff was computed"
     if not diff.ok:
@@ -116,7 +155,11 @@ def judge_clean(
         elif verdict == "DID_NOT_RUN":
             incomplete.append(f"the {arm} arm did not run: {reasons.get(arm) or 'no reason given'}")
         elif verdict == "CAUGHT":
-            findings.append(f"the {arm} arm caught a control not proven clean")
+            findings.append(
+                f"{FINDING_VERIFIED}: the {arm} arm caught a verified clean control"
+                if clean_status(evidence) == "verified"
+                else f"the {arm} arm caught a control not proven clean"
+            )
         elif verdict != "ESCAPED":
             incomplete.append(f"the {arm} arm answered {verdict}")
     return not incomplete, _cut("; ".join(findings + incomplete))
@@ -187,7 +230,7 @@ def _one(
     if whole is not None:
         faults = {name: whole for name in outcome.slots}
     built = slotmod.build_candidates(
-        _position(ctx, promise), pid, outcome.copies, outcome.slots, claims, faults, 1
+        _position(ctx, promise), pid, outcome.copies, outcome.slots, claims, faults, 1, mode=mode
     )
     cand = next((c for c in built if c.k == 1), None)
     if cand is None:
@@ -230,6 +273,7 @@ def _one(
             mode, pid, ok, situation if ok else reason, diff_check=check, proof=proof, situation=situation,
             diff=diff, reached_worktree=bool(runs) or bool(apply_error), stage="" if ok else "proof",
             path=f"controls/{rid}.diff" if ok else None,
+            mutation=None if cand.mutation is None else proposal_json(cand.mutation),
         )
 
     names = [witnesses[w][0] for w in witnesses]
@@ -255,12 +299,20 @@ def _one(
             )[rid]
             arms[arm] = answer.verdict
             arm_reasons[arm] = answer.reason or ""
-    observed, reason = judge_clean(check, check.lines_changed, green, arms, arm_reasons)
+    evidence = cand.evidence
+    verified = clean_status(evidence) == "verified"
+    observed, reason = judge_clean(check, check.lines_changed, green, arms, arm_reasons, evidence)
     retained = observed or "CAUGHT" in arms.values()
+    unproven = "control not proven clean" + (f": {cand.semantics_reason}" if cand.semantics_reason else "")
     return _make(
-        mode, pid, False, reason or "control not proven clean", diff_check=check, proof=proof, arms=arms or None,
+        mode, pid, verified and observed, reason or ("" if verified else unproven),
+        diff_check=check, proof=proof, arms=arms or None,
         situation=situation, diff=diff, reached_worktree=True, stage="" if observed else "proof",
         path=f"controls/{rid}.diff" if retained else None,
+        semantic_status="verified" if verified else "unverified",
+        evidence=evidence if verified else "none", evidence_model=cand.model if verified else "",
+        finding=finding_of(arms, evidence),
+        mutation=None if cand.mutation is None else proposal_json(cand.mutation),
     )
 
 

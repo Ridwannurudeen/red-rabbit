@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from redrabbit.parser import _CRITERION_RE
+from redrabbit.planter.mutations import Proposal, proposal_fault
 
 BUG_SHAPES: tuple[str, ...] = (
     "change_identifier_used",
@@ -43,6 +44,7 @@ class Claim:
     shape_reason: str | None
     situation: str
     quote: str
+    mutation: Proposal | None = None  # the proposed place and rule; trusted code builds the edit
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,37 @@ def parse_claims(
     return claims, faults, None
 
 
+_MUTATION_KEYS = ("path", "line", "rule", "index", "value", "to", "old", "new")
+
+
+def _mutation_of(raw: object) -> Proposal | str | None:
+    """The proposal of a claim: a Proposal, a fault text, or None when the claim has none."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return "mutation is not an object"
+    extra = [k for k in raw if k not in _MUTATION_KEYS]
+    if extra:
+        return f"unknown mutation field: {str(extra[0])[:40]}"
+    for key in ("path", "rule"):
+        if not isinstance(raw.get(key), str):
+            return f"mutation {key} is missing or not a string"
+    for key in ("to", "old", "new"):
+        if key in raw and not isinstance(raw[key], str):
+            return f"mutation {key} is not a string"
+    for key in ("line", "index", "value"):
+        if key in raw and (type(raw[key]) is not int):
+            return f"mutation {key} is not an integer"
+    if "line" not in raw:
+        return "mutation line is missing"
+    proposal = Proposal(
+        raw["path"], raw["line"], raw["rule"], raw.get("index", 0), raw.get("value"),
+        raw.get("to", ""), raw.get("old", ""), raw.get("new", ""),
+    )
+    fault = proposal_fault(proposal)
+    return fault if fault is not None else proposal
+
+
 def _claim_fault(item: object, mode: str, name: str, seen: set[str]) -> Claim | str:
     if not isinstance(item, dict):
         return "claim is not an object"
@@ -129,8 +162,11 @@ def _claim_fault(item: object, mode: str, name: str, seen: set[str]) -> Claim | 
         return "situation is longer than 200 characters"
     if candidate in seen:
         return "second claim for the same candidate"
+    mutation = _mutation_of(item.get("mutation"))
+    if isinstance(mutation, str):
+        return mutation
     if mode == "control":
-        return Claim(candidate, "", None, situation, "")
+        return Claim(candidate, "", None, situation, "", mutation)
     shape = item.get("bug_shape")
     if not isinstance(shape, str):
         return "bug_shape is missing or not a string"
@@ -147,7 +183,7 @@ def _claim_fault(item: object, mode: str, name: str, seen: set[str]) -> Claim | 
         if not _single_line(raw):
             return "shape_reason is empty or not a single line"
         reason = raw
-    return Claim(candidate, shape, reason, situation, quote)
+    return Claim(candidate, shape, reason, situation, quote, mutation)
 
 
 def criterion_body(promise_text: str) -> tuple[str, int]:

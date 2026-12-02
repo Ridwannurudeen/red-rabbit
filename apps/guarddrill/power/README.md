@@ -31,25 +31,25 @@ Run the Handshake_Probe. It starts the server, sends the handshake and lists the
 python -m redrabbit.mcpserver.probe guarddrill-mcp
 ```
 
-It prints `PASS` and exactly the three Guard tools. If the command is not found, give the absolute path of the `guarddrill-mcp` script instead, for example:
+It prints `PASS` and exactly the three Guard tools.
 
-```sh
-python -m redrabbit.mcpserver.probe C:\Users\<you>\AppData\Roaming\Python\Python312\Scripts\guarddrill-mcp.exe
-```
+If Kiro cannot find the script, put the script's folder first on `PATH`. On kiro-cli 3.8.1 a `command` that holds `/` or `\` loaded no server (`t3c-abs.out`), so keep the bare command in `mcp.json`. If Application Control blocks the script (`[WinError 4551]`), use a `.cmd` shim on `PATH` that runs `python -I -m guarddrill.mcpserver`.
 
 ## Server name and trust
 
-The server is called `red-rabbit-guard` in `mcp.json`. Once the power is installed, Kiro names it `power-red-rabbit-guard-drill-red-rabbit-guard`. A trust entry for a read-only tool has the form `@power-red-rabbit-guard-drill-red-rabbit-guard/guard_map`. The form is settled by trial T3 in `TRIALS.md`.
+The server is called `red-rabbit-guard` in `mcp.json`. The 2026-12-02 trials used the trust-entry name `power-red-rabbit-guard-drill-red-rabbit-guard`. On kiro-cli 3.8.1 (trial T3 in `TRIALS.md`, 2026-12-02) the session lists the tools as `plugin::red-rabbit-guard-drill::tool::red-rabbit-guard::<tool>` and shows each call as `@red-rabbit-guard-drill/red-rabbit-guard/<tool>`. The trust entry `@power-red-rabbit-guard-drill-red-rabbit-guard/guard_map` alone did not approve a call in a headless session. Only `--trust-tools=kiro_powers` did, and that entry approved `guard_drill` too (trial T2 failed).
+
+On kiro-cli 3.8.1 the shipped `mcp.json` (bare command `guarddrill-mcp`, no `autoApprove`) installed by local path, with a `.cmd` shim on `PATH`, listed the three Guard tools and served one `guard_map` call (trial T9, round 2, `TRIALS.md`). The 2026-12-02 round 1 trials used an edited copy with the command `wsl`; the earlier sessions listed only the skill and no tool (`t3-guard_map-try2.out`, `try3`, `try5`) and the cause was not saved.
 
 ## Tools
 
 | Tool | What it does | Needs `confirm_credits` |
 |---|---|---|
 | `guard_drill` | Replays forbidden-action and fail-open payloads against the guards of a project and starts a Job. | No. The argument is accepted and ignored. |
-| `guard_drill_status` | Reads the state and the result of a Job. Auto-approved. | No |
-| `guard_map` | Renders a stored drill record. Auto-approved. | No |
+| `guard_drill_status` | Reads the state and the result of a Job. | No |
+| `guard_map` | Renders a stored drill record. | No |
 
-`guard_drill` is never auto-approved: it replays hook payloads against your own guards, so a person approves it once per session.
+No tool is auto-approved. Headless 3.8.1 approves power tools only via `--trust-tools=kiro_powers`, which approves every tool, including `guard_drill`. Per-tool entries are denied.
 
 ## Behaviour
 

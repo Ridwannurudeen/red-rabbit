@@ -32,13 +32,9 @@ Run the Handshake_Probe. It sends `initialize` and `tools/list` to the server an
 python -m redrabbit.mcpserver.probe redrabbit-mcp
 ```
 
-## Fallback: absolute path
+## Fallback: PATH
 
-If Kiro cannot find `redrabbit-mcp`, find the script with `where.exe redrabbit-mcp` (Windows) or `command -v redrabbit-mcp` (Linux). Put that absolute path in the `command` field of your copy of `mcp.json`, and probe the same path:
-
-```
-python -m redrabbit.mcpserver.probe <absolute path of redrabbit-mcp>
-```
+If Kiro cannot find the script, put the script's folder first on `PATH`. On kiro-cli 3.8.1 a `command` that holds `/` or `\` loaded no server (`t3c-abs.out`), so keep the bare command in `mcp.json`. If Application Control blocks the script (`[WinError 4551]`), use a `.cmd` shim on `PATH` that runs `python -I -m redrabbit.mcpserver`.
 
 ## Installed server name
 
@@ -55,7 +51,7 @@ Kiro renames the server on install to `power-red-rabbit-line-red-rabbit`. Use th
 
 `plant` is listed only when the planter module is installed, and it always needs `confirm_credits`.
 
-`drill_status`, `task_promises` and `map` are read-only and set to auto-approve in `mcp.json`.
+No tool is auto-approved. Headless 3.8.1 approves power tools only via `--trust-tools=kiro_powers`, which approves every tool, including `drill` and `plant`. Per-tool entries are denied.
 
 ## Skills
 

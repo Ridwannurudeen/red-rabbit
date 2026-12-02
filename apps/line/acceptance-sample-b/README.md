@@ -27,6 +27,8 @@ The same folder serves as `--rabbits` and `--out`. The driver starts the accepta
 python -m redrabbit drill --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --rabbits apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out apps/line/acceptance-sample-b --confirm-credits
 ```
 
+The agent file named by `--reviewer-agent` is `.kiro/agents/rr-reviewer.json` **in the Sample B repository** (`<sample B repo>`). It is not in this repository, whose `.kiro/agents/` holds `red-rabbit-reviewer.json` instead. The stored record's `reviewer_settings` matches the Sample B file: agent `rr-reviewer`, `config_path` `.kiro/agents/rr-reviewer.json`, `config_sha256` `33fdf30c371be49776e723b8d528b50ff346fca8ecb1ad14f285168d73aa7f8e`.
+
 ## Checking the set
 
 `python -m line acceptance set` checks this folder without git and without starting any process: `rabbits.json` against the diff files and the criteria of `drill-record.json`, LF line endings, the recorded rabbit ids and patches against the diff files, and `planted_count`. `python -m line acceptance commands` prints the drill command line for this set.

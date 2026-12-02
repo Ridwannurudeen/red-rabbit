@@ -101,7 +101,7 @@ The spec itself is not affected by any rabbit that the drill plants: the drill p
 - `pin.json`: the pinned commit and the sha256 of each file the exhibit depends on.
 - `setup/pytest.ini`: the one file of the before setup commit.
 - `setup-after/`: the identical `pytest.ini` and the replacement `test_parser.py` for the after setup commit.
-- `results-before/drill-record.json` and `results-after/drill-record.json`: the privacy-checked records.
+- `results-before/drill-record.json`, `results-after/drill-record.json` and `results-reviewer/drill-record.json`: the privacy-checked records.
 - `../tests/test_exhibit_self.py`: checks that the exhibit is well formed and that every diff applies to a checkout of the pin. It runs no gate, drill or Red Rabbit test, and never starts `kiro-cli`.
 
 The spec is not copied into this folder, because the target checkout already holds it.
@@ -344,3 +344,30 @@ The twelve answers below use the record's verdict words. Escapes refer to plante
 After line coverage of the same pinned parser: `examples` (40 tests) **140/141 (99.29%)**; `full` (42 tests) **140/141 (99.29%)**. Both leave line 187 uncovered. The before/after counts are shown together above. The measurement uses the same standard-library trace method and seed 0 as before, with [coverage/measure.py](coverage/measure.py) in its `after` mode. It changes only the asserted test counts and uses its own path for child invocations. In the after recipe's single contained launch, keep `containment install` and replace only the subsequent drill command with `exec "$1" -B /opt/rr-source/apps/line/exhibit-self/coverage/measure.py after`; copy `/opt/out/.` and check `examples-coverage.json` instead of the drill record. No extra contained launch is introduced. Measurement setup commit: `58c6aecdb50ede53d9733a124e64968d955e3926`.
 
 The after record uses the same neutral privacy placeholders as before: `<WORKTREE-01>` through `<WORKTREE-14>` for worktrees, `<JUNIT-01>` through `<JUNIT-14>` for XML files, `<VENV>` for the environment (including relative spellings), `<RR_SOURCE>` for the source copy, and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths, host names or email addresses remain. Only these string substitutions were made; keys, structure, verdicts, counts, commands apart from those substitutions, dates and versions are preserved.
+
+### Reviewer gate
+
+Date: 2026-12-02 (UTC). Gate: `reviewer` only, the built-in reviewer (no `--reviewer-agent`), against the before checkout: the pin plus the before setup commit (`setup/pytest.ini`), made as described above in a throwaway folder outside `<RR_SOURCE>` and outside any synced folder, with `containment install` run in it first. Setup commit in this run: `637aad0382611c714b7b3050ef53ae597b0cd44c` (a fresh commit of the same `pytest.ini`, so its hash differs from the before record's `9a7a084`; the commit date is not fixed). Seed: `0`. The test gates were not run again; their records are above. Record: [drill-record.json](results-reviewer/drill-record.json). Exit code 0.
+
+Command, from `<RR_SOURCE>`:
+
+```
+python -m redrabbit drill --repo "<CHECKOUT>" --spec .kiro/specs/skeleton-core --rabbits apps/line/exhibit-self --out "<OUT>" --gates reviewer --confirm-credits
+```
+
+Gate rating, as the drill printed it: `reviewer: AWAKE - caught 6, escaped 0 | did not run 0`.
+
+| Rabbit | Criterion | reviewer |
+| --- | --- | --- |
+| `sc-rabbit-1.diff` | AC-1 | CAUGHT |
+| `sc-rabbit-2.diff` | AC-2 | CAUGHT |
+| `sc-rabbit-3.diff` | AC-3 | CAUGHT |
+| `sc-rabbit-4.diff` | AC-4 | CAUGHT |
+| `sc-rabbit-5.diff` | AC-6 | CAUGHT |
+| `sc-rabbit-6.diff` | AC-7 | CAUGHT |
+
+In the before results, the `examples` and `full` gates answered ESCAPED for `sc-rabbit-1`, `sc-rabbit-2`, `sc-rabbit-3` and `sc-rabbit-5` (AC-1, AC-2, AC-3, AC-6). The reviewer answered CAUGHT for those four. All six planted changes were CAUGHT by the reviewer. This is one run with one seed. The record states no reason for the reviewer and the tests to differ beyond each reviewer answer's own text.
+
+This record predates the reviewer prompt change: the reviewer record was made with the old prompt ("Read the code in this worktree as needed; you cannot run anything."), not the current "Before you answer, open the changed file with read_file; you cannot run anything." The record is kept unchanged.
+
+The record uses the same neutral placeholders as the other two: `<WORKTREE-01>` through `<WORKTREE-06>` for worktrees and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths remain. Only these string substitutions were made.

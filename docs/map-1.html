@@ -1187,10 +1187,11 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <h2>Legend</h2>
 <div class="rr-legend">
 <dl>
-<dt>caught</dt><dd>The gate rejected the rabbit.</dd>
-<dt>escaped</dt><dd>The gate passed the rabbit.</dd>
+<dt>caught</dt><dd>The gate rejected the rabbit. This is an observed result, not a confirmed violation of the clause.</dd>
+<dt>escaped</dt><dd>The gate passed the rabbit. This is an observed result, not a confirmed missed bug.</dd>
 <dt>no rabbit</dt><dd>No rabbit was planted for this promise.</dd>
 <dt>counts</dt><dd>A cell with more than one answer lists each word with its count.</dd>
+<dt>observed or confirmed</dt><dd>A gate answer and a witness failure are observed results. A rabbit is a confirmed violation of its clause only with a real bug sign-off. A violation of the application, rather than of the witness, also needs a replay of the witnessed inputs through a neutral adapter.</dd>
 </dl>
 </div>
 </main>

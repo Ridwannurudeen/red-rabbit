@@ -249,6 +249,26 @@ Driver-only steps (the full suite and `/usage` check, the canary and the accepta
   - **Separate step, not part of this task:** after this run, Ridwan reads each rabbit that escaped a gate (its diff, its Clause_Quote and the Promise text) and writes one line per escape in `signoff.md`: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name Ridwan. This task does not wait for the sign-off and does not perform it. The README claims a hole only for an escape with a `real bug` line and lists every other escape as `unsigned` or with its result.
   - _Requirements: 14.1, 14.2, 14.4, 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9, 17.12_
 
+### 7. Planter semantics (mutation grammar and context checks)
+
+- [x] 7.1 Add the mutation grammar and trusted edit construction
+  - `planter/mutations.py` with the rules, `proposal_fault`, `build_edit` and the AST-equality check; `claims.py` and `prompts.py` carry the `mutation` proposal. Tests: `test_plant_mutations.py`.
+  - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.5_
+
+- [x] 7.2 Add the context checks and the refused or unverified split
+  - `planter/contextcheck.py`, `diffcheck.admit_edit`, the `semantics` stage and the unverified fallback. Tests: `test_plant_semantics.py`.
+  - _Requirements: 18.8, 18.9, 18.10_
+
+- [x] 7.3 Add the caps of the fix round
+  - `recognise` hint, call and growth caps and the positional compare; `_changed_blocks` prefix and suffix trim with the 24-line middle; the dunder refusal of `rename_local`; redaction of failure messages. Regression tests are at the end of `test_plant_semantics.py`.
+  - _Requirements: 18.5, 18.6, 18.7, 18.11_
+
+- [x] 7.4 Add the runner context, failure evidence and neutral naming
+  - `witnessrun.runner_context` and `read_failures`, `plantrecord` fields, `neutral.py`, the `report/cells.py` wording and the planter README.
+  - _Requirements: 18.11, 18.12_
+
+- [ ] 7.5 Regenerate and read the golden report files (a person reads the legend difference before commit)
+  - _Requirements: 18.12_
 ## Notes
 
 - Group headings (`### N. Title`) are not tasks. Every task is a `- [ ] N.M Title` item with requirement references, as in the `gates` and `guard-drill` plans. Every task is required: the other specs mark no test sub-task optional, so no task here carries a `*`. At most six groups hold the plan; the canary (6.3) is the second-last task and the acceptance run (6.4) is the last.

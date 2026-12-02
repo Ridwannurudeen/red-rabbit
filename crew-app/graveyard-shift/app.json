@@ -1,0 +1,34 @@
+{
+  "name": "graveyard-shift",
+  "version": "0.1.0",
+  "displayName": "Graveyard Shift",
+  "description": "Runs a Red Rabbit drill on your repository every night and posts a short report: which planted bugs your tests caught, which got through, and which tests stopped catching a bug they caught the night before.",
+  "agents": ["agents/shift-reporter.json"],
+  "skills": ["skills/read-the-report"],
+  "mcpServers": {
+    "graveyard-shift": {
+      "command": "python",
+      "args": ["server.py"]
+    }
+  },
+  "permissions": {
+    "cron": true
+  },
+  "crons": [
+    {
+      "name": "nightly-drill",
+      "cron_expr": "0 2 * * *",
+      "message": "Run the nightly Graveyard Shift drill: call the run_nightly tool once, then post the report it returns as it is. Do not change any setting, and do not call any other tool that starts a drill."
+    }
+  ],
+  "ui": {
+    "entry": "ui/dist/index.mjs",
+    "pages": [
+      {
+        "route": "/graveyard-shift",
+        "label": "Graveyard Shift",
+        "icon": "moon"
+      }
+    ]
+  }
+}

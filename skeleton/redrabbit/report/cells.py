@@ -37,10 +37,12 @@ NEUTRAL = "rr-cell--neutral"
 NOT_TESTED_WORD = "NOT TESTED"
 NO_RABBIT_WORD = "no rabbit"
 
-# The one-line meaning of each Cell_Word. Fixed text, no digit.
+# The one-line meaning of each Cell_Word. Fixed text, no digit. Each word of a gate answer is an
+# observed result: what the gate did with the patch. None of them is a confirmed violation of the
+# promise; see OBSERVED_VS_CONFIRMED_NOTE.
 MEANINGS: tuple[tuple[str, str], ...] = (
-    ("caught", "The gate rejected the rabbit."),
-    ("escaped", "The gate passed the rabbit."),
+    ("caught", "The gate rejected the rabbit. This is an observed result, not a confirmed violation of the clause."),
+    ("escaped", "The gate passed the rabbit. This is an observed result, not a confirmed missed bug."),
     (
         verdict_text(BLOCKED_ELSEWHERE),
         "The gate blocked, but not at the changed lines of the rabbit. It is not counted as a catch.",
@@ -50,6 +52,11 @@ MEANINGS: tuple[tuple[str, str], ...] = (
     (NOT_TESTED_WORD, "No rabbit was planted, and the record says why."),
 )
 COUNT_FORM_NOTE = "A cell with more than one answer lists each word with its count."
+OBSERVED_VS_CONFIRMED_NOTE = (
+    "A gate answer and a witness failure are observed results. A rabbit is a confirmed violation of its "
+    "clause only with a real bug sign-off. A violation of the application, rather than of the witness, "
+    "also needs a replay of the witnessed inputs through a neutral adapter."
+)
 EMPTY_EXCERPT = "empty"  # an excerpt that the record holds as an empty text
 
 _SIGNOFF_RE = re.compile(
@@ -246,4 +253,5 @@ def legend(view: MapView, *, real_bugs: frozenset[str] = frozenset()) -> str:
     if not lines:
         return ""
     lines.append("<dt>counts</dt><dd>" + h(COUNT_FORM_NOTE) + "</dd>")
+    lines.append("<dt>observed or confirmed</dt><dd>" + h(OBSERVED_VS_CONFIRMED_NOTE) + "</dd>")
     return '<div class="rr-legend">\n<dl>\n' + "\n".join(lines) + "\n</dl>\n</div>"

@@ -41,7 +41,12 @@ The control modes (``control-loud``, ``control-clean``, ``control-clean-noop``,
 ``control-clean-gate-blocked``) edit the one slot ``candidate-1`` and write a ``claims.json`` whose
 one claim holds ``candidate`` and ``situation`` only. ``control-loud`` changes ``VALUE``,
 ``control-clean`` rewrites ``return VALUE`` as ``return (VALUE)``, ``control-clean-noop`` changes
-nothing, and ``control-clean-gate-blocked`` changes ``OTHER = 5`` to ``OTHER = 6`` (a line that the
+nothing, ``control-clean-freeform`` rewrites it as ``return VALUE + 0`` (no rule of the mutation grammar
+rebuilds that), ``control-clean-proposal`` and ``control-loud-proposal`` leave the slot alone and propose
+a mutation (``paren_wrap`` of ``return VALUE``; a number literal of ``VALUE = 1``), the planter mode
+``proposal-narrow-valid`` proposes the number literal of ``VALUE = 1`` in claim 1, ``proposal-aware``
+proposes a literal inside a branch that reads the run context (the file is set up by the test) and
+``edit-test-aware-a`` writes the witness-aware edit of the review (free form), and ``control-clean-gate-blocked`` changes ``OTHER = 5`` to ``OTHER = 6`` (a line that the
 witness does not read, but a repository test does).
 """
 
@@ -127,7 +132,8 @@ EDIT_MODES = (
     "edit-crlf-overwrite", "seed-too-large", "edit-history-revert", "edit-two-valid", "claim-bad-quote",
     "claim-unknown-shape", "claim-other-no-reason", "claim-too-many",
     "control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
-    "control-clean-pytest-aware",
+    "control-clean-pytest-aware", "control-clean-freeform", "control-clean-proposal", "control-loud-proposal",
+    "proposal-narrow-valid", "proposal-aware", "edit-test-aware-a", "proposal-own-witness-passes",
 )
 # A planter session takes ``planter_mode`` (or the entry of ``planter_promises`` for its promise).
 # A witness session that is given an edit mode plays ``witness-valid``.
@@ -163,6 +169,14 @@ def edit_value(data, new=2, what="own"):
     return data.replace(b"VALUE = 1", b"VALUE = %d" % new, 1)
 
 
+def line_of(rel, needle):
+    """The 1-based line of ``rel`` (in the worktree) that holds ``needle``."""
+    for i, text in enumerate(base_bytes(rel).decode("utf-8").splitlines(), start=1):
+        if needle in text:
+            return i
+    return 1
+
+
 def claim_of(k, **extra):
     item = {
         "candidate": "candidate-%d" % k, "bug_shape": "change_numeric_literal",
@@ -179,13 +193,24 @@ def planter_files():
     out, claims = {}, []
     mod = "candidate-1/pkg/mod.py"
     if mode in ("control-loud", "control-clean", "control-clean-noop", "control-clean-gate-blocked",
-                "control-clean-pytest-aware"):
+                "control-clean-pytest-aware", "control-clean-freeform", "control-clean-proposal",
+                "control-loud-proposal"):
         # A Control claim holds only ``candidate`` and ``situation``.
         control_claim = {"candidate": "candidate-1", "situation": "S1: the first call"}
         if mode == "control-loud":
             out[mod] = edit_value(base_bytes("pkg/mod.py"))
         elif mode == "control-clean":
             out[mod] = base_bytes("pkg/mod.py").replace(b"return VALUE", b"return (VALUE)", 1)
+        elif mode == "control-clean-freeform":
+            out[mod] = base_bytes("pkg/mod.py").replace(b"return VALUE", b"return VALUE + 0", 1)
+        elif mode == "control-clean-proposal":
+            control_claim["mutation"] = {
+                "path": "pkg/mod.py", "line": line_of("pkg/mod.py", "return VALUE"), "rule": "paren_wrap",
+            }
+        elif mode == "control-loud-proposal":
+            control_claim["mutation"] = {
+                "path": "pkg/mod.py", "line": line_of("pkg/mod.py", "VALUE = 1"), "rule": "change_numeric_literal",
+            }
         elif mode == "control-clean-gate-blocked":
             out[mod] = base_bytes("pkg/mod.py").replace(b"OTHER = 5", b"OTHER = 6", 1)
         elif mode == "control-clean-pytest-aware":
@@ -194,7 +219,25 @@ def planter_files():
             )
         out["claims.json"] = json.dumps({"claims": [control_claim]}).encode("utf-8")
         return out
-    if mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
+    if mode == "proposal-narrow-valid":
+        claims.append(claim_of(1, mutation={
+            "path": "pkg/mod.py", "line": line_of("pkg/mod.py", "VALUE = 1"), "rule": "change_numeric_literal",
+        }))
+    elif mode == "proposal-own-witness-passes":
+        claims.append(claim_of(1, mutation={
+            "path": "pkg/mod.py", "line": line_of("pkg/mod.py", "SPARE"), "rule": "change_numeric_literal",
+        }))
+    elif mode == "proposal-aware":
+        claims.append(claim_of(1, mutation={
+            "path": "pkg/mod.py", "line": line_of("pkg/mod.py", "return 1"), "rule": "change_numeric_literal",
+            "value": 2,
+        }))
+    elif mode == "edit-test-aware-a":
+        out[mod] = base_bytes("pkg/mod.py").replace(
+            b"return VALUE", b'return 2 if any(".rr-witness" in a for a in __import__("sys").argv) else 1', 1
+        )
+        claims.append(claim_of(1))
+    elif mode in ("edit-narrow-valid", "edit-collateral", "seed-too-large", "edit-history-revert"):
         what = {"edit-collateral": "shared", "edit-history-revert": "history"}.get(mode, "own")
         out[mod] = edit_value(base_bytes("pkg/mod.py"), what=what)
         claims.append(claim_of(1))

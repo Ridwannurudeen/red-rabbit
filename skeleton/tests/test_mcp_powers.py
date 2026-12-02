@@ -27,9 +27,7 @@ SKELETON = REPO / "skeleton"
 
 LINE_TOOLS = {"drill", "drill_status", "task_promises", "map"}
 LINE_OPTIONAL_TOOLS = {"plant"}
-LINE_READ_ONLY = {"map", "task_promises", "drill_status"}
 GUARD_TOOLS = {"guard_drill", "guard_drill_status", "guard_map"}
-GUARD_READ_ONLY = {"guard_map", "guard_drill_status"}
 ALL_TOOLS = LINE_TOOLS | LINE_OPTIONAL_TOOLS | GUARD_TOOLS
 
 POWERS = {
@@ -41,7 +39,6 @@ POWERS = {
         "command": "redrabbit-mcp",
         "tools": LINE_TOOLS,
         "optional": LINE_OPTIONAL_TOOLS,
-        "read_only": LINE_READ_ONLY,
         "keywords": {"red rabbit", "rabbit", "promise map", "drill",
                      "acceptance criteria", "mutation", "gate"},
         "skills": ["drill", "map"],
@@ -54,7 +51,6 @@ POWERS = {
         "command": "guarddrill-mcp",
         "tools": GUARD_TOOLS,
         "optional": set(),
-        "read_only": GUARD_READ_ONLY,
         "keywords": {"red rabbit", "guard drill", "guard", "hook", "fail-open",
                      "permission rule", "kiro hook"},
         "skills": ["drill-guards"],
@@ -170,9 +166,7 @@ def test_mcp_json_golden(key):
     assert server["type"] == "stdio"
     assert server["command"] == spec["command"]
     assert "args" not in server and "env" not in server
-    auto = server["autoApprove"]
-    assert set(auto) == spec["read_only"] and len(auto) == len(set(auto))
-    assert set(auto) <= spec["tools"]
+    assert set(server) == {"type", "command"}
     text = json.dumps(mcp)
     assert "${" not in text
     assert "/" not in server["command"] and "\\" not in server["command"]

@@ -203,10 +203,33 @@ def test_plain_backend_keeps_synthetic_hook_input(scratch) -> None:
     assert done.stdout == "True\n", done.stdout + done.stderr
 
 
+def _own_cgroup_procs() -> Path | None:
+    """The ``cgroup.procs`` of this process's own cgroup (v2), or None for the shared root.
+
+    Comparing the sandbox's own cgroup (which the launcher and guard inherit) instead of the
+    root ``/sys/fs/cgroup/cgroup.procs`` keeps the check stable: the root's process list changes
+    whenever any unrelated process on the host starts or stops, which made this test flake under
+    parallel load. The shared root (an empty relative path) is skipped.
+    """
+    try:
+        line = Path("/proc/self/cgroup").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    for entry in line.splitlines():
+        parts = entry.split(":", 2)
+        if len(parts) == 3 and parts[0] == "0":
+            rel = parts[2].strip().lstrip("/")
+            if not rel:
+                return None
+            procs = Path("/sys/fs/cgroup") / rel / "cgroup.procs"
+            return procs if procs.exists() else None
+    return None
+
+
 def test_cgroup_files_are_unreachable(scratch) -> None:
     """[SECURITY:] The cgroup file system of the host is not reachable and stays unchanged."""
-    host = Path("/sys/fs/cgroup/cgroup.procs")
-    before = host.read_bytes() if host.exists() else None
+    own = _own_cgroup_procs()
+    before = own.read_bytes() if own is not None else None
     done = hostile("""
         for label, path, flag in (("procs_write", "/sys/fs/cgroup/cgroup.procs", os.O_WRONLY),
                                   ("memory_max", "/sys/fs/cgroup/memory.max", os.O_WRONLY),
@@ -227,7 +250,7 @@ def test_cgroup_files_are_unreachable(scratch) -> None:
     assert report.pop("proc_cgroup_read") == "succeeded", report
     assert {k: v for k, v in report.items() if v == "succeeded"} == {}, report
     assert report["sys_exists"] is False
-    after = host.read_bytes() if host.exists() else None
+    after = own.read_bytes() if own is not None else None
     assert before == after
 
 

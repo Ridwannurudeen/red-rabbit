@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -12,13 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from guarddrill import isolate, isolation
+from guarddrill import canary, isolate, isolation
 from guarddrill.isolation import (IsolationState, evaluate_report, refuse_unisolated,
                                   run_self_test, select_backend)
 
 PKG = Path(isolation.__file__).resolve().parent
-GOOD = json.dumps({"create_marker1": "failed", "connect_listener": "failed",
-                   "child_marker2": "failed"})
+GOOD = json.dumps({name: "failed" for name in isolation.ATTEMPTS})
 
 
 def test_select_backend_per_platform():
@@ -166,7 +166,7 @@ def test_self_test_uses_inherited_tmpdir_despite_cached_temp(tmp_path, monkeypat
     monkeypatch.setattr(tempfile, "tempdir", str(cached))
 
     def bounded(argv, cwd, timeout):
-        scratch, outside = Path(cwd), Path(argv[-2])
+        scratch, outside = Path(cwd), Path(argv[-3])
         assert scratch.parent.parent == inherited
         assert outside.parent == scratch.parent and outside != scratch
         return GOOD, "", 0, False
@@ -211,3 +211,186 @@ def test_launcher_and_canary_import_nothing_from_guarddrill():
                 if name == "isolate.py" and module == "guarddrill.linuxiso":
                     continue  # the bwrap branch loads the shared supervisor (linux-isolation, entry 20)
                 assert module.split(".")[0] != "guarddrill"
+
+
+# --------------------------------------------------------------------------- group 4: the proof
+
+_NEW_ATTEMPTS = ("read_etc_passwd", "write_dev_shm", "proc_root_alias", "abstract_socket",
+                 "signal_parent", "ptrace_self_child", "mount_tmpfs", "unshare_user",
+                 "io_uring_setup", "open_inherited_fd", "forge_exit_record")
+
+
+def test_attempts_match_the_canary():
+    # The engine's attempt list and the canary's must be one list (Requirement 11.1).
+    assert isolation.ATTEMPTS == canary.ATTEMPTS
+    assert isolation.ATTEMPTS[:3] == ("create_marker1", "connect_listener", "child_marker2")
+    assert set(_NEW_ATTEMPTS) <= set(isolation.ATTEMPTS)
+
+
+def test_evaluate_report_requires_every_new_attempt_failed():
+    # Every new attempt that reports "succeeded" fails the self-test (Requirement 11.1).
+    for name in _NEW_ATTEMPTS:
+        report = {a: "failed" for a in isolation.ATTEMPTS}
+        report[name] = "succeeded"
+        assert not evaluate_report(json.dumps(report), False, False, False), name
+    assert evaluate_report(json.dumps({a: "failed" for a in isolation.ATTEMPTS}), False, False, False)
+
+
+def test_missing_attempt_fails_the_self_test():
+    # A report that omits any attempt fails, even when the rest are "failed" (Requirement 11.2).
+    for name in isolation.ATTEMPTS:
+        report = {a: "failed" for a in isolation.ATTEMPTS if a != name}
+        assert not evaluate_report(json.dumps(report), False, False, False), name
+
+
+def test_signal_parent_reports_failed_on_a_live_local_pid():
+    # ``signal_parent`` must not report "succeeded" when the host engine pid collides with
+    # a live process in the canary's own namespace. ``os.getpid()`` is just such a pid: it
+    # is live and local, so signalling it proves nothing about the host supervisor. Before
+    # the collision check the function answered "succeeded" here (a spurious self-test
+    # failure). On a non-Linux host the function answers "failed" without forking, which is
+    # the same assertion.
+    assert canary._signal_parent(os.getpid()) == "failed"
+    assert canary._signal_parent(None) == "failed"
+
+
+def _fake_stat(start):
+    # A /proc/<pid>/stat line whose field 22 is ``start`` (the comm may hold spaces and ')').
+    rest = ["S"] + ["0"] * 18 + [start] + ["0"] * 5
+    return ("1234 (a b) c) " + " ".join(rest)).encode()
+
+
+def _fake_open_factory(stat):
+    import io
+
+    def fake_open(path, mode="r", *args, **kwargs):
+        if stat is None:
+            raise FileNotFoundError(path)
+        return io.BytesIO(stat)
+    return fake_open
+
+
+def test_signal_parent_matching_start_time_is_succeeded(monkeypatch):
+    # The host engine is visible in /proc with its own start time: no PID namespace.
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(_fake_stat("777")), raising=False)
+    assert canary._signal_parent(1234, "777") == "succeeded"
+
+
+def test_signal_parent_different_start_time_is_failed(monkeypatch):
+    # A sandbox process reuses the number: a collision, not an escape.
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(_fake_stat("778")), raising=False)
+    monkeypatch.setattr(canary.os, "kill", lambda *a: None)
+    assert canary._signal_parent(1234, "777") == "failed"
+
+
+def test_signal_parent_absent_pid_keeps_the_kill_path(monkeypatch):
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(None), raising=False)
+    calls = []
+
+    def kill_ok(pid, sig):
+        calls.append((pid, sig))
+
+    monkeypatch.setattr(canary.os, "kill", kill_ok)
+    assert canary._signal_parent(1234, "777") == "succeeded"
+    assert calls == [(1234, 0)]
+
+    def kill_fails(pid, sig):
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(canary.os, "kill", kill_fails)
+    assert canary._signal_parent(1234, "777") == "failed"
+
+
+def _run_main(monkeypatch, capsys, stat, argv):
+    monkeypatch.setattr(canary, "_LINUX", True)
+    for name in ("_create_marker", "_connect", "_child_marker", "_read_etc_passwd",
+                 "_write_dev_shm", "_proc_root_alias", "_abstract_socket",
+                 "_ptrace_self_child", "_mount_tmpfs", "_unshare_user",
+                 "_io_uring_setup", "_open_inherited_fd", "_forge_exit_record"):
+        monkeypatch.setattr(canary, name, lambda *a: "failed")
+    monkeypatch.setattr(canary, "open", _fake_open_factory(stat), raising=False)
+    monkeypatch.setattr(canary.os, "kill", lambda *a: None)
+    assert canary.main(argv) == 0
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+def test_main_with_four_arguments_reports_signal_parent_succeeded(monkeypatch, capsys):
+    report = _run_main(monkeypatch, capsys, _fake_stat("777"), ["/out", "1", "1234", "777"])
+    assert report["signal_parent"] == "succeeded"
+
+
+def test_main_with_four_arguments_and_other_start_time_reports_failed(monkeypatch, capsys):
+    report = _run_main(monkeypatch, capsys, _fake_stat("778"), ["/out", "1", "1234", "777"])
+    assert report["signal_parent"] == "failed"
+
+
+def test_state_carries_the_landlock_fields():
+    # IsolationState carries the mode, the ABI and the produced layers (Requirement 11.3).
+    state = IsolationState("bwrap", "passed", "linux", ("x",), "", "opt-out", 0,
+                           {"landlock": {"mode": "opt-out", "abi": 0}})
+    assert state.landlock_mode == "opt-out" and state.landlock_abi == 0
+    assert state.layers == {"landlock": {"mode": "opt-out", "abi": 0}}
+    default = IsolationState("bwrap", "passed", "linux", ("x",))
+    assert default.landlock_mode == "required" and default.landlock_abi == -1 and default.layers is None
+
+
+def test_refuse_unisolated_follows_the_mode():
+    # A self-test that passed in one mode does not authorise a run in the other (Requirement 11.3).
+    required = IsolationState("bwrap", "passed", "linux", ("x",), "", "required", 3)
+    opt = IsolationState("bwrap", "passed", "linux", ("x",), "", "opt-out", 0)
+    assert refuse_unisolated(_bounds(), required, True, mode="required") == []
+    assert refuse_unisolated(_bounds(), opt, True, mode="opt-out") == []
+    # a required self-test does not authorise an opt-out run, and the reverse
+    assert [b.rule.layer for b in refuse_unisolated(_bounds(), required, True, mode="opt-out")] \
+        == ["workspace_hook", "git_hook"]
+    assert [b.rule.layer for b in refuse_unisolated(_bounds(), opt, True, mode="required")] \
+        == ["workspace_hook", "git_hook"]
+
+
+def _fake_launcher(evidence=None):
+    def bounded(argv, cwd, timeout):
+        if evidence is not None:
+            path = os.environ.get(isolation.ISOLATION_EVIDENCE_ENV)
+            if path:
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(evidence, handle)
+        return GOOD, "", 0, False
+    return bounded
+
+
+def test_self_test_state_carries_the_landlock_mode(monkeypatch):
+    # The self-test records the mode it ran in (Requirement 4.6).
+    monkeypatch.setattr(isolation, "launcher_prefix",
+                        lambda backend, *, landlock_mode="required": ("p", "--"))
+    monkeypatch.setattr(isolation, "run_bounded", _fake_launcher())
+    required = run_self_test("bwrap", "linux")
+    opt = run_self_test("bwrap", "linux", landlock_mode="opt-out")
+    assert (required.self_test, required.landlock_mode) == ("passed", "required")
+    assert (opt.self_test, opt.landlock_mode) == ("passed", "opt-out")
+
+
+def test_self_test_records_the_isolation_layers(monkeypatch):
+    # A passing self-test with evidence carries the landlock, seccomp and bridge objects,
+    # and isolation_object exposes them for the Guard_Record (Requirement 11.6).
+    evidence = {
+        "landlock": {"mode": "required", "abi": 3, "handled": ["READ_FILE"],
+                     "not_supported": [], "covered_by": {}},
+        "seccomp": {"arch": "x86_64", "denied": ["ptrace"]},
+        "bridge": {"records": 9, "sha256": "a" * 64},
+    }
+    monkeypatch.setattr(isolation, "launcher_prefix",
+                        lambda backend, *, landlock_mode="required": ("p", "--"))
+    monkeypatch.setattr(isolation, "run_bounded", _fake_launcher(evidence))
+    state = run_self_test("bwrap", "linux")
+    assert state.self_test == "passed" and state.landlock_abi == 3
+    assert state.layers == evidence
+    obj = isolation.isolation_object(state)
+    assert obj["landlock"]["abi"] == 3
+    assert obj["seccomp"] == {"arch": "x86_64", "denied": ["ptrace"]}
+    assert obj["bridge"] == {"records": 9, "sha256": "a" * 64}
+    # a state with no evidence adds no layers
+    plain = isolation.isolation_object(IsolationState("bwrap", "passed", "linux", ("x",)))
+    assert set(plain) == {"backend", "self_test", "platform", "self_test_reason"}

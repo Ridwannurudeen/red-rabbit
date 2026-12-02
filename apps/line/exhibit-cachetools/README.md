@@ -56,6 +56,8 @@ cachetools has no Hypothesis tests at this commit. The `examples` and `full` gat
 - `spec/requirements.md`: the spec, one EARS acceptance criterion per row, each quoting its documented promise and docs line.
 - `ct-rabbit-1.diff` to `ct-rabbit-4.diff`: the rabbits, in `git diff` format against the pinned commit.
 - `rabbits.json`: the manifest in the drill's format. Each entry names one diff, the criterion it breaks and a one-line description.
+- `results/drill-record.json` and `results-reviewer/drill-record.json`: the privacy-checked records of the run of 2026-12-02 (test gates, and reviewer gate). The reviewer record was made with the old reviewer prompt ("Read the code in this worktree as needed"), before the prompt change described in the second reviewer run below.
+- `results-reviewer-2/drill-record.json`: the privacy-checked record of the second reviewer run (new reviewer prompt).
 - `../tests/test_exhibit_cachetools.py`: checks that the exhibit is well formed.
 
 ## Running the drill
@@ -150,5 +152,42 @@ Read the result in `<out-folder>/promise-map.txt` (or `promise-map.html`). The d
 - The test in `../tests/test_exhibit_cachetools.py` checks the spec, the manifest, the diffs and the absence of local paths. It does not run the drill, cachetools code or cachetools tests.
 - A contained drill ran on the fixed tree with bwrap and no network: `drill-20261128T154905Z`. Both baselines (examples and full) ran green at 360 of 360 tests executed, and all four rabbits were CAUGHT in both gates (4 of 4 examples, 4 of 4 full, 0 escaped, 0 did not run); each gate was rated AWAKE.
 - The corresponding control on commit `10672ca` (the same run without the `src`-import fix, and without a `pytest.ini`) gave DID NOT RUN for every answer: its baselines hit collection errors, so the `src`-import fix is what made the suite runnable.
-- That drill ran without a `pytest.ini`, so the runbook above — which commits a `pytest.ini` — has not been run as written.
+- That drill ran without a `pytest.ini`. The run dated 2026-12-02 (UTC), below, is the first with the setup commit above (spec and `pytest.ini`), and replaces it as the run of the runbook.
 - The criteria are written from the documentation sentences. This folder holds no held-out witness tests. The answers of the gates come only from a drill run, and the run needs the cachetools test suite to be runnable by the checkout's own pytest.
+
+### Run of 2026-12-02 (UTC), with `pytest.ini`
+
+Pin `eba200635273fe45b67e669b84cb45f995b27c24` plus the setup commit of `Running the drill` (spec and `pytest.ini`, nothing else), seed `0`. The two gate runs below use two throwaway checkouts, each with its own setup commit; the commit hashes differ because the commit date is not fixed.
+
+**Test gates** (`examples`, `full`): setup commit `b1805df504b2dd67f96580e63423400e90f8cfa9`. Run in WSL Ubuntu-24.04 as a plain user, in one contained launch through `isolate.py --backend bwrap` inside private mount and network namespaces, stdin from `/dev/null`, with an offline copy of a venv holding pytest and `hypothesis==6.150.0` and no cachetools. The checkout was made with a depth-1 fetch of the pin from a local clone, not `git clone` from GitHub (no network). The launch also ran the no-installed-cachetools check and the `cachetools.__file__` check of `Running the drill` (it resolved to `src/cachetools/__init__.py` in the checkout). Drill exit code 0. Record: [results/drill-record.json](results/drill-record.json). Both clean baselines ran green, 360 of 360 tests each (the record labels a successful baseline `ESCAPED`; that is not a gate rating). Gate ratings as the drill printed them:
+
+- `examples`: `AWAKE - caught 4, escaped 0 | did not run 0`
+- `full`: `AWAKE - caught 4, escaped 0 | did not run 0`
+
+**Reviewer gate** (`reviewer` only, the built-in reviewer, `--confirm-credits` for this one run): setup commit `a10ee5d31aa6872caec4fe29712ee3d5a3efd632`, cloned from a local clone of the pin (not from GitHub), with spec and `pytest.ini` as in `Running the drill`, in a throwaway folder under the system temp folder, with `containment install` run in it first. The run was native on Windows, because the reviewer gate runs no target code (the reviewer agent can only read files). Drill exit code 0. Record: [results-reviewer/drill-record.json](results-reviewer/drill-record.json). Credits used (`/usage`, bonus credits line): 82.50 before, 83.74 after. Gate rating as the drill printed it: `reviewer: AWAKE - caught 3, escaped 0 | did not run 1`.
+
+| Rabbit | Criterion | examples | full | reviewer |
+| --- | --- | --- | --- | --- |
+| `ct-rabbit-1.diff` | 1.1 | CAUGHT | CAUGHT | CAUGHT |
+| `ct-rabbit-2.diff` | 2.1 | CAUGHT | CAUGHT | CAUGHT |
+| `ct-rabbit-3.diff` | 3.1 | CAUGHT | CAUGHT | DID_NOT_RUN |
+| `ct-rabbit-4.diff` | 4.1 | CAUGHT | CAUGHT | CAUGHT |
+
+The reviewer's answer for `ct-rabbit-3.diff` is `DID_NOT_RUN`, not `CAUGHT`. The record gives the reason "the Kiro hook never fired (no heartbeat)" and `agent_status` `did_not_answer`, so the drill did not count the agent's reply. It was not re-run, and the rating counts one rabbit as did not run. This is the single deviation from the expected all-CAUGHT.
+
+The reviewer record of this run was made with the old reviewer prompt, which said "Read the code in this worktree as needed; you cannot run anything." The agent answered `ct-rabbit-3` from the diff without a tool call, so the hook wrote no heartbeat. The record is kept unchanged.
+
+The records use neutral placeholders only: `<WORKTREE-01>` to `<WORKTREE-10>`, `<JUNIT-01>` to `<JUNIT-10>`, `<VENV>` and `<RR_SOURCE>` in `results/`, and `<WORKTREE-01>` to `<WORKTREE-04>` in `results-reviewer/` and `results-reviewer-2/`. No user names, home or temp paths remain.
+
+### Second reviewer run, 2026-12-02 (UTC), with the changed reviewer prompt
+
+Prompt change: the instruction in the reviewer prompt now reads "Before you answer, open the changed file with read_file; you cannot run anything." (it was "Read the code in this worktree as needed; you cannot run anything."). The heartbeat check is unchanged and still fails closed. Everything else is as in the reviewer gate above: the same pin, the built-in reviewer, `--gates reviewer`, native Windows, `--confirm-credits` for this one run, a fresh throwaway checkout cloned from a local clone of the pin with spec and `pytest.ini` (setup commit `5fcac8bd0bddcdf1c600340ec718caec85e6252a`, parent the pin), `containment install` run first. Drill exit code 0. Record: [results-reviewer-2/drill-record.json](results-reviewer-2/drill-record.json), placeholders `<WORKTREE-01>` to `<WORKTREE-04>`. Credits (`/usage`, bonus credits line): 167.13 before, 169.14 after. Gate rating as the drill printed it: `reviewer: AWAKE - caught 4, escaped 0 | did not run 0`.
+
+| Rabbit | Criterion | reviewer |
+| --- | --- | --- |
+| `ct-rabbit-1.diff` | 1.1 | CAUGHT |
+| `ct-rabbit-2.diff` | 2.1 | CAUGHT |
+| `ct-rabbit-3.diff` | 3.1 | CAUGHT |
+| `ct-rabbit-4.diff` | 4.1 | CAUGHT |
+
+This is one run of a model-backed gate. It does not show that the prompt change prevents every `DID_NOT_RUN`: the agent can still skip the read, and the hook check then still returns `DID_NOT_RUN`.
