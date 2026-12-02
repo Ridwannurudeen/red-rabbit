@@ -89,22 +89,22 @@ Rules for every task:
 
 ### 4. The proof inside the product
 
-- [ ] 4.1 Extend `canary.py`
+- [x] 4.1 Extend `canary.py`
   - Add the attempts of Requirement 11.1 (`read_etc_passwd`, `write_dev_shm`, `proc_root_alias`, `abstract_socket`, `signal_parent`, `ptrace_self_child`, `mount_tmpfs`, `unshare_user`, `io_uring_setup`, `open_inherited_fd`, `forge_exit_record`), each through `ctypes` or the standard library, each reporting `failed` or `succeeded`. Keep the one JSON line and the stdlib-only rule.
   - _Requirements: 11.1_
 
-- [ ] 4.2 Extend `isolation.py`
+- [x] 4.2 Extend `isolation.py`
   - `ATTEMPTS` (the full list), `IsolationState.landlock_mode` and `landlock_abi`, `evaluate_report` (every attempt must be `failed`, a missing attempt fails), `run_self_test` (runs through the supervisor in the run's mode and records the mode), `launcher_prefix` for the plain backend, `refuse_unisolated` (a mode mismatch is not passed).
   - Model and decoder support for the optional Guard_Record `isolation.landlock`, `isolation.seccomp` and `isolation.bridge` objects is not a producer. The per-run producer (Requirement 11.6) and the mode and ABI attestation in `IsolationState` (Requirements 11.3 and 4.6) are this task's work; the mode plumbing of the fix rounds does not complete it.
   - _Requirements: 4.6, 11.1, 11.2, 11.3_
 
 ### 5. The gate-process container (Requirement 12)
 
-- [ ] 5.1 `procguard.py` on Linux
+- [x] 5.1 `procguard.py` on Linux
   - Start the command through the `bwrap` PID-namespace argv of the design when a cached probe works; raise `ContainError("pid namespace unavailable")` otherwise; keep the group kill, the subreaper and the poll as checks; `ContainError("adopted child on a namespace run")` for an adopted unknown. Rewrite the Linux docstring bullets and delete the Linux "Remaining limits" sentences. Drop the bus and socket variables from the command's environment.
   - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5_
 
-- [ ] 5.2 The headcount text and the skeleton README
+- [x] 5.2 The headcount text and the skeleton README
   - `headcount.LIMIT_TEXT`, `skeleton/README.md` (Threat model, Gate processes, Remaining limits): the Linux wording of entries 12, 16 and 17 of the spec-delta list. Update the three tests that pin the text.
   - _Requirements: 12.5, 13.1_
 
@@ -151,32 +151,32 @@ Rules for every task:
   - **Property 11: A refused step starts nothing**
   - **Validates: Requirements 10.1, 10.2, 10.3**
 
-- [ ] 6.9 Extend `test_isolation_unit.py`, `test_isolation.py`, `test_guard_record.py`, `test_census_containment.py`, `test_census_policy.py`, `test_census_cli.py`, `test_census_publish.py`, `test_census_bwrap_argv.py`
+- [x] 6.9 Extend `test_isolation_unit.py`, `test_isolation.py`, `test_guard_record.py`, `test_census_containment.py`, `test_census_policy.py`, `test_census_cli.py`, `test_census_publish.py`, `test_census_bwrap_argv.py`
   - The tests named in Requirements 4.3, 4.4, 4.5, 4.6, 11.1 to 11.7 and 3.4. `test_census_containment.py` gains `test_hostile_hook_is_contained_by_every_layer` and `test_no_marker_exists_after_the_suite`; its `test_bwrap_tests_fail_and_do_not_skip_on_a_bwrap_host` also covers the Landlock and seccomp tests. Property 12 in `test_census_policy.py`.
   - **Property 12: The policy codec rejects what it should**
   - **Validates: Requirements 3.4, 4.3 to 4.6, 7.7, 11.1 to 11.7, 14.6**
 
-- [ ] 6.10 Write `skeleton/tests/test_procguard_pidns.py`
+- [x] 6.10 Write `skeleton/tests/test_procguard_pidns.py`
   - The tests of Requirement 12: `test_argv_has_pid_and_ipc_namespaces`, `test_descendant_that_changes_identity_dies_with_the_namespace`, `test_unavailable_namespace_is_did_not_run`, `test_run_and_bus_sockets_are_hidden`, `test_abstract_host_socket_is_unreachable`, `test_service_started_process_is_not_possible`, `test_adopted_unknown_is_an_error_on_a_namespace_run`, `test_hostile_gate_command_leaves_nothing`. Real tests are Linux-only and fail (not skip) on a Linux host with `bwrap`.
   - **Validates: Requirements 12.1 to 12.6**
 
-- [ ] 6.11 Write `test_census_scope.py` additions and `test_census_isolation_docs.py`
+- [x] 6.11 Write `test_census_scope.py` additions and `test_census_isolation_docs.py`
   - `test_linuxiso_import_allowlist`, `test_skeleton_imports_nothing_from_apps`, `test_skeleton_edits_are_the_named_files`, `test_existing_file_edits_are_the_named_files`, `test_conventions_static_check`, `test_pure_modules_import_on_windows`, `test_no_ai_attribution_text`; the docs tests of Requirement 13 and 4.7 (`test_readme_policy_block_equals_the_printed_policy`, `test_readme_receiver_table_equals_the_module_table`, `test_no_removed_limit_text_remains`, `test_removed_phrases_are_listed_once`, `test_staying_limits_are_still_stated`, `test_spec_delta_lists_every_removed_limit`, `test_readmes_name_each_layer_and_its_test`, `test_opt_out_text_states_the_loss`, `test_procguard_text_has_no_linux_limit`).
   - **Validates: Requirements 4.7, 8.11, 12.5, 13.1 to 13.5, 14.1 to 14.5, 14.7**
 
 ### 7. Texts
 
-- [ ] 7.1 Rewrite the READMEs and docstrings
+- [x] 7.1 Rewrite the READMEs and docstrings
   - Spec-delta entries 15 to 24: `procguard.py` and `isolate.py` docstrings, `skeleton/README.md`, `apps/guarddrill/README.md`, `census/README.md`, `tests/census/README.md`, `linuxiso/README.md` (the policy block of Requirement 4.7, the Receiver table, the seccomp list, the opt-out text of 13.5), module docstrings of `launcher.py`, `runtimegate.py`, `policy.py`, `canary.py`, `sandbox.py`. No removed phrase remains.
   - _Requirements: 13.1, 13.2, 13.4, 13.5_
 
-- [ ] 7.2 Publish the spec-delta for the other specs' owners
+- [x] 7.2 Publish the spec-delta for the other specs' owners
   - Do not edit another spec. Copy entries 1 to 14 of the spec-delta section into the run notes for the owners of `guard-drill`, `census` and `containment`, and confirm that `test_spec_delta_lists_every_removed_limit` passes.
   - _Requirements: 13.1_
 
 ### 8. Checkpoint
 
-- [ ] 8.1 Run the suites
+- [x] 8.1 Run the suites
   - From `apps/guarddrill`, run `python -m pytest tests -q` and from `skeleton`, `python -m pytest tests -q`, in the existing `.venv`. On Windows the Linux-only tests are skipped with their reasons; on the Linux host they run and pass. Confirm that no Marker exists on the host and that no existing test changed except the ones the spec-delta names.
   - _Requirements: 11.7, 14.6_
 
