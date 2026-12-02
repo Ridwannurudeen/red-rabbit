@@ -106,7 +106,8 @@ def test_trusted_canary_is_contained_through_the_launcher(base, monkeypatch):
 
 @pytest.mark.parametrize("census_launcher", [False, True], ids=["isolate", "census"])
 def test_host_tmpdir_sibling_is_not_writable(base, monkeypatch, census_launcher):
-    cs.require_sandbox_location(base / 'work')
+    if census_launcher:  # the plain isolate launcher does not bind the venv and passes anywhere
+        cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     host_tmp = base / "work/C01-tmp"
     scratch = host_tmp / "wt"
@@ -242,7 +243,6 @@ def test_outside_write_is_contained(base):
 
 
 def test_symlink_alias_to_a_protected_location_is_refused(base):
-    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     alias = base / "work" / "C01-tmp" / "alias"
     alias.symlink_to(base / "private")  # realpath is the Private_Folder
