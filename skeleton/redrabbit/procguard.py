@@ -1,4 +1,4 @@
-﻿"""Run one gate command so that nothing it starts can outlive the call.
+"""Run one gate command so that nothing it starts can outlive the call.
 
 Rabbit code runs inside the gate's ``pytest``. It can start a detached or
 background child that keeps running after pytest exits and then touches git

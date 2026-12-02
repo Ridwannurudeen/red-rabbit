@@ -1,4 +1,4 @@
-﻿# Tasks: containment
+# Tasks: containment
 
 Each group is independently mergeable and has one to three tasks. Tests sit in the same group as the code they cover. Tests use real `git` in real temporary repositories made with `tempfile.mkdtemp()` and a local bare repository as the remote; no mocks of git. No test starts `kiro-cli`. Any Hypothesis test that calls git or pytest uses `@settings(max_examples=10, deadline=None)`. Do not run `git commit` in the real repository while doing these tasks.
 

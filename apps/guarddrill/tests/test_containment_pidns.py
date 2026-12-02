@@ -1,4 +1,4 @@
-﻿"""A gate command inside ``isolate.py --backend bwrap`` runs in its own PID namespace.
+"""A gate command inside ``isolate.py --backend bwrap`` runs in its own PID namespace.
 
 The exhibit-self recipe runs the drill, and so ``procguard.run_contained``, inside the plain
 ``bwrap`` backend. Its seccomp filter denies what a nested ``bwrap`` needs, so the gate starts
