@@ -1,0 +1,20 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..acd50cf 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -71,12 +71,13 @@ def _scan(
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+             continue
+-        if line[0] not in " \t":
++        if line[0] not in " \t" or _CRITERION_START_RE.match(line.lstrip(" \t")):
+             if _BOUNDARY_RE.match(line):
+                 flush()
+                 index += 1
+                 continue
+-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
++            body = line.lstrip(" \t")
++            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))

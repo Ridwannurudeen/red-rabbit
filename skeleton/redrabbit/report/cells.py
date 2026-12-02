@@ -36,10 +36,12 @@ NEUTRAL = "rr-cell--neutral"
 NOT_TESTED_WORD = "NOT TESTED"
 NO_RABBIT_WORD = "no rabbit"
 
-# The one-line meaning of each Cell_Word. Fixed text, no digit.
+# The one-line meaning of each Cell_Word. Fixed text, no digit. Each word of a gate answer is an
+# observed result: what the gate did with the patch. None of them is a confirmed violation of the
+# promise; see OBSERVED_VS_CONFIRMED_NOTE.
 MEANINGS: tuple[tuple[str, str], ...] = (
-    ("caught", "The gate rejected the rabbit."),
-    ("escaped", "The gate passed the rabbit."),
+    ("caught", "The gate rejected the rabbit. This is an observed result, not a confirmed violation of the clause."),
+    ("escaped", "The gate passed the rabbit. This is an observed result, not a confirmed missed bug."),
     (
         verdict_text(BLOCKED_ELSEWHERE),
         "The gate blocked, but not at the changed lines of the rabbit. It is not counted as a catch.",
@@ -49,6 +51,11 @@ MEANINGS: tuple[tuple[str, str], ...] = (
     (NOT_TESTED_WORD, "No rabbit was planted, and the record says why."),
 )
 COUNT_FORM_NOTE = "A cell with more than one answer lists each word with its count."
+OBSERVED_VS_CONFIRMED_NOTE = (
+    "A gate answer and a witness failure are observed results. A rabbit is a confirmed violation of its "
+    "clause only with a real bug sign-off. A violation of the application, rather than of the witness, "
+    "also needs a replay of the witnessed inputs through a neutral adapter."
+)
 EMPTY_EXCERPT = "empty"  # an excerpt that the record holds as an empty text
 
 _SIGNOFF_RE = re.compile(
@@ -69,7 +76,7 @@ def real_bug_signoffs(data: bytes) -> frozenset[str]:
         if len(line) > 4096:
             continue
         match = _SIGNOFF_RE.match(line)
-        if match and match.group("name").rstrip().casefold() == "ridwan":
+        if match and match.group("name").rstrip().casefold() == "maintainer":
             results[match.group("id")] = match.group("result")
     known = {r["rabbit_id"] for r in record["rabbits"]}
     return frozenset(rid for rid, result in results.items() if result == "real bug" and rid in known)
@@ -143,7 +150,7 @@ def evidence(rabbit: RabbitView, clause: str, gate: str, situation: str, context
         "<h3>" + h(rabbit.rabbit_id) + "</h3>",
         '<p class="rr-k">' + ("Clause it breaks" if rabbit.rabbit_id in real_bugs else "Clause the rabbit targets") + "</p>",
         "<blockquote>" + criterion(clause) + "</blockquote>",
-        '<p class="rr-k">' + ("Bug shape" if rabbit.rabbit_id in real_bugs else "Claimed bug shape") + "</p>",
+        '<p class="rr-k">Planted change</p>',
         "<p>" + h(rabbit.description) + "</p>",
     ]
     if situation:
@@ -233,7 +240,7 @@ def legend(view: MapView, *, real_bugs: frozenset[str] = frozenset()) -> str:
                if any(a.verdict == "ESCAPED" for a in rabbit.answers)}
     lines = [
         "<dt>" + h(word) + "</dt><dd>" + h(
-            "The gate passed the rabbit. The bug got through."
+            "The gate passed the rabbit. The planted change got through."
             if word == "escaped" and escaped and escaped <= real_bugs else meaning
         ) + "</dd>"
         for word, meaning in MEANINGS
@@ -242,4 +249,5 @@ def legend(view: MapView, *, real_bugs: frozenset[str] = frozenset()) -> str:
     if not lines:
         return ""
     lines.append("<dt>counts</dt><dd>" + h(COUNT_FORM_NOTE) + "</dd>")
+    lines.append("<dt>observed or confirmed</dt><dd>" + h(OBSERVED_VS_CONFIRMED_NOTE) + "</dd>")
     return '<div class="rr-legend">\n<dl>\n' + "\n".join(lines) + "\n</dl>\n</div>"

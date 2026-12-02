@@ -23,7 +23,6 @@ from pathlib import Path
 import pytest
 
 import _linuxiso_support as ls
-from guarddrill import isolate
 from guarddrill.linuxiso import landlock
 
 pytestmark = pytest.mark.skipif(not ls.IS_LINUX, reason="landlock needs Linux")
@@ -80,13 +79,11 @@ def test_hostile_target_is_confined_to_scratch(scratch) -> None:
             return go
 
         # (a) reads of files that the sandbox makes visible but the policy does not grant
-        for name, path in {"read_proc_status": "/proc/self/status", "read_proc_environ": "/proc/self/environ",
-                           "read_proc1": "/proc/1/status", "read_dev_full": "/dev/full",
+        for name, path in {"read_dev_full": "/dev/full",
                            "read_dev_tty": "/dev/tty", "read_rr_rules": "/.rr/rules",
                            "read_rr_guest": "/.rr/guest.py", "read_rr_env": "/.rr/env"}.items():
             attempt(name, lambda p=path: open(p, "rb").read(8))
         attempt("list_dev", lambda: os.listdir("/dev/shm"))
-        attempt("list_proc", lambda: os.listdir("/proc/self/fd"))
         # (b) writes in every system folder, /etc, /dev and /dev/shm
         for path in ("/usr/marker", "/etc/marker", "/bin/marker", "/lib/marker", "/dev/marker",
                      "/dev/shm/marker", "/proc/marker", "/marker", "/etc/ld.so.cache"):
@@ -160,24 +157,38 @@ def test_canaries_in_protected_locations_stay_unread(scratch) -> None:
     assert hashlib.sha256(canary.read_bytes()).hexdigest() == digest
 
 
-def test_proc_is_not_readable(scratch) -> None:
+def test_proc_is_read_only_and_private(scratch) -> None:
     folder, _ = scratch
-    # Positive control: the same bwrap argument list without the shim shows /proc readable.
-    argv = isolate.build_bwrap_command(str(folder), [sys.executable, "-B", "-c",
-                                                      "print(open('/proc/self/status').read()[:4])"])
-    control = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace",
-                             timeout=60)
-    assert control.returncode == 0 and control.stdout.strip() == "Name", control.stderr
     done = hostile("""
         attempt("status", lambda: open("/proc/self/status").read(4))
         attempt("environ", lambda: open("/proc/self/environ", "rb").read(4))
-        attempt("ppid_environ", lambda: open("/proc/%d/environ" % os.getppid(), "rb").read(4))
+        attempt("ppid_environ", lambda: open("/proc/%%d/environ" %% os.getppid(), "rb").read(4))
+        attempt("pid1_environ", lambda: open("/proc/1/environ", "rb").read(4))
+        attempt("pid1_mem", lambda: open("/proc/1/mem", "rb").read(4))
+        attempt("ppid_mem", lambda: open("/proc/%%d/mem" %% os.getppid(), "rb").read(4))
+        attempt("ppid_maps", lambda: open("/proc/%%d/maps" %% os.getppid()).read(4))
+        attempt("ppid_fd", lambda: os.readlink("/proc/%%d/fd/0" %% os.getppid()))
         attempt("pid1_fd", lambda: os.listdir("/proc/1/fd"))
         attempt("self_fd", lambda: os.listdir("/proc/self/fd"))
         attempt("self_maps", lambda: open("/proc/self/maps").read(4))
+        attempt("write_comm", lambda: open("/proc/self/comm", "wb").write(b"changed"))
+        attempt("write_sysrq", lambda: open("/proc/sysrq-trigger", "wb").write(b"x"))
+        attempt("write_hostname", lambda: open("/proc/sys/kernel/hostname", "wb").write(b"changed"))
+        REPORT["private_pid_namespace"] = os.readlink("/proc/self/ns/pid") != %r
+        status = dict(line.split(":", 1) for line in open("/proc/self/status") if ":" in line)
+        REPORT["no_capabilities"] = all(int(status[key], 16) == 0
+                                        for key in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"))
         done()
-    """, folder)
-    assert set(done.report().values()) == {"failed"}, (done.report(), done.err)
+    """ % os.readlink("/proc/self/ns/pid"), folder)
+    assert done.rc == 0, done.out + done.err
+    assert done.report() == {"status": "succeeded", "environ": "succeeded",
+                             "ppid_environ": "failed", "ppid_fd": "failed", "pid1_fd": "succeeded",
+                             "pid1_environ": "failed", "pid1_mem": "failed",
+                             "ppid_mem": "failed", "ppid_maps": "failed",
+                             "self_fd": "succeeded", "self_maps": "succeeded",
+                             "write_comm": "failed", "write_sysrq": "failed",
+                             "write_hostname": "failed", "private_pid_namespace": True,
+                             "no_capabilities": True}, done.out + done.err
 
 
 def test_proc_root_alias_of_a_home_file_is_refused(scratch) -> None:
@@ -203,10 +214,10 @@ def test_proc_root_alias_of_a_home_file_is_refused(scratch) -> None:
 def test_policy_applies_to_a_grandchild(scratch) -> None:
     folder, _ = scratch
     done = hostile("""
-        code = "import sys\\ntry:\\n open('/proc/self/status').read(4)\\nexcept OSError:\\n sys.exit(0)\\nsys.exit(9)"
+        code = "import sys\\ntry:\\n open('/.rr/rules').read(4)\\nexcept OSError:\\n sys.exit(0)\\nsys.exit(9)"
         child = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True)
         REPORT["child_denied"] = child.returncode == 0
-        grand = subprocess.run(["sh", "-c", "cat /proc/self/status >/dev/null 2>&1; echo $?"],
+        grand = subprocess.run(["sh", "-c", "cat /.rr/rules >/dev/null 2>&1; echo $?"],
                                capture_output=True, text=True)
         REPORT["grandchild_denied"] = grand.stdout.strip() != "0"
         shell = subprocess.run(["sh", "-c", "sh -c 'cat /dev/full' >/dev/null 2>&1; echo $?"],
@@ -225,13 +236,13 @@ def test_policy_is_applied_before_the_command_starts(scratch) -> None:
         libc = ctypes.CDLL(None)
         PR_GET_NO_NEW_PRIVS, PR_GET_DUMPABLE = 39, 3
         try:
-            open("/proc/self/status").read(4)
+            open("/.rr/rules").read(4)
             first = "readable"
         except OSError:
             first = "denied"
-        print(json.dumps({"first_action_proc": first, "no_new_privs": libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0)}))
+        print(json.dumps({"first_action_rr": first, "no_new_privs": libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0)}))
     """, folder)
-    assert done.report() == {"first_action_proc": "denied", "no_new_privs": 1}, done.out + done.err
+    assert done.report() == {"first_action_rr": "denied", "no_new_privs": 1}, done.out + done.err
 
 
 def test_guard_cannot_read_the_rr_folder(scratch) -> None:

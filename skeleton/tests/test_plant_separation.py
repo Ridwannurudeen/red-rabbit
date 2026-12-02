@@ -1579,8 +1579,21 @@ def test_planter_readme_holds_the_controls_paragraph_and_the_tuning_sentence():
     assert "The witness and planter prompts were tuned on sample B." in text
     assert "python -m redrabbit drill --rabbits <Out_Folder>/controls" in text
     assert "A loud row should read `caught` in every gate column." in text
-    assert "A candidate clean row records the observed verdicts of both pytest arms" in text
-    assert "whose only supported value is `unverified`" in text
+    assert "A clean row records the observed verdicts of both pytest arms" in text
+    assert "Its `expected_verdict` remains `ESCAPED` as the intended outcome, not a cleanliness check." in text
+    assert "A candidate clean row records" not in text
+    assert "whose only supported value is" not in text
+    assert "**A clean control is verified only on evidence that does not come from the gates it calibrates.**" in text
+    assert "`semantic_status` (`unverified` or `verified`), `evidence` and `evidence_model`" in text
+    for kind in ("trusted_transformation", "human_signoff", "neutral_evaluation"):
+        assert f"`{kind}`" in text
+    assert "Green witnesses and two `ESCAPED` arms are not evidence" in text
+    assert "the loader refuses a verified control without evidence and a model, and a verified loud control" in text
+    assert "**A catch is a calibration finding when the control is verified.**" in text
+    assert "`finding: calibration finding`" in text
+    assert "\"caught a control not proven clean\"" in text
+    assert "`control clean (verified): ...` or `control clean (unverified): ...`" in text
+    assert "a nonblank single line of at most 200 characters" in text
     assert "A clean row should read `escaped` in every gate column." not in text
     assert "the folder `controls/`" in text
     assert "the id prefix `ctl-`" in text

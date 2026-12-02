@@ -1,0 +1,12 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..a044473 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -166,7 +166,6 @@ def parse_requirements(text: str) -> ParseResult:
+         index += 1
+ 
+     if not found:
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
+         return result
+ 
+     # Native ids must be unique across the file. A repeated number in the source (a typo

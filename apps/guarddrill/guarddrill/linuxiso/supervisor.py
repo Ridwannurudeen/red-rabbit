@@ -183,7 +183,7 @@ def read_payload(stream, limit: int = MAX_PAYLOAD_BYTES) -> bytes:
 # ---------------------------------------------------------------- the bwrap argument list
 
 _ZERO = frozenset({"--unshare-all", "--die-with-parent", "--new-session", "--clearenv"})
-_ONE = frozenset({"--tmpfs", "--proc", "--dev", "--chdir", "--unsetenv"})
+_ONE = frozenset({"--tmpfs", "--proc", "--dev", "--chdir", "--unsetenv", "--cap-drop"})
 _TWO = frozenset({"--bind", "--bind-try", "--ro-bind", "--ro-bind-try", "--dev-bind",
                   "--dev-bind-try", "--symlink", "--setenv", "--ro-bind-data", "--bind-data"})
 
@@ -192,12 +192,22 @@ def rules_from_options(options: Sequence[str]) -> dict:
     """The Landlock rule file content, taken from the validated option list.
 
     Read-only binds become read and execute rules, writable binds become Scratch rules, and
-    every bind destination is listed as validated. An option the function does not know is a
-    ``Refused`` (the policy is never guessed).
+    every bind destination is listed as validated. A fresh ``--proc /proc`` also becomes a
+    validated read-only rule when ``--unshare-all`` supplies a private PID namespace and
+    ``--cap-drop ALL`` removes the capabilities that could bypass the shim's non-dumpability.
+    PID 1 and shim cmdline/status are readable, exposing host bind and home paths and the
+    guard command. Mountinfo, /proc/cmdline and /proc/sys reads are also readable. PID 1's
+    environ, maps, mem and fd/root/cwd targets are denied by Landlock ptrace scoping; the
+    shim's are denied by non-dumpable plus no capabilities.
+    A later mount or symlink destination at or beneath /proc drops the fresh-proc grant.
+    An option the function does not know is a ``Refused`` (the policy is never guessed).
     """
     read_exec: list[str] = []
     scratch: list[str] = []
     validated: list[str] = []
+    private_pid = False
+    fresh_proc = False
+    no_caps = False
     items = list(options)
     i = 0
     while i < len(items):
@@ -205,15 +215,26 @@ def rules_from_options(options: Sequence[str]) -> dict:
         if tok == "--":
             break
         if tok in _ZERO:
+            if tok == "--unshare-all":
+                private_pid = True
             i += 1
         elif tok in _ONE:
             if i + 1 >= len(items):
                 raise Refused("cannot derive the rules from the bwrap argument list")
+            dest = items[i + 1]
+            if tok in ("--tmpfs", "--proc", "--dev") and (dest == "/proc" or dest.startswith("/proc/")):
+                fresh_proc = False
+            if tok == "--proc" and items[i + 1] == "/proc":
+                fresh_proc = True
+            if tok == "--cap-drop" and items[i + 1] == "ALL":
+                no_caps = True
             i += 2
         elif tok in _TWO:
             if i + 2 >= len(items):
                 raise Refused("cannot derive the rules from the bwrap argument list")
             dest = items[i + 2]
+            if tok != "--setenv" and (dest == "/proc" or dest.startswith("/proc/")):
+                fresh_proc = False
             if tok in ("--ro-bind", "--ro-bind-try", "--ro-bind-fd"):
                 read_exec.append(dest)
                 validated.append(dest)
@@ -225,11 +246,16 @@ def rules_from_options(options: Sequence[str]) -> dict:
             if i + 2 >= len(items):
                 raise Refused("cannot derive the rules from the bwrap argument list")
             dest = items[i + 2]
+            if dest == "/proc" or dest.startswith("/proc/"):
+                fresh_proc = False
             (read_exec if tok == "--ro-bind-fd" else scratch).append(dest)
             validated.append(dest)
             i += 3
         else:
             raise Refused("cannot derive the rules from the bwrap argument list")
+    if private_pid and fresh_proc and no_caps:
+        read_exec.append("/proc")
+        validated.append("/proc")
     return {"v": 1, "read_exec": list(dict.fromkeys(read_exec)),
             "scratch": list(dict.fromkeys(scratch)),
             "validated": list(dict.fromkeys(validated))}
@@ -598,6 +624,7 @@ def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, p
     digest = bridge.stream_digest(records)
     if on_records is not None:
         on_records(list(records))
+    _emit_evidence(records, digest)
     for rec in records:
         if rec["kind"] == "landlock" and mode == "opt-out" and rec["abi"] >= 1:
             _say("isolate: --allow-no-landlock ignored, landlock is available (ABI %d)"
@@ -617,6 +644,37 @@ def _rewrite(fd: int, content: bytes) -> None:
     while view:
         view = view[os.write(fd, bytes(view[:65536])):]
     os.lseek(fd, 0, os.SEEK_SET)
+
+
+# The environment name through which the self-test receives the run's isolation evidence.
+# It is read only here, in the supervisor process, and is absent for every launch but the
+# self-test. The guard never sees it: the guard environment is a strict allowlist.
+ISOLATION_EVIDENCE_ENV = "RR_ISOLATION_EVIDENCE"
+
+
+def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
+    """Write the run's landlock, seccomp and bridge objects to the self-test, when asked.
+
+    Active only when ``RR_ISOLATION_EVIDENCE`` names a path (the self-test sets it). The
+    objects are taken from the already validated Bridge records, so a hostile guard cannot
+    shape them. Any write failure is swallowed: the evidence is advisory, never a verdict.
+    """
+    path = os.environ.get(ISOLATION_EVIDENCE_ENV)
+    if not path:
+        return
+    land = next((r for r in records if r["kind"] == "landlock"), None)
+    sec = next((r for r in records if r["kind"] == "seccomp"), None)
+    obj: dict = {"bridge": {"records": len(records), "sha256": digest}}
+    if land is not None:
+        obj["landlock"] = {k: land[k] for k in
+                           ("mode", "abi", "handled", "not_supported", "covered_by") if k in land}
+    if sec is not None:
+        obj["seccomp"] = {k: sec[k] for k in ("arch", "denied") if k in sec}
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(obj, handle, sort_keys=True)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

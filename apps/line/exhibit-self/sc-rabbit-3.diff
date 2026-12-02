@@ -1,0 +1,13 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..0de646e 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,7 +52,7 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = "".join(line + ending for line, ending in head) + last
++            body = "".join(line + ending for line, ending in head) + last.rstrip()
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )

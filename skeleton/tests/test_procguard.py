@@ -226,14 +226,16 @@ def test_detached_child_is_gone_when_the_call_returns(tmp_path):
     assert not marker.exists()
 
 
-def test_command_that_cannot_start_raises_os_error(tmp_path):
+def test_command_that_cannot_start(tmp_path):
     missing = str(tmp_path / "no-such-program-xyz")
     if sys.platform == "win32":
         with pytest.raises(OSError):
             run_contained(f'"{missing}"', tmp_path, _env(), 30, command_string=True)
     else:
-        with pytest.raises(OSError):
-            run_contained([missing], tmp_path, _env(), 30)
+        # Under the PID namespace the command is exec'd inside bwrap, so a missing program is a
+        # bwrap exec failure (a non-zero exit), not a Popen OSError.
+        done = run_contained([missing], tmp_path, _env(), 30)
+        assert done is not None and done.returncode != 0
 
 # ---------------------------------------------------------------- escapes the job or group cannot hold
 
@@ -497,65 +499,60 @@ def test_double_forked_child_that_changed_session_cwd_and_argv_is_killed(tmp_pat
     done = run_contained(cmd, scratch, _env(), 60)
     assert done is not None and done.returncode == 0, done
     assert up.exists(), "the grandchild never started, so the test proves nothing"
-    pid = int(up.read_text(encoding="utf-8"))
-    assert escapes() == [], "the descendant was killed, so this is not an escape"
-    assert _wait_until(lambda: not _pid_alive(pid), 10), "the disowned descendant is still alive"
+    assert escapes() == [], "the descendant was killed with the namespace, so this is not an escape"
     time.sleep(4.5)  # longer than the child's delay
-    assert not marker.exists(), "the disowned descendant outlived the call and wrote its marker"
+    assert not marker.exists(), "the disowned descendant outlived the namespace and wrote its marker"
 
 
-# The middle parent exits at once, so the poll thread never records the grandchild. The
-# grandchild leaves the session, then execs a command line that names no run path.
+# The middle parent exits at once, so pre-namespace the engine would have adopted the
+# grandchild. The grandchild leaves the session and the working directory, then would write
+# a marker that names no run path.
 ORPHAN_HOOK = """
 import os, sys, time
 from pathlib import Path
 
-up, code = sys.argv[1], sys.argv[2]
+up, marker, code = sys.argv[1], sys.argv[2], sys.argv[3]
 if os.fork() == 0:
     if os.fork() == 0:
         os.setsid()
         os.chdir("/")
-        os.execv(sys.executable, [sys.executable, "-c", code, up])
+        os.execv(sys.executable, [sys.executable, "-c", code, up, marker])
     os._exit(0)
 deadline = time.monotonic() + 30
 while not Path(up).exists() and time.monotonic() < deadline:
     time.sleep(0.01)
 """
 
-# The grandchild after exec: record its pid, then stay alive until the test kills it.
+# The grandchild after exec: record that it started, wait, then write a marker outside Scratch.
 ORPHAN_CHILD = """
-import os, sys, time
+import sys, time
 from pathlib import Path
-Path(sys.argv[1]).write_text(str(os.getpid()), encoding="utf-8")
-time.sleep(120)
+Path(sys.argv[1]).write_text("up", encoding="utf-8")
+time.sleep(3)
+Path(sys.argv[2]).write_text("late", encoding="utf-8")
 """
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Linux only: fork, setsid and /proc")
-def test_unrecorded_adopted_child_in_another_session_is_never_killed_and_fails_the_run(
-    tmp_path, escapes
-):
+def test_orphan_grandchild_dies_with_the_namespace_and_the_run_completes(tmp_path, escapes):
+    # L9 is closed (Requirement 12): a double-forked, session- and cwd-changed grandchild whose
+    # middle parent exited runs in the PID namespace, so it dies with the namespace init and
+    # cannot be adopted by the engine. The run completes; it is not a cannot-be-attributed
+    # DID NOT RUN, and no late marker is written.
     scratch = tmp_path / "scratch"
     outside = tmp_path / "outside"
     scratch.mkdir()
     outside.mkdir()
     hook = scratch / "hook.py"
     hook.write_text(ORPHAN_HOOK, encoding="utf-8")
-    up = outside / "up"
-    pid = 0
-    try:
-        with pytest.raises(ContainError, match="cannot be attributed"):
-            run_contained([sys.executable, str(hook), str(up), ORPHAN_CHILD], scratch, _env(), 60)
-        assert _wait_until(lambda: up.exists() and up.read_text(encoding="utf-8").strip() != "", 10)
-        pid = int(up.read_text(encoding="utf-8"))
-        assert _pid_alive(pid), "an adopted child that could not be attributed was killed"
-        assert escapes() == [], "an unattributed process must not enter the escape ledger"
-    finally:
-        if up.exists() and up.read_text(encoding="utf-8").strip():
-            pid = int(up.read_text(encoding="utf-8"))
-        if pid:
-            _kill_tree(pid)
-            _wait_until(lambda: not _pid_alive(pid), 15)
+    up, marker = outside / "up", outside / "late"
+    done = run_contained([sys.executable, str(hook), str(up), str(marker), ORPHAN_CHILD],
+                         scratch, _env(), 60)
+    assert done is not None, "a namespace run completes; it is not a cannot-be-attributed DID NOT RUN"
+    assert up.exists(), "the grandchild never started, so the test proves nothing"
+    assert escapes() == [], "the grandchild died with the namespace, so this is not an escape"
+    time.sleep(4.5)  # longer than the grandchild's delay
+    assert not marker.exists(), "the orphan outlived the namespace and wrote its marker"
 
 
 # The command line of the cmd that WMI starts: it starts the worker, stays about one second

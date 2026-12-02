@@ -1,18 +1,36 @@
 # Red Rabbit
 
-Red Rabbit plants rabbits, small candidate changes each aimed at one acceptance criterion of a spec, and shows which of a team's own gates catch them. The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off. It runs each rabbit in a throwaway git worktree, so no rabbit reaches a real branch.
+Red Rabbit is a fire drill for agent-written code: it plants small candidate bugs, each aimed at one promise in your Kiro spec, and shows which of your own gates noticed.
 
-It has two applications on one engine. The slice drill (`apps/line`) plants one rabbit per acceptance criterion of a Kiro spec and sends it through example tests, the full test suite and a headless Kiro reviewer agent. Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against a team's own Kiro hooks, agent permission rules and git hooks.
+The gates are your tests, your Kiro reviewer agent and your Kiro hooks. Each comes back AWAKE, ASLEEP or BLIND IN PLACES, and every rabbit is counted back out. One skeleton, two drills: Line (`apps/line`) plants a candidate change at each acceptance criterion of a spec, and Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against your Kiro hooks, permission rules and git hooks.
+
+## The self-drill
+
+Red Rabbit drills its own spec. 28 green parser tests, six promises drilled, two guarded (AC-4, AC-7). The four that escaped are planted changes, not bugs: each breaks an acceptance criterion that the tests still pass.
+
+After: Kiro wrote 14 tests from the same spec. Same pinned parser, same six planted changes: both gates caught 6 of 6 and rate AWAKE. Line coverage of the parser was 99.3% before and after; coverage did not see the gap. Records and commands: [the exhibit](apps/line/exhibit-self/README.md#results-after-kiros-tests).
+
+## Try it
+
+Set `PYTHONPATH` to `skeleton`, `apps/guarddrill` and `apps/line` first, as in Install below, then run these three commands. The drill lines start no `kiro-cli` and cost no credits.
+
+```bash
+python -m redrabbit containment install <repo>
+python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
+python -m guarddrill drill --project <absolute repo path> --out <output folder>
+```
+
+## Links
+
+- The self-drill exhibit: [`apps/line/exhibit-self/README.md`](apps/line/exhibit-self/README.md)
+- [Run Guard Drill](#run-guard-drill)
+- The Kiro feature table: [#how-each-kiro-feature-is-used](#how-each-kiro-feature-is-used)
 
 ## Status
 
-Both applications run from source today. The engine, the slice drill and Guard Drill have offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both applications are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. Neither power has been run in a live Kiro session yet (see the trial list below).
+Both applications run from source today, with offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. The Guard Drill power has run in live headless `kiro-cli` 3.8.1 sessions (2026-12-02). It was installed by local path, with its server and the hooks under drill in WSL on the bwrap backend; see [`apps/guarddrill/exhibit-guard/`](apps/guarddrill/exhibit-guard/README.md). Its trust trial failed there: only `kiro_powers` approved a power tool, and that entry also let `guard_drill` run. No Guard drill has run live with native Windows isolation or in the IDE. The slice drill power's live trials are recorded in [`apps/line/power/TRIALS.md`](apps/line/power/TRIALS.md). The trial list is in [`TRIALS.md`](TRIALS.md).
 
-Not done yet:
-
-- The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
-- The five IDE exit-code trials of Guard Drill are not recorded. The map labels the IDE reading `per documentation, not confirmed`.
-- Rabbits come from you or from `plant`. You can supply the diffs, or let `python -m line plant` write them from a spec (it starts `kiro-cli` and costs credits).
+The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
 
 ## Layout
 
@@ -68,9 +86,24 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
    - A rabbit folder with `rabbits.json` and one `*.diff` per rabbit. Each entry in `rabbits.json` gives `diff`, `criterion` and `description`. `apps/line/acceptance-sample-b` is an example.
    - An output folder, outside `<repo>`.
 
+   For the self-drill in `apps/line/exhibit-self`, first copy and commit its `setup/pytest.ini` at the root of the throwaway checkout, as shown in [The setup commit](apps/line/exhibit-self/README.md#the-setup-commit).
+
 3. Run the drill.
 
+   When `<repo>` holds the Red Rabbit source you run from, as in the self-drill, Python writes `__pycache__` for modules the drill imports after its file snapshot, and the headcount fails. Set `PYTHONDONTWRITEBYTECODE=1` as a stopgap.
+
+   PowerShell:
+
+   ```powershell
+   $env:PYTHONDONTWRITEBYTECODE = "1"
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
+   python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
+
+   POSIX shell:
+
+   ```sh
+   export PYTHONDONTWRITEBYTECODE=1
    python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --confirm-credits
    python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
    ```
@@ -100,7 +133,7 @@ If a drill stops and leaves an entry in the live list, the next headcount refuse
 
 ## Run Guard Drill
 
-Install containment in the project first, as above. Then run:
+Install containment in the project first, as above. Use an absolute path for `--project` until relative-path handling is fixed, because a relative path can make hook cases report DID NOT RUN and mis-rate the guard. Then run:
 
 ```
 python -m guarddrill drill --project <repo> --out <output folder>
@@ -111,6 +144,8 @@ python -m guarddrill live --out <folder> --confirm-credits
 `drill` finds the project's workspace hooks, agent permission rules and git hooks, replays forbidden actions and fail-open probes as Kiro hook payloads, and writes `guard-drill-record.json` and `guard-map.txt` to the output folder. Choose an output folder outside the project and outside this repository, because the outputs can name your guard. Other flags: `--rule`, `--timeout`, `--catalogue`, `--cases-from`, `--credential-env`. `compare` reports what changed between two records. `live` is optional, starts the real `kiro-cli` and costs credits. The first run is an offline replay and needs no Kiro login.
 
 Hook and git hook processes start only inside an isolation backend that passed a self-test (`bwrap` on Linux, AppContainer on Windows 11). Where none passes, those rules are reported as DID NOT RUN and nothing is started. Exit codes: 0 done, 1 failure, 2 refused command line.
+
+For `compare`, exit 0 requires at least one earlier fail-open hole, all such holes closed, no regressions or missing pairs and successful output; exit 1 covers any failed condition; exit 2 means invalid arguments or inputs.
 
 ## What the answers mean
 
@@ -131,15 +166,9 @@ A gate with CAUGHT answers and no ESCAPED or BLOCKED_ELSEWHERE answers rates AWA
 
 The reviewer agent runs on Kiro's V3 engine: every launch is `kiro-cli chat --v3 --no-interactive --agent <name> --trust-tools=read_file <prompt>`. The V2 engine in kiro-cli 3.5 does not load project agents in headless mode. The drill record stores `engine: v3`.
 
-## Containment rules you must know
+## Containment
 
-- Containment is explicit. A human installs it, and a drill that finds it missing or invalid exits 1.
-- Run drills on a quiet repository. Around each run the engine compares the repository's files before and after. A difference, including an edit you make while the drill runs, answers DID_NOT_RUN.
-- A contained run takes a machine-wide turn. Only one contained run goes at a time per machine and session (Windows), so a second drill waits for the first.
-- On Windows, a process launched through WMI or the Task Scheduler that the engine cannot attribute to the run makes the answer DID_NOT_RUN. On Linux, a live child of the engine that is new since the run began and cannot be attributed does the same. The engine never kills such a process, because it may be yours.
-- So run drills on a quiet machine with no other heavy jobs, and start no scheduled tasks during a drill.
-- Agents get no shell. A hook that cannot start counts as no block in Kiro, so the engine runs a preflight probe before each agent and checks a heartbeat file.
-- Three things cannot be detected locally: a push by URL to an unconfigured remote, rabbit code that pushes to a configured remote and deletes what it pushed before the gate exits, and a process launched through a system service under another account. `skeleton/README.md` has the full threat model.
+Containment is explicit: a human installs it, a drill that finds it missing or invalid refuses to start, and no rabbit reaches a real branch. The rules you must know are documented in [`docs/CONTAINMENT.md`](docs/CONTAINMENT.md).
 
 ## Platforms
 
@@ -152,13 +181,14 @@ Windows 11 with PowerShell is the primary platform. Linux runs the slice drill; 
 - On Windows the guard refuses paths at or above 260 characters, or 256 for directory listings. It checks both raw and normalized absolute paths, even with git's `core.longpaths`. A packed clone hits the file limit at about 191 characters for its root path.
 - On Linux, Guard Drill's census sandbox refuses a Python interpreter installed inside the protected home folder, such as a venv under `~`. Its real-sandbox tests have not yet passed on a Linux machine. The slice drill and its tests do run on Linux.
 - Clean controls are recorded as unverified observations. A cleanliness claim needs human sign-off. Gate ratings exclude controls.
-- The [three local detection limits](#containment-rules-you-must-know) above still apply.
+- The [three local detection limits](docs/CONTAINMENT.md) still apply.
+- The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off.
 
 ## Red Rabbit's own `/.kiro`
 
 Red Rabbit uses its own product on itself. `/.kiro` holds:
 
-- `specs/`: the specs the code was built from (`skeleton-core`, `containment`, `gates`, `slice`, `guard-drill`), each with requirements, design and tasks.
+- `specs/`: the 13 specs the code was built from, each with requirements, design and tasks.
 - `steering/`: the product, structure and technology rules.
 - `hooks/dev-*.json` and `dev-hooks/devhooks.py`: the development hooks and their helper (see Development hooks below).
 - `agents/red-rabbit-reviewer.json`: the built-in reviewer agent, written by `agents.write_config` from the engine's `REVIEWER()` spec.
@@ -191,33 +221,22 @@ Guard Drill lists these four development hooks as `workspace_hook` rules marked 
 
 ## How each Kiro feature is used
 
-| Kiro feature | Its one job here | The file that proves it |
+| Kiro feature | How Red Rabbit uses it | Evidence (repo-relative path or file) |
 |---|---|---|
-| Specs | State what each build promises, so that each acceptance criterion gets one rabbit and each task names the criteria it implements. | `.kiro/specs/` |
-| Steering | Fix the language, input and output, worktree and product rules that every agent session follows. | `.kiro/steering/` |
-| Custom agents | Run the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
-| Hooks | Act on a Kiro event with no person in the loop: refuse a forbidden tool call (the guard hook is not tracked: `python -m redrabbit containment install . --portable-hook` writes it locally; plain `containment install` writes no Kiro hook), and drill a finished task (blocked: the task ID is unproven, see T10). | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py`, `apps/line/docs/post-task-drill.json` |
-| MCP server | Let an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
-| Powers | Package each application's server, skills and wake words, so that one install adds one application. | `apps/line/power/`, `apps/guarddrill/power/` |
-| Property tests | Check, for many generated inputs, that the server refuses bad arguments and never starts `kiro-cli` unasked. | `skeleton/tests/test_mcp_properties.py` |
+| Specs | Each build promises its acceptance criteria, so a rabbit can aim at one criterion. Thirteen specs: `census`, `containment`, `gates`, `guard-drill`, `hardener`, `line-app`, `linux-isolation`, `planter`, `report`, `reviewer-block-location-scoring`, `skeleton-core`, `slice`, `wiring`. | `.kiro/specs/` |
+| Steering | Fixes the product, structure and technology rules that every agent session follows. | `.kiro/steering/` |
+| Hooks | Four Kiro hooks in `.kiro/hooks/` run on a save, a finished task or the end of a turn: the right tests, a spec-link check, and a privacy scan of new lines. | `.kiro/hooks/` |
+| Dev hooks | One stdlib-only helper that three of the four hooks call, so none needs a shell or a package. | `.kiro/dev-hooks/devhooks.py` |
+| Guard hook | A `PreToolUse` hook that allows every valid tool call with no rabbit live, and while a drill is live allows only `read_file` of an existing path inside the workspace. | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py` |
+| Custom agent | Runs the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
+| Powers | Package each application's server, skills and wake words, so one install adds one application. | `apps/line/power/`, `apps/guarddrill/power/` |
+| MCP | Lets an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
+| Property-based tests | Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked. | `skeleton/tests/test_properties.py`, `skeleton/tests/test_mcp_properties.py` |
+| Kiro CLI headless | The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3. | `skeleton/redrabbit/agents.py` |
+| Kiro IDE | Not yet run in a live session. | pending |
+| Kiro Crew | Not built yet. | pending |
 
-Verified in a live session, or not yet run. The Driver runs each trial by hand and records it in `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md`. When a trial is run, its line there gives the date and the Kiro version.
-
-| Trial | Status |
-|---|---|
-| T1 | passed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25), Line workspace server only: 3 `map` calls ok, 0 `map` tool_error in the server's own log; Guard equivalent trials and installed Powers not verified |
-| T2 | passed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25), Line workspace server only: trust `@rr/map` only, `task_promises` denied before execution, zero calls in the server's own log; Guard equivalent trials and installed Powers not verified |
-| T3 | not yet run |
-| T4 | not yet run |
-| T5 | not yet run |
-| T6 | not yet run |
-| T7 | not yet run |
-| T8 | not yet run |
-| T9 | not yet run |
-| T10 | failed on headless CLI V3 (kiro-cli 3.5.0, 2026-11-25): the task identifier oracle did not prove the task ID, so automatic post-task drilling stays blocked; no IDE result |
-| T11 | not yet run |
-| T12 | passed (git 2.54.0.windows.1, 2026-11-25) for the original committed wiring HEAD d833d365 against base 56090d19: 66 paths, NO LISTED PATH; pre-merge committed wiring only, excludes main and later uncommitted integration fixes |
-| T13 | not yet run |
+The Driver runs each trial by hand. See [`TRIALS.md`](TRIALS.md) for the trial list and `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md` for the evidence.
 
 ## Tests
 

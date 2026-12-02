@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import difflib
+from dataclasses import dataclass, replace
+from typing import Mapping
 
+from redrabbit.planter import contextcheck, mutations
 from redrabbit.planter.rules import is_source_path, is_test_path
 
 MAX_FILES = 2
 MAX_LINES = 12
+MAX_MIDDLE_LINES = 24
 
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?$")
 _INDEX_RE = re.compile(r"^index [0-9a-fA-F]+\.\.[0-9a-fA-F]+(?: ([0-7]{6}))?$")
@@ -211,3 +215,152 @@ def _check(text: str) -> DiffCheck:
     if files > MAX_FILES or changed > MAX_LINES:
         return _refuse("not narrow", paths, files, changed)
     return DiffCheck(True, "", tuple(paths), files, changed)
+
+
+# --------------------------------------------------------------------------- semantic admission
+
+EVIDENCE_TRANSFORMATION = "trusted_transformation"
+MODES = ("planter", "loud", "clean")
+
+
+@dataclass(frozen=True)
+class Admission:
+    """The verdict of ``admit_edit`` on one candidate edit.
+
+    ``ok`` False: the edit is refused at ``stage`` (``mutation`` or ``semantics``) for ``reason``.
+    ``ok`` True: ``edited`` holds the bytes that trusted code built, ``proposal`` the mutation that
+    built them and ``status`` the context verdict: ``context-free`` or ``unresolved`` for a
+    behaviour-changing rule, ``preserving`` for a behaviour-preserving rule whose preconditions held
+    (its slice is context-free), ``unverified`` for a behaviour-preserving rule whose slice is not
+    shown context-free. ``evidence`` is ``trusted_transformation`` for ``preserving`` and empty
+    otherwise; ``status_reason`` says why a status is not ``context-free`` or ``preserving``.
+
+    A clean control that no rule rebuilds is admitted as a free-form rewrite (``status``
+    ``unverified``, no proposal, no evidence) when no changed unit reads the run context: its
+    cleanliness stays unverified. No behaviour-changing candidate is admitted that way.
+    """
+
+    ok: bool
+    stage: str
+    reason: str
+    edited: bytes = b""
+    proposal: mutations.Proposal | None = None
+    status: str = ""
+    status_reason: str = ""
+    evidence: str = ""
+    model: str = ""
+
+
+def _changed_blocks(base: bytes, edit: bytes) -> list[tuple[int, int]] | None:
+    """The 1-based line ranges of ``edit`` that differ from ``base``, or None when the changed
+    middle (after the common leading and trailing lines are trimmed) is more than 24 lines."""
+    a = base.splitlines()
+    b = edit.splitlines()
+    top = 0
+    while top < len(a) and top < len(b) and a[top] == b[top]:
+        top += 1
+    tail = 0
+    while tail < len(a) - top and tail < len(b) - top and a[-1 - tail] == b[-1 - tail]:
+        tail += 1
+    a = a[top:len(a) - tail]
+    b = b[top:len(b) - tail]
+    if len(a) > MAX_MIDDLE_LINES or len(b) > MAX_MIDDLE_LINES:
+        return None
+    out: list[tuple[int, int]] = []
+    for tag, _i1, _i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            out.append((max(top + j1 + 1, 1), max(top + j2, top + j1 + 1, 1)))
+    return out
+
+
+def _free_form_clean(sources: Mapping[str, bytes], path: str, base: bytes, edit: bytes) -> Admission:
+    if base == edit:
+        return _refused("mutation", "no change")
+    edited_sources = dict(sources)
+    edited_sources[path] = edit
+    blocks = _changed_blocks(base, edit)
+    if blocks is None:
+        return _refused("mutation", "a free-form rewrite of more than 24 changed lines is not checked")
+    if not blocks:
+        return _refused("mutation", "no change")
+    if len(blocks) > 12:
+        return _refused("mutation", "a free-form rewrite of more than 12 places is not checked")
+    for lo, hi in blocks:
+        verdict = contextcheck.check_context(edited_sources, path, lo, hi)
+        if not verdict.ok:
+            return _refused("semantics", verdict.reason)
+    return Admission(
+        True, "", "", edit, None, "unverified",
+        "a free-form rewrite that no rule of the grammar rebuilds: its cleanliness is not established", "",
+        contextcheck.MODEL_TEXT,
+    )
+
+
+def _refused(stage: str, reason: str, proposal: mutations.Proposal | None = None) -> Admission:
+    return Admission(False, stage, reason[:300], proposal=proposal)
+
+
+def admit_edit(
+    sources: Mapping[str, bytes],
+    path: str,
+    *,
+    proposal: mutations.Proposal | None = None,
+    edit: bytes | None = None,
+    mode: str = "planter",
+) -> Admission:
+    """Admit or refuse one candidate edit of ``path`` against the base ``sources``. Total.
+
+    Trusted code builds the edit. With a ``proposal`` the edited bytes come from the mutation
+    grammar alone. Without one, ``edit`` (bytes a model wrote) is admitted only when some rule of
+    the grammar rebuilds it byte for byte. Then the slice of the edit is checked for reads of the
+    run context. A parse error, a failed rebuild or an unreadable source is a refusal.
+    """
+    try:
+        return _admit(sources, path, proposal, edit, mode)
+    except Exception as exc:  # fail closed
+        return _refused("semantics", f"the semantic check failed: {type(exc).__name__}")
+
+
+def _admit(
+    sources: Mapping[str, bytes], path: str, proposal: mutations.Proposal | None, edit: bytes | None, mode: str
+) -> Admission:
+    if mode not in MODES:
+        return _refused("mutation", f"unknown candidate mode {mode!r}")
+    base = sources.get(path)
+    if base is None or not isinstance(path, str) or not path.endswith(".py"):
+        return _refused("mutation", f"{path} is not a Python source file of the base")
+    allowed = mutations.CLEAN_RULES if mode == "clean" else mutations.BEHAVIOUR_RULES
+    if proposal is not None:
+        proposal = replace(proposal, path=path)
+        built = mutations.build_edit(base, proposal, allowed=allowed)
+        if not built.ok:
+            return _refused("mutation", built.reason, proposal)
+    elif edit is not None:
+        found = mutations.recognise(base, edit, allowed)
+        if found is None and mode == "clean":
+            return _free_form_clean(sources, path, base, edit)
+        if found is None:
+            return _refused(
+                "mutation",
+                "the edit is outside the mutation grammar (rules: " + ", ".join(allowed) + "); propose a mutation",
+            )
+        proposal = replace(found[0], path=path)
+        built = found[1]
+    else:
+        return _refused("mutation", "no mutation was proposed")
+    edited_sources = dict(sources)
+    edited_sources[path] = built.edited
+    verdict = contextcheck.check_context(edited_sources, path, built.line, built.end_line)
+    if not verdict.ok:
+        return _refused("semantics", verdict.reason, proposal)
+    if built.clean:
+        # A clean rule holds under its model only when the slice observes no source text, position,
+        # frame or local name; the context check is that precondition. When the slice is not shown
+        # context-free, the control is published as unverified, with no evidence.
+        if not verdict.verified:
+            return Admission(True, "", "", built.edited, proposal, "unverified",
+                             "the preconditions of the clean rule are not checked: " + verdict.reason, "",
+                             contextcheck.MODEL_TEXT)
+        return Admission(True, "", "", built.edited, proposal, "preserving", "", EVIDENCE_TRANSFORMATION,
+                         mutations.TRANSFORMATION_MODEL + "; " + contextcheck.MODEL_TEXT)
+    return Admission(True, "", "", built.edited, proposal, verdict.status, verdict.reason, "", contextcheck.MODEL_TEXT)

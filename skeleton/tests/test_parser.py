@@ -217,3 +217,108 @@ def test_every_repository_spec_gives_unique_promises() -> None:
         ids = [p.id for p in result.promises]
         assert ids, f"{path}: no promises"
         assert len(ids) == len(set(ids)), f"{path}: duplicate ids"
+
+
+# --- Spec-derived tests: AC-1, AC-2, AC-3, AC-6 of skeleton-core/requirements.md ----------
+
+
+def test_ac1_indented_numbered_line_continues_criterion_not_new_promise() -> None:
+    """AC-1: one promise per numbered criterion; an indented '2.' line does not start another (AC-6: only indented lines continue a criterion)."""
+    text = "## Acceptance Criteria\n\n1. WHEN a, SHALL b;\n   2. AND WHEN c, SHALL d\n3. next\n"
+    result = parse_requirements(text)
+    assert result.warnings == []
+    assert [p.id for p in result.promises] == ["1", "3"]
+    assert result.promises[0].text == "1. WHEN a, SHALL b;\n   2. AND WHEN c, SHALL d"
+
+
+def test_ac1_tab_indented_numbered_line_stays_inside_its_criterion() -> None:
+    """AC-1: a tab-indented numbered line is also part of the open criterion (AC-6: only indented lines continue a criterion)."""
+    result = parse_requirements("## Acceptance Criteria\n1. one\n\t2. two\n\t3. three\n")
+    assert [p.id for p in result.promises] == ["1"]
+    assert result.promises[0].text == "1. one\n\t2. two\n\t3. three"
+
+
+def test_ac1_promise_count_equals_numbered_criteria() -> None:
+    """AC-1: the count of promises equals the count of unindented numbered criteria (AC-6: only indented lines continue a criterion)."""
+    text = (
+        "## Acceptance Criteria\n1. a; AND b\n   1. sub\n   2. sub\n2. c AND d\n  3. sub\n3. e\n"
+    )
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["1", "2", "3"]
+
+
+def test_ac2_bracket_label_used_verbatim_case_preserved() -> None:
+    """AC-2: the bracket label is the promise id exactly as written (no case change)."""
+    text = "## Acceptance Criteria\n1. [ac-1] lower\n2. [Req-Mixed_7] mixed\n3. **[AC-3]** bold\n"
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["ac-1", "Req-Mixed_7", "AC-3"]
+
+
+def test_ac2_bare_number_when_no_label() -> None:
+    """AC-2: without a bracket label the bare number is the id."""
+    result = parse_requirements("## Acceptance Criteria\n3. plain\n12. also plain\n")
+    assert [p.id for p in result.promises] == ["3", "12"]
+
+
+def test_ac2_label_only_on_first_line_of_criterion_counts() -> None:
+    """AC-2: a bracket label in a continuation line does not become the id (the label's place is set in design.md, line 151)."""
+    result = parse_requirements("## Acceptance Criteria\n1. text\n   [AC-9] later\n")
+    assert [p.id for p in result.promises] == ["1"]
+
+
+def test_ac3_trailing_whitespace_on_last_line_is_kept() -> None:
+    """AC-3: no trimming; trailing spaces and tabs of the last line are preserved."""
+    result = parse_requirements("## Acceptance Criteria\n1. one  \n   last \t \n2. two \n")
+    assert result.promises[0].text == "1. one  \n   last \t "
+    assert result.promises[1].text == "2. two "
+
+
+def test_ac3_trailing_whitespace_at_end_of_file_without_newline() -> None:
+    """AC-3: verbatim text also holds for the final criterion of a file with no final newline."""
+    result = parse_requirements("## Acceptance Criteria\n1. one   ")
+    assert result.promises[0].text == "1. one   "
+
+
+def test_ac3_mixed_line_endings_kept_between_lines() -> None:
+    """AC-3: CRLF, CR and LF between the lines of one criterion are each kept as they were."""
+    text = "## Acceptance Criteria\n1. a\r\n  b\r  c\n  d\n2. z\n"
+    result = parse_requirements(text)
+    assert result.promises[0].text == "1. a\r\n  b\r  c\n  d"
+
+
+def test_ac3_interior_whitespace_and_blank_lines_not_normalised() -> None:
+    """AC-3: inner blank lines and runs of spaces stay as written."""
+    text = "## Acceptance Criteria\n1.  two   spaces\n\n   \n  tail\n"
+    result = parse_requirements(text)
+    assert result.promises[0].text == "1.  two   spaces\n\n   \n  tail"
+
+
+def test_ac6_indented_line_before_any_criterion_warns_with_line_number() -> None:
+    """AC-6: an indented line that belongs to no criterion is reported, not dropped."""
+    result = parse_requirements("## Acceptance Criteria\n\n   orphan\n1. one\n")
+    assert [p.id for p in result.promises] == ["1"]
+    assert len(result.warnings) == 1
+    assert result.warnings[0].lines == [3]
+
+
+def test_ac6_indented_line_after_boundary_warns() -> None:
+    """AC-6: after a sub-heading or rule ends a criterion, an indented line is orphaned."""
+    for boundary in ("### Group", "---"):
+        text = f"## Acceptance Criteria\n1. one\n{boundary}\n  orphan\n2. two\n"
+        result = parse_requirements(text)
+        assert [p.id for p in result.promises] == ["1", "2"], boundary
+        assert [w.lines for w in result.warnings] == [[4]], boundary
+
+
+def test_ac6_every_unclassifiable_line_gets_a_warning() -> None:
+    """AC-6: no line of the section is silently discarded; each bad line is named."""
+    text = "## Acceptance Criteria\n  a\nb\n1. ok\nc\n"
+    result = parse_requirements(text)
+    assert [p.id for p in result.promises] == ["1"]
+    assert sorted(n for w in result.warnings for n in w.lines) == [2, 3, 5]
+
+
+def test_ac6_warning_describes_the_offending_line() -> None:
+    """AC-6: the warning message names the offending text."""
+    result = parse_requirements("## Acceptance Criteria\n  orphan-text\n")
+    assert "orphan-text" in result.warnings[0].message

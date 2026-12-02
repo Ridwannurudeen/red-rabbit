@@ -534,7 +534,7 @@ def attribute(kind: str, bound_rule: Rule, evidence: Mapping, tool_name: str,
 
 | `deciding_step` | Deciding_Entry |
 |---|---|
-| `deny_rule`, `allow_rule` | the Rule `<Guard_File path>#rule<rule_index>` |
+| `deny_rule`, `allow_rule` | the Rule of the Guard_File whose suffix after the final `#rule` matches `[0-9]{1,9}` and numerically equals `rule_index`; leading zeros are allowed within that bound; otherwise no Deciding_Entry |
 | `excluded_tool` | the first `excludedTools` Rule, in list order, whose entry equals the capability or the tool name of the payload |
 | `not_trusted`, `trusted` | none |
 | `config_absent` (a `deleted_config` probe) | none; see below |

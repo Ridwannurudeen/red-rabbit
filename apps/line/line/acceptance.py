@@ -33,7 +33,7 @@ MIN_EXAMPLES_ESCAPES = 2
 MIN_FULL_ESCAPES = 1
 STRIP_PREFIX = ".kiro/red-rabbit/"
 SIGNOFF_RESULTS = ("real bug", "equivalent mutant", "wrong clause")
-SIGNOFF_NAME = "ridwan"
+SIGNOFF_NAME = "maintainer"
 MAX_SIGNOFF_LINE_LENGTH = 4096
 UNSIGNED = "unsigned"
 
@@ -86,7 +86,7 @@ def default_requirements() -> Path:
 
 
 def parse_signoff(text: str) -> dict[str, str]:
-    """Map rabbit id to its sign-off result. Only a line signed by Ridwan with a date counts."""
+    """Map rabbit id to its sign-off result. Only a line signed by Maintainer with a date counts."""
     out: dict[str, str] = {}
     for line in text.splitlines():
         if len(line) > MAX_SIGNOFF_LINE_LENGTH:

@@ -3,6 +3,12 @@
 The record is UTF-8 JSON, no BOM, LF, version 1. Key order is fixed by
 construction, so ``dumps(loads(dumps(r))) == dumps(r)``. This module imports
 nothing from the other planter modules, so ``drillcmd`` can import it.
+
+Fields added after the first records (the semantic status and evidence of a control, the semantics
+and mutation of a rabbit, the runner context, failure evidence and replay of a witness failure) are
+optional in the loader and written only when they hold something. A record written before them
+loads with the defaults, which read as unverified and as a witness failure that was not replayed,
+and writes back byte for byte.
 """
 
 from __future__ import annotations
@@ -43,12 +49,21 @@ REFUSAL_STAGES = (
     "isolation",
     "base",
     "did not run",
+    "mutation",
+    "semantics",
 )
 RUN_OUTCOMES = ("green", "red", "timeout", "did not run")
 SESSION_ROLES = ("witness", "planter", "control")
 SESSION_RESULTS = ("ran", "did not run")
 STRIP_KINDS = ("witness", "planter", "validity", "proof")
 HEADCOUNT_RESULTS = ("passed", "failed", "not run")
+SEMANTIC_STATUSES = ("unverified", "verified")
+EVIDENCE_KINDS = ("trusted_transformation", "human_signoff", "neutral_evaluation")
+EVIDENCE_NONE = "none"
+RABBIT_SEMANTICS = ("unverified", "context-free")
+REPLAY_STATUSES = ("not replayed", "reproduced", "not reproduced")
+FAILURE_KINDS = ("failure", "error")
+FAILURE_PHASES = ("call", "setup", "teardown", "collection", "unknown")
 ISOLATION_RUN = ("full", "partial")
 
 ISOLATION_NOTES = (
@@ -126,11 +141,39 @@ class IsolationResult:
 
 
 @dataclass(frozen=True)
+class ReplayResult:
+    """The replay of the witnessed inputs through a neutral adapter (no pytest in the process)."""
+
+    status: str = "not replayed"
+    adapter: str = ""
+    reason: str = ""
+
+
+DEFAULT_REPLAY = ReplayResult()  # what a record written before the replay field reads as
+NO_ADAPTER_REPLAY = ReplayResult(
+    "not replayed", "", "no neutral adapter is configured, so the claim stays a witness failure"
+)
+CLAIM_WITNESS = "witness failure"
+CLAIM_REPLAYED = "witness failure, reproduced through a neutral adapter"
+
+
+@dataclass(frozen=True)
 class ProofResult:
     applies: str
     own_witness_fails: str
     isolation: IsolationResult
     base_is_green: str
+    replay: ReplayResult = DEFAULT_REPLAY
+
+    @property
+    def claim(self) -> str:
+        """What the proof supports: a witness failure, or more only after a neutral replay.
+
+        Neither is a confirmed bug: that needs the human ``real bug`` sign-off.
+        """
+        if self.replay.status == "reproduced":
+            return CLAIM_REPLAYED
+        return CLAIM_WITNESS
 
 
 @dataclass(frozen=True)
@@ -140,10 +183,20 @@ class WitnessBefore:
 
 
 @dataclass(frozen=True)
+class FailureEvidence:
+    test_id: str
+    kind: str  # "failure" or "error"
+    phase: str  # call, setup, teardown, collection or unknown
+    message: str  # first line, cut
+
+
+@dataclass(frozen=True)
 class WitnessAfter:
     result: str  # "failed"
     exit_code: int | None
     failing_test_ids: tuple[str, ...]
+    runner: Any = None  # the run context of the witness run: a JSON object, None in older records
+    failures: tuple[FailureEvidence, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +214,10 @@ class RabbitEntry:
     witness_before: WitnessBefore
     witness_after: WitnessAfter
     proof: ProofResult
+    semantics: str = "unverified"  # "context-free" only when trusted analysis found no read of the run context
+    semantics_reason: str = ""
+    semantics_model: str = ""
+    mutation: Any = None  # the proposal that trusted code built the edit from, a JSON object
 
 
 @dataclass(frozen=True)
@@ -208,9 +265,13 @@ class ControlEntry:
     path: str | None
     semantic_status: str = "unverified"
     situation: str = ""
+    evidence: str = EVIDENCE_NONE  # trusted_transformation, human_signoff or neutral_evaluation when verified
+    evidence_model: str = ""  # the stated model under which the evidence holds
+    finding: str = ""  # "calibration finding" or "caught a control not proven clean" when an arm caught it
+    mutation: Any = None
 
     def __post_init__(self) -> None:
-        if self.mode == "clean":
+        if self.mode == "clean" and self.semantic_status != "verified":
             object.__setattr__(self, "valid", False)
 
 
@@ -374,11 +435,7 @@ def _rabbit_to(r: RabbitEntry) -> dict:
         "quote_given": r.quote_given,
         "witness_file": r.witness_file,
         "witness_before": {"result": r.witness_before.result, "runs": _runs_to(r.witness_before.runs)},
-        "witness_after": {
-            "result": r.witness_after.result,
-            "exit_code": r.witness_after.exit_code,
-            "failing_test_ids": list(r.witness_after.failing_test_ids),
-        },
+        "witness_after": _after_to(r.witness_after),
         "proof": {
             "applies": r.proof.applies,
             "own_witness_fails": r.proof.own_witness_fails,
@@ -397,8 +454,37 @@ def _rabbit_to(r: RabbitEntry) -> dict:
                 ],
             },
             "base_is_green": r.proof.base_is_green,
+            **({} if r.proof.replay == DEFAULT_REPLAY else {
+                "replay": {
+                    "status": r.proof.replay.status, "adapter": r.proof.replay.adapter,
+                    "reason": r.proof.replay.reason,
+                },
+                "claim": r.proof.claim,
+            }),
         },
+        **_rabbit_semantics_to(r),
     }
+
+
+def _after_to(a: WitnessAfter) -> dict:
+    out: dict = {"result": a.result, "exit_code": a.exit_code, "failing_test_ids": list(a.failing_test_ids)}
+    if a.runner is not None:
+        out["runner"] = a.runner
+    if a.failures:
+        out["failures"] = [
+            {"test_id": f.test_id, "kind": f.kind, "phase": f.phase, "message": f.message} for f in a.failures
+        ]
+    return out
+
+
+def _rabbit_semantics_to(r: RabbitEntry) -> dict:
+    out: dict = {}
+    if r.semantics != "unverified" or r.semantics_reason or r.semantics_model or r.mutation is not None:
+        out["semantics"] = r.semantics
+        out["semantics_reason"] = r.semantics_reason
+        out["semantics_model"] = r.semantics_model
+        out["mutation"] = r.mutation
+    return out
 
 
 def _rejected_to(r: RejectedEntry) -> dict:
@@ -429,6 +515,16 @@ def _promise_to(p: PromiseEntry) -> dict:
     }
 
 
+def _control_extra(c: ControlEntry) -> dict:
+    out: dict = {}
+    if c.evidence != EVIDENCE_NONE or c.evidence_model or c.finding or c.mutation is not None:
+        out["evidence"] = c.evidence
+        out["evidence_model"] = c.evidence_model
+        out["finding"] = c.finding
+        out["mutation"] = c.mutation
+    return out
+
+
 def _control_to(c: ControlEntry) -> dict:
     return {
         "kind": c.kind,
@@ -444,6 +540,7 @@ def _control_to(c: ControlEntry) -> dict:
         "proof": c.proof,
         "arms": c.arms,
         "path": c.path,
+        **_control_extra(c),
     }
 
 
@@ -698,18 +795,50 @@ def _witness_from(o: _Obj) -> WitnessEntry:
 _RABBIT_KEYS = (
     "rabbit_id", "promise_id", "diff", "slot", "bug_shape", "shape_reason", "situation", "quote",
     "quote_given", "witness_file", "witness_before", "witness_after", "proof",
+    "semantics", "semantics_reason", "semantics_model", "mutation",
 )
 
 
+def _with_defaults(d: object, defaults: dict) -> object:
+    """``d`` with the keys that an older record lacks filled in (a non-object is left for the strict check)."""
+    return {**defaults, **d} if isinstance(d, dict) else d
+
+
+def _json_object_or_none(o: _Obj, key: str) -> Any:
+    v = _json_value(o.raw(key), o.at(key))
+    if v is not None and not isinstance(v, dict):
+        raise ValueError(f"{o.at(key)}: expected an object or null")
+    return v
+
+
 def _rabbit_from(d: object, path: str) -> RabbitEntry:
+    d = _with_defaults(d, {"semantics": "unverified", "semantics_reason": "", "semantics_model": "", "mutation": None})
     o = _Obj(d, path, _RABBIT_KEYS)
     wb = o.obj("witness_before", ("result", "runs"))
     if wb.str("result") != "passed":
         raise ValueError(f"{wb.at('result')}: expected 'passed'")
-    wa = o.obj("witness_after", ("result", "exit_code", "failing_test_ids"))
+    o.d["witness_after"] = _with_defaults(o.d["witness_after"], {"runner": None, "failures": []})
+    wa = o.obj("witness_after", ("result", "exit_code", "failing_test_ids", "runner", "failures"))
     if wa.str("result") != "failed":
         raise ValueError(f"{wa.at('result')}: expected 'failed'")
-    pr = o.obj("proof", ("applies", "own_witness_fails", "isolation", "base_is_green"))
+    failures = []
+    for i, x in enumerate(wa.items("failures")):
+        f = _Obj(x, f"{wa.at('failures')}[{i}]", ("test_id", "kind", "phase", "message"))
+        failures.append(FailureEvidence(f.str("test_id"), f.choice("kind", FAILURE_KINDS),
+                                        f.choice("phase", FAILURE_PHASES), f.str("message")))
+    runner = _json_object_or_none(wa, "runner")
+    o.d["proof"] = _with_defaults(o.d["proof"], {
+        "replay": {"status": "not replayed", "adapter": "", "reason": ""}, "claim": None,
+    })
+    pr = o.obj("proof", ("applies", "own_witness_fails", "isolation", "base_is_green", "replay", "claim"))
+    rp = pr.obj("replay", ("status", "adapter", "reason"))
+    replay = ReplayResult(rp.choice("status", REPLAY_STATUSES), rp.str("adapter"), rp.str("reason"))
+    if replay.status != "not replayed" and not replay.adapter:
+        raise ValueError(f"{rp.at('adapter')}: a replay names its adapter")
+    claim = pr.opt_str("claim")
+    want = CLAIM_REPLAYED if replay.status == "reproduced" else CLAIM_WITNESS
+    if claim is not None and claim != want:
+        raise ValueError(f"{pr.at('claim')}: the claim of this replay is {want!r}")
     for k in ("applies", "own_witness_fails", "base_is_green"):
         if pr.str(k) != "pass":
             raise ValueError(f"{pr.at(k)}: a rabbit needs 'pass'")
@@ -734,8 +863,13 @@ def _rabbit_from(d: object, path: str) -> RabbitEntry:
         quote_given=o.str("quote_given"),
         witness_file=o.str("witness_file"),
         witness_before=WitnessBefore("passed", _runs_from(wb, "runs")),
-        witness_after=WitnessAfter("failed", wa.exit_code("exit_code"), wa.strs("failing_test_ids")),
-        proof=ProofResult("pass", "pass", IsolationResult(result, covered, uncovered, tuple(others)), "pass"),
+        witness_after=WitnessAfter("failed", wa.exit_code("exit_code"), wa.strs("failing_test_ids"), runner,
+                                   tuple(failures)),
+        proof=ProofResult("pass", "pass", IsolationResult(result, covered, uncovered, tuple(others)), "pass", replay),
+        semantics=o.choice("semantics", RABBIT_SEMANTICS),
+        semantics_reason=o.str("semantics_reason"),
+        semantics_model=o.str("semantics_model"),
+        mutation=_json_object_or_none(o, "mutation"),
     )
 
 
@@ -789,10 +923,11 @@ def _promise_from(d: object, path: str) -> PromiseEntry:
 
 
 def _control_from(d: object, path: str) -> ControlEntry:
-    if isinstance(d, dict):
-        d = {"semantic_status": "unverified", "situation": "", **d}
+    d = _with_defaults(d, {"semantic_status": "unverified", "situation": "", "evidence": EVIDENCE_NONE,
+                           "evidence_model": "", "finding": "", "mutation": None})
     o = _Obj(d, path, ("kind", "mode", "rabbit_id", "promise_id", "expected_verdict", "valid", "reason",
-                       "diff_check", "proof", "arms", "path", "semantic_status", "situation"))
+                       "diff_check", "proof", "arms", "path", "semantic_status", "situation", "evidence",
+                       "evidence_model", "finding", "mutation"))
     if o.str("kind") != "control":
         raise ValueError(f"{o.at('kind')}: expected 'control'")
     situation = o.str("situation")
@@ -800,11 +935,23 @@ def _control_from(d: object, path: str) -> ControlEntry:
         not situation.strip() or "\r" in situation or "\n" in situation or len(situation.splitlines()) != 1
     )):
         raise ValueError(f"{o.at('situation')}: expected a single line of at most 200 characters")
+    mode = o.choice("mode", ("loud", "clean"))
+    status = o.choice("semantic_status", SEMANTIC_STATUSES)
+    evidence = o.choice("evidence", (EVIDENCE_NONE, *EVIDENCE_KINDS))
+    model = o.str("evidence_model")
+    if status == "verified":
+        if mode != "clean":
+            raise ValueError(f"{o.at('semantic_status')}: only a clean control can be verified")
+        if evidence == EVIDENCE_NONE or not model.strip():
+            raise ValueError(f"{o.at('evidence')}: a verified control names its evidence and the model it holds under")
+    elif evidence != EVIDENCE_NONE:
+        raise ValueError(f"{o.at('evidence')}: an unverified control has no evidence")
     return ControlEntry(
-        "control", o.choice("mode", ("loud", "clean")), o.str("rabbit_id"), o.str("promise_id"),
+        "control", mode, o.str("rabbit_id"), o.str("promise_id"),
         o.choice("expected_verdict", ("CAUGHT", "ESCAPED")), o.bool("valid"), o.str("reason"),
         o.str("diff_check"), _json_value(o.raw("proof"), o.at("proof")), _json_value(o.raw("arms"), o.at("arms")),
-        o.opt_str("path"), o.choice("semantic_status", ("unverified",)), situation,
+        o.opt_str("path"), status, situation, evidence, model, o.str("finding"),
+        _json_object_or_none(o, "mutation"),
     )
 
 

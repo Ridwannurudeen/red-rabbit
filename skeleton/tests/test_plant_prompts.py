@@ -150,6 +150,24 @@ def test_control_prompts_name_no_example_from_a_spec(mode, seeded):
     assert not shared, sorted(" ".join(g) for g in shared)[:10]
 
 
+def test_control_prompts_ask_for_a_proposal_and_name_the_rules_of_their_mode():
+    loud = control_prompt("loud", PROMISE, "spec", SPEC_FILES, SOURCES, True)
+    clean = control_prompt("clean", PROMISE, "spec", SPEC_FILES, SOURCES, True)
+    assert "change_numeric_literal" in loud and "paren_wrap" not in loud
+    assert "paren_wrap" in clean and "rename_local" in clean and "change_numeric_literal" not in clean
+    for text in (loud, clean):
+        assert "mutation" in text and "never change a file" in text and "reads the" in text
+        assert "reordering" not in text and "raising an exception" not in text
+
+
+def test_planter_rules_are_the_rules_of_the_grammar():
+    from redrabbit.planter.mutations import BEHAVIOUR_RULES, CLEAN_RULES
+
+    text = planter_prompt(PROMISE, "spec", SPEC_FILES, SOURCES, None, 3, True)
+    assert all(rule in text for rule in BEHAVIOUR_RULES)
+    assert not any(rule in text for rule in CLEAN_RULES)
+
+
 def test_control_prompt_rejects_unknown_mode():
     with pytest.raises(ValueError):
         control_prompt("loud ", PROMISE, "s", [], [], True)  # type: ignore[arg-type]
@@ -160,9 +178,14 @@ def test_planter_prompt_names_card_path_and_seeded_variants():
     seeded = planter_prompt(PROMISE, "spec", SPEC_FILES, SOURCES, card, 3, True)
     unseeded = planter_prompt(PROMISE, "spec", SPEC_FILES, SOURCES, card, 3, False)
     assert card in seeded
-    assert "whole-file write" in unseeded
-    assert "already holds a copy" in seeded and "already holds a copy" not in unseeded
+    assert "Never change a file in a slot" in seeded and "Never create a file in a slot" in unseeded
+    assert "holds a copy of every source file" in seeded and "hold no copies" in unseeded
     assert "claims.json" in seeded
+    # the model proposes a place and a rule; trusted code builds the edit
+    for text in (seeded, unseeded):
+        assert "Trusted code builds the edit" in text and "never write a diff" in text
+        assert "mutation" in text and "change_numeric_literal" in text and "reads the" in text
+        assert "whole-file write" not in text and "replace edit" not in text
     for shape in BUG_SHAPES:
         assert shape in seeded
     nocard = planter_prompt(PROMISE, "spec", SPEC_FILES, SOURCES, None, 2, True)

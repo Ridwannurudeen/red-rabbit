@@ -46,7 +46,7 @@ from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
 from redrabbit.report import build, gitblob, outdir, scan
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
-from redrabbit.report.index import DEFAULT_TITLE
+from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256
 from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SpotInput
 from redrabbit.report.shell import check_base_url, readme_url
 from redrabbit.report.sources import OUTSIDE, read_source
@@ -90,6 +90,7 @@ def build_parser(guard: bool = False) -> argparse.ArgumentParser:
         parser.add_argument("--guard", action="append", nargs="?", const="", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--guard-label", nargs="?", const="", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--spot", metavar="FILE", help="the drill record of the spot-the-rabbit page")
+    parser.add_argument("--after", metavar="FILE", help="the exact after self-drill record for the before/after comparison")
     parser.add_argument("--rabbits", metavar="FOLDER", help="the Rabbit_Folder of --spot")
     parser.add_argument("--repo", metavar="FOLDER", help="the git working tree of --spot")
     parser.add_argument("--title", metavar="TEXT", help=f"the title of the index page (default: {DEFAULT_TITLE})")
@@ -299,6 +300,8 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse("at least one record is needed: give --drill, --harden or --guard")
     if args.spot is None and (args.rabbits is not None or args.repo is not None):
         return _refuse("--rabbits and --repo need --spot")
+    if args.after is not None and args.spot is None:
+        return _refuse("--after needs --spot with the exact before self-drill record")
     if args.spot is not None:
         missing = [flag for flag, value in (("--rabbits", args.rabbits), ("--repo", args.repo)) if value is None]
         if missing:
@@ -333,6 +336,20 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
     # 4. The links between them and the --spot inputs.
     try:
         drills = tuple(_load_drill(path, n) for n, path in enumerate(args.drill, start=1))
+        drill_paths = list(args.drill)
+        after_n = None
+        if args.after is not None:
+            after = _load_drill(args.after, len(drills) + 1)
+            if after.source.sha256 != SELF_AFTER_SHA256:
+                raise InputError("--after must match the exact after self-drill record digest")
+            before = read_source("drill", Path(args.spot))
+            if before.sha256 != SELF_DRILL_SHA256 or not any(d.source.data == before.data for d in drills):
+                raise InputError("--after needs --spot to name the exact before self-drill --drill record")
+            existing = next((d for d in drills if d.source.sha256 == after.source.sha256), None)
+            after_n = existing.n if existing is not None else after.n
+            if existing is None:
+                drills += (after,)
+                drill_paths.append(args.after)
         hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
         spot = _load_spot(args.spot, args.rabbits, args.repo, drills) if args.spot is not None else None
@@ -351,7 +368,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         spot_paths = None
         if spot is not None:
             locations: list[str] = []
-            for path in (*args.drill, *args.harden, args.spot, args.rabbits, args.repo):
+            for path in (*drill_paths, *args.harden, args.spot, args.rabbits, args.repo):
                 location = OUTSIDE
                 if state.root is not None:
                     try:
@@ -365,7 +382,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
                             for harden, location in zip(hardens, locations[len(drills):-3]))
             spot_paths = (locations[-3], locations[-2], locations[-1])
         plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, hardens=hardens,
-                        providers=loaded, spot=spot)
+                        providers=loaded, spot=spot, after_n=after_n)
         files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
     except (ValueError, UnicodeEncodeError) as exc:
         _say(f"error: the site could not be built: {exc}")
