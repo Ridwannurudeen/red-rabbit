@@ -268,3 +268,55 @@ def test_the_output_scan_reports_the_whole_name_and_each_atom(tmp_path, monkeypa
         files = {"note.txt": text.encode("utf-8")}
         assert scan.violations(files, privacy=privacy), text
     assert not scan.violations({"note.txt": b"show the page"}, privacy=privacy)
+
+def test_a_name_inside_a_rejected_absolute_diff_path_never_becomes_an_identifier(tmp_path):
+    # The reviewer's repro: an absolute diff path under a synthetic home folder is rejected by the
+    # loader, and the name inside it must not reach the identifiers, the build or the scan.
+    from _report_g3 import harden_dict
+    from _report_site import golden_drill_dict
+    from _report_support import drill_record_bytes, harden_record_bytes
+
+    name = "ZqxHostileLogin"
+    drill_file = tmp_path / "records" / "drill-record.json"
+    drill_file.parent.mkdir()
+    drill_file.write_bytes(drill_record_bytes(golden_drill_dict()))
+    drill = cli._load_drill(str(drill_file), 1)[0]
+    import hashlib
+
+    d = harden_dict(hashlib.sha256(drill_file.read_bytes()).hexdigest())
+    for promise in d["promises"]:
+        if promise["diff_path"] is not None:
+            promise["diff_path"] = f"C:/{HOME_ROOT}/{name}/private.diff"
+    d["promises"][1]["reason"] = name
+    harden_file = tmp_path / "hardener" / "harden-record.json"
+    harden_file.parent.mkdir()
+    harden_file.write_bytes(harden_record_bytes(d))
+
+    harden = cli._load_harden(str(harden_file), 1, (drill,))
+    assert all(text is None for text in harden.diff_text_by_promise.values())
+    added = privacyfile.privacy_of_harden(harden)
+    assert name.lower() not in {x.lower() for x in added.identifiers}
+    assert not any(name.lower() in p.lower() for p in added.tracked)
+
+    # A diff body whose header path is rejected adds no name from that path either.
+    body = f"diff --git a/C:/{HOME_ROOT}/{name}/x.py b/C:/{HOME_ROOT}/{name}/x.py\n--- a/C:/{HOME_ROOT}/{name}/x.py\n+++ b/ok.py\n+value = 1\n"
+    with_body = dataclasses.replace(harden, diff_text_by_promise={"AC-1": body})
+    names = privacyfile.privacy_of_harden(with_body)
+    assert name.lower() not in {x.lower() for x in names.identifiers}
+    assert "value" in names.identifiers and "ok.py" in names.tracked
+
+    plan = dataclasses.replace(
+        __import__("redrabbit.report.plan", fromlist=["SitePlan"]).SitePlan(
+            title="Report", drills=(drill,), hardens=(harden,)),
+        privacy=Privacy().merged(added),
+    )
+    files = build.build_site(plan)
+    for file_name, data in files.files.items():
+        assert name.lower() not in html.unescape(data.decode("utf-8", "replace")).lower(), file_name
+    assert scan.violations(files.files, base_url=None, privacy=build.site_privacy(plan)) == []
+    # No sidecar of a repository that holds no such name holds it either.
+    root = _make_repo(tmp_path)
+    record = _record(tmp_path)
+    tracked.write_public_sidecar(record, root, "HEAD")
+    for sidecar in tmp_path.glob("*.privacy.json"):
+        assert name.lower() not in sidecar.read_text(encoding="utf-8").lower()

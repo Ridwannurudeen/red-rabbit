@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from redrabbit.inputs import InputError
+from redrabbit.report import gitblob
 from redrabbit.report.allow import Privacy, commit_digests, fold, split_atoms
 
 SIDECAR_FORMAT = "rr-privacy/1"
@@ -179,26 +180,41 @@ def _diff_paths(text: str) -> list[str]:
     return paths
 
 
+def _without_rejected_headers(text: str) -> str:
+    """``text`` without the diff header lines whose path is not a plain relative path."""
+    kept: list[str] = []
+    for line in text.split("\n"):
+        if line.startswith(("diff --git ", "--- a/", "+++ b/")) and any(not gitblob.plain_relative_path(p) for p in _diff_paths(line)):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def privacy_of_harden(harden) -> Privacy:
     """What a Harden_Record adds (Requirement 15.13): the NAMEs of each Proposed_Diff and of its
     paths, the relative paths that the diff names (a diff file and the files it changes), and its
-    ``base_commit`` with the 12-character prefix that the hardener Page shows."""
+    ``base_commit`` with the 12-character prefix that the hardener Page shows.
+
+    A path counts only when it is a plain relative path (``gitblob.plain_relative_path``). A path
+    that fails that test, such as an absolute one, is neither tracked nor read for names, so no
+    name inside it becomes an identifier.
+    """
     identifiers: set[str] = set()
     tracked: list[str] = []
     for hole in harden.view.holes:
-        if hole.diff_path:
+        if hole.diff_path and gitblob.plain_relative_path(hole.diff_path):
             tracked.append(hole.diff_path)
             identifiers |= names_in(hole.diff_path)
     for text in harden.diff_text_by_promise.values():
         if not text:
             continue
-        identifiers |= names_in(text)
+        identifiers |= names_in(_without_rejected_headers(text))
         for path in _diff_paths(text):
-            tracked.append(path)
-            identifiers |= names_in(path)
+            if gitblob.plain_relative_path(path):
+                tracked.append(path)
+                identifiers |= names_in(path)
     return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers),
                    digests=commit_digests(getattr(harden.view, "base_commit", None)))
-
 
 def privacy_of_spot(spot) -> Privacy:
     """What the spot inputs add: each rabbit file that the command read as a blob of the drill's
