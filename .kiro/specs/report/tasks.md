@@ -293,7 +293,7 @@ Group 7 supersedes the pattern list of tasks 1.1 and 1.4. Where those tasks name
   - One call of `tracked.sidecar_after_drill(record_path, plan.repo)` (which calls `tracked.write_sidecar` and prints an error on standard error) in `drillcmd.py`, right after `outfiles.write_record`, and the import of `tracked`; the drill goes on after an error (the record is valid without a sidecar). No other line of `drillcmd.py` changes.
   - _Requirements: 15.13_
 
-- [ ] 7.10 Keep private words out of the public sidecar
+- [x] 7.10 Keep private words out of the public sidecar
   - In `tracked.py`, `spec_words` skips every chunk with `/`, `\`, a drive letter, `@` or a dot between atoms, drops the Login_Name atoms of the spec text and the home and temp path parts, and `write_public_sidecar` exits with code 2 (`TrackedError`) when a candidate identifier equals the current user name. Tests in `skeleton/tests/test_report_sidecar_site.py` plant a user name in a spec path and a host-like word, and patch the environment to a planted current user. The parser pin of `apps/line/exhibit-self/pin.json` reaches `site_privacy` as a digest.
   - _Requirements: 15.11, 15.12, 15.13, 15.16_
 

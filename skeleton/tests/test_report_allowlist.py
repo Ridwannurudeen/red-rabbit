@@ -336,9 +336,9 @@ def test_crosscheck_a_generated_letter_does_not_authorize_login_shaped_atoms(val
 
 
 def test_crosscheck_only_exact_generated_guard_labels_are_admitted():
-    from guarddrill.report.guardview import row_label
-
-    labels = frozenset(row_label(n) for n in range(1, 101))
+    # The label that the guard page prints for a Rule position (``guarddrill.report.guardview.row_label``):
+    # written out here, because the skeleton never imports from ``apps/``.
+    labels = frozenset(f"R{n:02d}" for n in range(1, 101))
     privacy = STRICT.with_labels(labels)
     assert privacy.labels == labels
     for label in labels:

@@ -6,19 +6,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
 <title>Promise map 1</title>
-<link rel="stylesheet" href="/red-rabbit/rr.css">
+<link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <a class="rr-skip" href="#map">Skip to Map</a>
 <header>
 <p class="rr-site">Red Rabbit</p>
 <nav class="rr-nav" aria-label="Site">
-<a href="/red-rabbit/index.html">Index</a>
-<a href="/red-rabbit/map-1.html" aria-current="page">Map 1</a>
-<a href="/red-rabbit/map-2.html">Map 2</a>
-<a href="/red-rabbit/map-3.html">Map 3</a>
-<a href="/red-rabbit/spot.html">Spot the rabbit</a>
-<a href="/red-rabbit/how.html">How this was made</a>
+<a href="index.html">Index</a>
+<a href="map-1.html" aria-current="page">Map 1</a>
+<a href="map-2.html">Map 2</a>
+<a href="map-3.html">Map 3</a>
+<a href="spot.html">Spot the rabbit</a>
+<a href="how.html">How this was made</a>
 </nav>
 </header>
 <main>
@@ -936,7 +936,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-11</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>11. <strong>[AC-11] Patch applied cleanly</strong>
-    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.autocrlf=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
+    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.&lt;redacted&gt;=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
 </td>
 <td id="cell-11-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1196,7 +1196,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 </div>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
 </footer>
 </body>
 </html>

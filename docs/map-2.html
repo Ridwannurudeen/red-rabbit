@@ -6,19 +6,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
 <title>Promise map 2</title>
-<link rel="stylesheet" href="/red-rabbit/rr.css">
+<link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <a class="rr-skip" href="#map">Skip to Map</a>
 <header>
 <p class="rr-site">Red Rabbit</p>
 <nav class="rr-nav" aria-label="Site">
-<a href="/red-rabbit/index.html">Index</a>
-<a href="/red-rabbit/map-1.html">Map 1</a>
-<a href="/red-rabbit/map-2.html" aria-current="page">Map 2</a>
-<a href="/red-rabbit/map-3.html">Map 3</a>
-<a href="/red-rabbit/spot.html">Spot the rabbit</a>
-<a href="/red-rabbit/how.html">How this was made</a>
+<a href="index.html">Index</a>
+<a href="map-1.html">Map 1</a>
+<a href="map-2.html" aria-current="page">Map 2</a>
+<a href="map-3.html">Map 3</a>
+<a href="spot.html">Spot the rabbit</a>
+<a href="how.html">How this was made</a>
 </nav>
 </header>
 <main>
@@ -382,7 +382,7 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
         def &lt;redacted&gt;():
             raise exc
     
-        with pytest.raises(&lt;redacted&gt;) as exc_info:
+        with pytest.raises(&lt;redacted&gt;) as &lt;redacted&gt;:
             retry_call(
                 fn=&lt;redacted&gt;,
                 max_attempts=max_attempts,
@@ -391,7 +391,7 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
                 retry_on=(&lt;redacted&gt;,),
                 sleep=&lt;redacted&gt;(&lt;redacted&gt;),
             )
-        assert exc_info.value is exc, &quot;must re-raise the same exception object&quot;
+        assert &lt;redacted&gt;.value is exc, &quot;must re-raise the same exception object&quot;
 &gt;       assert &lt;redacted&gt; == [], f&quot;sleep was called {len(&lt;redacted&gt;)} time(s) on non-&lt;redacted&gt;&quot;
 E       AssertionError: sleep was called 1 time(s) on non-&lt;redacted&gt;
 E       assert [0.0] == []
@@ -632,7 +632,7 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
             &lt;redacted&gt;.append(1)
             raise sentinel
     
-        with pytest.raises(&lt;redacted&gt;) as exc_info:
+        with pytest.raises(&lt;redacted&gt;) as &lt;redacted&gt;:
             retry_call(
                 fn=_fn,
                 max_attempts=max_attempts,
@@ -1236,7 +1236,7 @@ VERDICT: BLOCK &lt;path&gt; AC-5 requires rejecting only negative max_delay, but
 </div>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
 </footer>
 </body>
 </html>

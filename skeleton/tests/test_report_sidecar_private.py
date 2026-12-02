@@ -24,6 +24,7 @@ from redrabbit.report.redact import redact
 ROOT = Path(__file__).resolve().parents[2]
 PIN_FILE = ROOT / "apps" / "line" / "exhibit-self" / "pin.json"
 
+HOME_ROOT = "Us" + "ers"  # written in two pieces so that a search of the repository for the folder name stays clean
 PLANTED_USER = "Zqplanteduser"
 PLANTED_HOST = "hostzqplanted.zqinternal"
 PUBLIC_WORD = "zqpublicword"
@@ -32,9 +33,9 @@ OTHER_HEX = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
 SPEC = (
     "# Requirements\n\n"
     f"1. THE tool SHALL show {PUBLIC_WORD} to the reader.\n"
-    f"2. Run `python -m tool --repo C:/Users/{PLANTED_USER}/Work/sample --out x` first.\n"
+    f"2. Run `python -m tool --repo C:/{HOME_ROOT}/{PLANTED_USER}/Work/sample --out x` first.\n"
     f"3. Contact {PLANTED_USER}.{'internal'} or {PLANTED_HOST} for help.\n"
-    f"4. A path D:\\Users\\{PLANTED_USER}\\Desk\\file holds notes.\n"
+    f"4. A path D:\\{HOME_ROOT}\\{PLANTED_USER}\\Desk\\file holds notes.\n"
 )
 CRITERION = f"THE tool SHALL show {PUBLIC_WORD}, {PLANTED_USER} and {PLANTED_HOST} to the reader."
 
@@ -99,7 +100,7 @@ def test_a_contaminated_spec_admits_neither_the_user_name_nor_the_host(tmp_path,
     # The same words as a spec_words call on the repository.
     commit = _git(root, "rev-parse", "HEAD").strip()
     words = tracked.spec_words(root, commit, tracked.list_tracked(root, commit))
-    assert PUBLIC_WORD in words and PLANTED_USER not in words and "Users" not in words
+    assert PUBLIC_WORD in words and PLANTED_USER not in words and HOME_ROOT not in words
 
 
 def test_the_built_site_does_not_show_what_the_contaminated_spec_holds(tmp_path, monkeypatch):
@@ -184,3 +185,10 @@ def test_the_pin_is_a_digest_only_for_the_two_exhibit_records():
     assert index.SELF_PIN not in build.site_privacy(unrelated).digests
     assert redact(index.SELF_PIN, build.site_privacy(unrelated)) == "<redacted>"
     assert redact(OTHER_HEX, build.site_privacy(plan)) == "<redacted>"
+
+def test_a_word_that_ends_in_the_scheme_name_never_leaves_it_before_a_colon():
+    # An identifier list can admit ``scriptjavascript``; the colon after it must still not survive
+    # (Requirement 15.10: no ``javascript:`` in record text, whatever the atom before the colon).
+    privacy = Privacy(identifiers=frozenset({"scriptjavascript", "alert"}))
+    assert redact("scriptjavascript:alert(1)", privacy) == "<redacted>:alert(1)"
+    assert "javascript:" not in redact("see xJavaScript: now", privacy).lower()

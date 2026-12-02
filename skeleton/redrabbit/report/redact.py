@@ -145,7 +145,7 @@ def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
                 out.pop()  # a figure that "." or "," joins is one <credits>
             else:
                 out.append(CREDITS_TOKEN)
-        elif atom.lower() == "javascript" and end < size and chunk[end] == ":":
+        elif atom.lower().endswith("javascript") and end < size and chunk[end] == ":":  # also ``xjavascript:`` (the scan reads the substring)
             out.append(REDACTED_TOKEN)
         elif privacy.allowed(atom):
             out.append(atom)
