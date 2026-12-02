@@ -136,7 +136,7 @@ If a drill stops and leaves an entry in the live list, the next headcount refuse
 Install containment in the project first, as above. Use an absolute path for `--project` until relative-path handling is fixed, because a relative path can make hook cases report DID NOT RUN and mis-rate the guard. Then run:
 
 ```
-python -m guarddrill drill --project <repo> --out <output folder>
+python -m guarddrill drill --project <absolute repo path> --out <output folder>
 python -m guarddrill compare --before <guard-drill-record.json> --after <guard-drill-record.json> --out <folder>
 python -m guarddrill live --out <folder> --confirm-credits
 ```
