@@ -6,7 +6,7 @@
   - [x] 2.2 `agents/shift-reporter.json` with read-only `allowedTools`
   - [x] 2.3 `skills/read-the-report/SKILL.md`
 - [x] 3. Scrubber (R6.8)
-  - [x] 3.1 `graveyard_shift/scrub.py`: `scrub`, `find_leaks`, `safe_id`
+  - [x] 3.1 `graveyard_shift/scrub.py`, `allow.py`, `verify.py`, `words.py`: allowlist scrub, independent verifier, closed schema
 - [x] 4. Config validation (R4)
   - [x] 4.1 `graveyard_shift/config.py`: schema, network-path check, loader
 - [x] 5. Records and report (R6, R7)

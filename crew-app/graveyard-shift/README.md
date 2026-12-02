@@ -67,7 +67,7 @@ Under `out_dir`, the runner stores nights in `nights/` with each night's drill o
 
 The subprocess uses an argument list with `shell=False`. Output access checks reject symlinks, junctions, hard-linked files and paths resolving outside the output directory. These checks are implementation safeguards, not proof of containment against every filesystem race or against behavior of the external drill process.
 
-Record text passes through bounded, pattern-based scrubbing for paths, email addresses, secret shapes and runs of name-like words. The finished report is scanned again. The report builder does not include raw subprocess log text; captured output tails are stored in `drill.log`. Pattern matching cannot establish that arbitrary text contains no personal information or secrets.
+A claim is the only free text in a report. It is cut at the first credential cue to the end of its line, and each remaining word is kept only when it is a number, a Python builtin, a word of the vendored wordlist, or a path or name of the configured repository (an allowlist, not a pattern list). Every other field has a strict grammar. An independent check then verifies the finished report text and data, and every stored report that is read back, and fails closed. The report builder does not include raw subprocess log text; captured output tails are stored in `drill.log`. Pattern matching cannot establish that arbitrary text contains no personal information or secrets.
 
 The timeout is passed to `subprocess.run`; the app has no separate process-tree termination mechanism. The configured external drill and its descendants require their own review.
 

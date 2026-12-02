@@ -378,7 +378,7 @@ def test_list_nights_validates_tampered_stored_fields(world, value):
         (row,) = list_nights(cfg.out_dir)
         assert row["status"] == (status if status in ("ok", "failed") else "unknown")
         if status == "ok":
-            assert row["commit"] == ("unexpected" if value == "unexpected" else "unknown")
+            assert row["commit"] == "unknown"  # a commit is hex or it is not shown
         else:
             assert row["category"] == "failed"
         assert find_leaks(json.dumps(row)) == []

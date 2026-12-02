@@ -1,8 +1,20 @@
-"""Keep absolute paths, e-mail addresses, secrets and personal names out of posted text.
+"""Turn record text into a claim that is safe to post: an allowlist, not a list of bad patterns.
 
-Every pattern here runs in time linear in the text: a match can only start where a run of the
-relevant characters starts, and quantifiers that could give characters back are possessive.
-Free text taken from a record is also cut to ``MAX_SCAN`` characters before any pattern runs.
+``claim`` is the only free-text field of a report. Text goes through these steps, line by line:
+
+1. The text is cut to ``MAX_SCAN`` characters before anything else runs.
+2. A line is cut at the first credential cue (``authorization``, ``bearer``, ``digest``, ``cookie``,
+   a secret key name such as ``password``, ``BEGIN``, or a URL with credentials) and everything from
+   there to the end of the line is dropped. The cue is looked for in a folded copy of the line
+   (NFKC, Cyrillic and Greek look-alikes mapped to Latin, other non-ASCII characters removed), so a
+   look-alike header name is cut too. There are no look-aheads.
+3. Runs of two or more capitalised words become ``[name]``.
+4. Each remaining word is kept only when it is printable ASCII and is a number, a builtin, a word of
+   the vendored wordlist, a tracked path or a name from the configured repository. A denied atom (the
+   user name, a folder name of a private path) is withheld even when it is an ordinary word. Anything
+   else becomes ``[x]``, and an absolute path becomes ``[path]``.
+
+Every step is linear in the text. The independent check of the result is in ``verify.py``.
 """
 
 from __future__ import annotations
@@ -10,145 +22,208 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from .allow import Allow, default_allow
+from .verify import check_text
+from .words import BUILTINS, MAX_DIGITS, PIECES, SHORT3, is_word
+
 PATH_MARK = "[path]"
 SECRET_MARK = "[secret]"
 EMAIL_MARK = "[email]"
 NAME_MARK = "[name]"
-FALLBACK = "[text withheld: it still matched a path or secret pattern after scrubbing]"
+X_MARK = "[x]"
+FALLBACK = "[text withheld: it did not pass the privacy check]"
 MAX_SCAN = 4096  # characters of record text looked at; the rest is dropped unread
+MAX_CHUNK = 64  # a longer unbroken run of non-space characters is never a word
+MAX_CORE = 48
+MAX_SHORT = 2  # letter fragments of one or two characters allowed inside one word, as in r1 or sc-rabbit
+MAX_NUMBERS = 3
 
-_SEG = r"[\w.~@+%=,-]++"  # one restrictive path segment; possessive, it never gives characters back
-_SEG_SP = _SEG + r"(?: " + _SEG + r")*+"  # a restrictive segment that may hold single interior spaces
-_REST = r"[^\s'\"`<>|)\]]*+"  # the rest of a path token
-_PSEG = r"[^\s'\"`<>|)\]\\/]"  # one path-segment character: no whitespace, delimiter or separator
-_SEP = r"[\\/]"
-# A path body: interior segments (each may hold single spaces) that each end in a separator, then a
-# final segment with no spaces. This keeps a spaced profile folder such as `Ada Lovelace\` together
-# while not swallowing prose that follows the path (the final segment stops at the first space).
-_BODY = r"(?:" + _PSEG + r"++(?: " + _PSEG + r"++)*+" + _SEP + r")*+" + _PSEG + r"*+"
+_MARK = re.compile(r"(\[(?:path|secret|email|name|x)\])")
+_PUNCT = "\"'`()[]{}<>,.;:!?*"
+_SEPS = re.compile(r"[-_.']+")
+_ID_CODE = re.compile(r"[A-Za-z]{1,3}-[0-9]{1,4}")
+_NUMBER = re.compile(r"[0-9]{1,5}(?:\.[0-9]{1,3}){0,2}")
+_DRIVE = re.compile(r"[A-Za-z]:")
+_BLANKS = re.compile(r"[\x00-\x20\x7f]+")
 
-# Absolute paths. Order matters: longer, more specific shapes first.
-_PATH_PATTERNS = (
-    re.compile(r"file:/+" + _REST, re.IGNORECASE),
-    re.compile(r"[A-Za-z]:" + _SEP + _BODY),  # drive path; interior segments may hold spaces
-    re.compile(r"(?<![\w:])\\\\" + _REST),
-    # A root-anchored Windows path with no drive letter, such as \Users\ada\secrets\key.txt.
-    re.compile(r"(?<![\w:/.])\\(?=" + _PSEG + r")" + _BODY),
-    re.compile(r"(?<![\w:/.])//" + _REST),
-    re.compile(r"%[A-Za-z_][A-Za-z0-9_]*+%[\\/]" + _REST),
-    re.compile(r"(?<![\w.])~[\w.-]*+[\\/]" + _REST),  # ~/ and ~user/
-    re.compile(r"\$(?:HOME|USERPROFILE)\b" + _REST),
-    # Any absolute POSIX path, one segment (/data) or more (/data/x/y). Interior segments may hold a
-    # space (/home/Ada Lovelace/x.py); the final segment does not, so trailing prose is left alone.
-    re.compile(r"(?<![\w.:/\\)])/(?:" + _SEG_SP + r"/)*" + _SEG),
-    # A scp/rsync-style remote path whose host ends in a digit or is a bracketed IPv6 address
-    # (`server1:/home/x`, `[2001:db8::1]:/data`): the drive rule needs a letter before the `:`, and the
-    # POSIX rule's lookbehind rejects `:`, so the absolute path after `host:` is replaced here.
-    re.compile(r"(?<=[0-9\]]:)/(?:" + _SEG_SP + r"/)*" + _SEG),
+# ---------------------------------------------------------------- credential cues
+
+_STRONG = re.compile(
+    r"authoriz|bearer|digest|cookie|passw|passphrase|pwd|secret|api[-_ ]?key|private[-_ ]?key"
+    r"|credential|-----begin"
 )
-
-_AT = "@\uff20\ufe6b"
-_DOT = ".\u2024\u3002\ufe52\uff0e\uff61"
-_LOCAL = r"[^\s" + _AT + r"<>()\[\]{},;:\"'`|\\/]"
-_DOMAIN = r"[^\s" + _AT + _DOT + r"<>()\[\]{},;:\"'`|\\/]"
-_EMAIL = re.compile(
-    r"(?<!" + _LOCAL + r")" + _LOCAL + r"++[" + _AT + r"]" + _DOMAIN + r"++(?:[" + _DOT + r"]" + _DOMAIN + r"++)+"
-)
-_URL_CRED = re.compile(r"(?i)(://)[^\s/@:]*+:[^\s/@]*+@")
-
-_SECRET_WORDS = r"(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|auth|credential|private[_-]?key)"
-
-# The credential run of an Authorization header stops in front of a token that starts another header
-# or a key=value pair whose name holds a secret word (`X-Authorization:`, `Proxy-Authorization:`,
-# `password:`), so that rule's own pattern removes that value. A token that merely ends in a colon
-# (`<credential>: rejected`) is still swallowed. Linear: the first lookahead scans one token once,
-# and the name check tiles that token in separator-ended pieces with no overlap.
-_NOT_A_HEADER = (
-    r"(?!(?:proxy-)?authorization\b)"
-    r"(?!(?=[A-Za-z0-9+/._~-]*+\s*+[:=])(?:[A-Za-z0-9+/~]*+[-_.])*?(?:authorization|" + _SECRET_WORDS + r"))"
-)
-# Secrets. Each entry is (pattern, replacement).
-_SECRET_PATTERNS = (
-    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"), SECRET_MARK),
-    (re.compile(r"-----BEGIN [A-Z ]*+-----"), SECRET_MARK),
-    (re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}"), SECRET_MARK),
-    (re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}+"), SECRET_MARK),
-    (re.compile(r"github_pat_[A-Za-z0-9_]{16,}+"), SECRET_MARK),
-    (re.compile(r"glpat-[A-Za-z0-9_]{16,}+"), SECRET_MARK),
-    (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}+"), SECRET_MARK),
-    (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{8,}+"), SECRET_MARK),
-    # A JWT, or any base64url run that starts like encoded JSON. The dotted tail is optional, so a
-    # failed match never rescans the run from a later start.
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}+(?:\.[A-Za-z0-9_-]{8,}+\.?[A-Za-z0-9_-]*+)?"), SECRET_MARK),
-    (
-        # An Authorization (or Proxy-Authorization) header: scheme and credential together, so a
-        # Basic/Bearer/Digest credential is not left behind. The first word after the scheme is the
-        # credential whatever its length; later words are taken from six characters up. Runs before
-        # the bearer and key=value rules, which would otherwise stop at the first space and leave the
-        # credential.
-        re.compile(r"(?i)\b((?:proxy-)?authorization)\b\s*+[:=]\s*+(?!\[secret\])\S++(?:\s++" + _NOT_A_HEADER + r"[A-Za-z0-9+/._~=-]++)?+(?:\s++" + _NOT_A_HEADER + r"[A-Za-z0-9+/._~=-]{6,}+)*+"),
-        r"\1: " + SECRET_MARK,
-    ),
-    (re.compile(r"(?i)\bbearer\s++[A-Za-z0-9._~+/=-]{6,}+"), "Bearer " + SECRET_MARK),
-    (
-        # key=value where the key holds a secret word. The key is the whole run of key characters,
-        # tried once from its start.
-        re.compile(
-            r"(?i)(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?" + _SECRET_WORDS + r")([A-Za-z0-9_.-]++)"
-            r"\s*+[:=]\s*+(?!\[secret\])(\"[^\"]*+\"|'[^']*+'|[^\s,;]++)"
-        ),
-        r"\1=" + SECRET_MARK,
-    ),
-    (
-        re.compile(
-            r"(?<![A-Za-z0-9+/_=-])(?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}+"
-        ),
-        SECRET_MARK,
-    ),
-)
-
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+_URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
+_WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid")
+_RUN = re.compile(r"[a-z0-9_.-]+")
+_QUOTES = "\"' \t"
+_SPACELESS = re.compile(r"\S+")
+_KEY_ENDS = ":=\uff1a\uff1d"
+_CONFUSABLE = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0445": "x",
+    "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u0501": "d", "\u04bb": "h",
+    "\u04cf": "l", "\u051b": "q", "\u051d": "w", "\u0475": "v", "\u043a": "k", "\u043c": "m",
+    "\u043d": "h", "\u0442": "t", "\u0432": "b", "\u0433": "r",
+    "\u03b1": "a", "\u03b5": "e", "\u03bf": "o", "\u03c1": "p", "\u03bd": "v", "\u03b9": "i",
+    "\u03ba": "k", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u03b2": "b", "\u03b7": "n",
+    "\u03c9": "w", "\u03bc": "u", "\u0131": "i", "\u017f": "s",
+})
 
 
-def _one_pass(text: str) -> str:
-    text = _CONTROL.sub("", text)
-    # A URL credential is scrubbed before the path rules, so a scheme's trailing ``:/`` is not
-    # misread as a drive path and the password is never handed to a path rule to split off.
-    text = _URL_CRED.sub(r"\1" + SECRET_MARK + "@", text)
-    for pat in _PATH_PATTERNS:
-        text = pat.sub(PATH_MARK, text)
-    text = _EMAIL.sub(EMAIL_MARK, text)
-    for pat, repl in _SECRET_PATTERNS:
-        text = pat.sub(repl, text)
-    return text
+def _fold(line: str) -> tuple[str, str, list[int]]:
+    """A lowercase and a case-kept ASCII copy of line, and for each kept character its index in line.
+
+    Non-ASCII characters are normalised (NFKC, so full-width letters become Latin) and look-alike
+    letters are mapped; whatever is still not printable ASCII is dropped, so a zero-width character
+    or a control character inside a word cannot split a cue.
+    """
+    low: list[str] = []
+    kept: list[str] = []
+    index: list[int] = []
+    for i, ch in enumerate(line):
+        if ord(ch) < 128:
+            if 32 <= ord(ch) < 127:
+                low.append(ch.lower())
+                kept.append(ch)
+                index.append(i)
+            continue
+        for part in unicodedata.normalize("NFKC", ch):
+            for c in part.lower().translate(_CONFUSABLE):
+                if 32 <= ord(c) < 127:
+                    low.append(c)
+                    kept.append(c)
+                    index.append(i)
+    return "".join(low), "".join(kept), index
 
 
-def find_leaks(text: str) -> list[str]:
-    """Return the kinds of leak found in text: ``path``, ``email`` or ``secret``. Empty if clean."""
-    found: list[str] = []
-    probe = text
-    if any(p.search(probe) for p in _PATH_PATTERNS):
-        found.append("path")
-    if _EMAIL.search(probe):
-        found.append("email")
-    if _URL_CRED.search(probe) or any(p.search(probe) for p, _ in _SECRET_PATTERNS):
-        found.append("secret")
-    return found
-
-
-def scrub(text: object) -> str:
-    """Return text with paths, e-mail addresses and secrets replaced. Repeats until stable."""
-    if not isinstance(text, str):
-        text = "" if text is None else str(text)
-    current = text
-    for _ in range(8):
-        nxt = _one_pass(current)
-        if nxt == current:
+def _cue_index(line: str) -> int | None:
+    """Index in line of the earliest credential cue, or None."""
+    line = _MARK.sub(lambda m: " " * len(m.group()), line)  # our own marks are not cues
+    low, kept, index = _fold(line)
+    hits: list[int] = []
+    hits_raw: list[int] = []
+    m = _STRONG.search(low)
+    if m:
+        hits.append(m.start())
+    k = kept.find("BEGIN")
+    if k >= 0:
+        hits.append(k)
+    m = _URL_CREDENTIAL.search(low)
+    if m:
+        hits.append(m.start())
+    for run in _RUN.finditer(low):
+        text = run.group()
+        if not any(w in text for w in _WEAK):
+            continue
+        j = run.end()
+        while j < len(low) and low[j] in _QUOTES:
+            j += 1
+        if j < len(low) and low[j] in ":=":
+            hits.append(run.start())
             break
-        current = nxt
-    if find_leaks(current):
-        return FALLBACK
-    return current
+    # A key-like word that still holds a non-ASCII character after folding (a look-alike the table
+    # does not know) is a cue as well: fail closed. Words are found by scanning, never by backtracking.
+    for word in _SPACELESS.finditer(line):
+        text = word.group()
+        if text.isascii():
+            continue
+        k = word.end()
+        while k < len(line) and line[k] in " \t":
+            k += 1
+        if text[-1] in _KEY_ENDS or (k < len(line) and line[k] in _KEY_ENDS):
+            hits_raw.append(word.start())
+            break
+    if not hits and not hits_raw:
+        return None
+    candidates = [index[min(hits)]] if hits else []
+    return min(candidates + hits_raw)
+
+
+# ---------------------------------------------------------------- one word
+
+def _core_ok(core: str, allow: Allow) -> bool:
+    """True when core (one word without surrounding punctuation) is wholly allowed."""
+    if len(core) > MAX_CORE or not core.isascii():
+        return False
+    if allow.denied_claim(core):
+        return False
+    if core in allow.names or core in allow.paths or core in BUILTINS:
+        return True
+    if _ID_CODE.fullmatch(core):
+        return True
+    shorts = numbers = 0
+    for part in _SEPS.split(core):
+        if not part:
+            continue
+        if not part.isalnum() or allow.denied_claim(part):
+            return False
+        if part in allow.names or part in BUILTINS:
+            continue
+        for piece in PIECES.findall(part):
+            low = piece.lower()
+            if allow.denied_claim(low):
+                return False
+            if piece.isdigit():
+                if len(piece) > MAX_DIGITS:
+                    return False
+                numbers += 1
+            elif low in allow.words or low in SHORT3 or is_word(low):
+                continue
+            elif len(piece) <= 2:
+                shorts += 1
+            else:
+                return False
+        if "".join(PIECES.findall(part)) != part:
+            return False
+    return shorts <= MAX_SHORT and numbers <= MAX_NUMBERS
+
+
+def _split_punct(word: str) -> tuple[str, str, str]:
+    i, j = 0, len(word)
+    while i < j and word[i] in _PUNCT:
+        i += 1
+    while j > i and word[j - 1] in _PUNCT:
+        j -= 1
+    return word[:i], word[i:j], word[j:]
+
+
+def _word(word: str, allow: Allow) -> str:
+    """The text that replaces one space-free word."""
+    if len(word) > MAX_CHUNK or not word.isascii():
+        return X_MARK
+    for rel in ("../", "./"):  # a relative path keeps its prefix; the rest is judged as a path
+        if word.startswith(rel) and len(word) > len(rel):
+            rest = _word(word[len(rel):], allow)
+            return rel + rest if rest != X_MARK else X_MARK
+    lead, core, trail = _split_punct(word)
+    if not core or (len(core) <= 3 and all(ch in "/-+=&|" for ch in core)):
+        return word
+    if core in allow.paths:
+        return word
+    if (
+        "\\" in core or core[0] in "/~$%" or _DRIVE.match(core) or core.lower().startswith("file:")
+        or "://" in core
+    ):
+        return lead + PATH_MARK + trail
+    if "@" in core[1:]:
+        return lead + EMAIL_MARK + trail
+    if core[0] == "@":
+        core_ok = _core_ok(core[1:], allow) if len(core) > 1 else False
+        return word if core_ok else lead + X_MARK + trail
+    if "/" in core:
+        segments = core.split("/")
+        if len(segments) <= 6 and all(s and _core_ok(s, allow) for s in segments):
+            return word
+        return lead + PATH_MARK + trail
+    return word if _core_ok(core, allow) else lead + X_MARK + trail
+
+
+def _chunk(word: str, allow: Allow) -> str:
+    out = []
+    for part in _MARK.split(word):
+        if not part:
+            continue
+        out.append(part if _MARK.fullmatch(part) else _word(part, allow))
+    return "".join(out)
 
 
 # ---------------------------------------------------------------- personal names
@@ -233,11 +308,27 @@ def scrub_names(words: list[str]) -> list[str]:
     return out
 
 
-# ---------------------------------------------------------------- one line of record text
+# ---------------------------------------------------------------- lines and text
+
+def _clean_line(line: str, allow: Allow) -> str:
+    cut = _cue_index(line)
+    if cut is not None:
+        line = line[:cut]
+    words = [w for w in _BLANKS.split(line) if w]
+    out: list[str] = []
+    for word in (_chunk(w, allow) for w in scrub_names(words)):
+        if word == X_MARK and out and out[-1] == X_MARK:
+            continue
+        out.append(word)
+    text = " ".join(out)
+    if cut is None:
+        return text
+    return text + " " + SECRET_MARK if text else SECRET_MARK
+
 
 def _window(text: str, bound: int = MAX_SCAN) -> tuple[str, bool]:
     """At most bound characters of text, and whether text was cut. A word the cut splits is dropped,
-    so no half of a secret or path is left behind for the patterns to miss."""
+    so no half of a secret or path is left behind."""
     if len(text) <= bound:
         return text, False
     head = text[:bound]
@@ -250,27 +341,54 @@ def _window(text: str, bound: int = MAX_SCAN) -> tuple[str, bool]:
     return head, True
 
 
-def one_line(text: object, limit: int = 160) -> str:
-    """Record text for the report: cut to ``MAX_SCAN`` characters before any pattern runs, scrubbed of
-    paths, e-mail addresses and secrets, personal-name runs replaced, whitespace collapsed to single
-    spaces, then cut to limit characters."""
+def scrub(text: object, allow: Allow | None = None) -> str:
+    """Return text rewritten by the allowlist rules. Lines are kept; every line passes the check in ``verify.py``."""
     if not isinstance(text, str):
         text = "" if text is None else str(text)
+    allow = allow or default_allow()
+    out = []
+    for line in text.splitlines():
+        head, was_cut = _window(line)
+        clean = _clean_line(head, allow)
+        if was_cut:
+            clean = (clean + " " + X_MARK).strip()
+        out.append(clean)
+    result = "\n".join(out)
+    if check_text(result, allow):
+        return FALLBACK
+    return result
+
+
+def one_line(text: object, limit: int = 160, allow: Allow | None = None) -> str:
+    """Record text for the report: cut to ``MAX_SCAN`` characters before anything else runs, rewritten
+    by the allowlist rules line by line, joined with single spaces, then cut to limit characters."""
+    if not isinstance(text, str):
+        text = "" if text is None else str(text)
+    allow = allow or default_allow()
     head, was_cut = _window(text)
-    head = unicodedata.normalize("NFC", head)
-    clean = " ".join(scrub_names(scrub(head).split()))
+    clean = " ".join(c for c in (_clean_line(line, allow) for line in head.splitlines()) if c)
     if was_cut or len(clean) > limit:
         clean = clean[: max(0, limit - 3)].rstrip() + "..."
-    if find_leaks(clean):
+    if check_text(clean, allow, True):
         return FALLBACK
     return clean
 
 
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+def find_leaks(text: str, allow: Allow | None = None) -> list[str]:
+    """Return the kinds of problem the independent verifier finds in text. Empty if clean."""
+    return check_text(text, allow or default_allow())
 
 
-def safe_id(value: object, fallback: str = "[id]") -> str:
-    """Return value when it is a short plain identifier, else the fallback."""
-    if isinstance(value, str) and _ID.fullmatch(value) and not find_leaks(value):
-        return value
-    return fallback
+_ID_GRAMMAR = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}(?:[-.][A-Za-z0-9]{1,12}){0,4}")
+MAX_ID = 40
+
+
+def safe_id(value: object, fallback: str = "[id]", allow: Allow | None = None) -> str:
+    """Return value when it matches the id grammar and every part is a word, a number or a short
+    fragment, and it is not a cue or a denied atom; else the fallback."""
+    if not isinstance(value, str) or len(value) > MAX_ID or not _ID_GRAMMAR.fullmatch(value):
+        return fallback
+    allow = allow or default_allow()
+    if _cue_index(value) is not None or not _core_ok(value, allow):
+        return fallback
+    return value

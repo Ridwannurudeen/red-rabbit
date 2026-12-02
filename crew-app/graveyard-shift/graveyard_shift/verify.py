@@ -1,0 +1,265 @@
+"""An independent check of finished report text and report data. It fails closed.
+
+Nothing here rewrites text. ``check_text`` answers one question: is every part of this text allowed?
+It does not use the scrubber's code, only the vendored wordlist data. Text passes only when
+
+* every character is printable ASCII or a newline,
+* it holds no credential cue (the cue list below is written out again, not shared),
+* it holds no absolute path, e-mail address or URL credential,
+* every word is a number, a builtin, a listed word, or a name or path of the configured repository,
+* it holds no denied atom and no private value (user name, home folder, repository and output paths).
+
+``check_data`` validates the report data against a closed schema, so a field that is not in the schema,
+or holds a value outside its grammar, is a problem.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .allow import Allow, default_allow
+from .words import BUILTINS, PIECES, SHORT3, is_word
+
+NIGHT_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z")
+HEX_COMMIT = re.compile(r"[0-9a-f]{4,40}")
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
+ID = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}(?:[-.][A-Za-z0-9]{1,12}){0,4}")
+GATES = ("examples", "full", "reviewer")
+VERDICTS = ("caught", "escaped", "did_not_run")
+FAILURE_CATEGORIES = (
+    "input_rejected", "failed", "timeout", "containment_failed", "not_installed", "no_record",
+    "bad_record", "locked", "unsafe_output", "withheld",
+)
+MAX_COUNT = 10_000_000
+MAX_ROWS = 20
+
+_BAD_CHAR = re.compile(r"[^\n\x20-\x7e]")
+_MARKS = re.compile(r"\[(?:path|secret|email|name|x)\]")
+_CUES = (
+    "authoriz", "bearer", "digest", "cookie", "passw", "passphrase", "pwd", "secret", "apikey",
+    "api-key", "api_key", "api key", "privatekey", "private-key", "private_key", "private key",
+    "credential", "-----begin",
+)
+_WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid")
+_URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
+_RUNS = re.compile(r"[a-z0-9_.-]+")
+_ALNUM = re.compile(r"[A-Za-z0-9]+")
+# The fixed lines of a report that carry a commit id, and the title line that carries the label.
+_COMMIT_LINE = re.compile(r"^Commit [0-9a-f]{7,40}\.", re.M)
+_COMPARED_LINE = re.compile(
+    r"^Compared with (?:the previous night|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) \(commit [0-9a-f]{7,40}\)", re.M
+)
+_TITLE_LINE = re.compile(r"^# Graveyard Shift: ([A-Za-z0-9][A-Za-z0-9 ._-]{0,39}),", re.M)
+_PUNCT = "\"'`()[]{}<>,.;:!?*"
+_CLAIM_LINE = re.compile(r'^(- .*?\. )"(.*)"$', re.M)
+
+
+def _has_cue(low: str) -> bool:
+    if any(cue in low for cue in _CUES) or _URL_CREDENTIAL.search(low):
+        return True
+    for run in _RUNS.finditer(low):
+        if not any(w in run.group() for w in _WEAK):
+            continue
+        j = run.end()
+        while j < len(low) and low[j] in "\"' \t":
+            j += 1
+        if j < len(low) and low[j] in ":=":
+            return True
+    return False
+
+
+def _run_ok(run: str, allow: Allow, claim: bool = False) -> bool:
+    deny = allow.denied_claim if claim else allow.denied
+    if deny(run):
+        return False
+    if len(run) <= 3 or NIGHT_ID.fullmatch(run):
+        return True
+    if run.isdigit():
+        return len(run) <= 5
+    if run in BUILTINS or run in allow.names:
+        return True
+    shorts = 0
+    for piece in PIECES.findall(run):
+        low = piece.lower()
+        if deny(low):
+            return False
+        if piece.isdigit():
+            if len(piece) > 5:
+                return False
+        elif low in allow.words or low in SHORT3 or is_word(low):
+            continue
+        elif len(piece) <= 2:
+            shorts += 1
+        else:
+            return False
+    return shorts <= 2
+
+
+def check_label(label: object, allow: Allow | None = None) -> bool:
+    """A label is chosen by the config owner, so it needs a grammar and no private value, not a wordlist."""
+    allow = allow or default_allow()
+    if not isinstance(label, str) or not LABEL.fullmatch(label):
+        return False
+    low = label.lower()
+    if _has_cue(low) or any(p in low.replace("\\", "/") for p in allow.private):
+        return False
+    for run in _ALNUM.findall(label):
+        if allow.denied(run) or len(run) > 24 or (len(run) >= 16 and not run.isalpha() and not run.isdigit()):
+            return False
+    return True
+
+
+def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> list[str]:
+    """Problem kinds found in text: ``charset``, ``secret``, ``path``, ``email``, ``word``, ``private``.
+
+    ``claim`` marks text that is itself a claim: it is held to the stricter rule for words taken from
+    private paths. In a report, the quoted tail of a bullet line is checked as a claim.
+    """
+    allow = allow or default_allow()
+    problems: set = set()
+    if not isinstance(text, str):
+        return ["charset"]
+    if not claim and "\"" in text:
+        quoted = [m.group(2) for m in _CLAIM_LINE.finditer(text)]
+        if quoted:
+            text = _CLAIM_LINE.sub(lambda m: m.group(1), text)
+            for part in quoted:
+                problems.update(check_text(part, allow, True))
+    if _BAD_CHAR.search(text):
+        problems.add("charset")
+        text = _BAD_CHAR.sub(" ", text)
+    title = _TITLE_LINE.search(text)
+    if title and check_label(title.group(1), allow):
+        text = text[: title.start(1)] + text[title.end(1):]
+    text = _COMMIT_LINE.sub(" ", text)
+    text = _COMPARED_LINE.sub(" ", text)
+    text = _MARKS.sub(" ", text)
+    low = text.lower()
+    if _has_cue(low) or "BEGIN" in text:
+        problems.add("secret")
+    flat = low.replace("\\", "/")
+    if any(p in flat for p in allow.private):
+        problems.add("private")
+    for chunk in text.split():
+        while len(chunk) <= 64 and chunk.startswith(("./", "../")) and len(chunk) > 2:  # a relative path is judged by its rest
+            chunk = chunk[chunk.index("/") + 1:]
+        core = chunk.strip(_PUNCT)
+        if not core or core in allow.paths or core in allow.names or (len(core) <= 3 and not core.strip("/-+=&|")):
+            continue
+        if core[0] in "/~$%" or "\\" in core or re.match(r"[A-Za-z]:", core) or "://" in core:
+            problems.add("path")
+            continue
+        if "@" in core[1:]:
+            problems.add("email")
+            continue
+        if len(core) > 64:
+            problems.add("word")
+            continue
+        for run in _ALNUM.findall(core):
+            if not _run_ok(run, allow, claim):
+                problems.add("word")
+                break
+    return sorted(problems)
+
+
+def check_id(value: object, allow: Allow | None = None) -> bool:
+    allow = allow or default_allow()
+    if not isinstance(value, str) or len(value) > 40 or not ID.fullmatch(value):
+        return False
+    return not check_text(value, allow)
+
+
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_COUNT
+
+
+def _enum_list(value: object, allowed: tuple) -> bool:
+    return isinstance(value, list) and len(value) <= len(allowed) and all(v in allowed for v in value) and len(set(value)) == len(value)
+
+
+def _row_ok(row: object, keys: frozenset, allow: Allow) -> bool:
+    if not isinstance(row, dict) or set(row) != keys:
+        return False
+    if not check_id(row["rabbit_id"], allow) and row["rabbit_id"] != "[id]":
+        return False
+    if not check_id(row["promise_id"], allow) and row["promise_id"] not in ("[id]", "[none]"):
+        return False
+    claim = row["claim"]
+    return isinstance(claim, str) and len(claim) <= 200 and "\n" not in claim and not check_text(claim, allow, True)
+
+
+_GOT_KEYS = frozenset({"rabbit_id", "promise_id", "claim", "got_past", "caught_by", "did_not_run", "got_past_all_gates"})
+_MOVE_KEYS = frozenset({"rabbit_id", "promise_id", "claim", "gate", "was", "now"})
+_OK_KEYS = frozenset({
+    "status", "label", "night", "commit", "gates", "credits_used", "first_night", "previous_night",
+    "code_changed", "totals", "got_through", "got_through_count", "fell_asleep", "fell_asleep_count",
+    "woke_up", "woke_up_count", "not_compared", "not_drilled", "counted_rabbits",
+})
+_FAILED_KEYS = frozenset({"status", "label", "night", "category", "exit_code", "credits_used"})
+_TOTAL_KEYS = frozenset({"caught", "escaped", "did_not_run", "total"})
+
+
+def check_data(data: object, allow: Allow | None = None) -> list[str]:
+    """Problems found in report data. The schema is closed: extra keys, wrong types and values outside
+    their grammar are all problems."""
+    allow = allow or default_allow()
+    if not isinstance(data, dict):
+        return ["schema"]
+    bad: list[str] = []
+    keys = set(data) - {"duration_secs"}
+    status = data.get("status")
+    if "duration_secs" in data and not _is_count(data["duration_secs"]):
+        bad.append("duration_secs")
+    if status == "ok" and keys == _OK_KEYS:
+        if not check_label(data["label"], allow):
+            bad.append("label")
+        if not (isinstance(data["night"], str) and (NIGHT_ID.fullmatch(data["night"]) or data["night"] == "unknown")):
+            bad.append("night")
+        if not (isinstance(data["commit"], str) and (HEX_COMMIT.fullmatch(data["commit"]) or data["commit"] == "unknown")):
+            bad.append("commit")
+        if not _enum_list(data["gates"], GATES):
+            bad.append("gates")
+        for key in ("credits_used", "first_night", "code_changed"):
+            if not isinstance(data[key], bool):
+                bad.append(key)
+        prev = data["previous_night"]
+        if prev is not None and not (isinstance(prev, str) and NIGHT_ID.fullmatch(prev)):
+            bad.append("previous_night")
+        for key in ("got_through_count", "fell_asleep_count", "woke_up_count", "not_compared", "not_drilled", "counted_rabbits"):
+            if not _is_count(data[key]):
+                bad.append(key)
+        totals = data["totals"]
+        if not isinstance(totals, dict) or not all(
+            g in GATES and isinstance(t, dict) and set(t) == _TOTAL_KEYS and all(_is_count(v) for v in t.values())
+            for g, t in totals.items()
+        ):
+            bad.append("totals")
+        for key, row_keys in (("got_through", _GOT_KEYS), ("fell_asleep", _MOVE_KEYS), ("woke_up", _MOVE_KEYS)):
+            rows = data[key]
+            if not isinstance(rows, list) or len(rows) > MAX_ROWS or not all(_row_ok(r, row_keys, allow) for r in rows):
+                bad.append(key)
+                continue
+            for row in rows:
+                if key == "got_through":
+                    if not (_enum_list(row["got_past"], GATES) and _enum_list(row["caught_by"], GATES)
+                            and _enum_list(row["did_not_run"], GATES) and isinstance(row["got_past_all_gates"], bool)):
+                        bad.append(key)
+                        break
+                elif row["gate"] not in GATES or row["was"] not in VERDICTS or row["now"] not in VERDICTS:
+                    bad.append(key)
+                    break
+    elif status == "failed" and keys == _FAILED_KEYS:
+        if not check_label(data["label"], allow):
+            bad.append("label")
+        if not (isinstance(data["night"], str) and (NIGHT_ID.fullmatch(data["night"]) or data["night"] == "unknown")):
+            bad.append("night")
+        if data["category"] not in FAILURE_CATEGORIES:
+            bad.append("category")
+        code = data["exit_code"]
+        if code is not None and not (isinstance(code, int) and not isinstance(code, bool) and -1_000_000 <= code <= 1_000_000):
+            bad.append("exit_code")
+        if not isinstance(data["credits_used"], bool):
+            bad.append("credits_used")
+    else:
+        bad.append("schema")
+    return bad

@@ -157,13 +157,13 @@ def test_scrub_and_leak_scan_are_fast_on_hostile_text(shape):
 
 def test_one_line_cuts_record_text_before_any_pattern_runs(monkeypatch):
     seen = []
-    real = scrubmod.scrub
+    real = scrubmod._clean_line
 
-    def spy(text):
-        seen.append(len(text))
-        return real(text)
+    def spy(line, allow):
+        seen.append(len(line))
+        return real(line, allow)
 
-    monkeypatch.setattr(scrubmod, "scrub", spy)
+    monkeypatch.setattr(scrubmod, "_clean_line", spy)
     out = scrubmod.one_line("word " * 100_000, 160)
     assert seen and max(seen) <= scrubmod.MAX_SCAN
     assert len(out) <= 160 and out.endswith("...")

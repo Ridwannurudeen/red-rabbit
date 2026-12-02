@@ -9,6 +9,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import re
+
+from .allow import Allow, default_allow, with_record_paths
 from .scrub import one_line, safe_id
 
 GATE_ORDER = ("examples", "full", "reviewer")
@@ -17,6 +20,8 @@ ESCAPED = "escaped"
 DID_NOT_RUN = "did_not_run"
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 CONTROL_PREFIX = "ctl-"
+_COMMIT = re.compile(r"[0-9a-f]{4,12}")
+_STARTED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?")
 
 
 class RecordError(ValueError):
@@ -73,9 +78,12 @@ def _list(raw: dict, key: str) -> list:
     return value
 
 
-def parse_record(raw: object) -> RecordView:
+def parse_record(raw: object, allow: Allow | None = None) -> RecordView:
+    """Read a record into a view. Every field the view keeps is checked against a closed grammar or
+    enum; the claim is the only free text and goes through the allowlist scrubber."""
     if not isinstance(raw, dict):
         raise RecordError("record: not a JSON object")
+    allow = with_record_paths(allow or default_allow(), raw)
     rabbits_raw = _list(raw, "rabbits")
     answers_raw = _list(raw, "answers")
 
@@ -129,20 +137,21 @@ def parse_record(raw: object) -> RecordView:
         views.append(
             RabbitView(
                 key=(rid, ids[rid]),
-                rabbit_id=safe_id(rid),
-                promise_id=safe_id(item.get("promise_id"), "[none]"),
+                rabbit_id=safe_id(rid, "[id]", allow),
+                promise_id=safe_id(item.get("promise_id"), "[none]", allow),
                 # one_line cuts the claim to a bound before any pattern runs; a claim that is not a
                 # string is dropped, never turned into text
-                claim=one_line(claim if isinstance(claim, str) else "", 160),
+                claim=one_line(claim if isinstance(claim, str) else "", 160, allow),
                 counted=counted,
             )
         )
 
     commit = raw.get("base_commit")
     started = raw.get("started_at")
+    short = commit[:12] if isinstance(commit, str) else ""
     return RecordView(
-        commit=safe_id(commit[:12] if isinstance(commit, str) else "", "unknown"),
-        started_at=one_line(started, 40) if isinstance(started, str) else "unknown",
+        commit=short if _COMMIT.fullmatch(short) else "unknown",
+        started_at=started if isinstance(started, str) and _STARTED.fullmatch(started) else "unknown",
         gates=tuple(g for g in GATE_ORDER if g in gates_seen),
         rabbits=tuple(views),
         verdicts=merged,
@@ -151,7 +160,7 @@ def parse_record(raw: object) -> RecordView:
     )
 
 
-def decode_record(text: str) -> RecordView:
+def decode_record(text: str, allow: Allow | None = None) -> RecordView:
     """Parse record text. Any JSON failure, deep nesting included, is a RecordError."""
     try:
         raw = json.loads(text)
@@ -159,10 +168,10 @@ def decode_record(text: str) -> RecordView:
         raise RecordError("record: JSON nested too deeply") from exc
     except ValueError as exc:
         raise RecordError("record: not valid JSON") from exc
-    return parse_record(raw)
+    return parse_record(raw, allow)
 
 
-def load_record(path: Path) -> RecordView:
+def load_record(path: Path, allow: Allow | None = None) -> RecordView:
     try:
         if path.stat().st_size > MAX_RECORD_BYTES:
             raise RecordError("record: file is too large")
@@ -174,4 +183,4 @@ def load_record(path: Path) -> RecordView:
         raise RecordError("record: not valid JSON") from exc
     if len(text) > MAX_RECORD_BYTES:
         raise RecordError("record: file is too large")
-    return decode_record(text)
+    return decode_record(text, allow)
