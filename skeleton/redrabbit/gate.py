@@ -9,6 +9,7 @@ suite failure (only ``ValueError`` for an unknown arm); every outcome is encoded
 from __future__ import annotations
 
 import ast
+import glob
 import os
 import re
 import shutil
@@ -47,6 +48,19 @@ _NODE_ID = re.compile(r"^\S+\.py::\S.*$")
 # imports pytest and the modules pytest imports later before the tree is on sys.path.
 _GATE_BOOT = Path(__file__).with_name("_gate_boot.py")
 _READ_LIMIT = 64 * 1024 * 1024  # bytes of a judge record or junit file that an isolated run reads
+# Folders of the Line exhibits that hold setup material for a throwaway checkout (for example
+# ``apps/line/exhibit-self/setup-after/test_parser.py``), not tests of the tree. A file there can
+# carry a test file name that is also used under ``skeleton/tests``; pytest then stops the whole
+# collection with "import file mismatch" (exit code 2), the baseline reads red and a drill of this
+# repository rates nothing. The gate never collects them. The patterns are relative to the worktree.
+_SETUP_MATERIAL = ("apps/line/exhibit-*/setup*",)
+
+
+def _collection_ignores(worktree: Path) -> list[str]:
+    """``--ignore-glob`` flags for the setup material. pytest makes a relative pattern absolute
+    against the working directory, so the worktree is spelled out (its glob characters escaped)."""
+    base = glob.escape(os.path.abspath(worktree))
+    return [f"--ignore-glob={base}/{pattern}" for pattern in _SETUP_MATERIAL]
 
 
 def verdict_for(exit_code: int | None, tests_executed: int) -> str:
@@ -278,7 +292,9 @@ class SeededPytestGate:
 
         # The worktree is the rootdir (so a sub-folder ini cannot change the node ids of a one-id
         # run) and no conftest.py above it is read (review of the port, non-blocking 3).
-        root_flags = [f"--rootdir={worktree}", f"--confcutdir={worktree}"]
+        root_flags = [
+            f"--rootdir={worktree}", f"--confcutdir={worktree}", *_collection_ignores(worktree),
+        ]
         collect_cmd = [
             sys.executable, "-m", "pytest", "--collect-only", "-q", *root_flags,
             f"--hypothesis-seed={seed}", *arm_flags, *targets,

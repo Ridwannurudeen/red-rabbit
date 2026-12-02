@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from redrabbit import containment, guardscratch, outfiles
-from redrabbit.drill import DrillLedger, run_all_gates
+from redrabbit.drill import DrillLedger, _is_green, run_all_gates
 from redrabbit.gate import PYTEST_GATES
 from redrabbit.gateapi import GateContext
 from redrabbit.headcount import HeadcountError, run_headcount
@@ -254,6 +254,41 @@ def _err(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
 
 
+def red_baseline_lines(record) -> list[str]:
+    """Plain lines for every gate whose clean baseline was not green; empty when all were.
+
+    A red baseline means no rabbit was planted for that gate, so every answer reads did not run and
+    the gate is NOT RATED. The drill still finishes (exit code 0, as README.md documents), so the
+    output must not read as a success.
+    """
+    lines: list[str] = []
+    for (arm, seed), answer in record.baseline_answers.items():
+        if _is_green(answer):
+            continue
+        why = " ".join(str(answer.reason or "").split())
+        if not why:
+            failing = [str(i) for i in (answer.detail or {}).get("failing_test_ids", [])][:3]
+            why = f"pytest exited with code {answer.exit_code}"
+            if failing:
+                why += "; failing: " + ", ".join(failing)
+        lines.append(
+            f"NOT RATED: the {arm} gate (seed {seed}) was not rated. Its baseline was red on the "
+            f"clean base commit ({why}), so no rabbit was tested against it and every answer for "
+            f"it reads did not run."
+        )
+        shown = [" ".join(t.split())[:110] for t in str(answer.stdout_excerpt or "").splitlines()
+                 if t.strip()][:8]
+        lines.extend("    " + t for t in shown)
+    if lines:
+        decided = any(a.verdict != "DID_NOT_RUN" for a in getattr(record, "answers", {}).values())
+        lines.insert(0, (
+            "some gates were not rated: a gate with a red baseline gives no verdict on any rabbit."
+            if decided else
+            "nothing was rated: a gate with a red baseline gives no verdict on any rabbit."
+        ))
+    return lines
+
+
 def _print_cleanup(errors: list[CleanupError]) -> None:
     for e in errors:
         _err(f"could not remove {e.path}: {e.message}")
@@ -331,10 +366,18 @@ def execute(plan: DrillPlan) -> int:
     outfiles.write_text_file(plan.out / TEXT_NAME, text)
     outfiles.write_text_file(plan.out / HTML_NAME, html_text)
     _print_console(text)
-    print(
-        f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
-        f"written to {plan.out}"
-    )
+    red = red_baseline_lines(stored)
+    if red:
+        _print_console("\n".join(red) + "\n")
+        print(
+            f"drill finished with a red baseline, not a rating: {len(stored.rabbits)} rabbits, "
+            f"{len(stored.answers)} answers, written to {plan.out}"
+        )
+    else:
+        print(
+            f"drill complete: {len(stored.rabbits)} rabbits, {len(stored.answers)} answers, "
+            f"written to {plan.out}"
+        )
     ctl = len(control_ids(stored))
     if ctl == len(stored.rabbits) and ctl:
         print(CONTROLS_NOTICE)

@@ -12,3 +12,5 @@ skeleton/tests/fixtures/slice/* -text
 skeleton/tests/golden_report/** -text
 apps/guarddrill/tests/golden/report-guard.golden.html -text
 apps/line/exhibit-self/setup/** text eol=lf
+apps/line/exhibit-self/setup-after/** text eol=lf
+apps/line/exhibit-self/**/*.ini text eol=lf
