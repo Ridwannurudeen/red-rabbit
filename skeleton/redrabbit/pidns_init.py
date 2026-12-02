@@ -30,7 +30,6 @@ exits with the status of the command, or kills itself with its signal.
 from __future__ import annotations
 
 import ctypes
-import errno
 import os
 import platform
 import signal
@@ -44,6 +43,7 @@ PR_SET_PDEATHSIG, PR_SET_DUMPABLE, PR_SET_SECCOMP, PR_SET_NO_NEW_PRIVS = 1, 4, 2
 SECCOMP_MODE_FILTER = 2
 RET_ALLOW, RET_KILL_PROCESS = 0x7FFF0000, 0x80000000
 RET_ERRNO = 0x00050000
+EPERM, ENOSYS = 1, 38  # Linux values; the `errno` module of the host may differ
 AUDIT_ARCH = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}
 X32_BIT = 0x40000000
 # name: number, per architecture. The outer filter denies the same calls.
@@ -83,9 +83,9 @@ def command_filter(machine: str) -> bytes:
     emit(LD_ABS, OFFSET_ARG0)
     emit(JSET_K, CLONE_NS_MASK, "eperm", "allow")
     labels["eperm"] = len(items)
-    emit(RET_K, RET_ERRNO | errno.EPERM)
+    emit(RET_K, RET_ERRNO | EPERM)
     labels["enosys"] = len(items)
-    emit(RET_K, RET_ERRNO | errno.ENOSYS)
+    emit(RET_K, RET_ERRNO | ENOSYS)
     labels["allow"] = len(items)
     emit(RET_K, RET_ALLOW)
     out = bytearray()
