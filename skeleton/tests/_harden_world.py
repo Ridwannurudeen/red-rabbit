@@ -332,3 +332,286 @@ FINDING_2 = [
     "def test_a(v):\n    assert v\n",
 ]
 FINDING_2_ALLOWED = frozenset(sys.stdlib_module_names) | {"pytest", "app", "decimal"}
+
+
+# ===========================================================================================
+# Group 3: the world builder, the boundary doubles and the Kiro guard (tasks 3.4, 3.1 to 3.18)
+# ===========================================================================================
+
+import contextlib  # noqa: E402
+import stat as _stat  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import pytest  # noqa: E402
+
+SAMPLE_FILES: dict[str, bytes] = {
+    "app.py": b"VALUE = 1\n\n\ndef value():\n    return VALUE\n",
+    "tests/test_app.py": b"from app import value\n\n\ndef test_value():\n    assert value() == 1\n",
+    "pytest.ini": b"[pytest]\n",
+    "README.md": b"# sample\n",
+    # Forbidden material that the Base_Commit holds (Requirement 6.3)
+    ".kiro/red-rabbit/witnesses/test_w1.py": b"def test_w1():\n    assert False  # the witness\n",
+    ".kiro/red-rabbit/v2/plan.json": b"{}\n",
+    ".kiro/hooks/repo-hook.json": b"{}\n",
+    "drill-record.json": b"{\"drill\": true}\n",
+    "rabbits.json": b"[]\n",
+    "patches/r1.diff": b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n",
+}
+
+# A patch that the sample tests catch, and one that no sample test notices.
+CAUGHT_PATCH = (
+    "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,5 +1,5 @@\n-VALUE = 1\n+VALUE = 2\n \n \n"
+    " def value():\n     return VALUE\n")
+LET_THROUGH_PATCH = (
+    "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,5 +1,5 @@\n VALUE = 1\n \n \n def value():\n"
+    "-    return VALUE\n+    return VALUE + 0\n")
+
+# A passing test of the sample project, and one that fails on it.
+GOOD_NEW_TEST = "from app import value\n\n\ndef test_value_is_one():\n    assert value() == 1\n"
+NEW_FILE = "tests/test_new.py"
+
+
+def make_sample_repo(files: dict[str, bytes] | None = None) -> tuple[Path, str]:
+    """A repository with the sample project and the forbidden material, one commit, in the system temp,
+    with containment installed (the live folder and the git hooks that ``drill.live_worktree`` needs)."""
+    from _gitutil import install_containment
+
+    repo, base = make_repo(dict(SAMPLE_FILES if files is None else files))
+    install_containment(repo)
+    return repo, base
+
+
+def drop_repo(repo: Path) -> None:
+    """Remove a test repository, clearing read-only bits (Windows) and pruning its worktrees first."""
+    git(repo, "worktree", "prune", check=False)
+
+    def onerror(func, path, _exc):  # noqa: ANN001
+        with contextlib.suppress(OSError):
+            os.chmod(path, _stat.S_IWRITE)
+            func(path)
+
+    shutil.rmtree(repo, onerror=onerror)
+
+
+@dataclass
+class HardenWorld:
+    """The test copy of ``pipeline.World`` (design "HardenPlan, HardenOutcome, World")."""
+
+    plan: SimpleNamespace
+    ledger: object
+    limits: SimpleNamespace
+    boundary: object
+    run_root: Path
+    material: object
+    base: object = None
+    baselines: dict = field(default_factory=dict)
+    sessions: list = field(default_factory=list)
+    stop: str = ""
+    breeder: object = None
+    removal_error: str = ""
+    hole: object = None
+    is_test_path: object = field(default=stand_in_is_test_path)
+
+
+def empty_material():
+    from redrabbit.hardener.forbidden import Material
+
+    return Material()
+
+
+@contextlib.contextmanager
+def harden_world(files: dict[str, bytes] | None = None, *, boundary=None, kiro_cli: tuple[str, ...] = (),
+                 material=None, session_seconds: int = 60, with_base: bool = True, tests_path: str = "tests"):
+    """A world over a fresh sample repository. Everything is removed on the way out.
+
+    ``boundary`` defaults to ``StubBoundary("enforced")``. ``base`` is ``session.read_base_facts`` of the
+    repository when ``with_base`` is true.
+    """
+    from redrabbit import drill
+    from redrabbit.hardener import proofarea, session as hsession
+
+    repo, base_commit = make_sample_repo(files)
+    run_root = proofarea.new_run_root()
+    try:
+        plan = SimpleNamespace(repo=repo, record=SimpleNamespace(base_commit=base_commit),
+                               base_commit=base_commit, tests_path=tests_path, kiro_cli=tuple(kiro_cli),
+                               planter_out=repo.parent / "planter-out", out=repo.parent / "out")
+        world = HardenWorld(
+            plan=plan, ledger=drill.DrillLedger(), limits=SimpleNamespace(session_seconds=session_seconds,
+                                                                          gate_seconds=300.0),
+            boundary=boundary if boundary is not None else StubBoundary("enforced"), run_root=run_root,
+            material=material if material is not None else empty_material())
+        if with_base:
+            world.base = hsession.read_base_facts(repo, base_commit, tests_path)
+        yield world
+    finally:
+        with contextlib.suppress(Exception):
+            proofarea.cleanup_run_root(run_root)
+        with contextlib.suppress(Exception):
+            drop_repo(repo)
+
+
+def fill_baselines(world: HardenWorld, diff_text: str | None, arms=("examples", "full"), seeds=(0,)) -> None:
+    """Make the stripped baseline runs (``run_arm`` on the unpatched tree, role ``base``) that
+    ``recheck_seal`` compares with. ``diff_text`` is unused by the baseline and kept for readability."""
+    from redrabbit.hardener import gateruns
+
+    for seed in seeds:
+        for arm in arms:
+            record, _runs = gateruns.run_arm(world, f"baseline-{arm}-{seed}", None, arm, seed, "base", "base")
+            world.baselines[gateruns.baseline_key(arm, seed)] = record
+
+
+def write_files(root: Path, files: dict[str, str | bytes]) -> None:
+    for rel, data in files.items():
+        target = Path(root) / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
+
+
+def make_diff(repo: Path, files: dict[str, str | bytes]) -> str:
+    """The diff that git makes for ``files`` as new files on top of the repository's commit, in a scratch clone
+    of the index (the repository itself is not touched)."""
+    scratch = Path(tempfile.mkdtemp(prefix="rr-harden-diff-"))
+    try:
+        proc = subprocess.run(["git", *GIT_SAFETY, "clone", "-q", "--no-hardlinks", "-c", "core.autocrlf=false", str(repo), str(scratch / "c")],
+                              capture_output=True, encoding="utf-8", errors="replace")
+        if proc.returncode:
+            raise RuntimeError(proc.stderr)
+        clone = scratch / "c"
+        write_files(clone, files)
+        git(clone, "add", "-N", "--", *files)
+        return subprocess.run(["git", *GIT_SAFETY, "-c", "core.autocrlf=false", "diff", "--no-color", "--"],
+                              cwd=str(clone), capture_output=True, check=True).stdout.decode("utf-8")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+# --- the Kiro guard ------------------------------------------------------------------------
+
+@pytest.fixture
+def no_real_kiro(monkeypatch):
+    """Remove every ``PATH`` entry that holds a ``kiro-cli`` and check that none is found. No test starts
+    ``kiro-cli``; the stand-in executables are given as the ``--kiro-cli`` prefix."""
+    names = ("kiro-cli", "kiro-cli.exe", "kiro-cli.cmd", "kiro-cli.bat")
+    kept = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = Path(entry) if entry else None
+        if folder is not None and any((folder / n).exists() for n in names):
+            continue
+        kept.append(entry)
+    monkeypatch.setenv("PATH", os.pathsep.join(kept))
+    assert shutil.which("kiro-cli") is None
+    return kept
+
+
+def planter_capabilities_missing() -> bool:
+    from redrabbit.hardener import caps
+
+    return caps.check() != []
+
+
+needs_planter = pytest.mark.skipif(planter_capabilities_missing(), reason="planter capabilities not merged")
+
+
+# --- the boundary doubles (tests only) -------------------------------------------------------
+
+_SCRATCH_HOME = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+                 "XDG_DATA_HOME")
+
+
+class _DoubleIsolation:
+    """The ``ProofIsolation`` of a test double: the judge command and environment, no sandbox."""
+
+    def __init__(self, owner, proof: str, area) -> None:
+        self.owner, self.proof, self.area = owner, proof, area
+        self.scratch, self.private, self.judge = area.scratch, area.private, area.judge
+
+    def wrap_command(self, cmd: list[str], phase: str) -> list[str]:
+        from redrabbit.hardener.isolation import judge_command
+
+        if self.owner.result != "enforced":
+            raise RuntimeError(f"the test double reports {self.owner.result}: no test starts")
+        return judge_command(cmd, phase, self.scratch, self.judge)
+
+    def adjust_env(self, env: dict[str, str]) -> dict[str, str]:
+        from redrabbit.hardener.isolation import judge_env
+
+        out = judge_env(env, self.judge)
+        for key in ("TMP", "TEMP", "TMPDIR"):
+            out[key] = str(self.scratch / "tmp")
+        for key in _SCRATCH_HOME:
+            out[key] = str(self.scratch / "home")
+        out["HYPOTHESIS_STORAGE_DIRECTORY"] = str(self.scratch / "hyp")
+        out["PYTHONPYCACHEPREFIX"] = str(self.scratch / "pyc")
+        out["PYTHONDONTWRITEBYTECODE"] = "1"
+        return out
+
+    def finish(self, answer, prep):
+        from redrabbit.hardener.isolation import IsolationFacts
+
+        changed: tuple[str, ...] = ()
+        if self.owner.check_canaries:
+            changed = self.area.canary_changes()
+        result = "compromised" if changed else (self.owner.finish_result or self.owner.result)
+        reason = f"canary changed: {changed[0]}" if changed else ("" if result == "enforced" else
+                                                                  self.owner.reason or f"test double: {result}")
+        facts = IsolationFacts(
+            role=prep.role, path=str(self.area.tree), required=True, mechanism="test-double",
+            platform=sys.platform, result=result, reason=reason,
+            self_test="passed" if result in ("enforced", "compromised") else "failed: test double",
+            readable_forbidden_paths=(), writable_paths=("<proof scratch>",),
+            canary_result=f"changed: {changed[0]}" if changed else "unchanged")
+        self.owner.finished.append(facts)
+        return facts
+
+
+class StubBoundary:
+    """A ``Boundary`` that reports a chosen ``IsolationFacts.result`` (mechanism ``test-double``).
+
+    For ``enforced`` it runs the gate **without** a sandbox (the judge plugin is still loaded, as
+    ``wrap_command`` of the real boundary does); for any other result no test starts. ``starts`` keeps one
+    ``(proof, scratch)`` pair per ``start`` call. It lives only under ``skeleton/tests/`` and the real-boundary
+    tests never use it.
+    """
+
+    check_canaries = False
+
+    def __init__(self, result: str = "enforced", reason: str = "", finish_result: str | None = None) -> None:
+        self.result = result  # what the double reports; for ``enforced`` the gate really runs
+        self.finish_result = finish_result  # what ``finish`` reports after a run that really happened
+        self.reason = reason
+        self.starts: list[tuple[str, Path]] = []
+        self.finished: list = []
+
+    def probe(self) -> tuple[str, str]:
+        return "test-double", ""
+
+    def start(self, proof: str, area, hole=None) -> _DoubleIsolation:
+        self.starts.append((proof, Path(area.scratch)))
+        return _DoubleIsolation(self, proof, area)
+
+
+class LeakyBoundary(StubBoundary):
+    """The real gate, the real canary placement and the real canary check, with no sandbox.
+
+    A hostile test really writes its Sentinel, and ``finish`` reports ``compromised``.
+    """
+
+    check_canaries = True
+
+
+# --- small readers --------------------------------------------------------------------------
+
+def tree_files(root: Path) -> set[str]:
+    """Repo-relative POSIX paths of every file under ``root`` (the top-level ``.git`` left out)."""
+    out: set[str] = set()
+    for current, dirs, names in os.walk(root):
+        rel = Path(current).relative_to(root)
+        if not rel.parts:
+            dirs[:] = [d for d in dirs if d != ".git"]
+            names = [n for n in names if n != ".git"]
+        for n in names:
+            out.add((rel / n).as_posix())
+    return out
