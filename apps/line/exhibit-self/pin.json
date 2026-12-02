@@ -11,5 +11,9 @@
     "skeleton/tests/fixtures/requirements/single-section.md": "7632986d780d701d4a775eaa8d3a67507287a6062740f5ea43586b92f17b91dc",
     "skeleton/tests/test_parser.py": "b371e7e22db23a4fb0ed5781ae83e11e865e207f76e876242db12a87c78fcc74",
     "skeleton/tests/test_properties.py": "31b440ed9bf31c57e6a54800e796d4fb45c26c8bf41c25887e72069f510459c5"
+  },
+  "after_setup": {
+    "source_commit": "8cef2dd430a332d240baed686675eb6031003761",
+    "test_parser_sha256": "4ea67b5a5694931dcaf076d17d1fce4bdaaf67023ffa5af6981fdcbfeb46ffdc"
   }
 }

@@ -57,11 +57,12 @@ from redrabbit.gate import _import_roots
 from redrabbit.gateenv import build_gate_env, pin_cwd
 
 os.chdir("/opt/ct")
-for arm, expected in (("full", 28), ("examples", 26)):
+counts = (("full", 42), ("examples", 40)) if sys.argv[1:] == ["after"] else (("full", 28), ("examples", 26))
+for arm, expected in counts:
     env = build_gate_env(os.environ, Path(f"/opt/out/{arm}-env"))
     pin_cwd(env, Path("/opt/ct"))
     env["PYTHONPATH"] = os.pathsep.join(str(p) for p in _import_roots(Path("/opt/ct")))
-    subprocess.run([sys.executable, "-B", "-P", "/opt/measure-z1f.py", "child", arm],
+    subprocess.run([sys.executable, "-B", "-P", str(Path(__file__).resolve()), "child", arm],
                    cwd="/opt/ct", env=env, check=True)
     cases = list(ET.parse(f"/opt/out/{arm}.xml").getroot().iter("testcase"))
     assert len(cases) == expected

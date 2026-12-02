@@ -258,7 +258,7 @@ def test_this_file_issues_no_git_command_that_writes_to_the_repository():
 
 
 def test_pin_file_shape():
-    assert set(PIN_DATA) == {"pin", "spec", "files"}
+    assert set(PIN_DATA) == {"pin", "spec", "files", "after_setup"}
     assert re.fullmatch(r"[0-9a-f]{40}", PINNED)
     assert SPEC_PATH in PIN_DATA["files"]
     assert TARGET in PIN_DATA["files"]
@@ -404,6 +404,14 @@ def test_setup_ini_names_the_target_test_files_only():
     assert "test_parser" in parser["pytest"]["addopts"]
 
 
+def test_after_setup_matches_its_recorded_hash_and_the_before_ini():
+    setup = EXHIBIT / "setup-after"
+    assert _sha256((setup / "test_parser.py").read_bytes()) == PIN_DATA["after_setup"]["test_parser_sha256"]
+    assert (setup / "pytest.ini").read_bytes() == INI.read_bytes()
+    assert set(PIN_DATA["after_setup"]) == {"source_commit", "test_parser_sha256"}
+    assert re.fullmatch(r"[0-9a-f]{40}", PIN_DATA["after_setup"]["source_commit"])
+
+
 # --- the README ---------------------------------------------------------------------
 
 
@@ -436,11 +444,15 @@ def test_readme_table_quotes_each_promise_and_names_each_rabbit():
         assert f'"{quote}"' in rows[0], rows[0]
 
 
-def test_readme_holds_the_exact_setup_ini_and_the_gate_commands():
-    text = _read(README).replace("\r\n", "\n")
-    assert _read(INI).replace("\r\n", "\n").strip() in text
+@pytest.mark.parametrize("recipe_index", [0, 1], ids=["before", "after"])
+def test_readme_holds_the_exact_setup_ini_and_the_gate_commands(recipe_index):
+    readme = _read(README).replace("\r\n", "\n")
+    assert "--gates examples full reviewer --confirm-credits" in readme
+    recipes = re.findall(r"```bash\n(.*?)\n```", readme, flags=re.DOTALL)
+    assert len(recipes) == 2
+    text = recipes[recipe_index]
+    assert _read(INI).replace("\r\n", "\n").strip() in readme
     assert "--gates examples full" in text
-    assert "--gates examples full reviewer --confirm-credits" in text
     assert "containment install" in text
     assert "--backend bwrap" in text
     assert '--backend bwrap -- "$@") </dev/null' in text
@@ -533,3 +545,20 @@ def test_no_file_holds_an_absolute_drive_or_home_path():
         text = _read(path)
         for pattern in _FORBIDDEN:
             assert pattern.search(text) is None, f"{path.name}: {pattern.pattern}"
+
+
+def test_after_recipe_differs_only_in_the_setup_commit():
+    recipes = re.findall(r"```bash\n(.*?)\n```", _read(README).replace("\r\n", "\n"), flags=re.DOTALL)
+    before_setup = r'''cp /opt/rr-source/apps/line/exhibit-self/setup/pytest.ini /opt/ct/pytest.ini
+git -C /opt/ct add pytest.ini
+git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
+    commit -q -m "Add pytest.ini for the self-drill exhibit"
+test "$(git -C /opt/ct diff --name-only HEAD~1 HEAD)" = "pytest.ini"'''
+    after_setup = r'''cp /opt/rr-source/apps/line/exhibit-self/setup-after/pytest.ini /opt/ct/pytest.ini
+cp /opt/rr-source/apps/line/exhibit-self/setup-after/test_parser.py /opt/ct/skeleton/tests/test_parser.py
+git -C /opt/ct add pytest.ini skeleton/tests/test_parser.py
+git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
+    commit -q -m "Add pytest.ini and spec-derived tests for the self-drill exhibit"
+test "$(git -C /opt/ct diff --name-only HEAD~1 HEAD)" = "$(printf '%s\n' pytest.ini skeleton/tests/test_parser.py)"'''
+    assert recipes[0].count(before_setup) == 1
+    assert recipes[1] == recipes[0].replace(before_setup, after_setup)
