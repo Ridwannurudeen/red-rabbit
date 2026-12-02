@@ -1,0 +1,97 @@
+# Design: Graveyard Shift
+
+## Shape
+
+```
+app.json                      manifest (App Kit)
+agents/shift-reporter.json    one agent: explains a night
+skills/read-the-report/SKILL.md
+server.py                     MCP server entry (stdio), the manifest's mcpServers command
+graveyard_shift/
+  config.py                   config schema, validation, network-path check
+  scrub.py                    path, e-mail and secret scrubber, leak scanner
+  records.py                  drill-record.json -> RecordView (verdicts per rabbit and gate)
+  report.py                   comparison with the previous night, report text and JSON
+  runner.py                   command builder, subprocess, lock, night folders, prune
+  mcp_server.py               JSON-RPC 2.0 over stdio, five tools
+  __main__.py                 `nightly`, `report`, `check-config` for a scheduler
+ui/                           optional page source (React, built by the owner)
+tests/                        pytest and hypothesis, with a fake `redrabbit` module
+```
+
+## Flow of one night
+
+1. Load and validate the config (R4). Any failure stops here.
+2. Check the output folder (R5.7). Take the lock (R5.5). Create `<out_dir>/nights/<id>/` and `<night>/drill/`, each checked after it is made.
+3. Build the argument list and run `python -m redrabbit drill` with `--out <night>/drill`, no shell, a timeout, `stdin` closed (R3, R5).
+4. Read `<night>/drill/drill-record.json` through the containment check and parse it into a `RecordView` (R6).
+5. Find the previous valid night: the newest earlier good night whose record parses.
+6. Build the report, scrub it, scan it. Check all three destinations, then write `report.md` and `report.json` in the night folder and `latest-report.md` in the output folder.
+7. Prune old nights, release the lock, return the report text.
+
+If step 3 or 4 fails, a failure report is built from the category and exit code only (R7). If a containment check refuses anything, the night ends as `unsafe_output` and nothing more is stored (R7.4).
+
+## Containment
+
+`runner._check(root, path, kind)` walks every entry from the output folder down to the target with `lstat`. It refuses a symlink, a junction (any Windows reparse point whose tag names another place), an entry on the way that is not a folder, a leaf file with more than one hard link, an output folder whose real path differs from its own path, and a target whose real path is outside the output folder. Every write, delete and read uses it:
+
+- **Write**: the destination and its `.tmp` staging file are checked. A plain single-link leftover `.tmp` is removed; the staging file is then created with `O_CREAT|O_EXCL` (and `O_NOFOLLOW` where it exists), checked by `fstat`, re-checked by identity, and moved over the destination with `os.replace`.
+- **Read**: after the check, the file is opened and its `fstat` identity and link count must match what was checked.
+- **Delete**: only a checked real night folder is deleted. On Windows the delete opens each entry through a handle with `FILE_FLAG_OPEN_REPARSE_POINT` and no `FILE_SHARE_DELETE`, decides from that same handle whether the entry is a reparse point, and removes it by setting delete-disposition on the handle; an entry swapped for a junction just before it is opened is seen as a link and only the link is removed. On Linux `shutil.rmtree` is used, whose file-descriptor-based deletion already resists the same race. Neither changes the mode of a link target or of a hard-linked file.
+
+The write and read paths re-verify identity on the open handle (write: `fstat` of the staging file before `os.replace`; read: `fstat` of the opened file), and the delete acts through the handle it checked, so a process that can write in the output folder cannot turn a check-then-use window into a write, read or delete outside it. The remaining check-then-`os.replace` in the write path fails closed (FileNotFoundError, nothing written) rather than following a swapped ancestor.
+
+## Verdict rule
+
+Per rabbit and gate, over all seeds: `caught` if any answer is `CAUGHT`; else `escaped` if any answer is `ESCAPED`; else `did_not_run`. Any other verdict string, and a missing answer, is `did_not_run`. A gate counts as having run on a night when it appears in at least one answer of the record.
+
+## Comparison rule
+
+A rabbit pairs across nights by the key `(rabbit_id, patch_id)`. A gate pairs when it ran on both nights. For a paired rabbit and gate:
+
+| Last night | Tonight | Result |
+|------------|---------|--------|
+| caught | escaped | fell asleep |
+| escaped | caught | woke up |
+| did_not_run | anything | not compared |
+| anything | did_not_run | not compared |
+| anything else | | no change |
+
+A gate can run on a night and still not run for one rabbit. Then that rabbit's verdict is `did_not_run`, and nothing is reported for it except the "Not compared" count.
+
+## Scrubbing
+
+Every string that comes from a record or a config is scrubbed before it enters the report. Record text is first cut to 4,096 characters, dropping a word the cut splits, before any pattern runs. Then: control characters removed, absolute paths (drive, UNC, `file:`, a rooted Windows path with no drive such as `\Users\...`, POSIX roots, any one-segment or longer POSIX absolute path such as `/data`, `~/` and `~user/`, `%VAR%\`) replaced by `[path]`, e-mail addresses by `[email]`, known token shapes, `Authorization:` headers carrying a `Basic`/`Bearer`/`Digest` credential, `key=value` pairs with secret-like keys, URL credentials and long mixed alphanumeric runs by `[secret]`. A path segment may hold single interior spaces (so a profile folder such as `Ada Lovelace\` is kept together), while the final segment stops at a space so trailing prose is not swallowed. The scrub repeats until the text stops changing. Record text then gets a name pass: a run of two or more name words becomes `[name]`. A name word is a capitalised word, an all-caps word (`ADA`), an initial (`J.`), or an honorific (`Dr.`); particles (`van`) and a single comma between two names are allowed inside a run. `None`, `True`, `False` and CamelCase identifiers do not count. The finished report is scanned with the path, e-mail and secret patterns, and replaced by a fixed notice if a match remains.
+
+Every pattern runs in time linear in its input: a match can only start where a run of its characters starts, and quantifiers that could give characters back are possessive. A stored report read back (up to 200,000 characters) is scanned with the same patterns.
+
+## Hostile JSON
+
+Every JSON decoder (config file, drill record, MCP line, stored `report.json`) catches `RecursionError` and fails closed with "nested too deeply". The MCP serve loop also answers any unexpected exception with a JSON-RPC internal error and keeps reading.
+
+## Correctness properties
+
+- **P1 (no bypass).** For every valid config, the command line contains `--confirm-credits` exactly once if `reviewer` is in the gates and zero times otherwise. It never contains `--kiro-cli` or `--reviewer-agent`. Validates R3.1, R3.2, R3.5.
+- **P2 (gates come from the allowed list).** A config is accepted only if every gate is in `{examples, full, reviewer}`. Validates R4.7.
+- **P3 (hostile paths rejected).** No config with a UNC path, device path, relative path, NUL byte, `..` in `spec`, or a spec that resolves outside the repository is accepted. Validates R4.2 to R4.9.
+- **P4 (no write outside the output folder).** Every path the runner creates, writes, reads or deletes is inside `out_dir`, and no link, junction or hard-linked file under `out_dir` can redirect it. The drilled repository's file list and hashes are the same before and after a night. Validates R5.2 to R5.4, R5.7 to R5.9.
+- **P5 (scrub is complete and stable).** For any text, `find_leaks(scrub(text))` is empty, and `scrub(scrub(text)) == scrub(text)`. Validates R6.8.
+- **P6 (report has no leaks).** For any record with hostile claims and ids, the finished report passes `find_leaks`, and a full name or one-segment root path in a claim does not reach it. Validates R6.8, R6.9.
+- **P7 (counts add up).** For every gate, caught + escaped + did_not_run equals the number of counted rabbits, and each number equals a direct count of the record. Validates R6.1.
+- **P8 (order does not matter).** Shuffling the answers of a record does not change the verdicts. Validates R6.11.
+- **P9 (comparison is sound).** A rabbit listed as fell asleep was caught last night and escaped tonight by the same gate, a rabbit listed as woke up escaped last night and is caught tonight, and the same pair is never in both. A did_not_run verdict on either night is never a change, and the "Not compared" count equals the number of such verdicts. Comparing a record with itself gives no change. Validates R6.3 to R6.5, R6.13.
+- **P10 (unknown is never caught).** A verdict string outside `CAUGHT` and `ESCAPED` counts as did_not_run. Validates R6.10.
+- **P11 (failed night is not a baseline).** A night with no readable record is skipped when the previous night is chosen. Validates R7.2.
+- **P12 (server survives bad input).** For any byte line sent to the server, JSON nested too deeply included, it answers with valid JSON or nothing (for notifications) and keeps reading. Validates R8.3.
+- **P13 (night ids are closed).** `get_night` accepts only ids of the form `YYYYMMDDTHHMMSSZ`, so no id can name a path outside `nights`, and it refuses a night folder or report that is a link, a junction or a hard-linked file. Validates R8.4.
+- **P14 (manifest is limited to documented fields).** The manifest keys are a subset of the documented set, and no file in the package contains an approval bypass. Validates R1.1, R2.3.
+- **P15 (hostile input fails closed and fast).** A config, record or line that is JSON nested too deeply is rejected with a clear message, and scrubbing a 200,000-character hostile text finishes within seconds. Validates R4.12, R6.8, R7.5, R8.3.
+
+## Decisions and trade-offs
+
+- **Cron runs the agent, not a bare script.** The manifest `crons` entry carries a `message`, so the cron is a message to the agent. Approval is per tool call by default, so the owner approves `run_nightly` (or runs the script entry from the OS scheduler, which needs no model request). The app never sets auto-approval. The cost is that the unattended nightly run needs either the owner's approval or the OS scheduler.
+- **Config in a file, not tool arguments.** The model cannot change the repository, gates or credit use by a tool argument. This gives up convenience for a smaller attack surface.
+- **Own aggregation of seeds.** The app reads raw answers rather than the rendered map, so the counts do not depend on map layout. The rule is stated above and tested.
+- **Report from structured fields.** No log text enters the report, so a hostile repository cannot place text in the posted message except through the short claim, which is scrubbed and truncated.
+- **Stored `report.json` is bounded.** The per-rabbit lists in `report.json` (`got_through`, `fell_asleep`, `woke_up`) are capped at `MAX_ITEMS`, with the full counts stored beside them as `*_count`. The file a later night reads back to decide whether the night is a valid baseline, and that `list_nights` reads for its counts, therefore stays small however many rabbits escape, so a large night is never misread as "no report". The posted report text still shows every total in full.
+- **Stdlib only.** The server is a small JSON-RPC loop, not an SDK, so the package installs with no dependency.
