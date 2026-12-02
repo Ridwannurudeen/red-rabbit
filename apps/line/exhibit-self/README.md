@@ -368,4 +368,6 @@ Gate rating, as the drill printed it: `reviewer: AWAKE - caught 6, escaped 0 | d
 
 In the before results, the `examples` and `full` gates answered ESCAPED for `sc-rabbit-1`, `sc-rabbit-2`, `sc-rabbit-3` and `sc-rabbit-5` (AC-1, AC-2, AC-3, AC-6). The reviewer answered CAUGHT for those four. All six planted changes were CAUGHT by the reviewer. This is one run with one seed. The record states no reason for the reviewer and the tests to differ beyond each reviewer answer's own text.
 
+This record predates the reviewer prompt change: the reviewer record was made with the old prompt ("Read the code in this worktree as needed; you cannot run anything."), not the current "Before you answer, open the changed file with read_file; you cannot run anything." The record is kept unchanged.
+
 The record uses the same neutral placeholders as the other two: `<WORKTREE-01>` through `<WORKTREE-06>` for worktrees and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths remain. Only these string substitutions were made.
