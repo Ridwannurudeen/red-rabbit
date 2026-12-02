@@ -18,11 +18,15 @@ from redrabbit.report.text import NumberLedger, h
 
 DEFAULT_TITLE = "Red Rabbit report"
 ABOUT = (
-    "Red Rabbit plants small candidate changes, each aimed at one acceptance criterion of a spec, "
+    "Red Rabbit plants small changes, each aimed at one promise in your Kiro spec, "
     "in a throwaway copy of a project, sends them through the project's gates, and reports "
-    "which gates let them through. "
+    "which gates noticed. "
     "Each card below is one stored record."
 )
+# Coverage is a separate measurement in exhibit-self/README.md, Results. Bind the
+# case study to these exact record bytes so another drill cannot inherit its claims.
+SELF_DRILL_SHA256 = "b15f143222f2da53a2af4a31125fb5f7c180dd2497594dcf4a495309a86d2de8"
+SELF_COVERAGE_LINES = (140, 141)
 NO_GATE = "No gate ran."
 LINK_TEXT = {
     "drill": "Open the promise map",
@@ -119,14 +123,51 @@ def _card(card: Card, base_url: str) -> str:
     )
 
 
-def build(cards: Sequence[Card], title: str, base_url: str, spot: bool = False) -> Page:
-    """The Page ``index.html``: the title as its one ``h1``, one sentence, one card per record.
+def _finding(source: DrillSource, base_url: str, ledger: NumberLedger) -> str:
+    record = source.record
+    tested = ledger.count(record.baseline_answers[("full", 0)].tests_executed, "self-drill full baseline tests")
+    promises = {rabbit.promise_id for rabbit in record.rabbits}
+    guarded = {rabbit.promise_id for rabbit in record.rabbits
+               if record.answers[(rabbit.rabbit_id, "full", 0)].verdict == "CAUGHT"}
+    caught = ledger.count(len(guarded), "self-drill promises caught by full")
+    total = ledger.count(len(promises), "self-drill promises drilled")
+    hits, lines = SELF_COVERAGE_LINES
+    coverage = ledger.count(hits, "exhibit-self Results full line hits") + " of " + ledger.count(lines, "exhibit-self Results executable lines")
+    percent = h(f"{100 * hits / lines:.1f}%")
+    return "\n".join([
+        '<section class="rr-finding">',
+        '<h1>' + tested + ' green tests guarded ' + caught + ' of ' + total + ' promises.</h1>',
+        '<p class="rr-hook">All green. That is the scary part.</p>',
+        '<p class="rr-lede">We drilled Red Rabbit\'s own parser. Four planted changes passed both test gates.</p>',
+        '<p class="rr-primary"><a href="' + link(base_url, SPOT_NAME) + '">Spot the rabbit</a></p>',
+        '<div class="rr-contrast">',
+        '<div><p><strong>' + coverage + '</strong> executable lines ran <strong>(' + percent + ')</strong>.</p>',
+        '<div class="rr-track rr-track--coverage" aria-hidden="true"><span></span></div></div>',
+        '<div><p><strong>' + caught + ' of ' + total + '</strong> drilled promises guarded. <strong>BLIND IN PLACES</strong>.</p>',
+        '<div class="rr-track rr-track--promises" aria-hidden="true"><span></span></div></div>',
+        '</div>',
+        '<p class="rr-provenance">Recorded self-drill, full arm, seed 0. Line coverage was measured separately at the exhibit pin. '
+        'These are six drilled promises, not the whole spec. '
+        '<a href="' + link(base_url, f"map-{source.n}.html") + '">Read the recorded evidence</a>.</p>',
+        '</section>',
+        '<section class="rr-about"><h2>A fire drill for agent-written code.</h2>',
+        '<p>' + h(ABOUT) + '</p>',
+        '<p>Your tests, your Kiro reviewer and your hooks are the gates. '
+        'A check that is asleep looks the same as a check with nothing to catch.</p></section>',
+    ])
+
+
+def build(cards: Sequence[Card], title: str, base_url: str, spot: bool = False,
+          feature: DrillSource | None = None, ledger: NumberLedger | None = None) -> Page:
+    """The index: a record-bound self-drill finding when available, then every evidence card.
 
     ``spot`` adds the link to ``spot.html`` (when the Site holds the spot the rabbit page).
     """
-    parts = ["<h1>" + h(title) + "</h1>", '<p class="rr-lede">' + h(ABOUT) + "</p>"]
+    featured = spot and feature is not None and feature.source.sha256 == SELF_DRILL_SHA256
+    parts = ([_finding(feature, base_url, ledger if ledger is not None else NumberLedger())] if featured else
+             ["<h1>" + h(title) + "</h1>", '<p class="rr-lede">' + h(ABOUT) + "</p>"])
     parts.extend(_card(card, base_url) for card in cards)
-    if spot:
+    if spot and not featured:
         parts.append('<p><a href="' + link(base_url, SPOT_NAME) + '">' + h("Spot the rabbit") + "</a></p>")
     parts.append('<p><a href="' + link(base_url, HOW_NAME) + '">' + h("How this was made") + "</a></p>")
     return Page(name="index.html", title=h(title), body="\n".join(parts))

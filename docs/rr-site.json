@@ -1,0 +1,54 @@
+{
+  "files": [
+    {
+      "bytes": 0,
+      "name": ".nojekyll",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 7543,
+      "name": "how.html",
+      "sha256": "31d32cb6c8194a7c60fe8342a6f6cc99277ba34bf2b6582d0df38bfc513aadec"
+    },
+    {
+      "bytes": 5809,
+      "name": "index.html",
+      "sha256": "ca339d6fd4ed35d33b3a00d64cee0dbea46af15acb58209050df20e3c81f0c66"
+    },
+    {
+      "bytes": 73792,
+      "name": "map-1.html",
+      "sha256": "7557389213f293e1126f766d520572171631df2b947fc21b3408cd500e637dcd"
+    },
+    {
+      "bytes": 61947,
+      "name": "map-2.html",
+      "sha256": "a388d85373e9513d51be8cdd9c66a1cdaec41d8f7b10349035b76f1224a236d4"
+    },
+    {
+      "bytes": 21395,
+      "name": "rr.css",
+      "sha256": "863b6971b8475065b6d23252321c21724b2a6732ed8099d2ec4debe42e1cbfe5"
+    },
+    {
+      "bytes": 19648,
+      "name": "spot.html",
+      "sha256": "7202725968e55919d6f1695070dbf981a1b61d2629763680713d27507a2364d7"
+    }
+  ],
+  "format": "rr-site/1",
+  "sources": [
+    {
+      "kind": "drill",
+      "location": "apps/line/exhibit-self/results-before/drill-record.json",
+      "run_id": "b15f143222f2",
+      "sha256": "b15f143222f2da53a2af4a31125fb5f7c180dd2497594dcf4a495309a86d2de8"
+    },
+    {
+      "kind": "drill",
+      "location": "apps/line/acceptance-sample-b/drill-record.json",
+      "run_id": "1e0e45d7e099",
+      "sha256": "1e0e45d7e0996d7699629daa21bb168467a7b7000f0591baf658da85532ba69b"
+    }
+  ]
+}

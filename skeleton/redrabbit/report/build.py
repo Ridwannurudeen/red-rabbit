@@ -127,10 +127,16 @@ def _spot_how(
     out = [
         "<h1>How this was made</h1>",
         "<p>" + h(
-            "Every result number on this site comes from a record file. Spot the rabbit also "
+            "Gate results come from the listed record files. Spot the rabbit also "
             "shows unchanged code excerpts read from --repo at the drill's base_commit. "
             "Numbers inside those excerpts come from that committed file. The records are listed below."
         ) + "</p>",
+        *(["<p>" + h(
+            "Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. "
+            "The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, "
+            "with seed 0. Its line hits were intersected with executable lines using Python trace. "
+            "Coverage is not a field of the listed drill records."
+        ) + "</p>"] if drill.source.sha256 == index.SELF_DRILL_SHA256 else []),
         "<h2>Rebuild it</h2>",
         "<p>" + h(howpage.TEMPLATE_NOTE if placeholders else howpage.EXACT_NOTE) + "</p>",
         pre(command),
@@ -201,7 +207,10 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
     base_url = plan.base_url
 
     rendered: dict[str, str] = {}
-    rendered[INDEX_NAME] = render(index.build(cards, plan.title, base_url, spot=plan.spot is not None), nav_items, base_url)
+    rendered[INDEX_NAME] = render(index.build(
+        cards, plan.title, base_url, spot=plan.spot is not None,
+        feature=drills_by_n[plan.spot.drill_n] if plan.spot is not None else None, ledger=ledger,
+    ), nav_items, base_url)
     for drill in plan.drills:
         page = drillpage.build(drill.view, drill.record, drill.n, ledger,
                                real_bugs=cells.real_bug_signoffs(drill.source.data))
@@ -211,7 +220,7 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
                                 base_url, ledger)
         rendered[page.name] = render(page, nav_items, base_url)
     if plan.spot is not None:
-        page = spotpage.build(plan.spot, drills_by_n[plan.spot.drill_n], ledger)
+        page = spotpage.build(plan.spot, drills_by_n[plan.spot.drill_n], ledger, base_url=base_url)
         rendered[page.name] = render(page, nav_items, base_url)
     ctx = BuildContext(plan.title, base_url, plan.repo_url, nav_items, ledger)
     for provider, names in announced:

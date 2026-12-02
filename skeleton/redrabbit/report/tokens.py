@@ -11,15 +11,15 @@ CODE_LINES = 10
 
 # Colours differ per scheme. Name -> (light, dark).
 COLOURS: dict[str, tuple[str, str]] = {
-    "--rr-bg": ("#ffffff", "#161616"),
-    "--rr-fg": ("#1a1a1a", "#ececec"),
-    "--rr-muted": ("#4a4a4a", "#b4b4b4"),
-    "--rr-surface": ("#f4f4f4", "#232323"),
-    "--rr-border": ("#767676", "#8a8a8a"),
+    "--rr-bg": ("#f8f6f0", "#191918"),
+    "--rr-fg": ("#242421", "#f2efe7"),
+    "--rr-muted": ("#55554f", "#bcb9b0"),
+    "--rr-surface": ("#eeece4", "#252522"),
+    "--rr-border": ("#797970", "#8c8c81"),
     "--rr-accent": ("#b42318", "#ff8a7a"),
     "--rr-accent-bg": ("#fde8e4", "#3d1814"),
     "--rr-accent-fg": ("#6b0f08", "#ffd9d3"),
-    "--rr-link": ("#0b5cad", "#8ab4f8"),
+    "--rr-link": ("#242421", "#f2efe7"),
 }
 
 # Scheme independent values: spacing, type scale, measure and font stacks.
@@ -29,11 +29,19 @@ SHARED: dict[str, str] = {
     "--rr-space-3": "1rem",
     "--rr-space-4": "1.5rem",
     "--rr-space-5": "2.5rem",
+    "--rr-space-6": "4rem",
+    "--rr-space-7": "6rem",
     "--rr-text-0": "0.875rem",
     "--rr-text-1": "1rem",
     "--rr-text-2": "1.25rem",
     "--rr-text-3": "1.625rem",
     "--rr-text-4": "2.125rem",
+    "--rr-display": "clamp(2.5rem, 5vw, 4.5rem)",
+    "--rr-display-leading": "1.04",
+    "--rr-display-measure": "16ch",
+    "--rr-coverage": "99.29%",
+    "--rr-guarded": "33.333%",
+    "--rr-touch": "2.75rem",
     "--rr-measure": "46rem",
     "--rr-wide": "80rem",  # the one column that header, main and footer share
     "--rr-col-id": "5.5rem",  # the id column of a map
@@ -49,9 +57,11 @@ SHARED: dict[str, str] = {
     "--rr-code": "0.92em",  # inline code, relative to the text around it
     "--rr-code-lines": str(CODE_LINES),
     "--rr-code-leading": "1.45",
+    "--rr-code-gutter": "2ch",
     "--rr-code-height": "calc(var(--rr-code-lines) * var(--rr-code-leading) * var(--rr-text-0) + var(--rr-space-3))",
     "--rr-font": 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
     "--rr-mono": 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+    "--rr-display-font": 'Georgia, "Times New Roman", serif',
 }
 
 SCHEMES: tuple[str, ...] = ("light", "dark")

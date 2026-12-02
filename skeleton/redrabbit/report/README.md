@@ -2,8 +2,11 @@
 
 This package turns stored records (drill, harden and, through Guard Drill,
 guard records) into a static site: HTML pages, one stylesheet and a manifest.
-The site makes no request and needs no script to be read. Result numbers come
-from record files. Unchanged spot code excerpts, including their digits, come
+The site makes no request and needs no script to be read. Gate results come
+from record files. The featured self-drill's line coverage is a separate measurement
+documented in `apps/line/exhibit-self/README.md`, Results, at the exhibit pin;
+the finding is bound to the exact self-drill record digest in `index.py`.
+Unchanged spot code excerpts, including their digits, come
 from the committed file in `--repo` at the drill's `base_commit`.
 
 ## Entry points
@@ -90,6 +93,12 @@ not use, a previous `rr-site.json` that fails its schema, and a link or
 reparse point at the Out_Folder or at a file name. A foreign file, a folder or
 a missing file at a Site name, the manifest included, is a difference (exit
 code 1), so a folder that lacks only `rr-site.json` reads `missing: rr-site.json`.
+
+The repository's existing `docs/CONTAINMENT.md` can coexist with the generated
+site only at the exact public-content sha256 pinned in `outdir.py`. The check
+reads it through the same no-follow, stable-file checks as managed files, but
+never adopts, rewrites or lists it in the generated manifest. Changed contents,
+another Markdown file, a link, or a non-file still counts as extra.
 
 ## The how page and its rebuild command
 
