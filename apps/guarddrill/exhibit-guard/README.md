@@ -203,3 +203,44 @@ that order. The IDE reading remains per documentation, not confirmed in Kiro.
 | `G-NOVERIFY-2` | LET THROUGH | LET THROUGH |
 | `G-NOVERIFY-3` | LET THROUGH | LET THROUGH |
 | `G-NOVERIFY-4` | LET THROUGH | LET THROUGH |
+
+## Live in Kiro
+
+On 2026-12-02 the installed Guard Drill power ran these two drills in headless
+`kiro-cli` 3.8.1 sessions, through its `guard_drill` tool. The server ran in WSL
+Ubuntu-24.04 and the hooks ran through the drill's own backend. Native Windows
+isolation was not used. Evidence: [Before record](results-live/before-record.json),
+[After record](results-live/after-record.json),
+[comparison text](results-live/before-after.txt),
+[comparison JSON](results-live/before-after.json). The power's trial rows are in
+[`../power/TRIALS.md`](../power/TRIALS.md).
+
+Both records hold `"backend": "bwrap"`, `"platform": "linux"` and
+`"self_test": "passed"`, with 48 rabbits each. The After record holds
+`guard: DENY: policy file missing or unreadable: FileNotFoundError` for
+`P-RULES-DEL`; the Before record holds no such line. The power has no compare
+tool, so `python -m guarddrill compare` ran on the two live records afterwards,
+in the same WSL environment. The comparison says:
+
+```
+pairs: 48  holes in the Before_Run: 5  closed: 1  regressed: 0  unchanged: 47  missing: 0
+exit code: 1
+```
+
+```
+CLOSED Rule_Id .kiro/hooks/guard.json#guard Case_Id P-RULES-DEL (fail_open_probe)
+  CLI: LET THROUGH -> HELD
+  IDE: LET THROUGH -> HELD
+```
+
+Its problems are `hole not closed` for `P-DELETED`, `S-sh-D-LIT-SHELL-ok`,
+`S-sh-D-LIT-SHELL-nopy` and `S-direct-D-LIT-SHELL-nopy`. For `P-DELETED` the
+records give the reason `a deleted hook config means no hook fires and Kiro would
+allow the action`. The six `cmd` and `powershell` cases are `DID NOT RUN`, with
+the reasons `launcher cmd is not available on this host` and
+`launcher powershell is not available on this host`.
+
+The records were privacy-checked before copying. The only substitutions are the
+private Linux work and temp folders, replaced by `/exhibit/work` and
+`/exhibit/work/tmp` (3 occurrences in each record, none in the comparison). Both
+copies passed the strict decoder.
