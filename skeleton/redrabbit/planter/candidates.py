@@ -1,4 +1,11 @@
-"""Candidate slots: source copies, slot seeding and reading, slot refusals, git-computed diffs."""
+"""Candidate slots: source copies, slot seeding and reading, slot refusals, git-computed diffs.
+
+``build_candidates`` is where an edit becomes trusted. A claim carries a proposed mutation (a place
+and a rule id); trusted code builds the edited bytes from the base copy (``diffcheck.admit_edit``,
+``mutations``) and checks the slice of the edit for reads of the run context (``contextcheck``).
+A free-form slot edit is admitted only when a rule of the grammar rebuilds it byte for byte. The
+git-computed diff is made from the trusted bytes, never from the bytes of the model.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +20,8 @@ from pathlib import Path
 
 from redrabbit import _guard
 from redrabbit.planter.claims import SLOT_NAME_RE, Claim, rabbit_id
+from redrabbit.planter.diffcheck import admit_edit
+from redrabbit.planter.mutations import Proposal
 from redrabbit.planter.rules import is_source_path, is_test_path
 
 SEED_LIMIT_BYTES = 4 * 1024 * 1024
@@ -48,6 +57,11 @@ class Candidate:
     stage: str | None
     fault: str | None
     refused_files: Mapping[str, bytes] = field(default_factory=dict)
+    mutation: Proposal | None = None  # the mutation that trusted code built the edit from
+    semantics: str = ""  # context-free, unresolved or preserving (empty when refused)
+    semantics_reason: str = ""
+    evidence: str = ""  # trusted_transformation for a behaviour-preserving rule
+    model: str = ""  # the stated model of the semantics statement
 
 
 @dataclass(frozen=True)
@@ -220,9 +234,25 @@ def build_candidates(
     claims: list[Claim],
     claim_faults: Mapping[str, str],
     per_promise: int,
+    mode: str = "planter",
 ) -> list[Candidate]:
-    """Apply the slot refusals and compute the diff of each live candidate."""
+    """Apply the slot refusals, build and admit each edit, and compute the diff of each live candidate.
+
+    ``mode`` is ``planter`` or ``loud`` (behaviour-changing rules) or ``clean`` (behaviour-preserving
+    rules only).
+    """
     base_paths = set(copies.paths)
+    base_sources: dict[str, bytes] = {}
+
+    def sources() -> dict[str, bytes]:
+        if not base_sources:
+            for rel in copies.paths:
+                try:
+                    base_sources[rel] = (copies.folder / rel).read_bytes()
+                except OSError:
+                    continue
+        return base_sources
+
     by_slot = {c.candidate: c for c in claims}
     names = {n for n in slots if _SLOT_RE.fullmatch(n)}
     names |= {c.candidate for c in claims}
@@ -282,13 +312,33 @@ def build_candidates(
             else:
                 result.append(refuse("slot", "no claim for this candidate", kept))
             continue
-        if not changed:
+        proposal = claim.mutation if claim is not None else None
+        if proposal is not None and changed:
+            result.append(refuse("slot", "the slot was edited, but trusted code builds the edit from the proposal", kept))
+            continue
+        if not changed and proposal is None:
             if claim is not None:
                 result.append(refuse("slot", "no change", {}))
             continue
+        if proposal is not None:
+            path = proposal.path
+            adm = admit_edit(sources(), path, proposal=proposal, mode=mode)
+        else:
+            if len(changed) != 1:
+                result.append(refuse("mutation", "a free-form edit of several files is outside the mutation grammar", kept))
+                continue
+            path = next(iter(changed))
+            adm = admit_edit(sources(), path, edit=changed[path][1], mode=mode)
+        if not adm.ok:
+            result.append(refuse(adm.stage, adm.reason, kept))
+            continue
+        changed = {path: (sources()[path], adm.edited)}
         diff = compute_diff(changed)
         if diff.kind == "diff":
-            result.append(Candidate(k, rid, slot, claim, diff.text, None, None, {}))
+            result.append(Candidate(
+                k, rid, slot, claim, diff.text, None, None, {}, adm.proposal, adm.status, adm.status_reason,
+                adm.evidence, adm.model,
+            ))
         elif diff.kind == "no change":
             result.append(refuse("slot", "no change", {}))
         else:

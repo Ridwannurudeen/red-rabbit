@@ -148,16 +148,16 @@ def test_claim_on_unchanged_slot_is_no_change(world):
 
 
 def test_crlf_base_overwritten_with_lf_text_keeps_crlf_and_stays_narrow(world):
-    base = "one\r\ntwo\r\nthree\r\n"
+    base = "one = 1\r\ntwo = 2\r\nthree = 3\r\n"
     repo, copies, scratch = world({"src/a.py": base})
-    _write(scratch, 1, "src/a.py", "one\ntwo changed\nthree\n")
+    _write(scratch, 1, "src/a.py", "one = 1\ntwo = 5\nthree = 3\n")
     (c,) = _build(copies, scratch, [_claim(1)])
     assert c.stage is None
     body = c.diff_text.split("@@", 2)[2]
-    assert "-two\r\n" in body and "+two changed\r\n" in body
+    assert "-two = 2\r\n" in body and "+two = 5\r\n" in body
     assert body.count("\n") <= 6
     # an LF rewrite with no real change is no change
-    _write(scratch, 1, "src/a.py", "one\ntwo\nthree\n")
+    _write(scratch, 1, "src/a.py", "one = 1\ntwo = 2\nthree = 3\n")
     (d,) = _build(copies, scratch, [_claim(1)])
     assert (d.stage, d.fault) == ("slot", "no change")
 

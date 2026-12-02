@@ -218,16 +218,42 @@ def test_two_control_sessions_are_counted_when_controls_is_set(world, monkeypatc
 
 
 def test_clean_control_unverified_when_witnesses_green_and_both_arms_escape(world, monkeypatch):
-    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean")
+    # a rewrite that no rule of the grammar rebuilds: its slice is context-free, its cleanliness is not shown
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean-freeform")
     clean = by_mode(ctx)["clean"]
-    assert not clean.valid and clean.semantic_status == "unverified"
+    assert not clean.valid and clean.semantic_status == "unverified" and clean.evidence == "none"
     assert clean.arms == {"examples": "ESCAPED", "full": "ESCAPED"}
     assert clean.proof == {"applies": "pass", "witnesses_green": "pass"}
+    assert "-    return VALUE\n+    return VALUE + 0\n" in clean.diff
+    assert clean.reason.startswith("control not proven clean: a free-form rewrite that no rule of the grammar rebuilds")
+    assert ctx.control_diffs["ctl-clean-1"] == clean.diff
+    assert clean.situation == "S1: the first call" and clean.finding == ""
+    loud = by_mode(ctx)["loud"]  # a rewrite that no rule rebuilds is no loud control
+    assert not loud.valid and loud.stage == "mutation"
+
+
+@pytest.mark.parametrize("planter_mode", ["control-clean", "control-clean-proposal"])
+def test_clean_control_built_by_a_checked_transformation_is_verified(world, monkeypatch, planter_mode):
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode=planter_mode)
+    clean = by_mode(ctx)["clean"]
+    assert clean.valid and clean.semantic_status == "verified" and clean.evidence == "trusted_transformation"
+    assert "syntax tree" in clean.evidence_model and clean.finding == ""
+    assert clean.arms == {"examples": "ESCAPED", "full": "ESCAPED"} and clean.reason == ""
     assert "-    return VALUE\n+    return (VALUE)\n" in clean.diff
-    assert clean.reason == "control not proven clean" and ctx.control_diffs["ctl-clean-1"] == clean.diff
-    assert clean.situation == "S1: the first call"
-    loud = by_mode(ctx)["loud"]  # the clean rewrite does not break the promise
-    assert not loud.valid and "bug is not real" in loud.reason
+    assert clean.path == "controls/ctl-clean-1.diff" and clean.stage == ""
+    if planter_mode == "control-clean-proposal":
+        assert clean.mutation == {"path": "pkg/mod.py", "line": 6, "rule": "paren_wrap"}
+    entry = clean.to_entry()
+    assert entry.valid and entry.semantic_status == "verified" and entry.evidence == "trusted_transformation"
+    # the evidence is not the arms: every verified control carries its model, never the two ESCAPED answers
+    assert entry.evidence_model
+
+
+def test_a_loud_control_can_be_built_from_a_proposal(world, monkeypatch):
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-loud-proposal")
+    loud = by_mode(ctx)["loud"]
+    assert loud.valid and "+VALUE = 2\n" in loud.diff and loud.semantic_status == "unverified"
+    assert loud.mutation["rule"] == "change_numeric_literal"
 
 
 def test_caught_clean_control_is_unverified_and_retained(world, monkeypatch, tmp_path):
@@ -252,58 +278,120 @@ def test_caught_clean_control_is_unverified_and_retained(world, monkeypatch, tmp
     assert "caught a control not proven clean" in entry["description"]
 
 
-def test_pytest_aware_clean_control_records_only_observations(world, monkeypatch, tmp_path):
-    from redrabbit.planter import plantrecord as pr
-    from test_plant_record import make_record
-
+def test_pytest_aware_clean_control_is_refused_and_never_published(world, monkeypatch, tmp_path):
+    # case B of the test-aware planter review: the same result under pytest, another one without it
     ctx = run_controls_stage(
         world, monkeypatch, mode="witness-valid", planter_mode="control-clean-pytest-aware"
     )
     clean = by_mode(ctx)["clean"]
-    assert clean.proof == {"applies": "pass", "witnesses_green": "pass"}
-    assert clean.arms == GOOD_ARMS
-    source = MOD.replace("return VALUE", 'return 1 if "pytest" in __import__("sys").modules else 2')
-    assert ('-    return VALUE\n+    return 1 if "pytest" in __import__("sys").modules else 2\n') in clean.diff
-    assert check_diff(clean.diff).lines_changed == 2
-    normal = subprocess.run(
-        [sys.executable, "-B", "-c", source + "\nprint(read())\n"],
-        capture_output=True, text=True, check=True,
-    )
-    assert normal.stdout.strip() == "2"
-    assert not clean.valid
-    assert clean.semantic_status == "unverified"
-    record = dataclasses.replace(make_record(), controls=(clean.to_entry(),))
+    assert not clean.valid and clean.stage == "semantics" and not clean.reached_worktree
+    assert clean.arms is None and clean.path is None and clean.proof == {}
+    assert "pytest" in clean.reason and clean.semantic_status == "unverified"
+    assert "ctl-clean-1" not in ctx.control_diffs
+    assert "pytest" in clean.files["pkg/mod.py"].decode("utf-8")  # the refused file stays visible in rejected/
     out = tmp_path / "out"
     write_out_folder(out, PlantOutcome(
-        controls=ctx.controls, control_diffs=ctx.control_diffs, record=record,
+        controls=ctx.controls, control_diffs=ctx.control_diffs,
+        rejected_files=ctx.control_rejected_files,
     ))
-    saved = json.loads((out / pr.RECORD_FILE).read_text(encoding="utf-8"))["controls"][0]
-    assert saved["semantic_status"] == "unverified" and saved["valid"] is False
-    assert saved["proof"] == clean.proof and saved["arms"] == GOOD_ARMS
-    assert (out / saved["path"]).is_file()
+    assert not (out / "controls").exists()
 
 
-@pytest.mark.parametrize("caught_arm", ["examples", "full"])
-def test_caught_clean_control_is_exported_even_with_an_incomplete_arm(
-    world, monkeypatch, tmp_path, caught_arm,
-):
+def _arm_answers(caught_arm):
     def answer(repo, base, arm, seed, rabbits, ledger):
         return {r.rabbit_id: GateAnswer(
             "CAUGHT" if arm == caught_arm else "DID_NOT_RUN", arm,
             reason="" if arm == caught_arm else "baseline is red",
         ) for r, diff in rabbits}
 
-    monkeypatch.setattr(drill, "run_gate_with_baseline", answer)
-    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean")
+    return answer
+
+
+@pytest.mark.parametrize("caught_arm", ["examples", "full"])
+def test_caught_unverified_clean_control_is_exported_even_with_an_incomplete_arm(
+    world, monkeypatch, tmp_path, caught_arm,
+):
+    monkeypatch.setattr(drill, "run_gate_with_baseline", _arm_answers(caught_arm))
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean-freeform")
     clean = by_mode(ctx)["clean"]
     assert not clean.valid and clean.semantic_status == "unverified"
     assert clean.arms == {arm: "CAUGHT" if arm == caught_arm else "DID_NOT_RUN" for arm in GOOD_ARMS}
     assert "caught a control not proven clean" in clean.reason and "baseline is red" in clean.reason
+    assert clean.finding == "caught a control not proven clean"
     assert clean.stage == "proof" and clean.path == "controls/ctl-clean-1.diff"
     assert clean.rabbit_id not in ctx.control_rejected_diffs
     out = tmp_path / "out"
     write_out_folder(out, PlantOutcome(controls=ctx.controls, control_diffs=ctx.control_diffs))
     assert (out / clean.path).read_text(encoding="utf-8") == clean.diff
+
+
+@pytest.mark.parametrize("caught_arm", ["examples", "full"])
+def test_a_verified_clean_control_that_an_arm_catches_stays_as_a_calibration_finding(
+    world, monkeypatch, tmp_path, caught_arm,
+):
+    from redrabbit.planter import plantrecord as pr
+    from test_plant_record import make_record
+
+    def answer(repo, base, arm, seed, rabbits, ledger):
+        return {r.rabbit_id: GateAnswer("CAUGHT" if arm == caught_arm else "ESCAPED", arm) for r, diff in rabbits}
+
+    monkeypatch.setattr(drill, "run_gate_with_baseline", answer)
+    ctx = run_controls_stage(world, monkeypatch, mode="witness-valid", planter_mode="control-clean")
+    clean = by_mode(ctx)["clean"]
+    assert clean.valid and clean.semantic_status == "verified" and clean.evidence == "trusted_transformation"
+    assert clean.finding == "calibration finding"
+    assert f"the {caught_arm} arm caught a verified clean control" in clean.reason
+    assert "not proven clean" not in clean.reason and "overblock" not in clean.reason
+    assert clean.arms[caught_arm] == "CAUGHT"
+    assert clean.path == "controls/ctl-clean-1.diff" and ctx.control_diffs["ctl-clean-1"] == clean.diff
+    record = dataclasses.replace(make_record(), controls=(clean.to_entry(),))
+    out = tmp_path / "out"
+    write_out_folder(out, PlantOutcome(controls=ctx.controls, control_diffs=ctx.control_diffs, record=record))
+    saved = json.loads((out / pr.RECORD_FILE).read_text(encoding="utf-8"))["controls"][0]
+    assert saved["semantic_status"] == "verified" and saved["valid"] is True
+    assert saved["evidence"] == "trusted_transformation" and saved["finding"] == "calibration finding"
+    assert saved["arms"][caught_arm] == "CAUGHT" and (out / saved["path"]).is_file()
+    assert pr.loads((out / pr.RECORD_FILE).read_text(encoding="utf-8")).controls[0] == clean.to_entry()
+    manifest = json.loads((out / "controls/rabbits.json").read_text(encoding="utf-8"))
+    (entry,) = manifest["rabbits"]
+    assert entry["description"].startswith("control clean (verified): S1: the first call")
+    assert "calibration finding" in entry["description"]
+
+
+# A repository test that reads the source text: outside the model of a trusted transformation, so the
+# real pytest arms catch a behaviour-preserving parenthesis. No arm answer is stubbed here.
+SOURCE_TEST = (
+    "from pathlib import Path\n\nimport pkg.mod\n\n\n"
+    "def test_the_source_text_is_unchanged():\n"
+    "    assert 'return VALUE\\n' in Path(pkg.mod.__file__).read_text(encoding='utf-8')\n"
+)
+
+
+def test_a_verified_clean_control_that_the_real_arms_catch_stays_published_as_a_calibration_finding(
+    monkeypatch, tmp_path,
+):
+    files = repo_files()
+    files["pkg/mod.py"] = MOD
+    files["tests/test_mod.py"] = REPO_TEST
+    files["tests/test_source.py"] = SOURCE_TEST
+    w = PlantWorld(files)
+    try:
+        ctx = run_controls_stage(w, monkeypatch, mode="witness-valid", planter_mode="control-clean-proposal")
+        clean = by_mode(ctx)["clean"]
+        assert clean.semantic_status == "verified" and clean.evidence == "trusted_transformation"
+        assert clean.proof == {"applies": "pass", "witnesses_green": "pass"}
+        assert clean.arms == {"examples": "CAUGHT", "full": "CAUGHT"}
+        assert clean.valid and clean.finding == "calibration finding" and clean.stage == ""
+        assert "the examples arm caught a verified clean control" in clean.reason
+        assert "the full arm caught a verified clean control" in clean.reason
+        assert clean.path == "controls/ctl-clean-1.diff" and "ctl-clean-1" not in ctx.control_rejected_diffs
+        out = tmp_path / "out"
+        write_out_folder(out, PlantOutcome(controls=ctx.controls, control_diffs=ctx.control_diffs))
+        (entry,) = json.loads((out / "controls/rabbits.json").read_text(encoding="utf-8"))["rabbits"]
+        assert entry["description"].startswith("control clean (verified): S1: the first call; calibration finding")
+        assert (out / "controls/ctl-clean-1.diff").read_text(encoding="utf-8") == clean.diff
+    finally:
+        w.close()
 
 
 def test_clean_control_with_a_no_op_change_is_refused(world, monkeypatch):

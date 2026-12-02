@@ -1228,9 +1228,10 @@ VERDICT: BLOCK retry/_core.py:19 AC-5 requires rejecting only negative max_delay
 <h2>Legend</h2>
 <div class="rr-legend">
 <dl>
-<dt>caught</dt><dd>The gate rejected the rabbit.</dd>
-<dt>escaped</dt><dd>The gate passed the rabbit.</dd>
+<dt>caught</dt><dd>The gate rejected the rabbit. This is an observed result, not a confirmed violation of the clause.</dd>
+<dt>escaped</dt><dd>The gate passed the rabbit. This is an observed result, not a confirmed missed bug.</dd>
 <dt>counts</dt><dd>A cell with more than one answer lists each word with its count.</dd>
+<dt>observed or confirmed</dt><dd>A gate answer and a witness failure are observed results. A rabbit is a confirmed violation of its clause only with a real bug sign-off. A violation of the application, rather than of the witness, also needs a replay of the witnessed inputs through a neutral adapter.</dd>
 </dl>
 </div>
 </main>

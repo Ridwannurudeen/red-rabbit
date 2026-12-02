@@ -4,6 +4,9 @@ Every prompt starts with ``Promise id: <id>``, holds the verbatim Promise text a
 the Spec_Folder, and ends with the closing instruction of the agent. No prompt names
 a test file or another promise. The planter prompts never carry card text, witness
 text or test text: the card reaches the agent only as a file in its own scratch folder.
+
+The planter and control prompts ask for a proposal, not an edit: a place (file and line) and a
+rule id of the mutation grammar (``planter.mutations``). Trusted code builds the edit.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from typing import Literal, Sequence
 from redrabbit import agents
 from redrabbit.planter.agentspecs import SCRATCH_DIR, WITNESS_NAME
 from redrabbit.planter.claims import BUG_SHAPES
+from redrabbit.planter.mutations import BEHAVIOUR_RULES, CLEAN_RULES
 from redrabbit.records import Promise
 
 MAX_PATHS = 200
@@ -31,6 +35,30 @@ GENERIC_CATEGORIES = (
 )
 
 _SHAPES_TEXT = ", ".join(BUG_SHAPES)
+_RULE_TEXT = {
+    "change_numeric_literal": "a number literal takes another value (one more, or the value that you name)",
+    "flip_boolean_literal": "True becomes False and False becomes True",
+    "change_comparison_operator": "one comparison operator becomes its neighbour, or the one that you name in to",
+    "change_binary_operator": "one arithmetic operator becomes another, or the one that you name in to",
+    "change_boolean_operator": "and becomes or and or becomes and",
+    "drop_negation": "the word not is removed from one negated expression",
+    "offset_operand": "one expression is moved up by one (or down, or by the value that you name)",
+    "negate_condition": "the test of one if, while or conditional expression is negated",
+    "delete_raise": "one raise statement on a single line is replaced by pass",
+    "paren_wrap": "one expression gets a pair of parentheses",
+    "rename_local": "one local variable of one function gets the new name that you give in new (old names the variable)",
+}
+_BEHAVIOUR_RULES_TEXT = "; ".join(f"{r}: {_RULE_TEXT[r]}" for r in BEHAVIOUR_RULES)
+_CLEAN_RULES_TEXT = "; ".join(f"{r}: {_RULE_TEXT[r]}" for r in CLEAN_RULES)
+_MUTATION_FIELDS = (
+    "A mutation has these fields: path (a source file of the worktree), line (the line of that "
+    "file, counted from 1, where the place starts), rule (a rule id), and when needed index (which place of "
+    "that rule on that line, counted from 0, default 0), value, to, old and new."
+)
+_REFUSED_TEXT = (
+    "A proposal that names no place for its rule is refused. So is a place whose surrounding code reads the "
+    "process arguments, the environment, the loaded modules, pytest, frames, file paths, clocks or random state."
+)
 _CATEGORIES_TEXT = "; ".join(GENERIC_CATEGORIES)
 
 
@@ -91,30 +119,33 @@ def witness_prompt(
 
 _PLANTER_INTRO = (
     "Your job is to breed small, narrow bugs that each break the one promise above. "
-    "You only edit copies of source files; you never write a diff."
+    "You only propose where a bug goes and which rule makes it. Trusted code builds the edit. "
+    "You never edit a source file and never write a diff."
 )
 _PLANTER_AIM = (
     "Give each candidate a different aim. Every candidate targets one situation of the "
     "promise and its situation field starts with S<k>: for the situation it targets."
 )
 _PLANTER_SMALL = (
-    "Make the smallest change that confines the break to that situation. A limiting "
-    "condition is allowed. Never edit, add or remove a comment. Change at most 12 lines "
-    "in at most 2 files, and keep every edit inside the slot of its candidate."
+    "Make the smallest change that confines the break to that situation. One candidate is one "
+    "mutation at one place."
 )
 _PLANTER_EDIT_SEEDED = (
-    "Each slot candidate-<k>/ already holds a copy of every source file at its repository "
-    "path. Change a candidate by a whole-file write or a replace edit of "
-    f"{SCRATCH_DIR}/candidate-<k>/<repository path>. Leave a slot untouched to skip it."
+    "Each slot candidate-<k>/ holds a copy of every source file at its repository path, "
+    f"under {SCRATCH_DIR}, so that you can read the code. Never change a file in a slot: "
+    "the claim of a candidate is its whole content."
 )
 _PLANTER_EDIT_UNSEEDED = (
-    "The slots hold no copies. Create each changed file inside its slot as one whole-file "
-    f"write at {SCRATCH_DIR}/candidate-<k>/<repository path>, with the full new content."
+    "The slots hold no copies. Read the source files of the worktree. Never create a file in a slot: "
+    "the claim of a candidate is its whole content."
+)
+_PLANTER_RULES = (
+    f"The rule ids are: {_BEHAVIOUR_RULES_TEXT}. {_MUTATION_FIELDS} {_REFUSED_TEXT}"
 )
 _PLANTER_CLAIMS_HEAD = (
     f"Then write one file, {CLAIMS_FILE}, a JSON object with one key, \"claims\", an array "
-    "containing one object for each changed slot. Each object has these fields: candidate (the slot "
-    "name), bug_shape, situation (one line), quote, and shape_reason (a one-line reason, "
+    "containing one object for each candidate. Each object has these fields: candidate (the slot "
+    "name), mutation, bug_shape, situation (one line), quote, and shape_reason (a one-line reason, "
     "needed only when bug_shape is other)."
 )
 _PLANTER_QUOTE = (
@@ -131,6 +162,7 @@ _STATIC_COMMON = (
     _PLANTER_INTRO,
     _PLANTER_AIM,
     _PLANTER_SMALL,
+    _PLANTER_RULES,
     _PLANTER_CLAIMS_HEAD,
     _PLANTER_QUOTE,
     _PLANTER_SHAPES,
@@ -175,6 +207,7 @@ def planter_prompt(
             _PLANTER_AIM,
             _PLANTER_SMALL,
             _PLANTER_EDIT_SEEDED if seeded else _PLANTER_EDIT_UNSEEDED,
+            _PLANTER_RULES,
             _PLANTER_CLAIMS_HEAD,
             _PLANTER_QUOTE,
             _PLANTER_SHAPES,
@@ -187,19 +220,22 @@ def planter_prompt(
 # ---------------------------------------------------------------- controls
 
 _CONTROL_LOUD = (
-    "Your job is to make one obvious edit that breaks the promise above, for example by "
-    "raising an exception at the entry of the function that implements it."
+    "Your job is to propose one obvious change that breaks the promise above, for example a number "
+    "literal that takes another value on the line that computes the promised result. "
+    f"The rule ids are: {_BEHAVIOUR_RULES_TEXT}."
 )
 _CONTROL_CLEAN = (
-    "Your job is to make one edit that rewrites code without changing what it does, for "
-    "example by renaming a local variable or reordering independent statements."
+    "Your job is to propose one change that rewrites code without changing what it does. "
+    f"The rule ids are: {_CLEAN_RULES_TEXT}. Trusted code checks that the change keeps the syntax "
+    "tree and keeps the behaviour under a stated model."
 )
 _CONTROL_RULES = (
-    "Never edit, add or remove a comment. Use the one slot candidate-1 only."
+    f"{_MUTATION_FIELDS} {_REFUSED_TEXT} Use the one slot candidate-1 only, and never change a file in it."
 )
 _CONTROL_CLAIMS = (
     f"Then write {CLAIMS_FILE}, a JSON object with one key, \"claims\", an array containing "
-    "one object. That object has two fields: candidate (the slot name) and situation (one line)."
+    "one object. That object has three fields: candidate (the slot name), mutation and "
+    "situation (one line)."
 )
 
 
