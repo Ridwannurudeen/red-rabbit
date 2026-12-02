@@ -562,3 +562,96 @@ git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
 test "$(git -C /opt/ct diff --name-only HEAD~1 HEAD)" = "$(printf '%s\n' pytest.ini skeleton/tests/test_parser.py)"'''
     assert recipes[0].count(before_setup) == 1
     assert recipes[1] == recipes[0].replace(before_setup, after_setup)
+
+
+# --- clean controls ------------------------------------------------------------------
+
+CONTROLS = EXHIBIT / "controls"
+CONTROLS_RECORD = EXHIBIT / "results-controls" / "drill-record.json"
+CONTROL_IDS = [f"ctl-clean-{n}" for n in range(1, 9)]
+
+
+def _control_evidence() -> dict:
+    return json.loads(_read(CONTROLS / "evidence.json"))["controls"]
+
+
+def _controls_record_verdicts() -> dict[str, str]:
+    record = json.loads(_read(CONTROLS_RECORD))
+    verdicts: dict[str, str] = {}
+    for item in record["answers"]:
+        assert item["gate"] == "reviewer"
+        assert item["rabbit_id"] not in verdicts
+        verdicts[item["rabbit_id"]] = item["answer"]["verdict"]
+    return verdicts
+
+
+def _readme_controls_section() -> str:
+    text = _read(README)
+    start = text.index("### Reviewer false alarms")
+    rest = text[start + 1 :]
+    nxt = rest.find("\n#")
+    return text[start:] if nxt < 0 else text[start : start + 1 + nxt]
+
+
+def test_controls_folder_holds_exactly_eight_controls_and_matches_evidence_json():
+    diffs = sorted(p.name for p in CONTROLS.glob("*.diff"))
+    assert diffs == [f"{c}.diff" for c in CONTROL_IDS]
+    manifest = json.loads(_read(CONTROLS / "rabbits.json"))["rabbits"]
+    assert [r["diff"] for r in manifest] == diffs
+    evidence = _control_evidence()
+    assert sorted(evidence) == CONTROL_IDS
+    # the controls README table names each control's evidence kind
+    rows = {}
+    for line in _read(CONTROLS / "README.md").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0].startswith("`ctl-clean-"):
+            rows[cells[0].strip("`")] = cells[-1]
+    assert sorted(rows) == CONTROL_IDS
+    for cid in CONTROL_IDS:
+        entry = evidence[cid]
+        assert entry["semantic_status"] == "verified"
+        assert entry["evidence"] == "neutral_evaluation"
+        assert rows[cid].startswith("`" + entry["evidence"] + "`")
+        assert entry["checks"]["documents_different"] == 0
+        assert entry["mutation"] is None
+
+
+@pytest.mark.parametrize("cid", CONTROL_IDS)
+def test_control_diff_applies_to_parser_at_the_pin(cid, pin_tree, tmp_path):
+    diff_path = CONTROLS / f"{cid}.diff"
+    assert _diff_files(_read(diff_path)) == [TARGET]
+    target = tmp_path / TARGET
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(pin_tree / TARGET, "rb") as src, open(target, "wb") as dst:
+        dst.write(src.read())
+    assert _git(["apply", "--check", str(diff_path)], cwd=tmp_path).returncode == 0
+    applied = _git(["apply", str(diff_path)], cwd=tmp_path)
+    assert applied.returncode == 0, applied.stderr
+    patched = _read(target)
+    ast.parse(patched)
+    assert patched != _read(pin_tree / TARGET)
+
+
+def test_readme_false_alarm_table_equals_the_controls_record_verdicts():
+    verdicts = _controls_record_verdicts()
+    assert sorted(verdicts) == CONTROL_IDS
+    rows = {}
+    for line in _readme_controls_section().splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 4 and cells[0].startswith("`ctl-clean-"):
+            assert cells[0].strip("`") not in rows
+            rows[cells[0].strip("`")] = cells[3]
+    assert rows == verdicts
+
+
+def test_readme_false_alarm_counts_equal_the_controls_record():
+    verdicts = list(_controls_record_verdicts().values())
+    flagged = verdicts.count("CAUGHT")
+    escaped = verdicts.count("ESCAPED")
+    not_run = verdicts.count("DID_NOT_RUN")
+    assert (flagged, escaped, not_run) == (0, 7, 1)
+    assert flagged + escaped + not_run == 8
+    section = _readme_controls_section()
+    assert f"**{flagged} of 8 clean changes flagged (CAUGHT).**" in section
+    assert f"{escaped} answered ESCAPED and {not_run} answered DID_NOT_RUN" in section
+    assert "One run, one seed." in section

@@ -1,0 +1,13 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..e09f8ed 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -> str:
+-    return label or number
++    return label if label else number
+ 
+ 
+ def parse_requirements(text: str) -> ParseResult:

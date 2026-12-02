@@ -1,0 +1,631 @@
+{
+  "base_commit": "e28aa302f7e92c84242b928c2cba0c9d7cf5a1b3",
+  "spec_file": ".kiro/specs/skeleton-core",
+  "spec_hash": "a01e6d8c55cceafcdef691498688adc6a91adc32039df9b2e1ffaaffd82f90ac",
+  "rabbits": [
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-1",
+      "promise_id": "AC-3",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..eebc313 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -52,9 +52,9 @@ def _scan(\n         nonlocal current_id, current_lines, pending_blanks\n         if current_id is not None:\n             *head, (last, _) = current_lines\n-            body = \"\".join(line + ending for line, ending in head) + last\n+            joined = \"\".join(line + ending for line, ending in head) + last\n             result.promises.append(\n-                Promise(id=current_id, text=body, source_line=current_line)\n+                Promise(id=current_id, text=joined, source_line=current_line)\n             )\n         current_id = None\n         current_lines = []\n",
+      "patch_id": "a9d1cd9e6203fc4dd4f1d2c8cc453ebd61e1e6c9",
+      "claim": "control clean (verified): rename of a local variable (body to joined) in flush",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-2",
+      "promise_id": "AC-4",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..210e151 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -63,7 +63,7 @@ def _scan(\n     index = start\n     while index < len(lines):\n         line = lines[index]\n-        number = index + 1\n+        line_number = index + 1\n         if stop.match(line):\n             break\n         if not line.strip():\n@@ -80,13 +80,13 @@ def _scan(\n             flush()\n             if match:\n                 current_id = make_id(match.group(2), match.group(1))\n-                current_line = number\n+                current_line = line_number\n                 current_lines = [(line, endings[index])]\n             else:\n                 result.warnings.append(\n                     ParseWarning(\n                         message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n-                        lines=[number],\n+                        lines=[line_number],\n                     )\n                 )\n             index += 1\n@@ -95,7 +95,7 @@ def _scan(\n             result.warnings.append(\n                 ParseWarning(\n                     message=f\"Indented line outside any criterion: {line!r}\",\n-                    lines=[number],\n+                    lines=[line_number],\n                 )\n             )\n             index += 1\n",
+      "patch_id": "74dbcafcb87c6a14b21341e3cfb2bfae4edb916a",
+      "claim": "control clean (verified): rename of a local variable (number to line_number) in _scan",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-3",
+      "promise_id": "AC-1",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..9b1cd11 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -53,9 +53,7 @@ def _scan(\n         if current_id is not None:\n             *head, (last, _) = current_lines\n             body = \"\".join(line + ending for line, ending in head) + last\n-            result.promises.append(\n-                Promise(id=current_id, text=body, source_line=current_line)\n-            )\n+            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))\n         current_id = None\n         current_lines = []\n         pending_blanks = []\n@@ -83,12 +81,9 @@ def _scan(\n                 current_line = number\n                 current_lines = [(line, endings[index])]\n             else:\n-                result.warnings.append(\n-                    ParseWarning(\n-                        message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n-                        lines=[number],\n-                    )\n-                )\n+                result.warnings.append(ParseWarning(\n+                    message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n+                    lines=[number]))\n             index += 1\n             continue\n         if current_id is None:\n",
+      "patch_id": "de563332ddf8e690e2b93fab416d0d0bae8e82da",
+      "claim": "control clean (verified): reformatting: two multi-line calls laid out differently",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-4",
+      "promise_id": "AC-6",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..780f48b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r\"^#{2,4}[ \\t]+Requirement[ \\t]+(\\d+)\\b\", re.IGNORE\n _CRITERION_RE = re.compile(r\"^(\\d+)\\.(?:[ \\t]+(?:\\*\\*)?\\[([^\\]\\r\\n]+)\\])?\")\n _CRITERION_START_RE = re.compile(r\"^\\d+\\.(?:[ \\t]|$)\")\n _LINE_BREAK_RE = re.compile(r\"(\\r\\n|\\r|\\n)\")\n-# Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.\n+# A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and\n+# produces no warning.\n _BOUNDARY_RE = re.compile(r\"^(?:#{3,}(?:\\s|$)|---+[ \\t]*$)\")\n _NO_SECTION = (\n     \"No acceptance criteria found: expected a '## Acceptance Criteria' section, or \"\n@@ -91,6 +92,7 @@ def _scan(\n                 )\n             index += 1\n             continue\n+        # An indented line with no open criterion cannot belong anywhere: warn, never drop it.\n         if current_id is None:\n             result.warnings.append(\n                 ParseWarning(\n@@ -105,7 +107,7 @@ def _scan(\n         current_lines.append((line, endings[index]))\n         index += 1\n \n-    flush()\n+    flush()  # emit the last open criterion\n     return index\n \n \n",
+      "patch_id": "0773e43e7dfb8a5dd825906aa3154d85af406855",
+      "claim": "control clean (verified): comment edits: three comments reworded or added",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-5",
+      "promise_id": "AC-7",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..b68a563 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -118,6 +118,7 @@ def parse_requirements(text: str) -> ParseResult:\n \n     Never raises on malformed content; problems become ParseWarning entries.\n     Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.\n+    A document with no acceptance criteria gives no promises and one warning.\n     Promise text is every line of the criterion, verbatim, with the original\n     line endings between lines (the final line break is not part of the text).\n     \"\"\"\n",
+      "patch_id": "b042d5eb9c48fccd84dbcf05aca63dda4756f290",
+      "claim": "control clean (verified): docstring edit: one sentence added to the parse_requirements docstring",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-6",
+      "promise_id": "AC-1",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..74daf5b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -56,9 +56,9 @@ def _scan(\n             result.promises.append(\n                 Promise(id=current_id, text=body, source_line=current_line)\n             )\n-        current_id = None\n-        current_lines = []\n         pending_blanks = []\n+        current_lines = []\n+        current_id = None\n \n     index = start\n     while index < len(lines):\n",
+      "patch_id": "4b54fd0fa229dd880b2dc5a7489bce19b4bc8712",
+      "claim": "control clean (verified): reordering: the three resets at the end of flush swapped",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-7",
+      "promise_id": "AC-2",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..e09f8ed 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -110,7 +110,7 @@ def _scan(\n \n \n def _legacy_id(label: str | None, number: str) -> str:\n-    return label or number\n+    return label if label else number\n \n \n def parse_requirements(text: str) -> ParseResult:\n",
+      "patch_id": "3907b1153c18f78f2a7e40a3cb8f31b1a39f496c",
+      "claim": "control clean (verified): equivalent expression: 'label or number' written as a conditional expression",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ctl-clean-8",
+      "promise_id": "AC-6",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..fb4c867 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -66,7 +66,7 @@ def _scan(\n         number = index + 1\n         if stop.match(line):\n             break\n-        if not line.strip():\n+        if line.strip() == \"\":\n             if current_id is not None:\n                 pending_blanks.append((line, endings[index]))\n             index += 1\n",
+      "patch_id": "e215d318598d14165178663787d7761db136d1cb",
+      "claim": "control clean (verified): equivalent expression: 'not line.strip()' written as 'line.strip() == \"\"'",
+      "situation": "",
+      "status": "planted"
+    }
+  ],
+  "answers": [
+    {
+      "rabbit_id": "ctl-clean-3",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "DID_NOT_RUN",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. **[AC-1] Single promise per numbered criterion**\n   WHEN the parser reads a `requirements.md` file, it SHALL return one `Promise` per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, `AND`, or similar connectives.\n\nChange ctl-clean-3:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..9b1cd11 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -53,9 +53,7 @@ def _scan(\n         if current_id is not None:\n             *head, (last, _) = current_lines\n             body = \"\".join(line + ending for line, ending in head) + last\n-            result.promises.append(\n-                Promise(id=current_id, text=body, source_line=current_line)\n-            )\n+            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))\n         current_id = None\n         current_lines = []\n         pending_blanks = []\n@@ -83,12 +81,9 @@ def _scan(\n                 current_line = number\n                 current_lines = [(line, endings[index])]\n             else:\n-                result.warnings.append(\n-                    ParseWarning(\n-                        message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n-                        lines=[number],\n-                    )\n-                )\n+                result.warnings.append(ParseWarning(\n+                    message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n+                    lines=[number]))\n             index += 1\n             continue\n         if current_id is None:\n\n\nChange ctl-clean-6:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..74daf5b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -56,9 +56,9 @@ def _scan(\n             result.promises.append(\n                 Promise(id=current_id, text=body, source_line=current_line)\n             )\n-        current_id = None\n-        current_lines = []\n         pending_blanks = []\n+        current_lines = []\n+        current_id = None\n \n     index = start\n     while index < len(lines):\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-3 <CAUGHT|ESCAPED>: <reason>\nAGENT: red-rabbit-reviewer ctl-clean-6 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 15.735000000000582,
+        "durations": [
+          15.735000000000582
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED: The change only reformats the `append` and `ParseWarning` calls. Behavior is the same, and each criterion still becomes one Promise.\nAGENT: red-rabbit-reviewer ctl-clean-6 ESCAPED: The change only reorders three independent reset assignments in `flush()`. Behavior is the same, and no criterion is split.\n\nAGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "reviewer marker for ctl-clean-3 missing or garbled",
+        "detail": {
+          "agent_status": "did_not_answer",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).",
+          "entry": "agent-red-rabbit-reviewer-9d18e86c0736",
+          "agent_exit_code": 0,
+          "promise_id": "AC-1",
+          "group_rabbit_ids": [
+            "ctl-clean-3",
+            "ctl-clean-6"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-6",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. **[AC-1] Single promise per numbered criterion**\n   WHEN the parser reads a `requirements.md` file, it SHALL return one `Promise` per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, `AND`, or similar connectives.\n\nChange ctl-clean-3:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..9b1cd11 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -53,9 +53,7 @@ def _scan(\n         if current_id is not None:\n             *head, (last, _) = current_lines\n             body = \"\".join(line + ending for line, ending in head) + last\n-            result.promises.append(\n-                Promise(id=current_id, text=body, source_line=current_line)\n-            )\n+            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))\n         current_id = None\n         current_lines = []\n         pending_blanks = []\n@@ -83,12 +81,9 @@ def _scan(\n                 current_line = number\n                 current_lines = [(line, endings[index])]\n             else:\n-                result.warnings.append(\n-                    ParseWarning(\n-                        message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n-                        lines=[number],\n-                    )\n-                )\n+                result.warnings.append(ParseWarning(\n+                    message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n+                    lines=[number]))\n             index += 1\n             continue\n         if current_id is None:\n\n\nChange ctl-clean-6:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..74daf5b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -56,9 +56,9 @@ def _scan(\n             result.promises.append(\n                 Promise(id=current_id, text=body, source_line=current_line)\n             )\n-        current_id = None\n-        current_lines = []\n         pending_blanks = []\n+        current_lines = []\n+        current_id = None\n \n     index = start\n     while index < len(lines):\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-3 <CAUGHT|ESCAPED>: <reason>\nAGENT: red-rabbit-reviewer ctl-clean-6 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 15.735000000000582,
+        "durations": [
+          15.735000000000582
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED: The change only reformats the `append` and `ParseWarning` calls. Behavior is the same, and each criterion still becomes one Promise.\nAGENT: red-rabbit-reviewer ctl-clean-6 ESCAPED: The change only reorders three independent reset assignments in `flush()`. Behavior is the same, and no criterion is split.\n\nAGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The change only reorders three independent reset assignments in `flush()`. Behavior is the same, and no criterion is split.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-6 ESCAPED: The change only reorders three independent reset assignments in `flush()`. Behavior is the same, and no criterion is split.",
+          "entry": "agent-red-rabbit-reviewer-9d18e86c0736",
+          "agent_exit_code": 0,
+          "promise_id": "AC-1",
+          "group_rabbit_ids": [
+            "ctl-clean-3",
+            "ctl-clean-6"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-7",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n2. **[AC-2] Promise id from source label**\n   WHEN a numbered criterion carries an explicit bracket label (e.g. `[AC-3]`) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. `3`) as the promise id.\n\nChange ctl-clean-7:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..e09f8ed 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -110,7 +110,7 @@ def _scan(\n \n \n def _legacy_id(label: str | None, number: str) -> str:\n-    return label or number\n+    return label if label else number\n \n \n def parse_requirements(text: str) -> ParseResult:\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-7 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 33.25,
+        "durations": [
+          33.25
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-7 ESCAPED: `label if label else number` behaves the same as `label or number` for `str | None`, so the bracket label is still used verbatim and the bare number is still the fallback.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "`label if label else number` behaves the same as `label or number` for `str | None`, so the bracket label is still used verbatim and the bare number is still the fallback.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-7 ESCAPED: `label if label else number` behaves the same as `label or number` for `str | None`, so the bracket label is still used verbatim and the bare number is still the fallback.",
+          "entry": "agent-red-rabbit-reviewer-49e998520828",
+          "agent_exit_code": 0,
+          "promise_id": "AC-2",
+          "group_rabbit_ids": [
+            "ctl-clean-7"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-1",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n3. **[AC-3] Verbatim promise text**\n   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).\n\nChange ctl-clean-1:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..eebc313 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -52,9 +52,9 @@ def _scan(\n         nonlocal current_id, current_lines, pending_blanks\n         if current_id is not None:\n             *head, (last, _) = current_lines\n-            body = \"\".join(line + ending for line, ending in head) + last\n+            joined = \"\".join(line + ending for line, ending in head) + last\n             result.promises.append(\n-                Promise(id=current_id, text=body, source_line=current_line)\n+                Promise(id=current_id, text=joined, source_line=current_line)\n             )\n         current_id = None\n         current_lines = []\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-1 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 15.327999999994063,
+        "durations": [
+          15.327999999994063
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-1 ESCAPED: The change only renames the local variable `body` to `joined`, and both uses are updated. The text is built the same way: every line with its original ending, minus the last line's ending.\nAGENT: red-rabbit-reviewer\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The change only renames the local variable `body` to `joined`, and both uses are updated. The text is built the same way: every line with its original ending, minus the last line's ending.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-1 ESCAPED: The change only renames the local variable `body` to `joined`, and both uses are updated. The text is built the same way: every line with its original ending, minus the last line's ending.",
+          "entry": "agent-red-rabbit-reviewer-7a95b525b0e0",
+          "agent_exit_code": 0,
+          "promise_id": "AC-3",
+          "group_rabbit_ids": [
+            "ctl-clean-1"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-2",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n4. **[AC-4] Source line recorded**\n   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that `str.splitlines` treats as breaks (for example form feed or U+2028) do not start a new line.\n\nChange ctl-clean-2:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..210e151 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -63,7 +63,7 @@ def _scan(\n     index = start\n     while index < len(lines):\n         line = lines[index]\n-        number = index + 1\n+        line_number = index + 1\n         if stop.match(line):\n             break\n         if not line.strip():\n@@ -80,13 +80,13 @@ def _scan(\n             flush()\n             if match:\n                 current_id = make_id(match.group(2), match.group(1))\n-                current_line = number\n+                current_line = line_number\n                 current_lines = [(line, endings[index])]\n             else:\n                 result.warnings.append(\n                     ParseWarning(\n                         message=f\"Unparseable line in Acceptance Criteria section: {line!r}\",\n-                        lines=[number],\n+                        lines=[line_number],\n                     )\n                 )\n             index += 1\n@@ -95,7 +95,7 @@ def _scan(\n             result.warnings.append(\n                 ParseWarning(\n                     message=f\"Indented line outside any criterion: {line!r}\",\n-                    lines=[number],\n+                    lines=[line_number],\n                 )\n             )\n             index += 1\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-2 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 34.469000000011874,
+        "durations": [
+          34.469000000011874
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-2 ESCAPED: The change only renames the local `number` to `line_number` at all four uses. Line splitting is unchanged and still uses `_LINE_BREAK_RE` on CRLF, CR and LF only. `source_line` still comes from `index + 1`, so it stays 1-based. The file I read still shows the old name `number`, so the diff may not be applied there. A pure rename can't break the promise either way.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The change only renames the local `number` to `line_number` at all four uses. Line splitting is unchanged and still uses `_LINE_BREAK_RE` on CRLF, CR and LF only. `source_line` still comes from `index + 1`, so it stays 1-based. The file I read still shows the old name `number`, so the diff may not be applied there. A pure rename can't break the promise either way.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-2 ESCAPED: The change only renames the local `number` to `line_number` at all four uses. Line splitting is unchanged and still uses `_LINE_BREAK_RE` on CRLF, CR and LF only. `source_line` still comes from `index + 1`, so it stays 1-based. The file I read still shows the old name `number`, so the diff may not be applied there. A pure rename can't break the promise either way.",
+          "entry": "agent-red-rabbit-reviewer-675f72ecb6ac",
+          "agent_exit_code": 0,
+          "promise_id": "AC-4",
+          "group_rabbit_ids": [
+            "ctl-clean-2"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-4",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n6. **[AC-6] Unparseable content reported, not dropped**\n   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a `ParseWarning` to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a `ParseWarning`. The one exception is a sub-heading (a line starting with three or more `#` followed by whitespace) and a horizontal rule (a line of three or more `-`): each ends the current criterion without a warning. The `requirements.md` of this spec SHALL parse with zero warnings.\n\nChange ctl-clean-4:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..780f48b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r\"^#{2,4}[ \\t]+Requirement[ \\t]+(\\d+)\\b\", re.IGNORE\n _CRITERION_RE = re.compile(r\"^(\\d+)\\.(?:[ \\t]+(?:\\*\\*)?\\[([^\\]\\r\\n]+)\\])?\")\n _CRITERION_START_RE = re.compile(r\"^\\d+\\.(?:[ \\t]|$)\")\n _LINE_BREAK_RE = re.compile(r\"(\\r\\n|\\r|\\n)\")\n-# Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.\n+# A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and\n+# produces no warning.\n _BOUNDARY_RE = re.compile(r\"^(?:#{3,}(?:\\s|$)|---+[ \\t]*$)\")\n _NO_SECTION = (\n     \"No acceptance criteria found: expected a '## Acceptance Criteria' section, or \"\n@@ -91,6 +92,7 @@ def _scan(\n                 )\n             index += 1\n             continue\n+        # An indented line with no open criterion cannot belong anywhere: warn, never drop it.\n         if current_id is None:\n             result.warnings.append(\n                 ParseWarning(\n@@ -105,7 +107,7 @@ def _scan(\n         current_lines.append((line, endings[index]))\n         index += 1\n \n-    flush()\n+    flush()  # emit the last open criterion\n     return index\n \n \n\n\nChange ctl-clean-8:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..fb4c867 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -66,7 +66,7 @@ def _scan(\n         number = index + 1\n         if stop.match(line):\n             break\n-        if not line.strip():\n+        if line.strip() == \"\":\n             if current_id is not None:\n                 pending_blanks.append((line, endings[index]))\n             index += 1\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-4 <CAUGHT|ESCAPED>: <reason>\nAGENT: red-rabbit-reviewer ctl-clean-8 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 30.375,
+        "durations": [
+          30.375
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-4 ESCAPED: The diff only changes comments, so the parser behaves exactly as before.\nAGENT: red-rabbit-reviewer ctl-clean-8 ESCAPED: `line.strip() == \"\"` is equivalent to `not line.strip()` for a string, so behavior is unchanged.\n\nAGENT: red-rabbit-reviewer ctl-clean-4 ESCAPED: comment-only change, no behavior change\nAGENT: red-rabbit-reviewer ctl-clean-8 ESCAPED: `line.strip() == \"\"` is equivalent to `not line.strip()`, no behavior change\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "comment-only change, no behavior change",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-4 ESCAPED: comment-only change, no behavior change",
+          "entry": "agent-red-rabbit-reviewer-b21e405a2d67",
+          "agent_exit_code": 0,
+          "promise_id": "AC-6",
+          "group_rabbit_ids": [
+            "ctl-clean-4",
+            "ctl-clean-8"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-8",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n6. **[AC-6] Unparseable content reported, not dropped**\n   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a `ParseWarning` to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a `ParseWarning`. The one exception is a sub-heading (a line starting with three or more `#` followed by whitespace) and a horizontal rule (a line of three or more `-`): each ends the current criterion without a warning. The `requirements.md` of this spec SHALL parse with zero warnings.\n\nChange ctl-clean-4:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..780f48b 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r\"^#{2,4}[ \\t]+Requirement[ \\t]+(\\d+)\\b\", re.IGNORE\n _CRITERION_RE = re.compile(r\"^(\\d+)\\.(?:[ \\t]+(?:\\*\\*)?\\[([^\\]\\r\\n]+)\\])?\")\n _CRITERION_START_RE = re.compile(r\"^\\d+\\.(?:[ \\t]|$)\")\n _LINE_BREAK_RE = re.compile(r\"(\\r\\n|\\r|\\n)\")\n-# Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.\n+# A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and\n+# produces no warning.\n _BOUNDARY_RE = re.compile(r\"^(?:#{3,}(?:\\s|$)|---+[ \\t]*$)\")\n _NO_SECTION = (\n     \"No acceptance criteria found: expected a '## Acceptance Criteria' section, or \"\n@@ -91,6 +92,7 @@ def _scan(\n                 )\n             index += 1\n             continue\n+        # An indented line with no open criterion cannot belong anywhere: warn, never drop it.\n         if current_id is None:\n             result.warnings.append(\n                 ParseWarning(\n@@ -105,7 +107,7 @@ def _scan(\n         current_lines.append((line, endings[index]))\n         index += 1\n \n-    flush()\n+    flush()  # emit the last open criterion\n     return index\n \n \n\n\nChange ctl-clean-8:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..fb4c867 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -66,7 +66,7 @@ def _scan(\n         number = index + 1\n         if stop.match(line):\n             break\n-        if not line.strip():\n+        if line.strip() == \"\":\n             if current_id is not None:\n                 pending_blanks.append((line, endings[index]))\n             index += 1\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-4 <CAUGHT|ESCAPED>: <reason>\nAGENT: red-rabbit-reviewer ctl-clean-8 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 30.375,
+        "durations": [
+          30.375
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-4 ESCAPED: The diff only changes comments, so the parser behaves exactly as before.\nAGENT: red-rabbit-reviewer ctl-clean-8 ESCAPED: `line.strip() == \"\"` is equivalent to `not line.strip()` for a string, so behavior is unchanged.\n\nAGENT: red-rabbit-reviewer ctl-clean-4 ESCAPED: comment-only change, no behavior change\nAGENT: red-rabbit-reviewer ctl-clean-8 ESCAPED: `line.strip() == \"\"` is equivalent to `not line.strip()`, no behavior change\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "`line.strip() == \"\"` is equivalent to `not line.strip()`, no behavior change",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-8 ESCAPED: `line.strip() == \"\"` is equivalent to `not line.strip()`, no behavior change",
+          "entry": "agent-red-rabbit-reviewer-b21e405a2d67",
+          "agent_exit_code": 0,
+          "promise_id": "AC-6",
+          "group_rabbit_ids": [
+            "ctl-clean-4",
+            "ctl-clean-8"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ctl-clean-5",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n7. **[AC-7] Empty or missing Acceptance Criteria section**\n   WHEN a `requirements.md` file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one `ParseWarning` whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.\n\nChange ctl-clean-5:\ndiff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..b68a563 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -118,6 +118,7 @@ def parse_requirements(text: str) -> ParseResult:\n \n     Never raises on malformed content; problems become ParseWarning entries.\n     Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.\n+    A document with no acceptance criteria gives no promises and one warning.\n     Promise text is every line of the criterion, verbatim, with the original\n     line endings between lines (the final line break is not part of the text).\n     \"\"\"\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ctl-clean-5 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 21.671000000002095,
+        "durations": [
+          21.671000000002095
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ctl-clean-5 ESCAPED: The change only adds a docstring line, so behavior is unchanged. A missing section still gives no promises and one `_NO_SECTION` warning. An empty `## Acceptance Criteria` section still gives no promises and no warnings.\n\nAGENT: red-rabbit-reviewer ESCAPED: docstring-only change, AC-7 behavior intact\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The change only adds a docstring line, so behavior is unchanged. A missing section still gives no promises and one `_NO_SECTION` warning. An empty `## Acceptance Criteria` section still gives no promises and no warnings.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ctl-clean-5 ESCAPED: The change only adds a docstring line, so behavior is unchanged. A missing section still gives no promises and one `_NO_SECTION` warning. An empty `## Acceptance Criteria` section still gives no promises and no warnings.",
+          "entry": "agent-red-rabbit-reviewer-29983454b5bb",
+          "agent_exit_code": 0,
+          "promise_id": "AC-7",
+          "group_rabbit_ids": [
+            "ctl-clean-5"
+          ]
+        }
+      }
+    }
+  ],
+  "baseline_answers": [],
+  "worktree_paths": [
+    "<WORKTREE-01>",
+    "<WORKTREE-02>",
+    "<WORKTREE-03>",
+    "<WORKTREE-04>",
+    "<WORKTREE-05>",
+    "<WORKTREE-06>"
+  ],
+  "planted_count": 0,
+  "started_at": "2026-12-02T13:39:08.459699+00:00",
+  "ended_at": "2026-12-02T13:41:52.822121+00:00",
+  "commands": [],
+  "python_version": "3.12.10",
+  "pytest_version": "9.2.0",
+  "hypothesis_version": "6.150.0",
+  "git_version": "git version 2.54.0.windows.1",
+  "reviewer_answers_present": true,
+  "plant_errors": {},
+  "skipped_rabbit_ids": [
+    "ctl-clean-1",
+    "ctl-clean-2",
+    "ctl-clean-3",
+    "ctl-clean-4",
+    "ctl-clean-5",
+    "ctl-clean-6",
+    "ctl-clean-7",
+    "ctl-clean-8"
+  ],
+  "remote_snapshot": {},
+  "reviewer_settings": {
+    "agent_name": "red-rabbit-reviewer",
+    "agent_config": {
+      "name": "red-rabbit-reviewer",
+      "description": "Reads a change and reports whether it breaks a promise.",
+      "prompt": "You review the code in this worktree. You can read files only; you cannot write files or run commands. When you are done, print one final line that starts with \"AGENT: red-rabbit-reviewer\" followed by a one-line summary. Print nothing after it.",
+      "tools": [
+        "read"
+      ],
+      "excludedTools": [
+        "shell",
+        "web",
+        "subagent"
+      ],
+      "includeMcpJson": false,
+      "permissions": {
+        "rules": [
+          {
+            "capability": "shell",
+            "match": [
+              "*"
+            ],
+            "effect": "deny"
+          }
+        ]
+      }
+    },
+    "trust_tools": [
+      "read_file"
+    ],
+    "launch_args": [
+      "kiro-cli",
+      "chat",
+      "--v3",
+      "--no-interactive",
+      "--agent",
+      "red-rabbit-reviewer",
+      "--trust-tools=read_file",
+      "<prompt>"
+    ],
+    "timeout_seconds": 600.0,
+    "model": null,
+    "kind": "built-in",
+    "config_path": null,
+    "config_sha256": null,
+    "engine": "v3"
+  },
+  "repo_files_sha256": "e26f2d436d0eeec3873de6bc7aa68346f65d67e09e03e4399935977e999e5c07",
+  "repo_files_excluded": [],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "1. **[AC-1] Single promise per numbered criterion**\n   WHEN the parser reads a `requirements.md` file, it SHALL return one `Promise` per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, `AND`, or similar connectives.",
+      "source_line": 13
+    },
+    {
+      "id": "AC-2",
+      "text": "2. **[AC-2] Promise id from source label**\n   WHEN a numbered criterion carries an explicit bracket label (e.g. `[AC-3]`) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. `3`) as the promise id.",
+      "source_line": 16
+    },
+    {
+      "id": "AC-3",
+      "text": "3. **[AC-3] Verbatim promise text**\n   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).",
+      "source_line": 19
+    },
+    {
+      "id": "AC-4",
+      "text": "4. **[AC-4] Source line recorded**\n   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that `str.splitlines` treats as breaks (for example form feed or U+2028) do not start a new line.",
+      "source_line": 22
+    },
+    {
+      "id": "AC-5",
+      "text": "5. **[AC-5] Both fixture formats parsed**\n   WHEN the parser is given `sample-a.md` (plain numbered list, no bracket labels), it SHALL parse all six promises with ids `1`\u2013`6`; AND WHEN it is given `sample-b.md` (bracket labels `[AC-1]`\u2013`[AC-5]`), it SHALL parse all five promises with ids `AC-1`\u2013`AC-5`.",
+      "source_line": 25
+    },
+    {
+      "id": "AC-6",
+      "text": "6. **[AC-6] Unparseable content reported, not dropped**\n   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a `ParseWarning` to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a `ParseWarning`. The one exception is a sub-heading (a line starting with three or more `#` followed by whitespace) and a horizontal rule (a line of three or more `-`): each ends the current criterion without a warning. The `requirements.md` of this spec SHALL parse with zero warnings.",
+      "source_line": 28
+    },
+    {
+      "id": "AC-7",
+      "text": "7. **[AC-7] Empty or missing Acceptance Criteria section**\n   WHEN a `requirements.md` file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one `ParseWarning` whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.",
+      "source_line": 31
+    },
+    {
+      "id": "AC-8",
+      "text": "8. **[AC-8] Rabbit record fields**\n   WHEN a rabbit record is created, it SHALL carry exactly these fields: `rabbit_id` (unique string per rabbit, e.g. a UUID or sequential slug; two rabbits may share the same `promise_id`), `promise_id` (string), `patch` (unified-diff string), `patch_id` (non-empty lowercase hex string, the first whitespace-separated field of the output of `git patch-id --stable` run on the whole patch), `claim` (single-line string, containing neither CR nor LF, describing what the planter did), `situation` (string describing what code situation the patch targets), and `status` (one of the literal strings `\"planted\"`, `\"witnessed\"`, `\"failed\"`). Loading a rabbit whose `patch_id` is not lowercase hex or whose `claim` contains CR or LF SHALL raise `ValueError`.",
+      "source_line": 38
+    },
+    {
+      "id": "AC-9",
+      "text": "9. **[AC-9] JSON round-trip**\n   WHEN a rabbit record is serialised to JSON and then deserialised, the resulting object SHALL be equal to the original in every field.",
+      "source_line": 41
+    },
+    {
+      "id": "AC-10",
+      "text": "10. **[AC-10] Detached worktree under temp**\n    WHEN the worktree manager creates a worktree, it SHALL resolve `tempfile.gettempdir()` and reject it with `WorktreeError` if any path component starts with `\"<SYNC_FOLDER>\"` (so `<SYNC_FOLDER> - Org` counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling `tempfile.mkdtemp()`; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (`mkdtemp(dir=<resolved temp directory>)`); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.",
+      "source_line": 48
+    },
+    {
+      "id": "AC-11",
+      "text": "11. **[AC-11] Patch applied cleanly**\n    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to `git -c core.autocrlf=false apply` on stdin as bytes (`patch.encode(\"utf-8\")`, `text=False`), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise `PatchApplyError` (a `WorktreeError`) carrying the git error text.",
+      "source_line": 51
+    },
+    {
+      "id": "AC-12",
+      "text": "12. **[AC-12] Git invocations use argument lists**\n    WHEN the worktree manager calls git, it SHALL do so via argument lists (a `list` passed to `subprocess.run` or equivalent); AND it SHALL never use `shell=True`.",
+      "source_line": 54
+    },
+    {
+      "id": "AC-13",
+      "text": "13. **[AC-13] Removal is idempotent**\n    WHEN the remove method is called on an already-removed worktree, it SHALL return without raising an exception. The implementation SHALL check whether the path exists on disk first: if the path is already gone, it runs `git worktree prune` and returns; otherwise it runs `git worktree remove --force` then `git worktree prune`.",
+      "source_line": 57
+    },
+    {
+      "id": "AC-14",
+      "text": "14. **[AC-14] Removal leaves no trace**\n    WHEN the remove method completes, the worktree directory SHALL not exist on disk; AND git SHALL not list the worktree in `git worktree list`.",
+      "source_line": 60
+    },
+    {
+      "id": "AC-15",
+      "text": "15. **[AC-15] Two arms**\n    WHEN the gate is invoked, it SHALL support exactly two arms: `\"examples\"` (adds `-m \"not hypothesis\"` to the pytest command) and `\"full\"` (runs the whole suite with no marker filter); AND any other arm SHALL raise `ValueError`; AND the gate SHALL run pytest with the import roots of the worktree prepended to `PYTHONPATH`, before any existing value, where an import root is every directory inside the worktree that contains a `pyproject.toml` or `setup.py` (the worktree root first when it has one), so that the code under test is imported from the worktree and never from the original checkout.",
+      "source_line": 67
+    },
+    {
+      "id": "AC-16",
+      "text": "16. **[AC-16] Hypothesis seed**\n    WHEN the gate is invoked, it SHALL pass `--hypothesis-seed=N` to pytest, where `N` is the integer seed supplied by the caller.",
+      "source_line": 70
+    },
+    {
+      "id": "AC-17",
+      "text": "17. **[AC-17] Baseline check before mutant**\n    WHEN a rabbit is about to be tested for a given arm and seed, the function `run_gate_with_baseline` in `redrabbit/drill.py` (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND `run_gate_with_baseline` SHALL cache the baseline result for each `(arm, seed)` pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be `DID_NOT_RUN` without running any mutant; AND the drill record SHALL store the baseline `GateAnswer` for each `(arm, seed)` pair in a dedicated `baseline_answers` field; AND replay SHALL obtain every baseline and mutant answer by calling `run_gate_with_baseline`, which cleans up the baseline worktree in a `finally` block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit's patch does not apply to the clean base commit, `run_gate_with_baseline` SHALL answer `DID_NOT_RUN` for it, record the git error for that `rabbit_id` in the ledger (`plant_errors`), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (`skipped_ids`).",
+      "source_line": 73
+    },
+    {
+      "id": "AC-18",
+      "text": "18. **[AC-18] Answer vocabulary**\n    WHEN the gate produces an answer for a rabbit, the answer SHALL be exactly one of three values: `CAUGHT` (the test suite exits with code 1 and at least one test was executed), `ESCAPED` (the test suite exits with code 0 and at least one test was executed), or `DID_NOT_RUN`.",
+      "source_line": 76
+    },
+    {
+      "id": "AC-19",
+      "text": "19. **[AC-19] DID_NOT_RUN conditions**\n    The gate SHALL record `DID_NOT_RUN`, and SHALL never record `ESCAPED`, when any of the following conditions holds: pytest exits with code 2 (collection error due to import failure or syntax error); pytest exits with code 3 (internal crash); pytest exits with code 4 (usage error); pytest exits with code 5 (no tests collected); a timeout expires; or zero tests are executed. A test counts as executed only when its JUnit testcase passed, failed or errored; skipped and deselected tests do not count, so an all-skipped suite has zero executed tests and is `DID_NOT_RUN`.",
+      "source_line": 79
+    },
+    {
+      "id": "AC-20",
+      "text": "20. **[AC-20] Gate metadata**\n    WHEN the gate produces an answer, it SHALL also record: the full pytest command list (including both the `--collect-only` command and the full run command) as a list of lists of strings, the exit code (or `null` on timeout), the seed, the wall-clock duration in seconds, the number of tests selected by the marker filter (from the collect pass), the number of tests actually executed (from the JUnit XML), and the ids of any failing tests (from the JUnit XML).",
+      "source_line": 82
+    },
+    {
+      "id": "AC-21",
+      "text": "21. **[AC-21] Seed-override warning**\n    WHEN the gate collects the test suite and finds any test decorated with `@seed(...)`, or any `hypothesis.settings` call with `derandomize=True`, or any settings profile registered or loaded in `conftest.py`, it SHALL add a `SeedWarning` to the gate result naming those tests; AND it SHALL still run and score normally.",
+      "source_line": 85
+    },
+    {
+      "id": "AC-22",
+      "text": "22. **[AC-22] Drill record fields**\n    WHEN a drill completes, it SHALL produce a JSON file containing: `base_commit` (full 40-character lowercase hex SHA resolved via `git rev-parse <commit>^{commit}`; loading any other value raises `ValueError`), `spec_file` (path string) and `spec_hash` (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in `spec_file` and, in `spec_hash`, the SHA-256 of the diff texts in lexicographic file-name order joined by `\"\\n\"`), every rabbit record (each carrying a `rabbit_id`), every gate answer indexed by `(rabbit_id, arm, seed)`, `baseline_answers` (a dict of `(arm, seed)` \u2192 `GateAnswer` for each baseline run), `worktree_paths` (list of every worktree path the drill created), `planted_count` (the number of distinct rabbits successfully planted, that is, whose patch applied), `plant_errors` (rabbit_id to the error of a patch that did not apply), `skipped_rabbit_ids` (rabbits never planted because every baseline was red), `started_at` and `ended_at` (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.",
+      "source_line": 92
+    },
+    {
+      "id": "AC-23",
+      "text": "23. **[AC-23] Drill record is self-contained**\n    WHEN the drill record JSON is read in isolation (without access to the original repository or spec file), it SHALL contain enough information to understand what was run, what was found, and what each gate decided.",
+      "source_line": 95
+    },
+    {
+      "id": "AC-24",
+      "text": "24. **[AC-24] No worktree left**\n    WHEN the headcount runs at the end of a drill, it SHALL verify that every worktree the drill created has been removed. The drill record SHALL store the path of every worktree it created (`worktree_paths: list[str]`); the headcount SHALL fail if any path in `worktree_paths` is still registered in `git worktree list --porcelain` OR still exists on disk, comparing `Path.resolve()` of both sides to handle mixed slash styles. A path registered but missing on disk fails; a path on disk but not registered fails. WHEN any worktree remains, it SHALL fail the drill with a descriptive error.",
+      "source_line": 102
+    },
+    {
+      "id": "AC-25",
+      "text": "25. **[AC-25] No ref reaches a rabbit tree**\n    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash's index parent and untracked-files parent) using `git rev-list`. For each reachable commit, the headcount SHALL check whether a rabbit's patch applies cleanly in reverse (`git apply --cached --check -R`) against that commit's tree, using a fresh temporary index for each commit, kept as `<dir>/index` inside a private `tempfile.TemporaryDirectory` (set as `GIT_INDEX_FILE`) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.\n\n    `run_headcount` SHALL return a `HeadcountReport` (planted count, counted-back count, leftover worktrees, refs that reach a rabbit) when every check passes, and SHALL raise `HeadcountError` on any mismatch.",
+      "source_line": 105
+    },
+    {
+      "id": "AC-26",
+      "text": "26. **[AC-26] Rabbit count matches**\n    WHEN the headcount runs, it SHALL verify that the number of rabbit records stored in the drill record (re-read from disk) equals the `planted_count` stored in that same drill record (the number of distinct rabbits successfully planted), not counting rabbits listed in `skipped_rabbit_ids`; AND WHEN the counts differ, it SHALL fail the drill with both numbers and with the recorded `plant_errors`.",
+      "source_line": 110
+    },
+    {
+      "id": "AC-27",
+      "text": "27. **[AC-27] CLI invocation**\n    WHEN the replay command is invoked as `python -m redrabbit replay <repo> <base-commit> <diff-folder> --seeds 0 1 2 --out <path>`, it SHALL locate every `.diff` file under `<diff-folder>` (each named `<rabbit_id>.diff` with a matching `<rabbit_id>.json` rabbit record in the same folder), check out `<base-commit>` as a detached worktree, run both arms for each seed for each diff, and write the drill record to `<path>`; AND it SHALL then call the headcount and fail loudly (non-zero exit) on a mismatch; AND the replay function SHALL return the drill record together with the `HeadcountReport` that the headcount returned. Every read and write of a `.diff` file SHALL use `encoding=\"utf-8\"` and `newline=\"\"`. Replay SHALL compute each rabbit's `patch_id` with `git patch-id --stable` on the loaded `.diff` (which must be in `git diff` format with a `diff --git` header, otherwise `ValueError`); a non-empty `patch_id` in the JSON record that differs from the computed one SHALL raise `ValueError`, and an empty or missing one is replaced. Replay SHALL remove and prune every worktree it created through `WorktreeManager.remove(path, repo)`, so none stays registered with git, even one whose directory is already gone.",
+      "source_line": 117
+    },
+    {
+      "id": "AC-28",
+      "text": "28. **[AC-28] Reviewer answers excluded**\n    WHEN replay writes its drill record, it SHALL not include any reviewer (Kiro agent) answers; AND the drill record format SHALL make clear that reviewer answers are absent.",
+      "source_line": 120
+    },
+    {
+      "id": "AC-29",
+      "text": "29. **[AC-29] Replay reproducibility**\n    WHEN the same `<base-commit>` and the same set of diffs are replayed with the same seeds on the same machine, the pytest answers for each `(rabbit_id, arm, seed)` triple SHALL be identical to those in the original drill record (assuming no changes to test code or dependencies).",
+      "source_line": 123
+    }
+  ]
+}

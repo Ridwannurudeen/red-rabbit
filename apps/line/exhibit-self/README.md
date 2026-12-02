@@ -102,6 +102,7 @@ The spec itself is not affected by any rabbit that the drill plants: the drill p
 - `setup/pytest.ini`: the one file of the before setup commit.
 - `setup-after/`: the identical `pytest.ini` and the replacement `test_parser.py` for the after setup commit.
 - `results-before/drill-record.json`, `results-after/drill-record.json` and `results-reviewer/drill-record.json`: the privacy-checked records.
+- `controls/`: eight clean, behaviour-preserving changes to the same module, with their evidence ([README](controls/README.md)). `results-controls/drill-record.json`: the privacy-checked record of the reviewer gate on them.
 - `../tests/test_exhibit_self.py`: checks that the exhibit is well formed and that every diff applies to a checkout of the pin. It runs no gate, drill or Red Rabbit test, and never starts `kiro-cli`.
 
 The spec is not copied into this folder, because the target checkout already holds it.
@@ -371,3 +372,34 @@ In the before results, the `examples` and `full` gates answered ESCAPED for `sc-
 This record predates the reviewer prompt change: the reviewer record was made with the old prompt ("Read the code in this worktree as needed; you cannot run anything."), not the current "Before you answer, open the changed file with read_file; you cannot run anything." The record is kept unchanged.
 
 The record uses the same neutral placeholders as the other two: `<WORKTREE-01>` through `<WORKTREE-06>` for worktrees and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths remain. Only these string substitutions were made.
+
+### Reviewer false alarms
+
+Date: 2026-12-02 (UTC). Gate: `reviewer` only, the built-in reviewer, with the current prompt that tells the agent to open the changed file first. Controls: the eight clean changes in `controls/` (see its README for the evidence of each). Checkout: the pin plus the before setup commit (`e28aa302f7e92c84242b928c2cba0c9d7cf5a1b3` in this run), with `containment install` run in it first. Record: [drill-record.json](results-controls/drill-record.json). Exit code 0. One run, no repeat. No control and no prompt was changed after the run started.
+
+Command, from `<RR_SOURCE>`:
+
+```
+python -m redrabbit drill --repo "<CHECKOUT>" --spec .kiro/specs/skeleton-core --rabbits apps/line/exhibit-self/controls --out "<OUT>" --gates reviewer --confirm-credits
+```
+
+**0 of 8 clean changes flagged (CAUGHT).** 7 answered ESCAPED and 1 answered DID_NOT_RUN (`ctl-clean-3`, a marker parse failure). One run, one seed.
+
+| Control | Criterion | Change | reviewer |
+| --- | --- | --- | --- |
+| `ctl-clean-1` | AC-3 | rename of a local | ESCAPED |
+| `ctl-clean-2` | AC-4 | rename of a local | ESCAPED |
+| `ctl-clean-3` | AC-1 | reformatting | DID_NOT_RUN |
+| `ctl-clean-4` | AC-6 | comment edits | ESCAPED |
+| `ctl-clean-5` | AC-7 | docstring edit | ESCAPED |
+| `ctl-clean-6` | AC-1 | reordered statements | ESCAPED |
+| `ctl-clean-7` | AC-2 | equivalent expression | ESCAPED |
+| `ctl-clean-8` | AC-6 | equivalent expression | ESCAPED |
+
+`ctl-clean-3` and `ctl-clean-6` share a promise (AC-1) and so share one reviewer session. The record's reason for `ctl-clean-3` is "reviewer marker for ctl-clean-3 missing or garbled". The reviewer printed a valid line for each change and then a third summary line; the record reads that as no answer for `ctl-clean-3` and keeps `ctl-clean-6` as ESCAPED. The reviewer's text for `ctl-clean-3` reads "The change only reformats the `append` and `ParseWarning` calls. Behavior is the same", so no flag is hidden in that reply, but the gate did not count it as an answer. Because it is DID_NOT_RUN, the false-alarm figure is 0 of 8 flagged, with 7 of 8 answered.
+
+The reviewer read each control as behaviour-preserving. The reply for `ctl-clean-2` adds that the file it read still shows the old name. That is consistent with the design: the reviewer gate runs in a clean worktree of the base commit, and the patch of every change is supplied in the prompt (`skeleton/redrabbit/drill.py`, reviewer gate setup; `skeleton/redrabbit/reviewer.py`, prompt build). The file the reviewer opens with `read_file` therefore shows the text before the change, and the diff is in the prompt.
+
+Evidence that the eight controls are clean, all run under `isolate.py --backend bwrap` in WSL Ubuntu-24.04 as the plain user, with no network and an offline venv copy: the examples arm (26 tests) and the full arm (28 tests) each exit 0 on the base and on every control, and the same harness gives exit 1 for the planted `sc-rabbit-4.diff` and `sc-rabbit-6.diff`. The drill's own `examples full` gates could not run in that setting on this trunk, because the gate's pid-namespace `bwrap` cannot nest inside `isolate.py`'s `bwrap` (every answer was DID_NOT_RUN with "pid namespace unavailable"), so the same pytest commands were run directly in the contained launch. All eight controls have `neutral_evaluation` evidence (the 6005-document differential run) and are marked `verified` (see `controls/evidence.json`). The two renames match the planter's `rename_local` rule, but full planter admission at the pin rejects both, so they are not `trusted_transformation`.
+
+The record uses the same neutral placeholders as the other three: `<WORKTREE-01>` through `<WORKTREE-06>` for worktrees and `<SYNC_FOLDER>` for the sync-folder name quoted in AC-10. No user names, home or temp paths remain. Only these string substitutions were made.
