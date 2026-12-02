@@ -6,8 +6,10 @@ child process a test starts with its own import path is not covered. At
 importing them, and checks the complete origin history of every held module. The same
 history is checked at ``pytest_sessionfinish``. Finder results, namespace portions,
 cached imports and loader execution contribute observations. Paths are classified when
-observed, so re-imports, changed working directories and retargeted links cannot erase
-an outside origin. State and hook dependencies are captured privately and reused on
+observed, by file identity (`st_dev` and `st_ino` from the native stat function,
+compared with the identities of the worktree's files that the gate recorded before the run, see
+`ORIGIN_CHECK`), so re-imports, changed working directories, retargeted links and rebound
+`os.path` helpers cannot erase an outside origin. State and hook dependencies are captured privately and reused on
 reload. The first refusal stops the run; the report is written once,
 first-write-wins, so a later session cannot replace the answer of the run being judged. A
 module with no location counts as unknown, not as outside, and ``__main__`` is skipped.
@@ -60,35 +62,35 @@ _NON_SOURCE_COMPONENTS = frozenset({
     ".pytest_cache", ".mypy_cache", ".hypothesis",
 })
 
-def _inside(path, root):
-    real = os.path.normcase(os.path.realpath(path))
-    try:
-        return os.path.commonpath([real, root]) == root
-    except ValueError:
-        return False
+# The origin check reads no state that Python code in the test process can rebind: it asks the
+# operating system which file a module came from (``st_dev`` and ``st_ino``, through the stat
+# function of ``nt`` or ``posix`` taken here, when the plugin loads) and compares that with the
+# identities of the worktree's files that the gate recorded before the run (the ``identities``
+# setting). ``os.path.realpath``, ``os.readlink``, ``os.stat`` and ``os.path`` text are never
+# consulted to classify an origin (Requirement 22.13; ``isolation.py`` looks for this line).
+ORIGIN_CHECK = "identity"
+
+_NATIVE_STAT = sys.modules["nt" if os.name == "nt" else "posix"].stat
 
 
-def _source_location(name, path, root, _realpath=os.path.realpath,
-                     _normcase=os.path.normcase, _commonpath=os.path.commonpath,
-                     _relpath=os.path.relpath, _sep=os.sep,
-                     _non_source=_NON_SOURCE_COMPONENTS):
-    """True when ``path`` is inside the worktree and not a copy under a non-source folder.
+def _identity(path, _stat=_NATIVE_STAT):
+    """``(st_dev, st_ino)`` of the file ``path`` leads to (links followed by the kernel)."""
+    found = _stat(path)
+    return found.st_dev, found.st_ino
 
-    ``path`` is the location a held module ``name`` resolved to. Inside the worktree a
+
+def _source_location(name, rel, _non_source=_NON_SOURCE_COMPONENTS):
+    """True when ``rel`` (the worktree-relative, ``/``-separated place the gate recorded for a
+    file) is not a copy under a non-source folder.
+
+    ``rel`` is the recorded location of the file a held module ``name`` came from. A
     non-source folder component (``build``, ``dist``, ``docs``, a vendored folder) marks a
-    copy only when it sits *above* the module's own path — the tail of the location that
+    copy only when it sits *above* the module's own path, the tail of the location that
     spells out ``name``'s dotted components plus its file. So a package whose own name is
     ``build`` (``src/build/__init__.py``) is not a copy, and neither is a ``pkg.build``
     submodule, while a ``build/lib/pkg`` copy of a held ``pkg`` is refused.
     """
-    real = _normcase(_realpath(path))
-    try:
-        if _commonpath([real, root]) != root:
-            return False
-    except ValueError:
-        return False
-    rel = _relpath(real, root).replace(_sep, "/")
-    comps = [c.casefold() for c in rel.split("/") if c]
+    comps = [c.casefold() for c in rel.split("/") if c and c != "."]
     base = [c.casefold() for c in name.split(".")]
     # The tail that spells out name's own file: .../base/__init__.py (a package) or
     # .../base[:-1]/base[-1].py (a module). Everything before it is the offset, and a
@@ -106,7 +108,6 @@ def _source_location(name, path, root, _realpath=os.path.realpath,
         # unusual location): treat the whole path as the offset.
         offset = comps
     return not any(c in _non_source for c in offset)
-
 
 def write_report(report_path, outside, _open=open, _dump=json.dump):
     """Write the report once; later sessions cannot overwrite it. True when written."""
@@ -203,9 +204,9 @@ def _install_check(settings, plugin_name):
     environment = os.environ
     imports = importlib
     builtin_module = builtins
-    canonical = os.path.realpath
-    normcase = os.path.normcase
+    show = os.path.realpath  # display text of a refusal only; never used to classify
     pathsep = os.pathsep
+    identity = _identity
     source_location = _source_location
     module_locations = _module_locations
     spec_locations = _spec_locations
@@ -228,7 +229,9 @@ def _install_check(settings, plugin_name):
             parts.pop()
         held.add(".".join(parts))
     held = frozenset(held)
-    root = normcase(canonical(settings["worktree"])) if settings else ""
+    recorded: dict[tuple[int, int], list[str]] = {}
+    for dev, ino, rel in settings.get("identities", ()):
+        recorded.setdefault((dev, ino), []).append(rel)
     report_path = settings.get("report")
     plugin = settings.get("plugin")
     origins: dict[str, frozenset[str]] = {}
@@ -254,10 +257,20 @@ def _install_check(settings, plugin_name):
         for path in paths:
             if not isinstance(path, str) or path in ("", "built-in", "frozen"):
                 continue
-            real = canonical(path)
-            origins[name] = origins.get(name, frozenset()) | {real}
-            if not source_location(name, real, root):
-                refused[name] = refused.get(name, frozenset()) | {real}
+            try:
+                shown = show(path)
+            except Exception:
+                shown = path
+            origins[name] = origins.get(name, frozenset()) | {shown}
+            try:
+                found = identity(path)
+            except (OSError, ValueError, TypeError) as exc:
+                refused[name] = refused.get(name, frozenset()) | {
+                    f"{shown} (an unknown location: {type(exc).__name__})"
+                }
+                continue
+            if not any(source_location(name, rel) for rel in recorded.get(found, ())):
+                refused[name] = refused.get(name, frozenset()) | {shown}
 
     def observe(name, module):
         if active and checked(name) and module is not None:

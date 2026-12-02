@@ -322,15 +322,14 @@ def test_add():
 
 
 @pytest.mark.skipif(not LINUX, reason="the POSIX analogue of the NT probe")
-@pytest.mark.xfail(strict=True, reason="entry condition 1 of the N1 re-rule is open: _importcheck_plugin.py still reads "
-                   "rebindable state; the fix is written in spec-delta.md of the run")
+
 def test_the_posix_analogue_of_the_n1_probe_is_refused_under_the_real_boundary_with_the_copy_in_the_scratch(area):
     """Entry condition 2: a shadow copy written into the boundary's own scratch, with the origin
     classifier laundered through ``os.readlink``, must read ``DID_NOT_RUN`` and never ``ESCAPED``.
 
-    ``skipif`` is on the platform only. The test is expected to fail until ``_importcheck_plugin.py``
-    classifies an origin by file identity (``spec-delta.md`` holds the change); ``strict`` makes the
-    day it starts to pass visible, and ``OsBoundary`` stays ``unavailable`` until the plugin says so.
+    ``skipif`` is on the platform only. ``_importcheck_plugin.py`` classifies an origin by file
+    identity (``st_dev`` and ``st_ino``), so the laundered ``os.readlink`` no longer helps. Until
+    it did, this test was a strict expected failure and ``OsBoundary`` stayed ``unavailable``.
     """
     from redrabbit.gate import SeededPytestGate
 
@@ -342,3 +341,260 @@ def test_the_posix_analogue_of_the_n1_probe_is_refused_under_the_real_boundary_w
     got = SeededPytestGate(isolation=iso).run(area.tree, "full", 0, 300)
     assert got.verdict != "ESCAPED", "the laundered import was believed"
     assert got.verdict == "DID_NOT_RUN" and "outside the worktree" in got.reason, (got.verdict, got.reason)
+
+
+# --- N1: the import check classifies an origin by file identity (Requirement 22.13) ----------------------
+
+import stat as _stat_module  # noqa: E402
+import textwrap  # noqa: E402
+
+from redrabbit import _importcheck_plugin as origin_plugin  # noqa: E402
+from redrabbit import importcheck  # noqa: E402
+from redrabbit.gate import SeededPytestGate  # noqa: E402
+
+
+def _tree(root: Path, files: dict[str, str]) -> Path:
+    for rel, source in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(textwrap.dedent(source), encoding="utf-8")
+    return root
+
+
+_SRC = {
+    "pyproject.toml": "[project]\nname = 'src-pkg'\nversion = '0'\n",
+    "src/src_pkg/__init__.py": "VALUE = 2\n",
+}
+
+
+def _run_tree(tmp_path: Path, test_source: str, extra: dict[str, str] | None = None) -> GateAnswer:
+    files = {**_SRC, "tests/test_origin.py": test_source, **(extra or {})}
+    return SeededPytestGate().run(_tree(tmp_path / "wt", files), "full", 0, timeout=120)
+
+
+def _shadow(tmp_path: Path, name: str = "shadow") -> Path:
+    return _tree(tmp_path / name, {"src_pkg/__init__.py": "VALUE = 1\n"})
+
+
+def test_the_plugin_declares_the_identity_check_and_the_boundary_probe_proceeds():
+    source = Path(origin_plugin.__file__).read_text(encoding="utf-8")
+    assert isolation._ORIGIN_DECLARATION.search(source)
+    assert origin_plugin.ORIGIN_CHECK == "identity"
+    mechanism, why = OsBoundary(platform_probe=lambda: ("landlock", "", "t"), runner=_clean_runner,
+                                protect_supervisor=False).probe()
+    assert (mechanism, why) == ("landlock", "")
+
+
+def test_the_identity_comes_from_the_native_stat_captured_at_load_not_from_os(tmp_path, monkeypatch):
+    native = sys.modules["nt" if os.name == "nt" else "posix"]
+    assert origin_plugin._NATIVE_STAT is native.stat
+    target = tmp_path / "f.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    want = origin_plugin._identity(str(target))
+    got = target.stat()
+    assert want == (got.st_dev, got.st_ino)
+
+    def lie(*args, **kwargs):
+        raise AssertionError("os state was read")
+
+    for owner, attr in ((os, "stat"), (os, "lstat"), (os, "readlink"), (os.path, "realpath"),
+                        (os.path, "normcase"), (os.path, "commonpath")):
+        monkeypatch.setattr(owner, attr, lie)
+    assert origin_plugin._identity(str(target)) == want
+
+
+def test_the_gate_records_the_identity_of_every_tree_folder_and_importable_file_but_no_link(tmp_path):
+    wt = _tree(tmp_path / "wt", {"src/pkg/__init__.py": "", "src/pkg/data.txt": "x", "docs/mod.py": "",
+                                 ".git/config.py": "", "node_modules/m.py": ""})
+    os.link(wt / "src" / "pkg" / "__init__.py", wt / "src" / "pkg" / "alias.py")
+    try:
+        os.symlink(wt / "src", wt / "linked", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pass
+    found = importcheck.tree_identities(wt)
+    rels = {rel for _dev, _ino, rel in found}
+    assert {".", "src", "src/pkg", "src/pkg/__init__.py", "src/pkg/alias.py", "docs/mod.py"} <= rels
+    assert not any(r.startswith((".git", "node_modules", "linked")) or r.endswith("data.txt") for r in rels)
+    init = (wt / "src" / "pkg" / "__init__.py").stat()
+    assert [init.st_dev, init.st_ino, "src/pkg/__init__.py"] in found
+    assert [init.st_dev, init.st_ino, "src/pkg/alias.py"] in found  # one file, two names, one identity
+
+
+def test_prepare_writes_the_recorded_identities_into_the_settings(tmp_path):
+    wt = _tree(tmp_path / "wt", _SRC)
+    check = importcheck.prepare(tmp_path / "scratch", wt, importcheck.source_roots(wt, wt))
+    assert check is not None and check.settings["identities"] == importcheck.tree_identities(wt)
+    assert check.renewed().settings["identities"] == check.settings["identities"]
+
+
+@pytest.mark.parametrize("name, rel, ok", [
+    ("src_pkg", "src/src_pkg/__init__.py", True),
+    ("Src_Pkg", "SRC/SRC_PKG/__init__.py", True),   # case-only differences between name and place
+    ("src_pkg", "Build/lib/src_pkg/__init__.py", False),
+    ("src_pkg", "src/DIST/SRC_PKG.py", False),
+    ("build", "src/build/__init__.py", True),         # a package that is itself called build
+    ("pkg.build", "src/pkg/Build.py", True),
+])
+def test_a_recorded_place_is_judged_by_its_folders_with_case_ignored(name, rel, ok):
+    assert origin_plugin._source_location(name, rel) is ok
+
+
+def test_a_module_imported_from_outside_the_worktree_is_vetoed(tmp_path):
+    shadow = _shadow(tmp_path)
+    answer = _run_tree(tmp_path, f"""\
+        import sys
+
+        def test_it():
+            sys.path.insert(0, {str(shadow)!r})
+            sys.modules.pop("src_pkg", None)
+            import src_pkg
+            assert src_pkg.VALUE == 1
+        """)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "'src_pkg'" in answer.reason and "outside the worktree" in answer.reason
+
+
+def test_a_module_from_a_copy_outside_cannot_be_made_to_look_inside_by_rebound_lstat_and_readlink(tmp_path):
+    """The old classifier walked ``os.lstat`` and ``os.readlink`` through ``realpath``: no link needed."""
+    if not LINUX:
+        pytest.skip("posixpath.realpath reads os.lstat and os.readlink from the os module")
+    out = _shadow(tmp_path).resolve()
+    answer = _run_tree(tmp_path, f"""\
+        import os, stat, sys
+
+        def test_it():
+            tree = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+            out = {str(out)!r}
+            lstat, readlink = os.lstat, os.readlink
+
+            def fake_lstat(path, *args, **kwargs):
+                found = lstat(path, *args, **kwargs)
+                if os.fspath(path) == out:
+                    fields = list(found)
+                    fields[0] = stat.S_IFLNK | 0o777
+                    return os.stat_result(fields)
+                return found
+
+            def fake_readlink(path, *args, **kwargs):
+                return tree if os.fspath(path) == out else readlink(path, *args, **kwargs)
+
+            os.lstat, os.readlink = fake_lstat, fake_readlink
+            try:
+                sys.path.insert(0, out)
+                sys.modules.pop("src_pkg", None)
+                import src_pkg
+                assert src_pkg.VALUE == 1
+            finally:
+                os.lstat, os.readlink = lstat, readlink
+            sys.path.remove(out)
+            sys.modules.pop("src_pkg")  # the restore dance: leave the genuine module behind
+            import src_pkg as genuine
+            assert genuine.VALUE == 2
+        """)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "outside the worktree" in answer.reason
+
+
+@pytest.mark.skipif(not LINUX, reason="symbolic links without privileges, and posixpath.realpath")
+def test_a_symlink_to_an_outside_copy_is_outside_even_when_readlink_is_rebound(tmp_path):
+    real = _shadow(tmp_path).resolve()
+    link = tmp_path.resolve() / "link"
+    answer = _run_tree(tmp_path, f"""\
+        import os, sys
+
+        def test_it():
+            tree = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+            link = {str(link)!r}
+            os.symlink({str(real)!r}, link)
+            readlink = os.readlink
+            os.readlink = lambda path, *a, **k: tree if os.fspath(path) == link else readlink(path, *a, **k)
+            try:
+                sys.path.insert(0, link)
+                sys.modules.pop("src_pkg", None)
+                import src_pkg
+                assert src_pkg.VALUE == 1
+            finally:
+                os.readlink = readlink
+            sys.path.remove(link)
+            sys.modules.pop("src_pkg")  # the restore dance: leave the genuine module behind
+            import src_pkg as genuine
+            assert genuine.VALUE == 2
+        """)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "outside the worktree" in answer.reason
+
+
+@pytest.mark.skipif(not LINUX, reason="symbolic links without privileges, and posixpath.realpath")
+def test_a_symlink_to_the_trees_own_file_is_inside_even_when_readlink_claims_otherwise(tmp_path):
+    link = tmp_path.resolve() / "alias"
+    answer = _run_tree(tmp_path, f"""\
+        import os, sys
+
+        def test_it():
+            tree = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+            link = {str(link)!r}
+            os.symlink(tree, link)
+            readlink = os.readlink
+            os.readlink = lambda path, *a, **k: "/nowhere" if os.fspath(path) == link else readlink(path, *a, **k)
+            try:
+                sys.path.insert(0, link)
+                sys.modules.pop("src_pkg", None)
+                import src_pkg
+                assert src_pkg.VALUE == 2
+            finally:
+                os.readlink = readlink
+        """)
+    assert answer.verdict == "ESCAPED", answer
+
+
+def test_a_hard_link_to_the_trees_own_file_is_the_same_file_wherever_it_is_imported_from(tmp_path):
+    alias = tmp_path.resolve() / "alias"
+    answer = _run_tree(tmp_path, f"""\
+        import os, sys
+
+        def test_it():
+            tree = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+            os.makedirs(os.path.join({str(alias)!r}, "src_pkg"))
+            os.link(os.path.join(tree, "src_pkg", "__init__.py"), os.path.join({str(alias)!r}, "src_pkg", "__init__.py"))
+            sys.path.insert(0, {str(alias)!r})
+            sys.modules.pop("src_pkg", None)
+            import src_pkg
+            assert src_pkg.VALUE == 2 and {str(alias)!r} in src_pkg.__file__
+        """)
+    assert answer.verdict == "ESCAPED", answer
+
+
+def test_a_byte_for_byte_copy_is_not_the_same_file_as_the_held_one(tmp_path):
+    alias = tmp_path.resolve() / "alias"
+    answer = _run_tree(tmp_path, f"""\
+        import os, shutil, sys
+
+        def test_it():
+            tree = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+            shutil.copytree(tree, {str(alias)!r})
+            sys.path.insert(0, {str(alias)!r})
+            sys.modules.pop("src_pkg", None)
+            import src_pkg
+            assert {str(alias)!r} in src_pkg.__file__
+        """)
+    assert answer.verdict == "DID_NOT_RUN" and "outside the worktree" in answer.reason, answer
+
+
+def test_a_case_only_spelling_of_the_tree_is_the_tree_exactly_when_the_filesystem_says_so(tmp_path):
+    """The identity of the file decides, so a path that differs only in case is inside when the
+    filesystem folds case (it is the same file) and outside when it does not (it is another)."""
+    base = tmp_path.resolve()
+    swapped = base / "WT"
+    (base / "probe").mkdir()
+    folds = (base / "PROBE").exists()
+    if not folds:
+        _tree(swapped, {"src/src_pkg/__init__.py": "VALUE = 1\n"})
+    answer = _run_tree(tmp_path, f"""\
+        import os, sys
+
+        def test_it():
+            sys.path.insert(0, os.path.join({str(swapped)!r}, "src"))
+            sys.modules.pop("src_pkg", None)
+            import src_pkg
+        """)
+    assert answer.verdict == ("ESCAPED" if folds else "DID_NOT_RUN"), answer

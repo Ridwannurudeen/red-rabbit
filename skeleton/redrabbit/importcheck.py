@@ -31,6 +31,7 @@ running code the judge owns.
 from __future__ import annotations
 
 import configparser
+import importlib.machinery
 import json
 import keyword
 import os
@@ -51,6 +52,7 @@ __all__ = [
     "held_module_paths",
     "prepare",
     "source_roots",
+    "tree_identities",
     "with_plugin",
 ]
 
@@ -367,6 +369,51 @@ def held_module_paths(roots: list[Path]) -> set[str]:
     return held
 
 
+_MAX_IDENTITIES = 1_000_000  # more entries than this and the gate refuses to prepare the check
+
+
+def tree_identities(worktree: Path) -> list[list]:
+    """``[st_dev, st_ino, relative path]`` for every folder and importable file in the worktree.
+
+    The plugin classifies the origin of a held module by the ``(st_dev, st_ino)`` of the file
+    it came from, never by path text (Requirement 22.13), and this is the record it compares
+    with. It is taken by the gate before the run. Symbolic links are not entered: a link
+    leads to a target that has its own entry (or none, when the target is outside), and the
+    plugin's stat follows the link to that target. Hard links share one identity and so
+    count as the same file. ``SKIP_DIRS`` are not entered, so a module from a virtual
+    environment or cache folder has no entry and is refused. Raises ``OSError`` when the
+    tree holds more than ``_MAX_IDENTITIES`` entries; the caller fails closed.
+    """
+    suffixes = tuple(importlib.machinery.all_suffixes())
+    root = Path(worktree)
+    entries: list[list] = []
+
+    def add(path: str, rel: str, want_dir: bool) -> None:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return
+        if want_dir and not stat.S_ISDIR(st.st_mode):
+            return
+        if not want_dir and not stat.S_ISREG(st.st_mode):
+            return
+        if len(entries) >= _MAX_IDENTITIES:
+            raise OSError("the worktree holds too many files to record their identities")
+        entries.append([st.st_dev, st.st_ino, rel])
+
+    add(str(root), ".", True)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        rel_dir = os.path.relpath(dirpath, root)
+        prefix = "" if rel_dir == "." else rel_dir.replace(os.sep, "/") + "/"
+        for d in dirnames:
+            add(os.path.join(dirpath, d), prefix + d, True)
+        for f in sorted(filenames):
+            if f.endswith(suffixes):
+                add(os.path.join(dirpath, f), prefix + f, False)
+    return entries
+
+
 _UNREADABLE = (
     "the import check report is unreadable, so the run cannot show it tested the worktree's code"
 )
@@ -502,6 +549,7 @@ def prepare(
         "report": str(report),
         "plugin": plugin,
         "held": sorted(held),
+        "identities": tree_identities(worktree),
     }
     with open(plugin_dir / f"{plugin}.json", "w", encoding="utf-8") as fh:
         json.dump(settings, fh)
