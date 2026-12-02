@@ -257,19 +257,23 @@ def _install_check(settings, plugin_name):
         for path in paths:
             if not isinstance(path, str) or path in ("", "built-in", "frozen"):
                 continue
+            failure = None
+            inside = False
+            try:
+                found = identity(path)
+                inside = any(source_location(name, rel) for rel in recorded.get(found, ()))
+            except (OSError, ValueError, TypeError) as exc:
+                failure = type(exc).__name__
             try:
                 shown = show(path)
             except Exception:
                 shown = path
             origins[name] = origins.get(name, frozenset()) | {shown}
-            try:
-                found = identity(path)
-            except (OSError, ValueError, TypeError) as exc:
+            if failure is not None:
                 refused[name] = refused.get(name, frozenset()) | {
-                    f"{shown} (an unknown location: {type(exc).__name__})"
+                    f"{shown} (an unknown location: {failure})"
                 }
-                continue
-            if not any(source_location(name, rel) for rel in recorded.get(found, ())):
+            elif not inside:
                 refused[name] = refused.get(name, frozenset()) | {shown}
 
     def observe(name, module):

@@ -369,6 +369,27 @@ def held_module_paths(roots: list[Path]) -> set[str]:
     return held
 
 
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_link_like(st: os.stat_result) -> bool:
+    """True for a symbolic link, a Windows junction or any other reparse point (from an ``lstat``)."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _is_link_path(path: str) -> bool:
+    """True when ``path`` is a link, a junction or a reparse point; an unreadable path counts as one."""
+    try:
+        if os.path.islink(path) or _is_link_like(os.lstat(path)):
+            return True
+        is_junction = getattr(os.path, "isjunction", None)
+        return bool(is_junction and is_junction(path))
+    except OSError:
+        return True
+
+
 _MAX_IDENTITIES = 1_000_000  # more entries than this and the gate refuses to prepare the check
 
 
@@ -377,7 +398,7 @@ def tree_identities(worktree: Path) -> list[list]:
 
     The plugin classifies the origin of a held module by the ``(st_dev, st_ino)`` of the file
     it came from, never by path text (Requirement 22.13), and this is the record it compares
-    with. It is taken by the gate before the run. Symbolic links are not entered: a link
+    with. It is taken by the gate before the run. Symbolic links, Windows junctions and any other reparse point are neither entered nor recorded: a link
     leads to a target that has its own entry (or none, when the target is outside), and the
     plugin's stat follows the link to that target. Hard links share one identity and so
     count as the same file. ``SKIP_DIRS`` are not entered, so a module from a virtual
@@ -393,6 +414,8 @@ def tree_identities(worktree: Path) -> list[list]:
             st = os.lstat(path)
         except OSError:
             return
+        if _is_link_like(st):
+            return
         if want_dir and not stat.S_ISDIR(st.st_mode):
             return
         if not want_dir and not stat.S_ISREG(st.st_mode):
@@ -403,7 +426,9 @@ def tree_identities(worktree: Path) -> list[list]:
 
     add(str(root), ".", True)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in SKIP_DIRS and not _is_link_path(os.path.join(dirpath, d))
+        )
         rel_dir = os.path.relpath(dirpath, root)
         prefix = "" if rel_dir == "." else rel_dir.replace(os.sep, "/") + "/"
         for d in dirnames:

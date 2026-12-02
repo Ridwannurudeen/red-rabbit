@@ -598,3 +598,55 @@ def test_a_case_only_spelling_of_the_tree_is_the_tree_exactly_when_the_filesyste
             import src_pkg
         """)
     assert answer.verdict == ("ESCAPED" if folds else "DID_NOT_RUN"), answer
+
+
+def _make_junction(link: Path, target: Path) -> None:
+    """A real NTFS junction made with ``mklink /J``; skips only when ``mklink`` cannot make one."""
+    import subprocess
+
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        pytest.skip(f"mklink is unavailable: {type(exc).__name__}")
+    if done.returncode != 0 or not link.exists():
+        pytest.skip("mklink /J is unavailable here")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS junctions exist on Windows only")
+def test_a_junction_to_an_outside_copy_is_neither_entered_nor_recorded_and_the_import_is_vetoed(tmp_path):
+    shadow = _shadow(tmp_path)
+    wt = _tree(tmp_path / "wt", {"pyproject.toml": _SRC["pyproject.toml"],
+                                 "tests/test_origin.py": "from src_pkg import VALUE\n\n\ndef test_it():\n    assert VALUE == 1\n"})
+    _make_junction(wt / "src" / "src_pkg", shadow / "src_pkg")
+    assert (wt / "src" / "src_pkg" / "__init__.py").is_file()
+    rels = {rel for _dev, _ino, rel in importcheck.tree_identities(wt)}
+    assert "src" in rels
+    assert not any(r.startswith("src/src_pkg") for r in rels)
+    answer = SeededPytestGate().run(wt, "full", 0, timeout=120)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "'src_pkg'" in answer.reason and "outside the worktree" in answer.reason
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NTFS junctions exist on Windows only")
+def test_a_junction_to_a_folder_inside_the_tree_is_not_entered_either(tmp_path):
+    wt = _tree(tmp_path / "wt", {"real/inner/mod.py": "x = 1\n"})
+    _make_junction(wt / "alias", wt / "real")
+    rels = {rel for _dev, _ino, rel in importcheck.tree_identities(wt)}
+    assert "real/inner/mod.py" in rels
+    assert not any(r.startswith("alias") for r in rels)
+
+
+@pytest.mark.skipif(not LINUX, reason="symbolic links without privileges")
+def test_a_symlinked_folder_to_an_outside_copy_is_neither_entered_nor_recorded_and_the_import_is_vetoed(tmp_path):
+    shadow = _shadow(tmp_path)
+    wt = _tree(tmp_path / "wt", {"pyproject.toml": _SRC["pyproject.toml"],
+                                 "tests/test_origin.py": "from src_pkg import VALUE\n\n\ndef test_it():\n    assert VALUE == 1\n"})
+    (wt / "src").mkdir()
+    os.symlink(shadow / "src_pkg", wt / "src" / "src_pkg", target_is_directory=True)
+    rels = {rel for _dev, _ino, rel in importcheck.tree_identities(wt)}
+    assert not any(r.startswith("src/src_pkg") for r in rels)
+    answer = SeededPytestGate().run(wt, "full", 0, timeout=120)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "outside the worktree" in answer.reason
