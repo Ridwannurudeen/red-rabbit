@@ -663,7 +663,7 @@ def valid_records(draw) -> dict:
         pid = f"P{pos}{draw(st.text(alphabet='abc', max_size=3))}"
         if kind == "closed":
             p = closed_promise(pid, pos)
-            prompt = draw(TEXT)
+            prompt = draw(TEXT.filter(lambda s: s not in ('kiro-cli', 'chat')))  # a launch arg is not the prompt
             p["session"] = session(True, prompt)
             p["session"]["output_excerpt"] = draw(st.text(alphabet="xyz \n", max_size=2000))
             p["escaped_rabbit_ids"] = draw(st.lists(TEXT, max_size=3))
@@ -699,7 +699,8 @@ def valid_records(draw) -> dict:
     data = record(promises)
     data["fresh_requested"] = draw(st.integers(1, 5))
     data["tests_path"] = draw(st.one_of(st.none(), TEXT))
-    data["stopped"] = draw(st.one_of(st.none(), TEXT))
+    stopped = draw(st.one_of(st.none(), TEXT))
+    data["stopped"] = None if "closed" in kinds else stopped  # a stopped run closes no promise
     data["escapes"] = draw(st.lists(TEXT, max_size=3))
     data["usage"]["credits_used"] = draw(st.one_of(st.none(), st.integers(0, 100),
                                                    st.floats(0, 100, allow_nan=False)))
@@ -809,3 +810,79 @@ def test_property_truncation_is_rejected(data: dict, cut: int) -> None:
     cut = cut % (len(text) - 1)
     with pytest.raises(RecordError):
         loads(text[:cut])
+
+
+# ---------------------------------------------------------------------------------------------
+# Round 2: a wrong CLOSED verdict is refused (session, per-id evidence, veto, failing_proof)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_closed_needs_a_successful_session_and_an_accepted_attempt() -> None:
+    data = record()
+    data["promises"][0]["session"]["ran"] = False
+    reject(data, "promises[0].session.ran")
+    data = record()
+    data["promises"][0]["attempt"]["accepted"] = False
+    reject(data, "promises[0].attempt.accepted")
+
+
+def _base(data: dict) -> dict:
+    return data["promises"][0]["proofs"]["base"]
+
+
+def test_closed_refuses_a_repeated_per_id_run() -> None:
+    data = record()
+    runs = _base(data)["per_id_runs"]
+    runs.append(copy.deepcopy(runs[0]))
+    reject(data, "proofs.base.per_id_runs")
+    data = record()
+    runs = _base(data)["per_id_runs"]
+    twin = copy.deepcopy(runs[0])
+    twin["detail"] = "other"
+    runs.insert(0, twin)
+    reject(data, "proofs.base.per_id_runs")
+
+
+@pytest.mark.parametrize("change", [
+    {"verdict": "DID_NOT_RUN"},
+    {"exit_code": 97},
+    {"exit_code": 1},
+    {"exit_code": None},
+    {"tests_executed": 0},
+])
+def test_closed_refuses_an_executed_entry_whose_run_says_otherwise(change: dict) -> None:
+    for index in (0, len(per_id_runs()) - 1):
+        data = record()
+        _base(data)["per_id_runs"][index]["run"].update(change)
+        reject(data, "proofs.base.per_id_runs")
+
+
+def test_stopped_or_failed_headcount_forces_every_selected_promise_not_closed() -> None:
+    for why in ("worktree removal failed", "repository files changed during the run"):
+        data = record()
+        data["stopped"] = why
+        reject(data, "promises[0].state", "CLOSED")
+    data = record()
+    data["headcount"]["result"] = "failed"
+    reject(data, "promises[0].state", "CLOSED")
+    # With every selected promise NOT CLOSED the same record loads.
+    data = record()
+    data["stopped"] = "worktree removal failed"
+    data["headcount"]["result"] = "failed"
+    p = data["promises"][0]
+    p["state"], p["failing_proof"], p["reason"] = "NOT CLOSED", "hardener session", "worktree removal failed"
+    loaded = loads(text_of(data))
+    assert [x.state for x in loaded.promises] == ["NOT CLOSED", "NOT RUN", "NOT CLOSED", "NOT CLOSED"]
+
+
+def test_failing_proof_may_not_name_a_proof_the_record_shows_as_passed() -> None:
+    data = record()
+    data["promises"][2]["failing_proof"] = "base"  # base passed, escape failed
+    reject(data, "promises[2].failing_proof", "passed")
+    data = record()
+    data["promises"][2]["failing_proof"] = "attempt check"  # attempt accepted
+    reject(data, "promises[2].failing_proof")
+    data = record()
+    data["promises"][2]["proofs"]["fresh"]["result"] = "failed"
+    data["promises"][2]["failing_proof"] = "escape"  # escape did not pass: still allowed
+    loads(text_of(data))

@@ -456,6 +456,10 @@ def _arm_floor(seal: list[dict[str, Any]]) -> dict[str, str]:
 
 
 def _check_closed(p: dict[str, Any], path: str) -> None:
+    if p["session"]["ran"] is not True:
+        _fail(_join(_join(path, "session"), "ran"), "a CLOSED promise needs a session that ran and succeeded")
+    if not p["attempt"]["accepted"]:
+        _fail(_join(_join(path, "attempt"), "accepted"), "a CLOSED promise needs an accepted attempt")
     proofs = p["proofs"]
     for name in PROOFS:
         if proofs[name]["result"] != "passed":
@@ -498,16 +502,27 @@ def _check_closed(p: dict[str, Any], path: str) -> None:
         _fail(_join(bpath, "added_test_ids"), "must be the node ids of the seal")
     if base["arm_floor"] != _arm_floor(seal):
         _fail(_join(bpath, "arm_floor"), "is not the floor that the seal gives")
-    done = {(e["node_id"], e["run"]["arm"], e["run"]["seed"]) for e in base["per_id_runs"]
-            if e["answer"] == "executed"}
+    found: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    for e in base["per_id_runs"]:
+        found.setdefault((e["node_id"], e["run"]["arm"], e["run"]["seed"]), []).append(e)
+    for key, entries in found.items():
+        if len(entries) > 1:
+            _fail(_join(bpath, "per_id_runs"),
+                  f"{len(entries)} per-id runs for {key[0]!r}, arm {key[1]}, round {key[2]}; exactly one is allowed")
     for seed in ROUNDS:
         for arm in ARMS:
             for item in seal:
                 if arm == "examples" and item["given"]:
                     continue
-                if (item["node_id"], arm, seed) not in done:
+                where = f"{item['node_id']!r}, arm {arm}, round {seed}"
+                entry = found.get((item["node_id"], arm, seed), [None])[0]
+                if entry is None or entry["answer"] != "executed":
+                    _fail(_join(bpath, "per_id_runs"), f"no executed per-id run for {where}")
+                r = entry["run"]
+                if r["verdict"] == "DID_NOT_RUN" or r["exit_code"] != 0 or r["tests_executed"] < 1:
                     _fail(_join(bpath, "per_id_runs"),
-                          f"no executed per-id run for {item['node_id']!r}, arm {arm}, round {seed}")
+                          f"the run for {where} says executed but records verdict {r['verdict']}, "
+                          f"exit code {r['exit_code']}, tests executed {r['tests_executed']}")
 
 
 def _first_evident(p: dict[str, Any]) -> int | None:
@@ -523,6 +538,19 @@ def _first_evident(p: dict[str, Any]) -> int | None:
         if w["required"] and w["proof_isolation"]["result"] != "enforced":
             found.append(_ROLE_TO_FAILING[w["role"]])
     return min(found) if found else None
+
+
+def _shown_passed(p: dict[str, Any]) -> set[str]:
+    """Labels of FAILING_ORDER that the record itself shows as passed."""
+    shown: set[str] = set()
+    if p["attempt"]["accepted"]:
+        shown.add("attempt check")
+    bad_roles = {w["role"] for w in p["isolation"]["worktrees"]
+                 if w["required"] and w["proof_isolation"]["result"] != "enforced"}
+    for name in PROOFS:
+        if p["proofs"][name]["result"] == "passed" and name not in bad_roles:
+            shown.add(name)
+    return shown
 
 
 def _check_session(p: dict[str, Any], path: str) -> None:
@@ -550,8 +578,10 @@ def _check_session(p: dict[str, Any], path: str) -> None:
         _fail(_join(spath, "launch_args"), "holds the prompt text; it must hold sha256:<hex>")
 
 
-def _check_promise(p: dict[str, Any], path: str) -> None:
+def _check_promise(p: dict[str, Any], path: str, vetoed: str | None = None) -> None:
     state, selected = p["state"], p["selected"]
+    if vetoed is not None and selected and state == "CLOSED":
+        _fail(_join(path, "state"), f"a selected promise cannot be CLOSED when {vetoed}")
     _check_session(p, path)
     g = p["guard_refusals"]
     if g["count"] != g["hardener"] + g["planter"]:
@@ -602,6 +632,9 @@ def _check_promise(p: dict[str, Any], path: str) -> None:
         fp = p["failing_proof"]
         if fp is None:
             _fail(_join(path, "failing_proof"), "a NOT CLOSED promise needs a failing proof")
+        shown = _shown_passed(p)
+        if fp in shown:
+            _fail(_join(path, "failing_proof"), f"names {fp!r}, which the record shows as passed")
         evident = _first_evident(p)
         if evident is not None and FAILING_ORDER.index(fp) > evident:
             _fail(_join(path, "failing_proof"),
@@ -612,6 +645,11 @@ def _check_record(r: dict[str, Any]) -> None:
     s = r["sessions_started"]
     if s["total"] != s["hardener"] + s["planter"]:
         _fail("sessions_started.total", "is not the sum of hardener and planter")
+    veto: str | None = None
+    if r["stopped"] is not None:
+        veto = f"the run was stopped ({r['stopped']!r})"
+    elif r["headcount"]["result"] == "failed":
+        veto = "the headcount failed"
     seen: set[str] = set()
     last = -1
     for i, p in enumerate(r["promises"]):
@@ -622,7 +660,7 @@ def _check_record(r: dict[str, Any]) -> None:
         if p["promise_position"] <= last:
             _fail(_join(path, "promise_position"), "promises must be in strictly rising position order")
         last = p["promise_position"]
-        _check_promise(p, path)
+        _check_promise(p, path, veto)
 
 
 # ---------------------------------------------------------------------------------------------
