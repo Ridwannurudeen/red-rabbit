@@ -99,6 +99,9 @@ def test_unavailable_namespace_is_did_not_run(folder, monkeypatch):
     # bwrap or the user namespace missing is a DID NOT RUN, with no fallback to the poll
     # (Requirement 12.2). The refusal happens before any process is started.
     monkeypatch.setattr(procguard, "_pidns_available", lambda: False)
+    # An engine that already runs in an equivalent sandbox (Requirement 12.7) would not refuse.
+    monkeypatch.setattr(procguard, "_sandbox_problems", lambda *a, **k: ["not in a sandbox"])
+    procguard._reset_pidns_probe()
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         with pytest.raises(ContainError, match="pid namespace unavailable"):
             procguard._start_posix([sys.executable, "-c", "pass"], str(folder),

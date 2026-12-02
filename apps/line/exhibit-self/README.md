@@ -193,6 +193,8 @@ test -f "$2/out/drill-record.json" || {
 }
 ```
 
+Inside `isolate.py` the gate cannot create its own namespaces (the backend's seccomp filter forbids it), so `procguard` checks that the engine is already in an equivalent sandbox and runs each gate command directly in it; the command keeps the backend's restrictions (no network, no new privileges, no namespace of its own). The linux-isolation spec, Requirement 12.7, states the check, and `../tests/test_exhibit_self_recipe.py` runs this script and compares the twelve answers with `results-before/drill-record.json`. Without that check no gate gives an answer.
+
 The `--gates examples full` run costs no credits and starts no `kiro-cli`. It prints the promise map and writes `promise-map.txt`, `promise-map.html` and `drill-record.json` to `<OUT>/out`. The drill plants each rabbit in a throwaway worktree under the temp folder and removes it before the map is written; no rabbit reaches a branch of the checkout.
 
 ### After variant

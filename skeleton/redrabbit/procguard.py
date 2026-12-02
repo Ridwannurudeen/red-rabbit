@@ -26,6 +26,15 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   available or the user namespace cannot be created, :func:`run_contained` raises
   :class:`ContainError` with the reason ``pid namespace unavailable`` and the gate
   answers ``DID_NOT_RUN``; there is no fallback to the poll alone.
+  The one exception is an engine that already runs inside an equivalent sandbox (the
+  exhibit-self recipe runs the drill inside ``isolate.py --backend bwrap``, whose seccomp
+  filter forbids the namespace calls the inner ``bwrap`` needs). Only when the ``bwrap`` probe
+  has failed, the engine checks facts the kernel reports about itself (``NoNewPrivs``,
+  ``Seccomp: 2``, no capability, process 1 is ``bwrap``, only ``lo`` and no route, empty
+  ``/run``, and ``EPERM`` for ``unshare`` and ``clone`` with a user or PID namespace flag,
+  tried in a child). If all hold, the command starts directly and inherits the engine's
+  filter, so it can create no namespace and gains no privilege; the process group kill, the
+  subreaper and the poll stay, and a descendant that left the record fails the call.
 * Windows, second layer: a process snapshot (``CreateToolhelp32Snapshot``) is taken
   before and after the run. A process that is new, belongs to the current user and
   is still alive afterwards is an escape only when it can be attributed to the run:
@@ -408,6 +417,7 @@ _BWRAP_NAMESPACE = (
 )
 _HIDDEN_SOCKET_ENV = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")
 _pidns_probe: bool | None = None
+_mode_cache: str | None = None
 
 
 def _namespace_args() -> list[str]:
@@ -446,10 +456,141 @@ def _pidns_available() -> bool:
     return _pidns_probe
 
 
+def _read_text(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def _status_field(text: str, name: str) -> str | None:
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key == name:
+            return value.strip()
+    return None
+
+
+# The probe runs in a child of the engine, so a call that unexpectedly succeeds changes
+# nothing in the engine. It prints ``<name>=<errno>`` (0 when the call worked).
+_NS_PROBE = r"""
+import ctypes, os, platform
+libc = ctypes.CDLL(None, use_errno=True)
+nr = {"x86_64": 56, "aarch64": 220}.get(platform.machine())
+flags = {"user": 0x10000000, "pid": 0x20000000}
+for name, flag in flags.items():
+    ctypes.set_errno(0)
+    done = libc.unshare(ctypes.c_int(flag))
+    print("unshare_%s=%d" % (name, 0 if done == 0 else ctypes.get_errno()), flush=True)
+    if nr is None:
+        continue
+    ctypes.set_errno(0)
+    child = libc.syscall(ctypes.c_long(nr), ctypes.c_ulong(flag | 17), 0, 0, 0, 0)
+    if child == 0:
+        os._exit(0)
+    if child > 0:
+        os.waitpid(child, 0)
+    print("clone_%s=%d" % (name, 0 if child >= 0 else ctypes.get_errno()), flush=True)
+"""
+_NS_PROBE_EXPECTED = {"unshare_user": 1, "unshare_pid": 1, "clone_user": 1, "clone_pid": 1}  # EPERM
+
+
+def _namespace_creation_results() -> dict[str, int] | None:
+    """What the engine's own filter says to namespace creation, or None when unknown."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _NS_PROBE], stdin=subprocess.DEVNULL, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    results: dict[str, int] = {}
+    for line in done.stdout.splitlines():
+        name, sep, value = line.partition("=")
+        if sep and value.strip().lstrip("-").isdigit():
+            results[name] = int(value)
+    return results
+
+
+def _sandbox_problems(read=_read_text, listdir=os.listdir, namespace_results=None) -> list[str]:
+    """What stops the engine from counting as already inside an equivalent sandbox.
+
+    An empty list means every fact below holds. Each fact is read from the kernel about the
+    engine process itself, never from an environment variable or a file that a descendant
+    could copy (Requirement 12.7). ``read``, ``listdir`` and ``namespace_results`` are the
+    injection points of the tests.
+    """
+    problems: list[str] = []
+
+    def fact(path: str) -> str | None:
+        try:
+            return read(path)
+        except OSError:
+            problems.append(f"cannot read {path}")
+            return None
+
+    status = fact("/proc/self/status")
+    if status is not None:
+        for name, wanted in (("NoNewPrivs", "1"), ("Seccomp", "2")):
+            if _status_field(status, name) != wanted:
+                problems.append(f"{name} is not {wanted}")
+        caps = _status_field(status, "CapEff")
+        try:
+            held = caps is None or int(caps, 16) != 0
+        except ValueError:
+            held = True
+        if held:
+            problems.append("the engine holds capabilities")
+    comm = fact("/proc/1/comm")
+    init_status = fact("/proc/1/status")
+    if comm is not None and comm.strip() != "bwrap":
+        problems.append("process 1 is not bwrap")
+    if init_status is not None and _status_field(init_status, "PPid") != "0":
+        problems.append("process 1 has a parent inside this namespace")
+    if os.getpid() == 1:
+        problems.append("the engine is process 1")
+    dev = fact("/proc/net/dev")
+    if dev is not None:
+        names = [line.partition(":")[0].strip() for line in dev.splitlines()[2:] if ":" in line]
+        if names != ["lo"]:
+            problems.append("the network namespace holds an interface other than lo")
+    route = fact("/proc/net/route")
+    if route is not None and len(route.strip().splitlines()) > 1:
+        problems.append("the network namespace has a route")
+    for folder in ("/run", "/var/run"):
+        try:
+            if listdir(folder):
+                problems.append(f"{folder} is not empty")
+        except FileNotFoundError:
+            pass
+        except OSError:
+            problems.append(f"cannot list {folder}")
+    results = namespace_results() if namespace_results is not None else _namespace_creation_results()
+    if results is None:
+        problems.append("the namespace probe did not run")
+    elif results != _NS_PROBE_EXPECTED:
+        problems.append("namespace creation is not refused with EPERM: %r" % (sorted(results.items()),))
+    return problems
+
+
+def _containment_mode() -> str | None:
+    """``"bwrap"`` when the inner namespace works, ``"sandbox"`` when the engine already runs
+    inside an equivalent sandbox (Requirement 12.7), else None. Probed once and cached."""
+    global _mode_cache
+    if _pidns_available():
+        return "bwrap"
+    if _mode_cache is None:
+        _mode_cache = "sandbox" if not _sandbox_problems() else ""
+    return _mode_cache or None
+
+
+def containment_mode() -> str | None:
+    """The mode the last or next gate run on this host uses: ``bwrap``, ``sandbox`` or None."""
+    return _containment_mode() if sys.platform != "win32" else None
+
+
 def _reset_pidns_probe() -> None:
-    """Forget the cached probe result (tests only)."""
-    global _pidns_probe
+    """Forget the cached probe results (tests only)."""
+    global _pidns_probe, _mode_cache
     _pidns_probe = None
+    _mode_cache = None
 
 
 class _PosixContainer:
@@ -465,10 +606,14 @@ class _PosixContainer:
 
 
 def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
-    if not _pidns_available():
+    mode = _containment_mode()
+    if mode is None:
         raise ContainError("pid namespace unavailable")
     guarded = {k: v for k, v in env.items() if k not in _HIDDEN_SOCKET_ENV}
-    namespaced = _pidns_argv(cmd, cwd)
+    # "sandbox": the engine already runs in a verified equivalent sandbox whose filter the
+    # command inherits, so the command starts directly. The group kill, the subreaper and
+    # the poll still apply, and a descendant that escaped the record fails the call.
+    namespaced = _pidns_argv(cmd, cwd) if mode == "bwrap" else list(cmd)
     # live_list.launch adds the run marker and, with a delegated cgroup, the stop-exec
     # wrapper around the whole bwrap command, so the namespace starts inside the run cgroup.
     launched, run_env, cgroup = live_list.launch(namespaced, guarded)
