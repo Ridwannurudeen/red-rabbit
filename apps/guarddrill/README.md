@@ -16,6 +16,10 @@ python -m guarddrill live ...
 
 With no subcommand, or an unknown one, the command prints a usage message that lists the three subcommands and exits with code 2.
 
+Use an absolute path for `drill --project` until relative-path handling is fixed, because a relative path can make hook cases report DID NOT RUN and mis-rate the guard.
+
+For `compare`, exit 0 requires at least one earlier fail-open hole, all such holes closed, no regressions or missing pairs and successful output; exit 1 covers any failed condition; exit 2 means invalid arguments or inputs.
+
 The MCP server `guarddrill-mcp` (module `guarddrill/mcpserver.py`) serves the tools `guard_drill`, `guard_drill_status` and `guard_map`, and the Guard Drill power in `apps/guarddrill/power/` installs it.
 
 ## Reference: the Line post-task hook (copy)

@@ -1,0 +1,34 @@
+{
+  "rabbits": [
+    {
+      "diff": "sc-rabbit-1.diff",
+      "criterion": "AC-1",
+      "description": "The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises."
+    },
+    {
+      "diff": "sc-rabbit-2.diff",
+      "criterion": "AC-2",
+      "description": "The promise id from a bracket label is upper-cased instead of used verbatim."
+    },
+    {
+      "diff": "sc-rabbit-3.diff",
+      "criterion": "AC-3",
+      "description": "The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim."
+    },
+    {
+      "diff": "sc-rabbit-4.diff",
+      "criterion": "AC-4",
+      "description": "The recorded source line of a promise is the 0-based line index, not the 1-based line number."
+    },
+    {
+      "diff": "sc-rabbit-5.diff",
+      "criterion": "AC-6",
+      "description": "An indented line that belongs to no criterion is dropped without a ParseWarning."
+    },
+    {
+      "diff": "sc-rabbit-6.diff",
+      "criterion": "AC-7",
+      "description": "A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning."
+    }
+  ]
+}

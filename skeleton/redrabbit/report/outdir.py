@@ -97,6 +97,11 @@ NAME_RE = re.compile(
     r"(?:index|how|spot)\.html|rr\.css|rr-site\.json|\.nojekyll|(?:map|harden|guard)-[1-9][0-9]*\.html"
 )
 _SHA_RE = re.compile(r"[0-9a-f]{64}")
+# The repository's existing public documentation stays unowned by the builder.
+# An edit, another name, or an unsafe object remains an extra file.
+_PUBLIC_COMPANIONS = {
+    "CONTAINMENT.md": "d10ede952045f99a320f43d2c537a472abf8328be612237f8fac68eb2683c258",
+}
 
 ATTEMPTS = 3  # tries of one write or delete when the OS says "permission denied" (a busy file)
 RETRY_SECONDS = 0.1
@@ -1018,8 +1023,9 @@ def write_site(out: Path, files: SiteFiles, state: OutFolderState) -> WriteRepor
 def compare_site(out: Path, files: SiteFiles) -> list[str]:
     """Differences between the Out_Folder and ``files``, as ``differs: x``, ``missing: x``, ``extra: x``.
 
-    A file that the Site does not hold is extra whatever its name or content. Nothing is written
-    and no link is followed: a link or a folder at a Site name differs. Sorted by file name.
+    Only the exact public companion document may coexist outside the generated Site. Any
+    other unowned file is extra. Nothing is written and no link is followed: a link or a
+    folder at a Site name differs. Sorted by file name.
     """
     check_site_names(files)
     base = Path(out)
@@ -1044,5 +1050,15 @@ def compare_site(out: Path, files: SiteFiles) -> list[str]:
         entries = []
     except OSError as exc:
         raise InputError(f"cannot list the Out_Folder: {exc.strerror or exc}") from exc
-    found.extend((name, "extra") for name in entries if name not in files.files)
+    for name in entries:
+        if name in files.files:
+            continue
+        if name in _PUBLIC_COMPANIONS:
+            try:
+                companion, _ = _observe(base / name)
+            except _Uncertain:
+                companion = ABSENT
+            if companion.present and companion.digest == _PUBLIC_COMPANIONS[name]:
+                continue
+        found.append((name, "extra"))
     return [f"{kind}: {name}" for name, kind in sorted(found)]

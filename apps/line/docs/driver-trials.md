@@ -365,7 +365,7 @@ Install each Power by local path (`apps/line/power`, `apps/guarddrill/power`) wi
 
 TRIALS lines (both files): `T9 | CLI V3 | <version> | <date> | passed | local-path install, tools listed as <names>`
 
-## T8: IDE import from the GitHub URL (Ridwan, after the repository is public)
+## T8: IDE import from the GitHub URL (Maintainer, after the repository is public)
 
 In the IDE: Add Custom Power, Import power from GitHub, once for each Power. Check that the keywords wake each Power (the Line keywords include `red rabbit`, `drill`, `promise map`; the Guard keywords include `guard drill`, `fail-open`) and that the tools are listed. If the repository is not public yet the trial stays `not run`.
 

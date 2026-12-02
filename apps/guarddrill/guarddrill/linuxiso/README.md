@@ -79,9 +79,16 @@ Tests: `test_census_supervision_fix.py` and `test_census_receipt_gate.py`.
 Landlock judges the resolved object, rather than the spelling used to reach it. A route
 such as `/proc/self/root/usr/bin/env`, `/proc/thread-self/root/...` or `/dev/fd/0` can work
 when its target is already allowed or is a guard pipe. `readlink /proc/self/exe` may work
-too. The absence of a rule on `/proc` prevents reading proc objects such as status,
-environment and descriptor directories; it is not a blanket denial of every route through
-`/proc` or `/dev/fd`. A route to a protected file still has no grant on the resolved object.
+too. A fresh `--proc /proc` with `--unshare-all` and `--cap-drop ALL` gets `READ_FILE` and `READ_DIR` only,
+so the interpreter integrity probe can read `/proc/self/maps`. Its process entries belong
+to the private PID namespace; host processes are not visible. No write or execute right is
+granted on proc objects. PID 1 and the shim's cmdline and status are readable; these expose
+host bind and home paths and the guard command. `/proc/self/mountinfo` is readable, including
+bind source roots and the `/etc/localtime` target. Non-process files `/proc/cmdline` and
+`/proc/sys/*` reads are also readable. PID 1's environ, maps, mem and fd/root/cwd targets are
+denied by Landlock ptrace scoping. The shim's are denied by non-dumpable plus no capabilities
+(descriptor names can be listed). A route to a protected file still has no grant on the
+resolved object.
 
 `stat()` and `inotify_add_watch()` can succeed on visible objects whose file contents are
 unreadable. Landlock does not mediate these metadata queries or watch registration, and
@@ -94,7 +101,7 @@ Tests: `test_census_review_docs.py` and `test_census_seccomp_real.py`.
 | Layer | Test |
 |---|---|
 | Landlock detection, feature table, attribute size | `test_census_landlock.py` |
-| Landlock policy (read, write, device rules, no `/proc`, no `/.rr`) | `test_census_landlock.py`, `test_census_landlock_real.py::test_hostile_target_is_confined_to_scratch` |
+| Landlock policy (read, write, device rules, read-only private `/proc`, no `/.rr`) | `test_census_landlock.py`, `test_census_landlock_real.py::test_hostile_target_is_confined_to_scratch`, `::test_proc_is_read_only_and_private` |
 | TCP and scope rules, covering layers | `test_census_landlock_real.py::test_tcp_bind_and_connect_are_denied`, `::test_abstract_socket_and_signal_are_scoped`, `::test_covering_layers_block_without_the_feature` |
 | Fail closed, one opt-out | `test_census_landlock.py::test_required_landlock_unavailable_refuses`, `::test_opt_out_is_honoured_only_without_landlock`, `test_census_landlock_real.py::test_command_never_starts_when_landlock_fails` |
 | Bridge codec, caps, schema, order | `test_census_bridge.py`, `test_prop_bridge.py` |

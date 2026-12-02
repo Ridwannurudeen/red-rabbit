@@ -2,8 +2,11 @@
 
 This package turns stored records (drill, harden and, through Guard Drill,
 guard records) into a static site: HTML pages, one stylesheet and a manifest.
-The site makes no request and needs no script to be read. Result numbers come
-from record files. Unchanged spot code excerpts, including their digits, come
+The site makes no request and needs no script to be read. Gate results come
+from record files. The featured self-drill's line coverage is a separate measurement
+documented in `apps/line/exhibit-self/README.md`, Results, at the exhibit pin;
+the finding is bound to the exact self-drill record digest in `index.py`.
+Unchanged spot code excerpts, including their digits, come
 from the committed file in `--repo` at the drill's `base_commit`.
 
 ## Entry points
@@ -18,6 +21,7 @@ from the committed file in `--repo` at the drill's `base_commit`.
 ```text
 python -m redrabbit.report --out docs --drill records/drill-record.json [--harden harden-record.json]
     [--spot records/drill-record.json --rabbits <Rabbit_Folder> --repo <git working tree>]
+    [--after apps/line/exhibit-self/results-after/drill-record.json]
     [--title TEXT] [--base-url /path/] [--repo-url https://github.com/<owner>/<repository>] [--check]
 ```
 
@@ -44,6 +48,15 @@ Metadata is capped at 131072 bytes and blob content at 2000000 bytes. The
 size check precedes the content read, which captures at most its cap plus
 one byte before UTF-8 replacement decoding. Standard error is discarded;
 overflow or timeout kills and reaps the child. Any refusal fails closed.
+
+`--after` is optional and requires `--spot` to name the exact before self-drill
+record among the `--drill` inputs. Both record digests are pinned in `index.py`.
+It adds the after record as the next drill map unless its bytes are already
+listed by `--drill`. The index compares each test gate's caught changes, rating,
+baseline tests executed and separately measured coverage of `parser.py`.
+Coverage measurements from the exhibit Results are bound to each exact digest.
+Spot always uses the before record. The how page names both setup commits and
+the parser pin, and its rebuild command includes `--after`.
 
 The checks run in a fixed order and the first failure ends the run: the
 arguments, `--title`, `--base-url` and `--repo-url`, each record (`--drill`
@@ -91,6 +104,12 @@ reparse point at the Out_Folder or at a file name. A foreign file, a folder or
 a missing file at a Site name, the manifest included, is a difference (exit
 code 1), so a folder that lacks only `rr-site.json` reads `missing: rr-site.json`.
 
+The repository's existing `docs/CONTAINMENT.md` can coexist with the generated
+site only at the exact public-content sha256 pinned in `outdir.py`. The check
+reads it through the same no-follow, stable-file checks as managed files, but
+never adopts, rewrites or lists it in the generated manifest. Changed contents,
+another Markdown file, a link, or a non-file still counts as extra.
+
 ## The how page and its rebuild command
 
 The how page gives the command that rebuilds the site, written for
@@ -106,7 +125,7 @@ a double quote, a backslash, an angle bracket or a leading `-`. The page then
 calls the command a template and says what replaces each placeholder. No
 private value is encoded to get past the privacy rule.
 
-Spot builds also include `--spot`, `--rabbits` and `--repo`, resolved from
+Spot builds also include `--spot`, `--rabbits`, `--repo` and any `--after`, resolved from
 the output repository root. An input outside that root or one that cannot
 be shown exactly becomes `<spot>`, `<rabbits>` or `<repo>`, with an explanation.
 Record locations in a spot build use the same output root, including when

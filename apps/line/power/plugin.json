@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Drill your AI coding pipeline: plant known bugs per acceptance criterion, send them through your gates, and read which promises each gate let through.",
   "author": {
-    "name": "Ridwan Nurudeen"
+    "name": "Red Rabbit contributors"
   },
   "keywords": [
     "red rabbit",

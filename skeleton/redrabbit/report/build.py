@@ -112,6 +112,9 @@ def _spot_how(
         ("--rabbits", "<rabbits>", locations[1], "the path of the Rabbit_Folder whose diffs match that drill record."),
         ("--repo", "<repo>", locations[2], "the path of the working tree containing the drill's base_commit and its unchanged source files."),
     )
+    if plan.after_n is not None:
+        after = next(d for d in plan.drills if d.n == plan.after_n)
+        options += (("--after", "<after>", after.source.location, "the exact after self-drill record listed below."),)
     words = [command]
     placeholders = list(notes)
     for flag, mark, location, note in options:
@@ -127,10 +130,25 @@ def _spot_how(
     out = [
         "<h1>How this was made</h1>",
         "<p>" + h(
-            "Every result number on this site comes from a record file. Spot the rabbit also "
+            "Gate results come from the listed record files. Spot the rabbit also "
             "shows unchanged code excerpts read from --repo at the drill's base_commit. "
             "Numbers inside those excerpts come from that committed file. The records are listed below."
         ) + "</p>",
+        *(["<p>" + h(
+            "Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. "
+            "The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, "
+            "with seed 0. Its line hits were intersected with executable lines using Python trace. "
+            "Coverage is not a field of the listed drill records."
+        ) + "</p>"] if drill.source.sha256 == index.SELF_DRILL_SHA256 else []),
+        *(["<p>" + h(
+            "Before record: apps/line/exhibit-self/results-before/drill-record.json. "
+            "Before setup commit: " + drill.record.base_commit + ". "
+            "After record: apps/line/exhibit-self/results-after/drill-record.json. "
+            "After setup commit: " + after.record.base_commit + ". "
+            "Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. "
+            "The after setup adds the spec-derived tests in setup-after/, whose source commit and byte digest are in pin.json, after_setup. "
+            "Before and after coverage measurements are documented in the exhibit Results and Results after Kiro's tests."
+        ) + "</p>"] if plan.after_n is not None else []),
         "<h2>Rebuild it</h2>",
         "<p>" + h(howpage.TEMPLATE_NOTE if placeholders else howpage.EXACT_NOTE) + "</p>",
         pre(command),
@@ -168,6 +186,13 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
         nav.append(NavItem(claim(f"map-{drill.n}.html"), "Map " + ledger.count(drill.n, "position of the --drill argument")))
 
     drills_by_n = {drill.n: drill for drill in plan.drills}
+    after = drills_by_n.get(plan.after_n)
+    if plan.after_n is not None and (
+        after is None or after.source.sha256 != index.SELF_AFTER_SHA256 or plan.spot is None
+        or plan.spot.drill_n not in drills_by_n
+        or drills_by_n[plan.spot.drill_n].source.sha256 != index.SELF_DRILL_SHA256
+    ):
+        raise ValueError("after comparison requires the exact before and after self-drill records and before Spot")
     for harden in plan.hardens:
         infos.append(_checked_info(_info(harden.source), "harden"))
         if harden.drill_n is not None and harden.drill_n not in drills_by_n:
@@ -201,7 +226,11 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
     base_url = plan.base_url
 
     rendered: dict[str, str] = {}
-    rendered[INDEX_NAME] = render(index.build(cards, plan.title, base_url, spot=plan.spot is not None), nav_items, base_url)
+    feature = drills_by_n[plan.spot.drill_n] if plan.spot is not None else None
+    rendered[INDEX_NAME] = render(index.build(
+        cards, plan.title, base_url, spot=plan.spot is not None,
+        feature=feature, ledger=ledger, after=after,
+    ), nav_items, base_url)
     for drill in plan.drills:
         page = drillpage.build(drill.view, drill.record, drill.n, ledger,
                                real_bugs=cells.real_bug_signoffs(drill.source.data))
@@ -211,7 +240,7 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
                                 base_url, ledger)
         rendered[page.name] = render(page, nav_items, base_url)
     if plan.spot is not None:
-        page = spotpage.build(plan.spot, drills_by_n[plan.spot.drill_n], ledger)
+        page = spotpage.build(plan.spot, drills_by_n[plan.spot.drill_n], ledger, base_url=base_url)
         rendered[page.name] = render(page, nav_items, base_url)
     ctx = BuildContext(plan.title, base_url, plan.repo_url, nav_items, ledger)
     for provider, names in announced:
@@ -231,8 +260,14 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
 
     for name, markup in rendered.items():
         files[name] = markup.encode("utf-8")
+    finding_bars = ()
+    if feature is not None and feature.source.sha256 == index.SELF_DRILL_SHA256:
+        promises = {rabbit.promise_id for rabbit in feature.record.rabbits}
+        caught = {rabbit.promise_id for rabbit in feature.record.rabbits
+                  if feature.record.answers[(rabbit.rabbit_id, "full", 0)].verdict == "CAUGHT"}
+        finding_bars = (index.SELF_COVERAGE_LINES, (len(caught), len(promises)))
     files[STYLESHEET_NAME] = stylesheet(
-        tuple(len(drill.view.columns) for drill in plan.drills), guard=bool(plan.providers)
+        tuple(len(drill.view.columns) for drill in plan.drills), guard=bool(plan.providers), finding_bars=finding_bars,
     ).encode("utf-8")
     files[NOJEKYLL_NAME] = b""
 

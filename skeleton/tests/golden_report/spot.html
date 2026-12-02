@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-h8fWmlhd/3Do/vhIvA1dcwzekQJWdSTf/yaWEY3Ng5o='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-toU7wUVgIKgobk6wf3U0mQn9ETQ8HrMg4JoejjYfosE='">
 <title>Spot the rabbit</title>
 <link rel="stylesheet" href="rr.css">
 </head>
@@ -21,38 +21,52 @@
 </header>
 <main>
 <h1>Spot the rabbit</h1>
-<p class="rr-lede">Each round shows two blocks of code from one file. One block holds the recorded rabbit change. Look for it for ten seconds, then open the answer.</p>
+<p class="rr-lede">You are the gate. One block holds a planted change. The other is unchanged code from the same file. Take ten seconds. Find the planted change.</p>
+<details class="rr-instructions"><summary>How to play</summary>
 <p>Option A and option B show the file as it reads. The diff is shown on the reveal.</p>
 <p>The page works without a script: open the answer by hand.</p>
+</details>
 <section id="round-1">
 <h2>Round 1</h2>
 <p>File: <code>src/ops.py</code></p>
 <p>Which one is the rabbit?</p>
+<div class="rr-options">
 <div id="round-1-option-a">
 <h3>Option A</h3>
-<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 1
-<span class="rr-ln">2</span>  
-<span class="rr-ln">3</span>  def op2(a, b):
-<span class="rr-ln">4</span>      return a - 2
-<span class="rr-ln">5</span>  
-<span class="rr-ln">6</span>  def op3(a, b):
-<span class="rr-ln">7</span>      return a + 3</pre>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span><span class="rr-source-text">    return a + 1</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span><span class="rr-source-text">def op2(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span><span class="rr-source-text">    return a - 2</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span><span class="rr-source-text">def op3(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span><span class="rr-source-text">    return a + 3</span></span></pre>
 </div>
 <div id="round-1-option-b">
 <h3>Option B</h3>
-<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 6
-<span class="rr-ln">2</span>  
-<span class="rr-ln">3</span>  def op7(a, b):
-<span class="rr-ln">4</span>      return a + 7
-<span class="rr-ln">5</span>  
-<span class="rr-ln">6</span>  def op8(a, b):
-<span class="rr-ln">7</span>      return a + 8</pre>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span><span class="rr-source-text">    return a + 6</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span><span class="rr-source-text">def op7(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span><span class="rr-source-text">    return a + 7</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span><span class="rr-source-text">def op8(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span><span class="rr-source-text">    return a + 8</span></span></pre>
 </div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
 <details class="rr-reveal">
 <summary>Show the answer</summary>
 <p>The rabbit is Option A.</p>
-<p class="rr-k">Rabbit</p>
+<p class="rr-k">Planted change</p>
 <p>r1</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
+<li><span>full</span>: <span>CAUGHT</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>op2 subtracts instead of adding</p>
+<p class="rr-k">Clause the rabbit targets, AC-1</p>
+<blockquote>Operation two adds <strong>two</strong> to its argument.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/src/ops.py b/src/ops.py
 --- a/src/ops.py
@@ -67,46 +81,49 @@
  def op3(a, b):
      return a + 3
 </pre>
-<p class="rr-k">Claimed bug shape</p>
-<p>op2 subtracts instead of adding</p>
-<p class="rr-k">Clause the rabbit targets, AC-1</p>
-<blockquote>Operation two adds <strong>two</strong> to its argument.</blockquote>
-<p class="rr-k">Verdict by gate</p>
-<ul>
-<li><span>examples</span>: <span>ESCAPED</span></li>
-<li><span>full</span>: <span>CAUGHT</span></li>
-</ul>
 </details>
 </section>
 <section id="round-2">
 <h2>Round 2</h2>
 <p>File: <code>src/ops.py</code></p>
 <p>Which one is the rabbit?</p>
+<div class="rr-options">
 <div id="round-2-option-a">
 <h3>Option A</h3>
-<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 4
-<span class="rr-ln">2</span>  
-<span class="rr-ln">3</span>  def op5(a, b):
-<span class="rr-ln">4</span>      return a - 5
-<span class="rr-ln">5</span>  
-<span class="rr-ln">6</span>  def op6(a, b):
-<span class="rr-ln">7</span>      return a + 6</pre>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span><span class="rr-source-text">    return a + 4</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span><span class="rr-source-text">def op5(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span><span class="rr-source-text">    return a - 5</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span><span class="rr-source-text">def op6(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span><span class="rr-source-text">    return a + 6</span></span></pre>
 </div>
 <div id="round-2-option-b">
 <h3>Option B</h3>
-<pre class="rr-pre"><span class="rr-ln">1</span>      return a + 1
-<span class="rr-ln">2</span>  
-<span class="rr-ln">3</span>  def op2(a, b):
-<span class="rr-ln">4</span>      return a + 2
-<span class="rr-ln">5</span>  
-<span class="rr-ln">6</span>  def op3(a, b):
-<span class="rr-ln">7</span>      return a + 3</pre>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span><span class="rr-source-text">    return a + 1</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span><span class="rr-source-text">def op2(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span><span class="rr-source-text">    return a + 2</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span><span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span><span class="rr-source-text">def op3(a, b):</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span><span class="rr-source-text">    return a + 3</span></span></pre>
 </div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
 <details class="rr-reveal">
 <summary>Show the answer</summary>
 <p>The rabbit is Option A.</p>
-<p class="rr-k">Rabbit</p>
+<p class="rr-k">Planted change</p>
 <p>r2</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li><span>examples</span>: <span>CAUGHT</span></li>
+<li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>op5 subtracts instead of adding</p>
+<p class="rr-k">Clause the rabbit targets, AC-2</p>
+<blockquote>Operation five adds <code>five</code> to its argument.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/src/ops.py b/src/ops.py
 --- a/src/ops.py
@@ -121,21 +138,13 @@
  def op6(a, b):
      return a + 6
 </pre>
-<p class="rr-k">Claimed bug shape</p>
-<p>op5 subtracts instead of adding</p>
-<p class="rr-k">Clause the rabbit targets, AC-2</p>
-<blockquote>Operation five adds <code>five</code> to its argument.</blockquote>
-<p class="rr-k">Verdict by gate</p>
-<ul>
-<li><span>examples</span>: <span>CAUGHT</span></li>
-<li><span>full</span>: <span>ESCAPED</span></li>
-</ul>
 </details>
 </section>
+<p class="rr-go"><a href="map-1.html">Read the promise map</a></p>
 </main>
 <footer>
 <p>This page is built from stored records. <a href="how.html">How this was made</a></p>
 </footer>
-<script>for(const d of document.querySelectorAll(".rr-reveal")){const b=document.createElement("button"),o=document.createElement("output");b.type="button";b.textContent="Start ten seconds";b.addEventListener("click",()=>{b.disabled=true;let n=10;o.textContent=n;const t=setInterval(()=>{n--;o.textContent=n;if(n<1){clearInterval(t);d.open=true}},1000)});d.before(b,o)}</script>
+<script>for(const d of document.querySelectorAll(".rr-reveal")){const b=document.createElement("button"),o=document.createElement("output");b.type="button";b.textContent="Start ten seconds";b.addEventListener("click",()=>{b.disabled=true;let n=10;o.textContent=n;const t=setInterval(()=>{n--;o.textContent=n;if(n<1){clearInterval(t);d.open=true}},1000)});d.parentElement.querySelector(".rr-options").before(b,o)}</script>
 </body>
 </html>
