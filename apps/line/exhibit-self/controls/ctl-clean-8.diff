@@ -1,0 +1,13 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..fb4c867 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -66,7 +66,7 @@ def _scan(
+         number = index + 1
+         if stop.match(line):
+             break
+-        if not line.strip():
++        if line.strip() == "":
+             if current_id is not None:
+                 pending_blanks.append((line, endings[index]))
+             index += 1
