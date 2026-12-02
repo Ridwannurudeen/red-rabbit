@@ -443,6 +443,12 @@ def oracle_base(case):
     for key in KEYS:  # no catch is reported without the run-phase cross-check of that run
         if verdicts[key] == "CAUGHT" and not case["runs"][key]["records"]:
             return "did not run", "collection record not available"
+    for key in KEYS:  # a CAUGHT run that executed no test has no failed call: the cross-check fails
+        if verdicts[key] == "CAUGHT":
+            spec = case["runs"][key]
+            n = 0 if spec["delta"] == "zero" else max(case["baseline"][key][1] + spec["n_sel"] + spec["delta"], 0)
+            if n < 1:
+                return "did not run", "result cross-check failed"
     if "CAUGHT" in verdicts.values():
         rounds = [s for s in SEEDS if all(verdicts[(a, s)] == "ESCAPED" for a in ARMS)]
         return "failed", "flaky" if rounds else "was CAUGHT"
@@ -491,7 +497,7 @@ def test_property_8_base_judge(case):
     result, fragment = oracle_base(case)
     assert got.result == result, (got, result, fragment)
     assert fragment in got.reason, (got, fragment)
-    assert got.cause == ("" if result != "did not run" else "isolation" if "compromised" in fragment else "error")
+    assert got.cause == ("" if result != "did not run" else "isolation" if ("compromised" in fragment or "cross-check" in fragment) else "error")
     assert got.runs == tuple(runs)
 
 

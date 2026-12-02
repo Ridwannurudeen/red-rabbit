@@ -1,0 +1,423 @@
+"""Windows half of the proof isolation (Requirement 22; design "Mechanism", Windows 11).
+
+Standard library only, and nothing of ``redrabbit``: ``isolate_launcher.py`` loads this file by path. It
+imports on every platform. Every effect on the system goes through one object, the *OS layer*
+(``NativeLayer`` is the real one), so the logic (the grant list, the journal, the sweep and the
+cleanup in ``finally``) is tested with a fake layer and never touches the host's ACLs or profiles.
+
+One run does this, in the launcher (an ordinary child of ``procguard``'s Job Object, so the job still
+owns the whole tree):
+
+1. Sweep the grant journal: every grant of an earlier run whose launcher is gone is removed, and so is
+   its profile.
+2. Create a per-run AppContainer profile ``redrabbit-proof-<run id>`` (a fresh package SID, no
+   capability: no network, and no ``ALL APPLICATION PACKAGES`` write).
+3. Grant that SID read and execute on the tree, the judge folder and every interpreter root that
+   ``ALL APPLICATION PACKAGES`` cannot read already, and modify on the scratch. Each grant is written
+   to the journal **before** ``icacls`` runs, so a crash between the two is still swept.
+4. ``CreateProcessW`` with ``PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`` (the child inherits the Job
+   Object and the three standard handles), wait, take its exit code.
+5. In ``finally``: remove every grant and the profile, and mark the journal.
+
+An AppContainer token must pass the access check as the user *and* as the package SID, so an object
+whose ACL does not name that SID (the Repo, the user profile, OneDrive, the Planter_Out, the Out_Folder,
+the gate's process object) cannot be opened. That is how Requirement 22.12 holds on Windows: the gate
+is an ordinary medium-integrity process whose security descriptor names the user, SYSTEM and the
+administrators and not the package SID, so the sandboxed process cannot ``OpenProcess`` it (no trace,
+no memory read, no ``TerminateProcess`` and no signal). The real mechanism is only run by the
+owner-present platform test (``RR_NATIVE_WINDOWS_ISOLATION=1``).
+
+No new binary and no administrator right. A blocked profile or a missing right to change an ACL is
+``Unavailable``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+
+PROFILE_PREFIX = "redrabbit-proof-"
+JOURNAL_VERSION = 1
+_RUN_ID = re.compile(r"[a-z0-9]{1,32}\Z")
+RIGHTS_READ = "(OI)(CI)(RX)"
+RIGHTS_MODIFY = "(OI)(CI)(M)"
+ALL_APP_PACKAGES = "S-1-15-2-1"
+PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+STARTF_USESTDHANDLES = 0x00000100
+ERROR_ALREADY_EXISTS_HRESULT = 0x800700B7
+STD_HANDLES = (-10, -11, -12)  # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+
+
+class Unavailable(Exception):
+    """The mechanism cannot be set up on this machine (blocked profile, missing ACL right)."""
+
+
+def profile_name(run_id: str) -> str:
+    """The AppContainer name of one run. ``run_id`` is lowercase letters and digits only."""
+    if not isinstance(run_id, str) or not _RUN_ID.match(run_id):
+        raise ValueError("bad run id")
+    return PROFILE_PREFIX + run_id
+
+
+def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
+    """``[(path, rights)]`` for one run: read and execute on the interpreter roots (those that
+    ``ALL APPLICATION PACKAGES`` cannot read already), the tree and the judge folder; modify on the scratch.
+
+    Pure apart from ``layer.app_packages_can_read``. Never grants a path twice.
+    """
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(path: str, rights: str) -> None:
+        key = os.path.normcase(os.path.normpath(path))
+        if key not in seen:
+            seen.add(key)
+            out.append((path, rights))
+
+    for path in [*plan.get("interpreter_roots", ()), *plan.get("system_roots", ())]:
+        if not layer.app_packages_can_read(path):
+            add(path, RIGHTS_READ)
+    for path in plan.get("read_roots", ()):
+        add(path, RIGHTS_READ)
+    scratch = plan.get("scratch")
+    if scratch:
+        add(scratch, RIGHTS_MODIFY)
+    return out
+
+
+# --- the journal --------------------------------------------------------------------------
+
+def _load(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {"version": JOURNAL_VERSION, "runs": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("runs"), dict):
+        return {"version": JOURNAL_VERSION, "runs": {}}
+    return data
+
+
+def _save(path: str, data: dict) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+class Journal:
+    """``grants.json``: every grant and profile of every run that has not been cleaned up yet.
+
+    Shape: ``{"version": 1, "runs": {<profile>: {"pid": <launcher pid>, "sid": "", "grants": [path, ...]}}}``.
+    A run is removed from the file only after every one of its grants and its profile were removed.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+
+    def runs(self) -> dict:
+        return dict(_load(self.path)["runs"])
+
+    def open_run(self, profile: str, sid: str = "") -> None:
+        data = _load(self.path)
+        data["runs"][profile] = {"pid": os.getpid(), "sid": sid, "grants": [], "started": time.time()}
+        _save(self.path, data)
+
+    def set_sid(self, profile: str, sid: str) -> None:
+        data = _load(self.path)
+        data["runs"].setdefault(profile, {"pid": os.getpid(), "grants": []})["sid"] = sid
+        _save(self.path, data)
+
+    def record_grant(self, profile: str, path: str) -> None:
+        """Written before ``icacls`` runs, so a crash after the grant is still swept."""
+        data = _load(self.path)
+        run = data["runs"].setdefault(profile, {"pid": os.getpid(), "sid": "", "grants": []})
+        if path not in run["grants"]:
+            run["grants"].append(path)
+        _save(self.path, data)
+
+    def forget_grant(self, profile: str, path: str) -> None:
+        data = _load(self.path)
+        run = data["runs"].get(profile)
+        if run and path in run["grants"]:
+            run["grants"].remove(path)
+            _save(self.path, data)
+
+    def close_run(self, profile: str) -> None:
+        data = _load(self.path)
+        if data["runs"].pop(profile, None) is not None:
+            _save(self.path, data)
+
+    def outstanding(self, profile: str) -> list[str]:
+        run = _load(self.path)["runs"].get(profile) or {}
+        return list(run.get("grants", []))
+
+
+def remove_run(layer, journal: Journal, profile: str) -> list[str]:
+    """Remove every grant and the profile of ``profile``. Returns the errors; an error leaves the
+    grant (or the whole run) in the journal for the next sweep."""
+    errors: list[str] = []
+    run = journal.runs().get(profile, {})
+    sid = run.get("sid", "")
+    for path in list(run.get("grants", [])):
+        try:
+            if sid:
+                layer.revoke(path, sid)
+            journal.forget_grant(profile, path)
+        except Exception as exc:  # noqa: BLE001 - recorded, retried by the next sweep
+            errors.append(f"could not remove the grant on {os.path.basename(path)}: {type(exc).__name__}")
+    try:
+        layer.delete_profile(profile)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"could not delete the profile: {type(exc).__name__}")
+    if not errors:
+        journal.close_run(profile)
+    return errors
+
+
+def sweep(layer, journal: Journal) -> list[str]:
+    """Remove the grants and profiles of runs whose launcher is gone. Returns the errors."""
+    errors: list[str] = []
+    for profile, run in sorted(journal.runs().items()):
+        pid = run.get("pid")
+        if isinstance(pid, int) and pid != os.getpid() and layer.pid_alive(pid):
+            continue  # another run that is still going
+        errors += remove_run(layer, journal, profile)
+    return errors
+
+
+def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tuple[int, list[str], dict]:
+    """The whole Windows run: sweep, profile, grants, process, cleanup in ``finally``.
+
+    Returns ``(exit code of the command, cleanup errors, facts)``. Raises ``Unavailable`` when the
+    profile or a grant cannot be made (the cleanup still runs first).
+    """
+    profile = profile_name(plan["run_id"])
+    sweep_errors = sweep(layer, journal)
+    journal.open_run(profile)
+    try:
+        try:
+            sid = layer.create_profile(profile)
+        except Exception as exc:  # noqa: BLE001
+            raise Unavailable(f"AppContainer profile refused: {type(exc).__name__}") from None
+        journal.set_sid(profile, sid)
+        granted = 0
+        for path, rights in grant_list(plan, layer):
+            journal.record_grant(profile, path)
+            try:
+                layer.grant(path, sid, rights)
+            except Exception as exc:  # noqa: BLE001
+                raise Unavailable(f"cannot grant the package SID on {os.path.basename(path)}: "
+                                  f"{type(exc).__name__}") from None
+            granted += 1
+        code = layer.create_process(command, plan["cwd"], sid)
+        facts = {"mechanism": "appcontainer+icacls", "profile": profile, "grants": granted,
+                 "sweep_errors": len(sweep_errors)}
+    finally:
+        errors = remove_run(layer, journal, profile)
+    return code, [*sweep_errors, *errors], facts
+
+
+# --- the real OS layer --------------------------------------------------------------------
+
+class NativeLayer:
+    """The real system effects: ``userenv`` and ``kernel32`` through ``ctypes``, and ``icacls.exe``.
+
+    Not used by any test that runs by default: creating a profile or running ``icacls`` changes the
+    host and a crash leaks both.
+    """
+
+    def __init__(self):
+        import ctypes  # noqa: F401  (fails at once on a platform without it)
+        self._ct = ctypes
+
+    # profile
+    def create_profile(self, name: str) -> str:
+        ct = self._ct
+        from ctypes import wintypes
+        userenv = ct.WinDLL("userenv", use_last_error=True)
+        advapi = ct.WinDLL("advapi32", use_last_error=True)
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        sid = ct.c_void_p()
+        create = userenv.CreateAppContainerProfile
+        create.restype = ct.c_long
+        create.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ct.c_void_p,
+                           wintypes.DWORD, ct.POINTER(ct.c_void_p)]
+        hr = create(name, name, "Red Rabbit proof isolation", None, 0, ct.byref(sid))
+        if (hr & 0xFFFFFFFF) == ERROR_ALREADY_EXISTS_HRESULT:
+            derive = userenv.DeriveAppContainerSidFromAppContainerName
+            derive.restype = ct.c_long
+            derive.argtypes = [wintypes.LPCWSTR, ct.POINTER(ct.c_void_p)]
+            hr = derive(name, ct.byref(sid))
+        if hr != 0:
+            raise OSError(f"CreateAppContainerProfile failed: {hr & 0xFFFFFFFF:#x}")
+        text = wintypes.LPWSTR()
+        conv = advapi.ConvertSidToStringSidW
+        conv.argtypes = [ct.c_void_p, ct.POINTER(wintypes.LPWSTR)]
+        if not conv(sid, ct.byref(text)):
+            raise OSError("ConvertSidToStringSidW failed")
+        value = text.value
+        kernel.LocalFree.argtypes = [ct.c_void_p]
+        kernel.LocalFree(text)
+        advapi.FreeSid.argtypes = [ct.c_void_p]
+        advapi.FreeSid(sid)
+        return value
+
+    def delete_profile(self, name: str) -> None:
+        ct = self._ct
+        from ctypes import wintypes
+        userenv = ct.WinDLL("userenv", use_last_error=True)
+        delete = userenv.DeleteAppContainerProfile
+        delete.restype = ct.c_long
+        delete.argtypes = [wintypes.LPCWSTR]
+        hr = delete(name)
+        if hr != 0 and (hr & 0xFFFFFFFF) != 0x80070002:  # not found is fine
+            raise OSError(f"DeleteAppContainerProfile failed: {hr & 0xFFFFFFFF:#x}")
+
+    # ACLs
+    @staticmethod
+    def _icacls(args: list[str]) -> str:
+        import subprocess
+        exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "icacls.exe")
+        done = subprocess.run([exe, *args], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=300, check=False)
+        if done.returncode != 0:
+            raise OSError(f"icacls exited with {done.returncode}")
+        return done.stdout
+
+    def grant(self, path: str, sid: str, rights: str) -> None:
+        self._icacls([path, "/grant", f"*{sid}:{rights}", "/Q"])
+
+    def revoke(self, path: str, sid: str) -> None:
+        self._icacls([path, "/remove", f"*{sid}", "/Q"])
+
+    def app_packages_can_read(self, path: str) -> bool:
+        try:
+            text = self._icacls([path])
+        except OSError:
+            return False
+        for line in text.splitlines():
+            if "ALL APPLICATION PACKAGES" in line.upper() or ALL_APP_PACKAGES in line:
+                if re.search(r"\((?:[A-Z]+,)*(?:RX|R|M|F)\)", line):
+                    return True
+        return False
+
+    def pid_alive(self, pid: int) -> bool:
+        ct = self._ct
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ct.c_void_p
+        handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        kernel.CloseHandle(ct.c_void_p(handle))
+        return True
+
+    def create_process(self, command: list[str], cwd: str, sid: str) -> int:
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        advapi = ct.WinDLL("advapi32", use_last_error=True)
+
+        class SECURITY_CAPABILITIES(ct.Structure):
+            _fields_ = [("AppContainerSid", ct.c_void_p), ("Capabilities", ct.c_void_p),
+                        ("CapabilityCount", wintypes.DWORD), ("Reserved", wintypes.DWORD)]
+
+        class STARTUPINFOW(ct.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+                        ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+                        ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD), ("dwXSize", wintypes.DWORD),
+                        ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+                        ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
+                        ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD),
+                        ("cbReserved2", wintypes.WORD), ("lpReserved2", ct.c_void_p),
+                        ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE),
+                        ("hStdError", wintypes.HANDLE)]
+
+        class STARTUPINFOEXW(ct.Structure):
+            _fields_ = [("StartupInfo", STARTUPINFOW), ("lpAttributeList", ct.c_void_p)]
+
+        class PROCESS_INFORMATION(ct.Structure):
+            _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                        ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+        pointer = ct.c_void_p()
+        advapi.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ct.POINTER(ct.c_void_p)]
+        if not advapi.ConvertStringSidToSidW(sid, ct.byref(pointer)):
+            raise OSError("ConvertStringSidToSidW failed")
+        caps = SECURITY_CAPABILITIES(pointer, None, 0, 0)
+        size = ct.c_size_t(0)
+        kernel.InitializeProcThreadAttributeList(None, 1, 0, ct.byref(size))
+        buffer = ct.create_string_buffer(size.value)
+        kernel.InitializeProcThreadAttributeList.argtypes = [ct.c_void_p, wintypes.DWORD, wintypes.DWORD,
+                                                             ct.POINTER(ct.c_size_t)]
+        if not kernel.InitializeProcThreadAttributeList(buffer, 1, 0, ct.byref(size)):
+            raise OSError("InitializeProcThreadAttributeList failed")
+        try:
+            kernel.UpdateProcThreadAttribute.argtypes = [ct.c_void_p, wintypes.DWORD, ct.c_size_t,
+                                                         ct.c_void_p, ct.c_size_t, ct.c_void_p, ct.c_void_p]
+            if not kernel.UpdateProcThreadAttribute(buffer, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                                                    ct.byref(caps), ct.sizeof(caps), None, None):
+                raise OSError("UpdateProcThreadAttribute failed")
+            info = STARTUPINFOEXW()
+            info.StartupInfo.cb = ct.sizeof(info)
+            info.StartupInfo.dwFlags = STARTF_USESTDHANDLES
+            kernel.GetStdHandle.restype = wintypes.HANDLE
+            handles = [kernel.GetStdHandle(h) for h in STD_HANDLES]
+            info.StartupInfo.hStdInput, info.StartupInfo.hStdOutput, info.StartupInfo.hStdError = handles
+            info.lpAttributeList = ct.cast(buffer, ct.c_void_p)
+            proc = PROCESS_INFORMATION()
+            line = ct.create_unicode_buffer(_quote_command(command))
+            kernel.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ct.c_void_p, ct.c_void_p,
+                                              wintypes.BOOL, wintypes.DWORD, ct.c_void_p, wintypes.LPCWSTR,
+                                              ct.c_void_p, ct.POINTER(PROCESS_INFORMATION)]
+            ok = kernel.CreateProcessW(None, line, None, None, True,
+                                       EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                                       None, cwd, ct.byref(info), ct.byref(proc))
+            if not ok:
+                raise OSError(f"CreateProcessW failed: {ct.get_last_error()}")
+            try:
+                kernel.WaitForSingleObject(proc.hProcess, 0xFFFFFFFF)
+                code = wintypes.DWORD(1)
+                kernel.GetExitCodeProcess(proc.hProcess, ct.byref(code))
+                return int(code.value)
+            finally:
+                kernel.CloseHandle(proc.hProcess)
+                kernel.CloseHandle(proc.hThread)
+        finally:
+            kernel.DeleteProcThreadAttributeList(buffer)
+            kernel.LocalFree(pointer)
+
+
+def _quote_command(command: list[str]) -> str:
+    import subprocess
+    return subprocess.list2cmdline([str(c) for c in command])
+
+
+# --- the probe ----------------------------------------------------------------------------
+
+def probe() -> tuple[str, str]:
+    """``("appcontainer+icacls", "")`` when the pieces exist, else ``("", why)``.
+
+    Reads only: it looks for ``CreateAppContainerProfile`` in ``userenv.dll`` and for ``icacls.exe``.
+    It creates no profile and runs no ``icacls``.
+    """
+    if sys.platform != "win32":
+        return "", f"not Windows: {sys.platform}"
+    try:
+        import ctypes
+        userenv = ctypes.WinDLL("userenv")
+        getattr(userenv, "CreateAppContainerProfile")
+        getattr(userenv, "DeleteAppContainerProfile")
+    except (OSError, AttributeError) as exc:
+        return "", f"AppContainer functions are not available: {type(exc).__name__}"
+    icacls = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "icacls.exe")
+    if not os.path.isfile(icacls):
+        return "", "icacls.exe was not found"
+    return "appcontainer+icacls", ""

@@ -376,3 +376,42 @@ def test_judge_record_fault_is_empty_only_for_the_copy_in_the_judge_folder(tmp_p
     assert "not from" in isolation.judge_record_fault(text(tmp_path / "tree" / "rr_judge_plugin.py"), tmp_path)
     for broken in ("", "not json\n", "[1]\n", json.dumps({"event": "item"}) + "\n", None):
         assert isolation.judge_record_fault(broken, tmp_path) == "judge record has no start line"  # type: ignore[arg-type]
+
+# --- the plan that OsBoundary builds is deny by default (task 1.10) ----------------------------------
+
+@pytest.mark.skipif(os.name == "nt", reason="the fixed system list is a POSIX list")
+def test_the_fixed_linux_system_list_constant_makes_a_clean_plan_and_names_no_home():
+    from redrabbit.hardener import isolation_linux
+
+    system = list(isolation_linux.SYSTEM_PATHS)
+    assert not any(p.startswith(("/home", "/root", "/mnt", "/media", "/var", "/opt")) for p in system)
+    plan = _plan(system_roots=system, interpreter_roots=["/opt/py"], forbidden_locations=["/home", "/root"])
+    assert plan.refused == "" and set(Path(p) for p in system) <= set(plan.read_roots)
+    assert plan.rw_roots == (ANCHOR / "run" / "scratch",)
+
+
+def test_the_plan_of_the_os_boundary_reads_the_tree_and_the_judge_folder_and_writes_the_scratch_alone(run_root, worktree):
+    area = proofarea.export_tree(run_root, worktree, proofarea.opaque_label())
+    boundary = isolation.OsBoundary(origin_check_required=False, protect_supervisor=False)
+    plan, interp = boundary._make_plan(isolation._Dirs(
+        run_root=area.run_root, label=area.label, tree=area.tree, scratch=area.scratch, private=area.private,
+        judge=area.judge, zone=area.zone, zone_digests=area.zone_digests))
+    assert plan.refused == "", plan.refused
+    assert plan.rw_roots == (area.scratch,)
+    assert area.tree in plan.read_roots and area.judge in plan.read_roots
+    for never in (area.private, area.zone, area.run_root, area.scratch):
+        assert never not in plan.read_roots
+        if never in (area.private, area.zone):
+            assert _key(never) in [_key(f) for f in plan.forbidden_locations]
+    assert set(map(str, plan.read_roots)) >= {str(Path(p)) for p in interp}
+
+
+def test_a_repo_that_holds_the_interpreter_refuses_the_plan_of_the_os_boundary(run_root, worktree, tmp_path):
+    area = proofarea.export_tree(run_root, worktree, proofarea.opaque_label())
+    repo = tmp_path / "repo"
+    (repo / ".venv").mkdir(parents=True)
+    boundary = isolation.OsBoundary(origin_check_required=False, repo=repo, interpreter_roots=[repo / ".venv"])
+    plan, _ = boundary._make_plan(isolation._Dirs(
+        run_root=area.run_root, label=area.label, tree=area.tree, scratch=area.scratch, private=area.private,
+        judge=area.judge, zone=area.zone, zone_digests=area.zone_digests))
+    assert plan.refused.startswith("read root holds forbidden location")
