@@ -21,7 +21,10 @@ Three processes make a run, and the command is never one of the first two.
   namespace.
 
 No process outside the namespace has an id the command can use: the engine and the guest shim
-are not visible, ``getppid`` is 1 and a signal to process 1 does not reach the init. A process
+are not visible, ``getppid`` is 1 and a signal to process 1 does not reach the init. The command
+runs in its own session, so ``kill(0, sig)`` reaches only the command and its children: the
+launcher and the init stay in the launcher's process group, whose number the command cannot
+name. The init ignores SIGINT, so no signal from inside ends it without a report. A process
 made with ``CLONE_PARENT`` or by a double fork stays in the namespace.
 
 The report is one line: ``ok`` or ``escape``, then ``exit N`` or ``signal N``. The launcher
@@ -130,14 +133,24 @@ def _run_init(libc, report_w: int, command: list[str]) -> None:
     status = 0
     try:
         libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+        # Python's SIGINT handler would raise KeyboardInterrupt here and end the init with no
+        # report. The command gets the default action back before it runs.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         pid = os.fork()
         if pid == 0:
-            os.close(report_w)
             try:
+                os.close(report_w)
+                signal.signal(signal.SIGINT, signal.SIG_DFL)
+                # Own session and process group: ``kill(0, sig)`` and ``killpg`` of the command
+                # reach the command and its children only, never the launcher or the init,
+                # which stay in the group of the launcher.
+                os.setsid()
                 _install_filter(libc)
                 os.execvp(command[0], command)
             except OSError as exc:
                 _fail("cannot run %s: %s" % (command[0], exc), 127)
+            except BaseException as exc:  # nothing may end this child with the status 0
+                _fail("cannot run %s: %r" % (command[0], exc), 127)
             os._exit(127)
         while True:
             done, st = os.waitpid(-1, 0)
@@ -154,8 +167,9 @@ def _run_init(libc, report_w: int, command: list[str]) -> None:
                 alive = True
                 break
         os.write(report_w, ("%s %s\n" % ("escape" if alive else "ok", _describe(status))).encode("ascii"))
-    finally:
-        os._exit(0)
+    except BaseException:
+        os._exit(1)  # no report: the launcher answers "ended without a report"
+    os._exit(0)
 
 
 def main(argv: list[str]) -> None:
@@ -187,9 +201,30 @@ def main(argv: list[str]) -> None:
         _fail("the namespace init ended without a report")
     os.write(report_fd, (words[0] + "\n").encode("ascii"))
     if words[1] == "signal":
-        signal.signal(int(words[2]), signal.SIG_DFL)
-        os.kill(os.getpid(), int(words[2]))
+        _die_by(int(words[2]))
     os._exit(int(words[2]))
+
+
+def _die_by(number: int) -> None:
+    """End this process by signal ``number`` (any number the kernel reports, 32 and 33 too).
+
+    ``signal.signal`` refuses 9, 19, 32 and 33, so the disposition is reset through libc and
+    the call is allowed to fail. If the signal does not end the process, the exit status is
+    128 + number, the status a shell shows.
+    """
+    try:
+        ctypes.CDLL(None, use_errno=True).signal(number, ctypes.c_void_p(0))  # SIG_DFL
+    except (OSError, AttributeError, ValueError):
+        pass
+    try:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {number})
+    except (OSError, ValueError, OverflowError):
+        pass
+    try:
+        os.kill(os.getpid(), number)
+    except OSError:
+        pass
+    os._exit(128 + (number & 0x7F))
 
 
 if __name__ == "__main__":

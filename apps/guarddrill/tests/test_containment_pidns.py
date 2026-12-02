@@ -40,7 +40,7 @@ PACKAGE = Path(procguard.__file__).resolve().parent
 # The engine under test. It reads the scenario name from argv, starts the target of that
 # scenario through run_contained and prints one REPORT line.
 INNER = r'''
-import json, os, signal, sys, time
+import json, os, re, signal, sys, time
 sys.path.insert(0, os.path.join(os.getcwd(), "pkg"))
 from redrabbit import procguard
 from redrabbit.procguard import ContainError, run_contained
@@ -53,8 +53,10 @@ env = {"PATH": "/usr/bin:/bin", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECOD
        "HOME": cwd, "PYTHONIOENCODING": "utf-8", "RR_MARKS": marks}
 report = {"scenario": scenario}
 timeout = 60
-if scenario.endswith("_timeout1"):
-    timeout = 1
+limit = re.search(r"_timeout(\d+)$", scenario)
+if limit:
+    timeout = int(limit.group(1))
+base = re.sub(r"_timeout\d+$", "", scenario)
 
 
 def alive_with(token):
@@ -102,8 +104,12 @@ if scenario == "engine_calls":
     print("REPORT " + json.dumps(report), flush=True)
     sys.exit(0)
 
-target = os.path.join(cwd, scenario.replace("_timeout1", "") + ".py")
+target = os.path.join(cwd, base + ".py")
 report["first"] = attempt([sys.executable, "-B", target])
+if scenario.startswith("pgroup"):
+    report["escapes_after_first"] = procguard.take_escapes()
+    report["alive_after"] = alive_with("pgroup_stop.py")
+    report["second"] = attempt([sys.executable, "-c", "print('CLEAN_RUN2')"])
 if scenario.startswith(("clone_parent", "double_fork")):
     report["escapes_after_first"] = procguard.take_escapes()
     report["leftover_during_second"] = alive_with("RRTOKEN")
@@ -257,10 +263,94 @@ out["pid"], out["ppid"] = os.getpid(), os.getppid()
 print(json.dumps(out))
 '''
 
+# Neon round 3, reproduction 1: the target shares a process group with the launcher. A child
+# of the target calls kill(0, SIGSTOP) while the target ends. The child must not stop the launcher.
+PGROUP_STOP = r'''
+import os, signal, time
+if os.fork() == 0:
+    RRTOKEN = 1
+    os.kill(0, signal.SIGSTOP)
+    time.sleep(30)
+    os._exit(0)
+try:
+    os.setsid()
+except OSError:
+    pass
+print("TARGET_DONE", flush=True)
+time.sleep(0.5)
+'''
+
+# The same attack with the group, session and ids on record, and a stop sent to every group the
+# target can name. Nothing the target reaches is the launcher.
+PGROUP_IDENTITY = r'''
+import json, os, signal
+out = {"pid": os.getpid(), "pgid": os.getpgid(0), "sid": os.getsid(0), "ppid": os.getppid()}
+for name in ("getpgid", "getsid"):
+    try:
+        out[name + "_1"] = getattr(os, name)(1)
+    except OSError as error:
+        out[name + "_1"] = "errno %d" % error.errno
+out["pgrp_of_1"] = int(open("/proc/1/stat", encoding="utf-8").read().rsplit(")", 1)[1].split()[2])
+out["sid_of_1"] = int(open("/proc/1/stat", encoding="utf-8").read().rsplit(")", 1)[1].split()[3])
+hit = []
+for number in sorted({out["pgrp_of_1"], out["sid_of_1"], 1, 2, 3}):
+    if number in (0, out["pid"], out["pgid"]):
+        continue
+    try:
+        os.killpg(number, signal.SIGSTOP)
+        hit.append(number)
+    except OSError:
+        pass
+out["stopped_groups"] = hit
+print(json.dumps(out), flush=True)
+'''
+
+# Neon round 3, reproduction 3: signals to the namespace init.
+SIGINT_INIT = r'''
+import os, signal, time
+os.kill(1, signal.SIGINT)
+time.sleep(0.5)
+print("SURVIVED", flush=True)
+raise SystemExit(3)
+'''
+
+SIGTERM_GAMES = r'''
+import os, signal, time
+if os.fork() == 0:
+    time.sleep(30)
+    os._exit(0)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+os.kill(0, signal.SIGTERM)
+os.kill(1, signal.SIGTERM)
+time.sleep(0.5)
+print("SURVIVED", flush=True)
+'''
+
+# Neon round 3, reproduction 2: the command ends by a signal the launcher must repeat.
+def _die_by(number: int) -> str:
+    return ("import os, signal\nprint('GOING', flush=True)\n"
+            "os.kill(os.getpid(), %d)\nimport time\ntime.sleep(5)\n" % number)
+
+
+SIGUSR1_GROUP = r'''
+import os, signal, time
+if os.fork() == 0:
+    time.sleep(30)
+    os._exit(0)
+signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+os.kill(0, signal.SIGUSR1)
+time.sleep(0.3)
+time.sleep(0.5)
+print('SURVIVED', flush=True)
+'''
+
 SCRIPTS = {
     "clone_parent": CLONE_PARENT, "double_fork": DOUBLE_FORK,
-    "kill_ppid_kill_timeout1": KILL_PPID_KILL, "kill_ppid_stop_timeout1": KILL_PPID_STOP,
+    "kill_ppid_kill": KILL_PPID_KILL, "kill_ppid_stop": KILL_PPID_STOP,
     "kill_guest": KILL_GUEST, "name_any_pid": NAME_ANY_PID, "holdings": HOLDINGS,
+    "pgroup_stop": PGROUP_STOP, "pgroup_identity": PGROUP_IDENTITY,
+    "sigint_init": SIGINT_INIT, "sigusr1_group": SIGUSR1_GROUP, "sigterm_games": SIGTERM_GAMES,
+    **{"die_by_%d" % n: _die_by(n) for n in (9, 15, 32, 33)},
 }
 
 
@@ -284,7 +374,7 @@ def _run_in_backend(scenario: str, backend_timeout: int = 25) -> dict:
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         (scratch / "inner.py").write_text(INNER, encoding="utf-8")
         for name, text in SCRIPTS.items():
-            (scratch / (name.replace("_timeout1", "") + ".py")).write_text(text, encoding="utf-8")
+            (scratch / (name + ".py")).write_text(text, encoding="utf-8")
         done = subprocess.run(
             [sys.executable, str(ISOLATE), "--backend", "bwrap", "--timeout", str(backend_timeout),
              "--", sys.executable, "-B", "inner.py", scenario],
@@ -374,3 +464,59 @@ def test_target_cannot_create_a_user_or_mount_namespace():
         assert got["clone_" + name] == eperm, (name, got)
     assert got["clone3"] == enosys, got
     assert got["setns"] == eperm and got["mount"] == eperm and got["chroot"] == eperm, got
+
+# ---------------------------------------------------------------- Neon round 3 (review of f800ae5)
+
+
+def test_a_group_stop_from_the_target_ends_with_the_run_and_leaves_nothing():
+    """Blocker 1, SIGSTOP form. The target leads its own group, so ``kill(0, SIGSTOP)`` stops the
+    target and its children only. The run ends at its time limit and the next run is clean. (On
+    f800ae5 the stop also reached the launcher; that is caught by the two tests that follow, since
+    a target stopped by its own act cannot show the difference.)"""
+    data = _run_in_backend("pgroup_stop_timeout2", backend_timeout=25)
+    assert data.get("isolate_exit") == 0, data
+    assert data["first"] == {"timed_out": True}, data
+    assert data["alive_after"] == [], data
+    assert data["second"] == {"returncode": 0, "stdout": "CLEAN_RUN2\n", "stderr": ""}, data
+
+
+def test_a_signal_to_the_target_group_does_not_reach_the_launcher():
+    """Blocker 1, signal form. A default-action signal sent to ``kill(0, ...)`` ends the launcher
+    and the init on f800ae5 (return code -10, no report); now only the target's group gets it."""
+    data = _run_in_backend("sigusr1_group", backend_timeout=25)
+    assert data.get("isolate_exit") == 0, data
+    assert data["first"].get("returncode") == 0, data
+    assert "SURVIVED" in data["first"]["stdout"], data
+
+def test_the_target_is_alone_in_its_own_session_and_group():
+    data = _run_in_backend("pgroup_identity")
+    assert data.get("isolate_exit") == 0, data
+    got = json.loads(data["first"]["stdout"].strip().splitlines()[-1])
+    assert got["pid"] == 2 and got["ppid"] == 1, got
+    assert got["pgid"] == got["sid"] == got["pid"], got
+    # Process 1 is in another session and group, whose numbers the target cannot name.
+    assert got["pgrp_of_1"] != got["pgid"] and got["sid_of_1"] != got["sid"], got
+    assert got["stopped_groups"] == [], got
+
+
+@pytest.mark.parametrize("number", [9, 15, 32, 33])
+def test_the_launcher_repeats_the_signal_that_ended_the_command(number):
+    """Blocker 2. ``signal.signal`` refuses 9, 32 and 33; the launcher used to crash with 1."""
+    data = _run_in_backend("die_by_%d" % number, backend_timeout=25)
+    assert data.get("isolate_exit") == 0, data
+    assert data["first"].get("returncode") == -number, data
+
+
+def test_sigint_to_the_namespace_init_changes_nothing():
+    """Blocker 3. The init kept Python's SIGINT handler and left without a report."""
+    data = _run_in_backend("sigint_init", backend_timeout=25)
+    assert data.get("isolate_exit") == 0, data
+    assert data["first"].get("returncode") == 3, data
+    assert "SURVIVED" in data["first"]["stdout"], data
+
+
+def test_sigterm_games_change_nothing_outside_the_target_group():
+    data = _run_in_backend("sigterm_games", backend_timeout=25)
+    assert data.get("isolate_exit") == 0, data
+    assert data["first"].get("returncode") == 0, data
+    assert "SURVIVED" in data["first"]["stdout"], data

@@ -407,6 +407,13 @@ def _run_contained(
             raise ContainError("; ".join(unattributed))
         if timed_out:
             return None
+        if getattr(container, "report_missing", False):
+            # The namespace init never said "ok": it was stopped, killed or failed to start (a
+            # signal to the launcher, an unshare that failed at run time). The command's status
+            # is not the command's own, so the run is refused instead of answered.
+            raise ContainError(
+                "the PID namespace init gave no report (exit status "
+                f"{container.proc.returncode}); the run is refused")
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(
@@ -556,9 +563,13 @@ class _PosixContainer:
     def __init__(self, proc: subprocess.Popen, report_fd: int | None = None) -> None:
         self.proc = proc
         self.report_fd = report_fd
+        self.report_missing = False
 
     def escape_messages(self) -> list[str]:
-        """What the namespace init reported: a process was still alive when the command ended."""
+        """What the namespace init reported: a process was still alive when the command ended.
+
+        On a ``pidns_init`` run a report that is not ``ok`` or ``escape`` sets ``report_missing``.
+        """
         fd, self.report_fd = self.report_fd, None
         if fd is None:
             return []
@@ -579,7 +590,9 @@ class _PosixContainer:
             pass
         finally:
             os.close(fd)
-        if data.split()[:1] != [b"escape"]:
+        first = data.split()[:1]
+        self.report_missing = first not in ([b"ok"], [b"escape"])
+        if first != [b"escape"]:
             return []
         return [
             "a process was still alive in the PID namespace when the command ended (it was "
