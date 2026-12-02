@@ -1,4 +1,4 @@
-# Tasks: containment
+﻿# Tasks: containment
 
 Each group is independently mergeable and has one to three tasks. Tests sit in the same group as the code they cover. Tests use real `git` in real temporary repositories made with `tempfile.mkdtemp()` and a local bare repository as the remote; no mocks of git. No test starts `kiro-cli`. Any Hypothesis test that calls git or pytest uses `@settings(max_examples=10, deadline=None)`. Do not run `git commit` in the real repository while doing these tasks.
 
@@ -373,3 +373,9 @@ Acceptance criteria covered: AC-47, AC-41.
 `headcount._start_points` adds every reflog entry (each ref's log, and the HEAD log of the main worktree and of every linked worktree as `worktrees/<id>/HEAD`), `ORIG_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_HEAD`, `MERGE_HEAD` and `FETCH_HEAD` of every worktree, and tests the `AUTO_MERGE` tree directly. `for-each-ref`, `worktree list`, `stash list`, the git-dir read and every reflog read raise `HeadcountError` on a non-zero exit. Bypass row 14 (hooks-bypassed commit, then `reset --soft HEAD~1`) expects `HeadcountError` naming `ORIG_HEAD` and the reflog, and property C-5 draws it. `LIMIT_TEXT` uses the AC-41 wording word for word, and a test checks the skeleton README holds it.
 
 Acceptance criteria covered: AC-44, AC-41, AC-29.
+
+### [x] Task 12.3 - A gate command inside an outer sandbox gets its own PID namespace (Neon review of 9ebbb67)
+
+`procguard._start_posix` keeps `bwrap --unshare-pid` first. Where that probe fails and the engine is inside an outer sandbox (`NoNewPrivs 1`, a seccomp filter, only `lo`), it starts the command through `redrabbit/pidns_init.py`: `unshare(CLONE_NEWUSER | CLONE_NEWPID)`, a namespace init as process 1, the command as process 2 under its own seccomp filter (no namespace call, no `mount`, `chroot` or `clone3`), `no_new_privs` and no capability. The init reports `ok` or `escape` through a pipe; `escape` makes `run_contained` record the escape and raise `ContainError`. `guarddrill/linuxiso/seccomp.py` allows `unshare` for exactly `0x30000000` and nothing else; `digests.json` is updated. Tests: the three Neon reproductions (CLONE_PARENT adoption, `kill(getppid())` with SIGKILL and SIGSTOP at `timeout=1`, `kill(2, SIGKILL)`) inside `isolate.py --backend bwrap`, each failing on 9ebbb67 and passing here; user and mount namespace creation denied from the command; the outer filter allows exactly the pair. The README contained recipe runs unchanged and returns real verdicts.
+
+Acceptance criteria covered: AC-49, AC-47.
