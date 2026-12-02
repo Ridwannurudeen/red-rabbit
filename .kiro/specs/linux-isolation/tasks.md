@@ -110,9 +110,6 @@ Rules for every task:
   - `headcount.LIMIT_TEXT`, `skeleton/README.md` (Threat model, Gate processes, Remaining limits): the Linux wording of entries 12, 16 and 17 of the spec-delta list. Update the three tests that pin the text. Fix round L2d: the Linux wording is not dropped; `LIMIT_TEXT`, both places in `skeleton/README.md` and the `procguard.py` "Remaining limits" docstring state the accepted limit `(on Windows all but WMI and the Task Scheduler; on Linux any broker reached through a filesystem socket outside /run, for example a tmux or editor server under /tmp or the home folder)`.
   - _Requirements: 12.5, 13.1_
 
-- [x] 5.3 The gate inside an equivalent sandbox (job NG)
-  - Add `procguard._sandbox_problems`, `procguard.containment_mode` and the second branch of `_start_posix`; extend the docstring, `skeleton/README.md`, the exhibit-self README note and the design section "procguard inside an equivalent sandbox". Leave the seccomp program, `isolate.py`, Landlock and the Supervisor unchanged.
-  - _Requirements: 12.2, 12.4, 12.7, 12.8_
 ### 6. Tests
 
 - [x] 6.1 Write `test_census_landlock.py`
@@ -170,9 +167,6 @@ Rules for every task:
   - `test_linuxiso_import_allowlist`, `test_skeleton_imports_nothing_from_apps`, `test_skeleton_edits_are_the_named_files`, `test_existing_file_edits_are_the_named_files`, `test_conventions_static_check`, `test_pure_modules_import_on_windows`, `test_no_ai_attribution_text`; the docs tests (Status, not complete: `test_skeleton_edits_are_the_named_files` and `test_existing_file_edits_are_the_named_files` are not written; run 2 records the omission)  of Requirement 13 and 4.7 (`test_readme_policy_block_equals_the_printed_policy`, `test_readme_receiver_table_equals_the_module_table`, `test_no_removed_limit_text_remains`, `test_removed_phrases_are_listed_once`, `test_staying_limits_are_still_stated`, `test_spec_delta_lists_every_removed_limit`, `test_readmes_name_each_layer_and_its_test`, `test_opt_out_text_states_the_loss`, `test_procguard_text_has_no_linux_limit`).
   - **Validates: Requirements 4.7, 8.11, 12.5, 13.1 to 13.5, 14.1 to 14.5, 14.7**
 
-- [x] 6.12 Write `skeleton/tests/test_procguard_sandbox.py`, `apps/guarddrill/tests/test_isolation_gate.py` and `apps/line/tests/test_exhibit_self_recipe.py`
-  - Pure tests of `_sandbox_problems` and the mode choice; Linux tests inside `isolate.py --backend bwrap`: the gate command answers, and the target cannot create a user or PID namespace (`unshare`, `clone`), has `NoNewPrivs`, `Seccomp: 2`, no capability and no network; a double-forking descendant answers DID NOT RUN (or is found and killed). The recipe test (set `RR_RECIPE_VENV`) runs the exhibit-self script and compares the twelve answers with `results-before/drill-record.json`. The inner tests fail, not skip, in a host with `bwrap` and user namespaces; they skip with a reason elsewhere.
-  - **Validates: Requirements 12.2, 12.4, 12.7, 12.8**
 ### 7. Texts
 
 - [ ] 7.1 Rewrite the READMEs and docstrings
@@ -237,7 +231,7 @@ Rules for every task:
 | 10.1 to 10.10 (order, refusal, drain, process group, deadline) | 2.1, 2.2 | 6.4, 6.8 |
 | 11.1 to 11.3 (self-test) | 4.1, 4.2 | 6.9 |
 | 11.4 to 11.7 (hostile hook test, plain backend, record, sweep) | 2.3, 2.5 | 6.9 |
-| 12.1 to 12.8 (gate-process container) | 5.1, 5.2, 5.3 | 6.10, 6.11, 6.12 |
+| 12.1 to 12.6 (gate-process container) | 5.1, 5.2 | 6.10, 6.11 |
 | 13.1 to 13.5 (texts) | 5.2, 7.1, 7.2 | 6.11 |
 | 14.1 to 14.7 (layout, scope, conventions) | 1.1, all | 6.11 |
 | 14.8 (Driver records the host) | 9.1, 9.2 | none |

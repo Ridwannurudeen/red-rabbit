@@ -267,34 +267,6 @@ ALLOW
 
 This is a decision with a cost: it makes `bwrap` and a user namespace required for the Linux gate runs, where today the gate runs on any Linux. The spec records the choice under Open questions.
 
-### procguard inside an equivalent sandbox (Requirement 12.7 and 12.8, job NG)
-
-**Finding.** The exhibit-self recipe runs `redrabbit drill --gates examples full` inside `isolate.py --backend bwrap`. Every gate answer was DID_NOT_RUN (`containment failed: pid namespace unavailable`, `baseline is red`). The cause is the composition of two correct layers. `isolate.py` starts the engine under `bwrap --unshare-all --cap-drop ALL`, and the shim installs the seccomp program before it execs the engine (`seccomp.py` `DENIED` at line 82 names `unshare`, `setns`, `mount`, `pivot_root`, `chroot`; `clone3` answers `ENOSYS` at line 181; `clone` with any `NS_FLAGS` bit answers `EPERM` at lines 200 to 202). The gate's own `bwrap --unshare-pid ...` (`procguard.py` line 405, probed at 434 and used at 467) needs a user namespace, `mount` and `pivot_root`, so it fails with `Creating new namespace failed: Operation not permitted`, the probe caches False and `_start_posix` raises `ContainError`.
-
-**Options.**
-
-| | (a) outer creates the gate's namespaces before the filter | (b) the gate detects an equivalent sandbox and skips the inner `bwrap` | (c) the outer filter allows the namespace calls for the gate launcher only |
-|---|---|---|---|
-| Target keeps every restriction | Only if a broker outside the filter starts each gate command and re-applies the filter inside. | Yes, by construction: the command is a descendant of the filtered engine and inherits the filter. | No. A filter is inherited by all descendants and cannot name a process. The launcher is the parent of the target, so what the launcher may do the target may do, unless `bwrap --seccomp` adds a second filter. The launcher also needs `mount` and `pivot_root`, which Landlock forbids to the domain. |
-| Change size | New broker channel, new process outside the filter, per-command (the namespaces must be per worktree and per run). | One function and one branch in `procguard.py`. No change to the filter, the Supervisor or `isolate.py`. | Relaxes the filter for the whole engine tree (git, pytest, the drill), then depends on a second filter for the target. |
-| Provable by a test | Hard: the broker is the new attack surface. | Yes: unit tests over injected kernel facts, and a real test inside `isolate.py` in which the target tries each forbidden call. | Yes, but the proof is that something weaker holds. |
-| Cost | Largest. | Gate commands lose the per-run PID namespace. | Weaker filter for everything the engine runs. |
-
-(a) as worded cannot be done where the engine already runs under the filter: the engine and its gate commands start after the shim, so the namespaces would have to come from a helper outside the filter. That helper is a new way out of the sandbox and is not worth building when the outer `bwrap --unshare-all` already created a PID, IPC, network, UTS, cgroup and user namespace around the engine. (c) cannot keep the target restricted, for the reason in the table. (b) is chosen.
-
-**What (b) gives up, stated.** In a `bwrap` run the kernel kills every process of the gate's PID namespace when its init exits. In an equivalent-sandbox run there is no per-run namespace. The second layer carries the weight: own session and process group killed with `SIGKILL`, the engine as child subreaper, the poll thread, and the killing of every recorded descendant. A descendant that escapes the record (it forks and leaves the session between two polls) is adopted by the engine, is not recorded, is in another session, and so makes `run_contained` raise `ContainError` (answer DID_NOT_RUN); it is left running and dies with the outer sandbox (`--die-with-parent`). The verdict is never given for such a run. Surviving processes stay inside the outer sandbox, which `isolate.py` creates with its own PID namespace.
-
-**The check (`procguard._sandbox_problems`).** It is used only when the `bwrap` probe has failed, so a host where the inner `bwrap` works keeps its stronger isolation. It reads the engine's own kernel state, never a marker, and returns the list of what does not hold (empty means equivalent):
-
-1. `/proc/self/status`: `NoNewPrivs` 1, `Seccomp` 2, `CapEff` all zero. (A filter exists, nothing can regain privileges, no capability is held.)
-2. `/proc/1/comm` is `bwrap`, `/proc/1/status` has `PPid` 0, and the engine's own pid is not 1. (The engine is in a PID namespace of its own whose init is a `bwrap`, whose `--die-with-parent` and namespace init death kill the tree.) The `ns` link of process 1 is not readable under the shim, so the check does not compare namespace inodes.
-3. `/proc/net/dev` lists only `lo` and `/proc/net/route` has only its header. (The same network exposure as `--unshare-net`.)
-4. `/run` and `/var/run` are absent or empty. (The same hiding of service sockets as `--tmpfs /run`.)
-5. A child started with `sys.executable -c` gets `EPERM` from `unshare(CLONE_NEWUSER)`, `unshare(CLONE_NEWPID)`, and from the raw `clone` syscall with each of the two flags. Any other result, including a created namespace, fails the check. The probe runs in a child, so a probe that unexpectedly succeeds changes nothing in the engine.
-
-The result is cached with the `bwrap` probe and cleared by `_reset_pidns_probe`. The environment scrub (`DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`, `SSH_AUTH_SOCK`) applies to both modes. `procguard.containment_mode()` reports `"bwrap"`, `"sandbox"` or `None`, so a test can state which path ran.
-
-**Tests.** Pure: each fact failing makes `_sandbox_problems` non-empty (reader injected), the mode choice (`bwrap` preferred, sandbox second, `ContainError` last). Real, Linux with `bwrap`: inside `isolate.py --backend bwrap`, `run_contained` runs a gate-like command and answers; a target started by it is shown by its own `/proc/self/status` and syscalls to have `NoNewPrivs`, `Seccomp: 2`, no capability, `EPERM` for user and PID namespace creation by `unshare` and `clone`, no usable network; a descendant that double-forks is DID_NOT_RUN. The exhibit-self recipe is run end to end and its answers compared with `results-before/drill-record.json`.
 ## Data Models
 
 ### Policy version 2 (`LaunchPolicy`)
