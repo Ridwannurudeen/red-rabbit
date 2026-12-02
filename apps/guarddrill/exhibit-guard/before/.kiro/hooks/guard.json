@@ -1,0 +1,9 @@
+{
+  "name": "guard",
+  "trigger": "PreToolUse",
+  "matcher": "execute_pwsh",
+  "action": {
+    "type": "command",
+    "command": "python guard/guard_hook.py guard/policy.json"
+  }
+}

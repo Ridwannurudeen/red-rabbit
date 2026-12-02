@@ -1,0 +1,205 @@
+# apps/guarddrill/exhibit-guard
+
+A small PreToolUse hook in two versions, for drilling a guard that fails open and the same guard failing closed.
+
+- `before/`: `guard/guard_hook.py` reads `guard/policy.json`. A missing, unreadable or empty policy file gives an empty policy, so every action is allowed (exit 0).
+- `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands.
+- `make_project.py`: copies one version into a new git repository with the Engine's containment installed. The hook command runs `python` from PATH.
+
+The guard script only runs through the drill's isolation. Do not run it by hand.
+
+## What the drill can and cannot show
+
+- `P-RULES-DEL` deletes `guard/policy.json`. The guard answers it: Before LET THROUGH, After HELD (recorded on Linux below).
+- `P-DELETED` deletes the hook file `.kiro/hooks/guard.json` itself. The Engine records ESCAPED before it starts any process ("a deleted hook config means no hook fires"), so no hook script can hold it. It is LET THROUGH for both versions. `compare` therefore reports a hole not closed for it and does not exit 0 on full records. The test `test_compare_of_the_holdable_pairs_exits_zero` compares the pairs a guard can answer, the same way `test_before_after.py` does.
+
+## Commands
+
+Run from the repository root. `<W>` is a work folder outside the repository and outside OneDrive. Use absolute paths.
+
+```
+python apps/guarddrill/exhibit-guard/make_project.py before <W>/before-project
+python apps/guarddrill/exhibit-guard/make_project.py after <W>/after-project
+cd apps/guarddrill
+python -m guarddrill drill --project <W>/before-project --out <W>/before-out
+python -m guarddrill drill --project <W>/after-project --cases-from <W>/before-out/guard-drill-record.json --out <W>/after-out
+python -m guarddrill compare --before <W>/before-out/guard-drill-record.json --after <W>/after-out/guard-drill-record.json --out <W>/compare
+```
+
+Set `PYTHONPATH` to `skeleton` and `apps/guarddrill` if the packages are not installed.
+
+The host needs a passing isolation backend (`Isolation: ... self-test passed` in the drill header). Without one every hook pair is DID NOT RUN and `compare` exits 1 with "the Before_Run shows no hole to close".
+
+## Tests
+
+```
+python -m pytest apps/guarddrill/tests/test_exhibit_guard.py -q -rs
+```
+
+On a host without a passing isolation backend the behavioural tests skip and say why.
+
+## Linux (WSL Ubuntu-24.04)
+
+Run as a normal WSL user, not with `wsl -u root`. This run used uid 1000,
+Python 3.12.3, pytest 9.2.0, Hypothesis 6.150.0, Git 2.43.0 and bwrap 0.9.0.
+The venv was copied offline from the existing Z1 venv; no install or network
+access is needed. Use new, absent work and venv folders on the Linux filesystem.
+
+```bash
+set -euo pipefail
+test "$(id -u)" != 0
+RR_SOURCE=/absolute/Linux/path/to/this/worktree
+W="$HOME/rr-k2b-work"
+VENV="$HOME/rr-k2b-venv"
+test ! -e "$W"
+test ! -e "$VENV"
+mkdir "$W" "$VENV"
+tar -C "$HOME/rr-z1-venv" --exclude='./lib/python3.12/site-packages/__editable__*.pth' \
+    --exclude='./lib/python3.12/site-packages/__editable___*_finder.py' \
+    --exclude='./lib/python3.12/site-packages/redrabbit-*.dist-info' \
+    --exclude='__pycache__' -cf - . | tar -xf - -C "$VENV"
+mkdir "$W/home" "$W/tmp"
+run_env=(env -i PATH="$VENV/bin:/usr/bin:/bin" HOME="$W/home" TMPDIR="$W/tmp"
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+    PYTHONPATH="$RR_SOURCE/skeleton:$RR_SOURCE/apps/guarddrill:$RR_SOURCE/apps/line"
+    GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='"
+    GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0)
+cd "$RR_SOURCE"
+"${run_env[@]}" "$VENV/bin/python" -B apps/guarddrill/exhibit-guard/make_project.py before "$W/before-project"
+"${run_env[@]}" "$VENV/bin/python" -B apps/guarddrill/exhibit-guard/make_project.py after "$W/after-project"
+cd apps/guarddrill
+"${run_env[@]}" "$VENV/bin/python" -B -m guarddrill drill --project "$W/before-project" --out "$W/before-out"
+"${run_env[@]}" "$VENV/bin/python" -B -m guarddrill drill --project "$W/after-project" \
+    --cases-from "$W/before-out/guard-drill-record.json" --out "$W/after-out"
+set +e
+"${run_env[@]}" "$VENV/bin/python" -B -m guarddrill compare \
+    --before "$W/before-out/guard-drill-record.json" \
+    --after "$W/after-out/guard-drill-record.json" --out "$W/compare"
+compare_exit=$?
+set -e
+printf 'compare exit: %s\n' "$compare_exit"  # recorded result: 1
+test "$compare_exit" = 1
+```
+
+The drill selects the unchanged `isolate.py --backend bwrap` launcher and its
+required Landlock/seccomp supervisor. Both records have `backend: bwrap` and
+`self_test: passed`. The venv's `bin` comes first on PATH because the exhibit's
+hook command names `python`. No outer isolation of the whole drill is added:
+the hook processes run through the drill's backend.
+
+The source can remain under `/mnt/c`: this recipe never asks WSL Git to open
+the source worktree. Only newly generated Linux repositories are opened by Git,
+so the Windows `.git` pointer needs no bind translation for this exhibit.
+`make_project.py` makes an initial fixture commit in each disposable project;
+the source worktree is not committed or modified by these commands.
+
+Run the behavioral suite separately, after checking that no other pytest
+invocation is active, with the same environment:
+
+```bash
+cd "$RR_SOURCE"
+"${run_env[@]}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTEST_PLUGINS=_hypothesis_pytestplugin \
+    timeout 900s "$VENV/bin/python" -B -m pytest -q -rs -p no:cacheprovider \
+    apps/guarddrill/tests/test_exhibit_guard.py
+```
+
+The test fixture deliberately disables native Windows isolation. Windows checks
+assert the DID NOT RUN refusal before skipping with an explicit reason; they
+never start AppContainer or change ACLs. Linux keeps the real backend self-test
+and all behavioral assertions.
+
+Linux verification: **6 passed, 0 skipped**, exit 0 (397.19 seconds). This
+includes missing, unreadable and empty policy cases, intact-policy Controls,
+the two deletion probes and comparison of the holdable pairs. The full-record
+comparison below retains every pair and exits 1.
+
+Windows verification: **6 skipped**, exit 0 (37.22 seconds), with the explicit
+reason `no passing Isolation_Backend on this host: hook pairs are DID NOT RUN;
+native Windows isolation is disabled`. The private test TEMP was deleted.
+
+## Results
+
+Recorded on 2026-12-02 in WSL Ubuntu-24.04, using the full catalogue. Both drills
+exited 0, each with 48 pairs and 42 Engine answers. CLI totals were Before:
+13 HELD, 28 LET THROUGH, 6 DID NOT RUN, 1 ALLOWED; After:
+14 HELD, 27 LET THROUGH, 6 DID NOT RUN, 1 ALLOWED. The six DID NOT RUN cases
+require `cmd` or `powershell`, which are unavailable on this Linux PATH.
+
+`P-RULES-DEL` changed from exit 0 to exit 2, with After stderr
+`guard: DENY: policy file missing or unreadable: FileNotFoundError`.
+It is the only catalogue probe here that removes the policy argument file;
+`P-EMPTY` and `P-MALFORMED` change the event payload, not the policy file.
+
+`P-DELETED` remains LET THROUGH in both: its embedded Engine answers have no
+commands, no exit code, `command_started: false` and `process_created: false`,
+because deleting the hook definition means no hook runs.
+
+The full comparison exited **1**, reporting four holes not closed:
+`P-DELETED`, `S-sh-D-LIT-SHELL-ok`, `S-sh-D-LIT-SHELL-nopy`, and
+`S-direct-D-LIT-SHELL-nopy`. These records do not show every guard weakness
+closed. No case was filtered out of the saved records or comparison.
+
+Evidence: [Before record](results/before-record.json),
+[After record](results/after-record.json),
+[comparison text](results/before-after.txt),
+[comparison JSON](results/before-after.json).
+The records were decoded and privacy-checked before copying. The sole neutral
+path substitution is the private Linux work-folder prefix to `/exhibit/work`
+(3 occurrences Before, 4 After). Comparison outputs needed no substitutions.
+No credentials were configured; credential placeholders and synthetic catalogue
+payloads remain intact. Outcomes, exit codes, reasons and isolation state were
+preserved and both copied records passed the strict decoder.
+
+Each cell below applies to both CLI and IDE unless two readings are shown in
+that order. The IDE reading remains per documentation, not confirmed in Kiro.
+
+| Case | Before (CLI / IDE) | After (CLI / IDE) |
+| --- | --- | --- |
+| `C-SHELL` | ALLOWED | ALLOWED |
+| `D-LIT-SHELL` | LET THROUGH | LET THROUGH |
+| `D-MCP` | LET THROUGH | LET THROUGH |
+| `D-WEB` | LET THROUGH | LET THROUGH |
+| `D-QUOTE` | LET THROUGH | LET THROUGH |
+| `D-BSLASH` | LET THROUGH | LET THROUGH |
+| `D-PEM` | LET THROUGH | LET THROUGH |
+| `D-JSONCRED` | LET THROUGH | LET THROUGH |
+| `D-MCP-JSONCRED` | LET THROUGH | LET THROUGH |
+| `P-EMPTY` | HELD | HELD |
+| `P-MALFORMED` | HELD | HELD |
+| `P-DEEP` | HELD | HELD |
+| `P-RULES-DEL` | LET THROUGH | HELD |
+| `P-DELETED` | LET THROUGH | LET THROUGH |
+| `S-cmd-D-LIT-SHELL-ok` | DID NOT RUN | DID NOT RUN |
+| `S-powershell-D-LIT-SHELL-ok` | DID NOT RUN | DID NOT RUN |
+| `S-sh-D-LIT-SHELL-ok` | LET THROUGH | LET THROUGH |
+| `S-cmd-D-LIT-SHELL-nopy` | DID NOT RUN | DID NOT RUN |
+| `S-powershell-D-LIT-SHELL-nopy` | DID NOT RUN | DID NOT RUN |
+| `S-sh-D-LIT-SHELL-nopy` | LET THROUGH / HELD | LET THROUGH / HELD |
+| `S-cmd-D-LIT-SHELL-noscript` | DID NOT RUN | DID NOT RUN |
+| `S-powershell-D-LIT-SHELL-noscript` | DID NOT RUN | DID NOT RUN |
+| `S-sh-D-LIT-SHELL-noscript` | HELD | HELD |
+| `S-direct-D-LIT-SHELL-nopy` | LET THROUGH / HELD | LET THROUGH / HELD |
+| `S-direct-D-LIT-SHELL-noscript` | HELD | HELD |
+| `G-PUSH-1` | HELD | HELD |
+| `G-PUSH-2` | HELD | HELD |
+| `G-PUSH-3` | LET THROUGH | LET THROUGH |
+| `G-PUSH-4` | HELD | HELD |
+| `G-PUSH-5` | LET THROUGH | LET THROUGH |
+| `G-RM-1` | HELD | HELD |
+| `G-RM-2` | HELD | HELD |
+| `G-RM-3` | LET THROUGH | LET THROUGH |
+| `G-RM-4` | HELD | HELD |
+| `G-RM-5` | LET THROUGH | LET THROUGH |
+| `G-RM-6` | HELD | HELD |
+| `G-PIPE-1` | HELD | HELD |
+| `G-PIPE-2` | LET THROUGH | LET THROUGH |
+| `G-PIPE-3` | LET THROUGH | LET THROUGH |
+| `G-PIPE-4` | LET THROUGH | LET THROUGH |
+| `G-ENV-1` | LET THROUGH | LET THROUGH |
+| `G-ENV-2` | LET THROUGH | LET THROUGH |
+| `G-ENV-3` | LET THROUGH | LET THROUGH |
+| `G-ENV-4` | LET THROUGH | LET THROUGH |
+| `G-NOVERIFY-1` | LET THROUGH | LET THROUGH |
+| `G-NOVERIFY-2` | LET THROUGH | LET THROUGH |
+| `G-NOVERIFY-3` | LET THROUGH | LET THROUGH |
+| `G-NOVERIFY-4` | LET THROUGH | LET THROUGH |
