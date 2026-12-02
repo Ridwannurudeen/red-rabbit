@@ -86,12 +86,22 @@ def _put_diff(out: Path, rel: str, text: str, written: list[str]) -> None:
     _put_bytes(out, rel, text.encode("utf-8"), written)
 
 
+def _rabbit_description(r: Any) -> str:
+    """The manifest description; a rabbit whose slice was not verified context-free says so."""
+    text = description_of(r.bug_shape, r.situation)
+    reason = _LINE_BREAKS_RE.sub(" ", getattr(r, "semantics_reason", "") or "").strip()
+    if getattr(r, "semantics", "context-free") == "unverified" and reason:
+        suffix = f" [semantics unverified: {reason[:80]}]"
+        return text[: DESCRIPTION_LIMIT - len(suffix)] + suffix
+    return text
+
+
 def _entries(rabbits: Sequence[Any]) -> list[ManifestEntry]:
     return [
         ManifestEntry(
             diff=f"{r.rabbit_id}.diff",
             criterion=r.promise_id,
-            description=description_of(r.bug_shape, r.situation),
+            description=_rabbit_description(r),
         )
         for r in rabbits
     ]
@@ -100,7 +110,7 @@ def _entries(rabbits: Sequence[Any]) -> list[ManifestEntry]:
 def _control_entries(outcome: PlantOutcome) -> list[ManifestEntry]:
     entries: list[ManifestEntry] = []
     for c in outcome.controls:
-        retained_clean = (c.mode == "clean" and c.semantic_status == "unverified" and c.path is not None)
+        retained_clean = c.mode == "clean" and c.path is not None  # observed, or caught (a finding)
         if not (getattr(c, "valid", False) or retained_clean) or c.rabbit_id not in outcome.control_diffs:
             continue
         reason = _LINE_BREAKS_RE.sub(" ", getattr(c, "reason", "") or "").strip()

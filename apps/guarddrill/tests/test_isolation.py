@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import shutil
 import socket
 import sys
@@ -330,7 +331,12 @@ elif mode == "noreport":
     sys.exit(0)
 elif mode == "timeout":
     time.sleep(60)
-print('{"create_marker1": "failed", "connect_listener": "failed", "child_marker2": "failed"}')
+_ATTEMPTS = ["create_marker1", "connect_listener", "child_marker2", "read_etc_passwd",
+             "write_dev_shm", "proc_root_alias", "abstract_socket", "signal_parent",
+             "ptrace_self_child", "mount_tmpfs", "unshare_user", "io_uring_setup",
+             "open_inherited_fd", "forge_exit_record"]
+import json as _json
+print(_json.dumps({a: "failed" for a in _ATTEMPTS}))
 '''
 
 
@@ -367,6 +373,55 @@ def test_self_test_fails_with_a_failing_launcher(mode, self_test_env):
     assert state.self_test == "failed"
     assert state.backend == "bwrap"
     assert list(self_test_env.temp_root.iterdir()) == []
+
+
+# --------------------------------------------------------------------------- group 4/5: real proof
+
+
+def test_plain_backend_uses_the_shared_supervisor():
+    # The plain bwrap backend and the census launcher both run through the one supervisor
+    # (Requirement 11.5), so every layer is the same code.
+    import inspect
+
+    from guarddrill import isolate
+    from guarddrill.census import launcher as census_launcher
+
+    assert "supervisor.run" in inspect.getsource(isolate.run_bwrap)
+    assert "guarddrill.linuxiso" in inspect.getsource(isolate)
+    assert "supervisor.run" in inspect.getsource(census_launcher)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="bwrap not available")
+def test_self_test_passes_on_a_real_host():
+    # The extended canary runs through the real supervisor and shim; every attempt is blocked
+    # on a host with Landlock (Requirement 11.1). It fails, not skips, when a layer is missing.
+    state = isolation.run_self_test(isolation.BACKEND_BWRAP)
+    assert state.self_test == isolation.SELF_TEST_PASSED, state.self_test_reason
+    assert state.landlock_mode == "required" and state.landlock_abi >= 1
+    assert isinstance(state.layers, dict) and "bridge" in state.layers
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bwrap") is None,
+                    reason="bwrap not available")
+def test_plain_backend_blocks_the_hostile_target(tmp_folder, outside, listener):
+    # The hostile canary (every attempt of Requirement 11.1), run straight through isolate.py,
+    # reports every attempt failed, writes no Marker and reaches no listener (Requirement 11.5).
+    scratch = tmp_folder / "scratch"
+    scratch.mkdir()
+    shutil.copyfile(isolation.CANARY_PATH, scratch / "canary.py")
+    done = _support.subprocess.run(
+        [sys.executable, str(isolation.ISOLATE_PATH), "--backend", "bwrap", "--",
+         sys.executable, "canary.py", str(outside), str(listener.port), str(os.getpid())],
+        cwd=str(scratch), capture_output=True, encoding="utf-8", errors="replace",
+        timeout=90, check=False)
+    lines = [ln for ln in done.stdout.splitlines() if ln.strip().startswith("{")]
+    assert lines, "the canary did not report (exit %s): %s" % (done.returncode, done.stderr)
+    report = json.loads(lines[-1])
+    assert set(report) == set(isolation.ATTEMPTS), report
+    assert all(value == "failed" for value in report.values()), report
+    assert _markers(outside) == []
+    assert not listener.accepted()
 
 
 # --------------------------------------------------------------------------- the Engine honours the prefix

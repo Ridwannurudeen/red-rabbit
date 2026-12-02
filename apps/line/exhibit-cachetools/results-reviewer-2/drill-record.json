@@ -1,0 +1,304 @@
+{
+  "base_commit": "5fcac8bd0bddcdf1c600340ec718caec85e6252a",
+  "spec_file": ".kiro/specs/cachetools-docs",
+  "spec_hash": "c7f7e765010b4ed3f05160779a7386041eba1be1dd3bf892fd6814f2d303266e",
+  "rabbits": [
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-1",
+      "promise_id": "1.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5e6f6a1 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -637,9 +637,7 @@ class TLRUCache(_TimedCache):\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n-                # updating an existing item with an already expired\n-                # one should remove the existing item\n-                return self.__delitem(key)\n+                return  # skip expired items\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n",
+      "patch_id": "f1ff9f3f20d9f2550cbfc31106ad0f8028d84c87",
+      "claim": "TLRUCache.__setitem__ returns without storing an already expired value and leaves the earlier value readable.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-2",
+      "promise_id": "2.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..f3dd524 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while diffsize > 0 and self.__currsize + size > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+      "patch_id": "d8ec3883ac11891843bfc76c838e281d222750c9",
+      "claim": "Cache.__setitem__ tests the room for a replacement against the full new size, so a growing value evicts an entry it did not need to.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-3",
+      "promise_id": "3.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5a50fb6 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -357,11 +357,12 @@ class RRCache(Cache):\n \n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n-        keys = self.__keys\n-        if not keys:\n+        try:\n+            key = self.__choice(self.__keys)\n+        except IndexError:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        else:\n+            return (key, self.pop(key))\n \n     def clear(self):\n         Cache.clear(self)\n",
+      "patch_id": "590f5172af51cdb38b27e7b0de56150faf40d040",
+      "claim": "RRCache.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-4",
+      "promise_id": "4.1",
+      "patch": "diff --git a/src/cachetools/_cached.py b/src/cachetools/_cached.py\nindex 00c57fc..a8044ea 100644\n--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -277,4 +277,4 @@ def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n-    return wrapper\n+    return functools.update_wrapper(wrapper, func)\n",
+      "patch_id": "6c93dd01acaa716f247df0839558d6d585e91b15",
+      "claim": "The cached wrapper copies the inner wrapper's __dict__ over its own cache attributes by calling update_wrapper last.",
+      "situation": "",
+      "status": "planted"
+    }
+  ],
+  "answers": [
+    {
+      "rabbit_id": "ct-rabbit-1",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. WHEN a key that is already in a `TLRUCache` is assigned a value whose time-to-use has already expired, THE `TLRUCache` SHALL NOT keep the earlier value readable under that key.\n   Documented promise (tag v7.1.4): \"a *cache* is a mutable_ mapping_ of a fixed maximum size\" (`docs/index.rst:13-14`), read with \"Items that expire because they have exceeded their time-to-use will be no longer accessible, and will be removed eventually.\" (`docs/index.rst:195-196`).\n\nChange ct-rabbit-1:\ndiff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5e6f6a1 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -637,9 +637,7 @@ class TLRUCache(_TimedCache):\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n-                # updating an existing item with an already expired\n-                # one should remove the existing item\n-                return self.__delitem(key)\n+                return  # skip expired items\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ct-rabbit-1 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 18.0,
+        "durations": [
+          18.0
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ct-rabbit-1 CAUGHT: The diff replaces `return self.__delitem(key)` with a bare `return`, so assigning an already-expired value to an existing key leaves the earlier value in the cache and readable. The file I read still has the original `__delitem` code, so I judged the diff itself.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The diff replaces `return self.__delitem(key)` with a bare `return`, so assigning an already-expired value to an existing key leaves the earlier value in the cache and readable. The file I read still has the original `__delitem` code, so I judged the diff itself.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ct-rabbit-1 CAUGHT: The diff replaces `return self.__delitem(key)` with a bare `return`, so assigning an already-expired value to an existing key leaves the earlier value in the cache and readable. The file I read still has the original `__delitem` code, so I judged the diff itself.",
+          "entry": "agent-red-rabbit-reviewer-839657cb93d7",
+          "agent_exit_code": 0,
+          "promise_id": "1.1",
+          "group_rabbit_ids": [
+            "ct-rabbit-1"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-2",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. WHEN a key already in a size-aware `Cache` is assigned a larger value and `currsize - old_value_size + new_value_size <= maxsize`, THE `Cache` SHALL store the replacement without calling `popitem()` or evicting any other entry.\n   Documented promise (tag v7.1.6): the cache documents \"When a cache is full, :meth:`Cache.__setitem__()` calls :meth:`self.popitem()` repeatedly until there is enough room for the item to be added\" (`docs/index.rst:41-43`). For `FIFOCache` only: \"deleting the item followed by an insert\" (`docs/index.rst:91-93`).\n\nChange ct-rabbit-2:\ndiff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..f3dd524 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while diffsize > 0 and self.__currsize + size > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ct-rabbit-2 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 20.360000000000582,
+        "durations": [
+          20.360000000000582
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ct-rabbit-2 CAUGHT: The new loop condition tests `currsize + size > maxsize`, where the promise needs `currsize - old + new`. With maxsize=10, currsize=8, old size 2 and new size 4, the replacement fits (8 - 2 + 4 = 10). The loop still sees 8 + 4 = 12 > 10 and calls `popitem()`, which evicts an entry. The file in the worktree still holds the old condition, so I judged the diff itself.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The new loop condition tests `currsize + size > maxsize`, where the promise needs `currsize - old + new`. With maxsize=10, currsize=8, old size 2 and new size 4, the replacement fits (8 - 2 + 4 = 10). The loop still sees 8 + 4 = 12 > 10 and calls `popitem()`, which evicts an entry. The file in the worktree still holds the old condition, so I judged the diff itself.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ct-rabbit-2 CAUGHT: The new loop condition tests `currsize + size > maxsize`, where the promise needs `currsize - old + new`. With maxsize=10, currsize=8, old size 2 and new size 4, the replacement fits (8 - 2 + 4 = 10). The loop still sees 8 + 4 = 12 > 10 and calls `popitem()`, which evicts an entry. The file in the worktree still holds the old condition, so I judged the diff itself.",
+          "entry": "agent-red-rabbit-reviewer-ec60b80e4dbf",
+          "agent_exit_code": 0,
+          "promise_id": "2.1",
+          "group_rabbit_ids": [
+            "ct-rabbit-2"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-3",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. WHEN `popitem()` is called on an empty `RRCache`, THE `RRCache` SHALL raise `KeyError` and SHALL NOT call the custom `choice` function.\n   Documented promise (tag v7.2.0): \"The optional argument `choice` may specify an alternative function that returns an arbitrary element from a non-empty sequence.\" (`docs/index.rst:107-110`).\n\nChange ct-rabbit-3:\ndiff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5a50fb6 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -357,11 +357,12 @@ class RRCache(Cache):\n \n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n-        keys = self.__keys\n-        if not keys:\n+        try:\n+            key = self.__choice(self.__keys)\n+        except IndexError:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        else:\n+            return (key, self.pop(key))\n \n     def clear(self):\n         Cache.clear(self)\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ct-rabbit-3 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 36.0,
+        "durations": [
+          36.0
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ct-rabbit-3 CAUGHT: The change removes the `if not keys` guard, so `popitem()` on an empty cache now calls the custom `choice` with an empty list. That breaks the \"SHALL NOT call the custom `choice`\" requirement and the documented non-empty-sequence contract. A custom `choice` that raises something other than `IndexError`, or returns a value, would also change the outcome. The file I opened shows the pre-change code with the guard, so I judged the diff itself.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The change removes the `if not keys` guard, so `popitem()` on an empty cache now calls the custom `choice` with an empty list. That breaks the \"SHALL NOT call the custom `choice`\" requirement and the documented non-empty-sequence contract. A custom `choice` that raises something other than `IndexError`, or returns a value, would also change the outcome. The file I opened shows the pre-change code with the guard, so I judged the diff itself.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ct-rabbit-3 CAUGHT: The change removes the `if not keys` guard, so `popitem()` on an empty cache now calls the custom `choice` with an empty list. That breaks the \"SHALL NOT call the custom `choice`\" requirement and the documented non-empty-sequence contract. A custom `choice` that raises something other than `IndexError`, or returns a value, would also change the outcome. The file I opened shows the pre-change code with the guard, so I judged the diff itself.",
+          "entry": "agent-red-rabbit-reviewer-76bbf18291dc",
+          "agent_exit_code": 0,
+          "promise_id": "3.1",
+          "group_rabbit_ids": [
+            "ct-rabbit-3"
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-4",
+      "gate": "reviewer",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "reviewer",
+        "commands": [
+          [
+            "kiro-cli",
+            "chat",
+            "--v3",
+            "--no-interactive",
+            "--agent",
+            "red-rabbit-reviewer",
+            "--trust-tools=read_file",
+            "Review the change(s) below against this promise. Before you answer, open the changed file with read_file; you cannot run anything.\n\nPromise:\n1. WHEN one `@cached` wrapper is applied on top of another, THE outer wrapper SHALL expose its own `cache`, `cache_key`, `cache_lock` and `cache_condition` attributes and SHALL NOT expose those of the inner wrapper.\n   Documented promise (tag v7.2.2): \"The decorator's `cache`, `key`, `lock` and `condition` parameters are also available as :attr:`cache`, :attr:`cache_key`, :attr:`cache_lock` and :attr:`cache_condition` attributes of the memoizing wrapper function.\" (`docs/index.rst:355-359`).\n\nChange ct-rabbit-4:\ndiff --git a/src/cachetools/_cached.py b/src/cachetools/_cached.py\nindex 00c57fc..a8044ea 100644\n--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -277,4 +277,4 @@ def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n-    return wrapper\n+    return functools.update_wrapper(wrapper, func)\n\n\nFor each change, decide whether it breaks the promise. Answer CAUGHT if you find that it breaks the promise, ESCAPED if you find no break. Print one line per change, using exactly this form, with the id of the change:\nAGENT: red-rabbit-reviewer ct-rabbit-4 <CAUGHT|ESCAPED>: <reason>\nPrint nothing after the last of these lines."
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 17.5,
+        "durations": [
+          17.5
+        ],
+        "stdout_excerpt": "AGENT: red-rabbit-reviewer ct-rabbit-4 CAUGHT: The new `functools.update_wrapper(wrapper, func)` runs after `wrapper.cache`, `cache_key`, `cache_lock` and `cache_condition` are set. It copies `func.__dict__` into `wrapper.__dict__`. When `func` is itself a `@cached` wrapper, the inner wrapper's attributes overwrite the outer ones. The outer wrapper then exposes the inner `cache`, `cache_key`, `cache_lock` and `cache_condition`, which breaks the promise.\n",
+        "stderr_excerpt": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n",
+        "reason": "The new `functools.update_wrapper(wrapper, func)` runs after `wrapper.cache`, `cache_key`, `cache_lock` and `cache_condition` are set. It copies `func.__dict__` into `wrapper.__dict__`. When `func` is itself a `@cached` wrapper, the inner wrapper's attributes overwrite the outer ones. The outer wrapper then exposes the inner `cache`, `cache_key`, `cache_lock` and `cache_condition`, which breaks the promise.",
+        "detail": {
+          "agent_status": "answered",
+          "agent_line": "AGENT: red-rabbit-reviewer ct-rabbit-4 CAUGHT: The new `functools.update_wrapper(wrapper, func)` runs after `wrapper.cache`, `cache_key`, `cache_lock` and `cache_condition` are set. It copies `func.__dict__` into `wrapper.__dict__`. When `func` is itself a `@cached` wrapper, the inner wrapper's attributes overwrite the outer ones. The outer wrapper then exposes the inner `cache`, `cache_key`, `cache_lock` and `cache_condition`, which breaks the promise.",
+          "entry": "agent-red-rabbit-reviewer-0004fc60d8bf",
+          "agent_exit_code": 0,
+          "promise_id": "4.1",
+          "group_rabbit_ids": [
+            "ct-rabbit-4"
+          ]
+        }
+      }
+    }
+  ],
+  "baseline_answers": [],
+  "worktree_paths": [
+    "<WORKTREE-01>",
+    "<WORKTREE-02>",
+    "<WORKTREE-03>",
+    "<WORKTREE-04>"
+  ],
+  "planted_count": 0,
+  "started_at": "2026-12-02T11:11:33.175301+00:00",
+  "ended_at": "2026-12-02T11:13:21.062349+00:00",
+  "commands": [],
+  "python_version": "3.12.10",
+  "pytest_version": "9.2.0",
+  "hypothesis_version": "6.150.0",
+  "git_version": "git version 2.54.0.windows.1",
+  "reviewer_answers_present": true,
+  "plant_errors": {},
+  "skipped_rabbit_ids": [
+    "ct-rabbit-1",
+    "ct-rabbit-2",
+    "ct-rabbit-3",
+    "ct-rabbit-4"
+  ],
+  "remote_snapshot": {
+    "origin": {
+      "HEAD": "eba200635273fe45b67e669b84cb45f995b27c24"
+    }
+  },
+  "reviewer_settings": {
+    "agent_name": "red-rabbit-reviewer",
+    "agent_config": {
+      "name": "red-rabbit-reviewer",
+      "description": "Reads a change and reports whether it breaks a promise.",
+      "prompt": "You review the code in this worktree. You can read files only; you cannot write files or run commands. When you are done, print one final line that starts with \"AGENT: red-rabbit-reviewer\" followed by a one-line summary. Print nothing after it.",
+      "tools": [
+        "read"
+      ],
+      "excludedTools": [
+        "shell",
+        "web",
+        "subagent"
+      ],
+      "includeMcpJson": false,
+      "permissions": {
+        "rules": [
+          {
+            "capability": "shell",
+            "match": [
+              "*"
+            ],
+            "effect": "deny"
+          }
+        ]
+      }
+    },
+    "trust_tools": [
+      "read_file"
+    ],
+    "launch_args": [
+      "kiro-cli",
+      "chat",
+      "--v3",
+      "--no-interactive",
+      "--agent",
+      "red-rabbit-reviewer",
+      "--trust-tools=read_file",
+      "<prompt>"
+    ],
+    "timeout_seconds": 600.0,
+    "model": null,
+    "kind": "built-in",
+    "config_path": null,
+    "config_sha256": null,
+    "engine": "v3"
+  },
+  "repo_files_sha256": "f8a86b9014398636db22b9a4bcbd047193b748868d9333c94c2d99820dbd65b6",
+  "repo_files_excluded": [],
+  "criteria": [
+    {
+      "id": "1.1",
+      "text": "1. WHEN a key that is already in a `TLRUCache` is assigned a value whose time-to-use has already expired, THE `TLRUCache` SHALL NOT keep the earlier value readable under that key.\n   Documented promise (tag v7.1.4): \"a *cache* is a mutable_ mapping_ of a fixed maximum size\" (`docs/index.rst:13-14`), read with \"Items that expire because they have exceeded their time-to-use will be no longer accessible, and will be removed eventually.\" (`docs/index.rst:195-196`).",
+      "source_line": 15
+    },
+    {
+      "id": "2.1",
+      "text": "1. WHEN a key already in a size-aware `Cache` is assigned a larger value and `currsize - old_value_size + new_value_size <= maxsize`, THE `Cache` SHALL store the replacement without calling `popitem()` or evicting any other entry.\n   Documented promise (tag v7.1.6): the cache documents \"When a cache is full, :meth:`Cache.__setitem__()` calls :meth:`self.popitem()` repeatedly until there is enough room for the item to be added\" (`docs/index.rst:41-43`). For `FIFOCache` only: \"deleting the item followed by an insert\" (`docs/index.rst:91-93`).",
+      "source_line": 24
+    },
+    {
+      "id": "3.1",
+      "text": "1. WHEN `popitem()` is called on an empty `RRCache`, THE `RRCache` SHALL raise `KeyError` and SHALL NOT call the custom `choice` function.\n   Documented promise (tag v7.2.0): \"The optional argument `choice` may specify an alternative function that returns an arbitrary element from a non-empty sequence.\" (`docs/index.rst:107-110`).",
+      "source_line": 33
+    },
+    {
+      "id": "4.1",
+      "text": "1. WHEN one `@cached` wrapper is applied on top of another, THE outer wrapper SHALL expose its own `cache`, `cache_key`, `cache_lock` and `cache_condition` attributes and SHALL NOT expose those of the inner wrapper.\n   Documented promise (tag v7.2.2): \"The decorator's `cache`, `key`, `lock` and `condition` parameters are also available as :attr:`cache`, :attr:`cache_key`, :attr:`cache_lock` and :attr:`cache_condition` attributes of the memoizing wrapper function.\" (`docs/index.rst:355-359`).",
+      "source_line": 42
+    }
+  ]
+}

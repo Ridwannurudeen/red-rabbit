@@ -4,6 +4,12 @@ The worktree is stripped before anything is written (Requirement 5.13). The fold
 ``.rr-witness/`` then holds the witness files, a planter-owned ``pytest.ini`` and a
 planter-owned ``conftest.py``; pytest is pinned to that folder so the project's own
 configuration never applies. A ``ContainError`` or ``StripError`` propagates to the caller.
+
+Each run also keeps the context it ran in (``WitnessRun.runner``: the process, the arguments with
+the interpreter path and the junit path left out, the configuration, the fixed seeds) and the
+failure evidence of its failing cases (``WitnessRun.failures``: case id, failure or error, phase,
+first line of the message). A witness run is always a pytest run, so the code under test runs with
+pytest loaded; the record says so, and no result of it alone shows what the code does without pytest.
 """
 
 from __future__ import annotations
@@ -16,16 +22,18 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from redrabbit.gate import _import_roots
 from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.planter.strip import strip_tree
 from redrabbit.procguard import run_contained
+from redrabbit.report.redact import redact
 from redrabbit.worktree import _remove_tree
 
-__all__ = ["WITNESS_DIR", "WitnessRun", "run_witnesses", "run_witnesses_together"]
+__all__ = ["WITNESS_DIR", "FailureNote", "WitnessRun", "run_witnesses", "run_witnesses_together"]
 
 WITNESS_DIR = ".rr-witness"
 EXCERPT_CHARS = 2000
@@ -47,6 +55,18 @@ _CONFTEST = (
 _DESELECTED = re.compile(r"(\d+) deselected")
 
 
+MESSAGE_CHARS = 300
+
+
+class FailureNote(NamedTuple):
+    """The evidence of one failing case of a junit file."""
+
+    test_id: str
+    kind: str  # "failure" or "error"
+    phase: str  # "call", "setup", "teardown", "collection" or "unknown"
+    message: str
+
+
 @dataclass(frozen=True)
 class WitnessRun:
     exit_code: int | None  # None on timeout
@@ -58,6 +78,8 @@ class WitnessRun:
     timed_out: bool
     duration_seconds: float
     stdout_excerpt: str
+    runner: tuple[tuple[str, object], ...] = field(default=())  # the run context, key order fixed
+    failures: tuple[FailureNote, ...] = field(default=())
 
 
 def parse_deselected(output: str) -> int:
@@ -90,6 +112,65 @@ def read_junit(junit: Path) -> tuple[int, int, list[str]]:
         if bad:
             failing.append(_case_id(case.get("classname") or "", case.get("name") or ""))
     return executed, skipped, failing
+
+
+def _phase(case: ET.Element, element: ET.Element, test_id: str) -> str:
+    message = (element.get("message") or "") + (element.text or "")[:200]
+    if element.tag == "failure":
+        return "call"
+    if "failed on setup" in message:
+        return "setup"
+    if "failed on teardown" in message:
+        return "teardown"
+    if not (case.get("classname") or ""):
+        return "collection"
+    return "unknown"
+
+
+def read_failures(junit: Path) -> list[FailureNote]:
+    """The failure evidence of every failing, non-skipped case of a junit file."""
+    try:
+        root = ET.parse(junit).getroot()
+    except (ET.ParseError, OSError):
+        return []
+    notes: list[FailureNote] = []
+    for case in root.iter("testcase"):
+        if case.find("skipped") is not None:
+            continue
+        element = case.find("failure")
+        if element is None:
+            element = case.find("error")
+        if element is None:
+            continue
+        test_id = _case_id(case.get("classname") or "", case.get("name") or "")
+        first = ((element.get("message") or "").strip().splitlines() or [""])[0]
+        notes.append(FailureNote(test_id, element.tag, _phase(case, element, test_id), redact(first)[:MESSAGE_CHARS]))
+    return notes
+
+
+def runner_context(cmd: Sequence[str], junit: Path, env: Mapping[str, str] | None = None) -> tuple[tuple[str, object], ...]:
+    """A safe description of how a witness run was started: no local path, and of the environment
+    only the hash seed that the planter sets.
+
+    The seeds and the cache provider are read from the command and the environment of the run, so
+    the description cannot drift from what ran.
+    """
+    shown = ["python" if i == 0 else a for i, a in enumerate(cmd)]
+    shown = [("--junitxml=<junit>" if a.startswith("--junitxml=") else a) for a in shown]
+    seed = next((a.split("=", 1)[1] for a in cmd if a.startswith("--hypothesis-seed=")), None)
+    no_cache = any(a == "no:cacheprovider" and cmd[i - 1] == "-p" for i, a in enumerate(cmd) if i)
+    return (
+        ("process", "pytest"),
+        ("pytest_loaded", True),
+        ("argv", tuple(shown)),
+        ("config", f"{WITNESS_DIR}/pytest.ini"),
+        ("rootdir", WITNESS_DIR),
+        ("hash_seed", (env or {}).get("PYTHONHASHSEED", "not set")),
+        ("hypothesis_seed", seed if seed is not None else "not set"),
+        ("cache_provider", not no_cache),
+        ("note", "the code under test runs inside this pytest process; the result says nothing about "
+                 "its behaviour outside pytest"),
+    )
 
 
 def _write(path: Path, text: str) -> None:
@@ -129,10 +210,12 @@ def _pytest_once(worktree: Path, names: Sequence[str], timeout: float) -> Witnes
         start = time.monotonic()
         proc = run_contained(cmd, worktree, env, timeout)
         duration = time.monotonic() - start
+        runner = runner_context(cmd, junit, env)
         if proc is None:
-            return WitnessRun(None, 0, 0, 0, 0, (), True, duration, "")
+            return WitnessRun(None, 0, 0, 0, 0, (), True, duration, "", runner)
         output = (proc.stdout or "") + (proc.stderr or "")
         executed, skipped, failing = read_junit(junit)
+        failures = tuple(read_failures(junit))
         deselected = parse_deselected(output)
         return WitnessRun(
             exit_code=proc.returncode,
@@ -144,6 +227,8 @@ def _pytest_once(worktree: Path, names: Sequence[str], timeout: float) -> Witnes
             timed_out=False,
             duration_seconds=duration,
             stdout_excerpt=output[-EXCERPT_CHARS:],
+            runner=runner,
+            failures=failures,
         )
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

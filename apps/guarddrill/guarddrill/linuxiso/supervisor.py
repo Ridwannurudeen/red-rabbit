@@ -624,6 +624,7 @@ def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, p
     digest = bridge.stream_digest(records)
     if on_records is not None:
         on_records(list(records))
+    _emit_evidence(records, digest)
     for rec in records:
         if rec["kind"] == "landlock" and mode == "opt-out" and rec["abi"] >= 1:
             _say("isolate: --allow-no-landlock ignored, landlock is available (ABI %d)"
@@ -643,6 +644,37 @@ def _rewrite(fd: int, content: bytes) -> None:
     while view:
         view = view[os.write(fd, bytes(view[:65536])):]
     os.lseek(fd, 0, os.SEEK_SET)
+
+
+# The environment name through which the self-test receives the run's isolation evidence.
+# It is read only here, in the supervisor process, and is absent for every launch but the
+# self-test. The guard never sees it: the guard environment is a strict allowlist.
+ISOLATION_EVIDENCE_ENV = "RR_ISOLATION_EVIDENCE"
+
+
+def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
+    """Write the run's landlock, seccomp and bridge objects to the self-test, when asked.
+
+    Active only when ``RR_ISOLATION_EVIDENCE`` names a path (the self-test sets it). The
+    objects are taken from the already validated Bridge records, so a hostile guard cannot
+    shape them. Any write failure is swallowed: the evidence is advisory, never a verdict.
+    """
+    path = os.environ.get(ISOLATION_EVIDENCE_ENV)
+    if not path:
+        return
+    land = next((r for r in records if r["kind"] == "landlock"), None)
+    sec = next((r for r in records if r["kind"] == "seccomp"), None)
+    obj: dict = {"bridge": {"records": len(records), "sha256": digest}}
+    if land is not None:
+        obj["landlock"] = {k: land[k] for k in
+                           ("mode", "abi", "handled", "not_supported", "covered_by") if k in land}
+    if sec is not None:
+        obj["seccomp"] = {k: sec[k] for k in ("arch", "denied") if k in sec}
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(obj, handle, sort_keys=True)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

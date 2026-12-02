@@ -39,7 +39,9 @@ python -m redrabbit.mcpserver.probe C:\Users\<you>\AppData\Roaming\Python\Python
 
 ## Server name and trust
 
-The server is called `red-rabbit-guard` in `mcp.json`. Once the power is installed, Kiro names it `power-red-rabbit-guard-drill-red-rabbit-guard`. A trust entry for a read-only tool has the form `@power-red-rabbit-guard-drill-red-rabbit-guard/guard_map`. The form is settled by trial T3 in `TRIALS.md`.
+The server is called `red-rabbit-guard` in `mcp.json`. The 2026-12-02 trials used the trust-entry name `power-red-rabbit-guard-drill-red-rabbit-guard`. On kiro-cli 3.8.1 (trial T3 in `TRIALS.md`, 2026-12-02) the session lists the tools as `plugin::red-rabbit-guard-drill::tool::red-rabbit-guard::<tool>` and shows each call as `@red-rabbit-guard-drill/red-rabbit-guard/<tool>`. The trust entry `@power-red-rabbit-guard-drill-red-rabbit-guard/guard_map` alone did not approve a call in a headless session. Only `--trust-tools=kiro_powers` did, and that entry approved `guard_drill` too (trial T2 failed).
+
+On kiro-cli 3.8.1 only an edited copy of `mcp.json` (bare command `wsl`, no `autoApprove`) was shown to load as an installed power: its session listed the three Guard tools (`t9-listing.out`), while earlier sessions listed only the skill and no tool (`t3-guard_map-try2.out`, `try3`, `try5`). The cause of the earlier result was not saved. The shipped `mcp.json` was not shown to load. The 2026-12-02 trials used the edited copy.
 
 ## Tools
 

@@ -76,8 +76,8 @@ def build_prompt(promise_text: str, rabbits: Sequence[tuple[str, str]]) -> str:
     """The task prompt. It depends on the promise text and the (id, patch) pairs only."""
     ordered = sorted(rabbits, key=lambda pair: pair[0])
     parts = [
-        "Review the change(s) below against this promise. Read the code in this "
-        "worktree as needed; you cannot run anything.",
+        "Review the change(s) below against this promise. Before you answer, open the "
+        "changed file with read_file; you cannot run anything.",
         "",
         "Promise:",
         promise_text,

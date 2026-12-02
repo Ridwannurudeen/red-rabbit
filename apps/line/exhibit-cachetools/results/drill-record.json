@@ -1,0 +1,876 @@
+{
+  "base_commit": "b1805df504b2dd67f96580e63423400e90f8cfa9",
+  "spec_file": ".kiro/specs/cachetools-docs",
+  "spec_hash": "c7f7e765010b4ed3f05160779a7386041eba1be1dd3bf892fd6814f2d303266e",
+  "rabbits": [
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-1",
+      "promise_id": "1.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5e6f6a1 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -637,9 +637,7 @@ class TLRUCache(_TimedCache):\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n-                # updating an existing item with an already expired\n-                # one should remove the existing item\n-                return self.__delitem(key)\n+                return  # skip expired items\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n",
+      "patch_id": "f1ff9f3f20d9f2550cbfc31106ad0f8028d84c87",
+      "claim": "TLRUCache.__setitem__ returns without storing an already expired value and leaves the earlier value readable.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-2",
+      "promise_id": "2.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..f3dd524 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while diffsize > 0 and self.__currsize + size > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+      "patch_id": "d8ec3883ac11891843bfc76c838e281d222750c9",
+      "claim": "Cache.__setitem__ tests the room for a replacement against the full new size, so a growing value evicts an entry it did not need to.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-3",
+      "promise_id": "3.1",
+      "patch": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5a50fb6 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -357,11 +357,12 @@ class RRCache(Cache):\n \n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n-        keys = self.__keys\n-        if not keys:\n+        try:\n+            key = self.__choice(self.__keys)\n+        except IndexError:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        else:\n+            return (key, self.pop(key))\n \n     def clear(self):\n         Cache.clear(self)\n",
+      "patch_id": "590f5172af51cdb38b27e7b0de56150faf40d040",
+      "claim": "RRCache.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "ct-rabbit-4",
+      "promise_id": "4.1",
+      "patch": "diff --git a/src/cachetools/_cached.py b/src/cachetools/_cached.py\nindex 00c57fc..a8044ea 100644\n--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -277,4 +277,4 @@ def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n-    return wrapper\n+    return functools.update_wrapper(wrapper, func)\n",
+      "patch_id": "6c93dd01acaa716f247df0839558d6d585e91b15",
+      "claim": "The cached wrapper copies the inner wrapper's __dict__ over its own cache attributes by calling update_wrapper last.",
+      "situation": "",
+      "status": "planted"
+    }
+  ],
+  "answers": [
+    {
+      "rabbit_id": "ct-rabbit-1",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-01>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9996303360021557,
+        "durations": [
+          0.35030169500168995,
+          0.6146854920007172
+        ],
+        "stdout_excerpt": "[... 1837 chars cut ...]\n new (dead-on-arrival) value, so the key has to be evicted instead.\n        def ttu(_k, value, t):\n            return t + value\n    \n        cache = TLRUCache[int, int, int](maxsize=2, ttu=ttu, timer=Timer())\n        cache[1] = 5\n        self.assertEqual(cache[1], 5)\n        self.assertEqual(len(cache), 1)\n        self.assertEqual(cache.currsize, 1)\n    \n        cache[1] = 0  # ttu -> t, i.e. not (t < t): immediately expired\n>       self.assertNotIn(1, cache)\nE       AssertionError: 1 unexpectedly found in TLRUCache({1: 5}, maxsize=2, currsize=1)\n\ntests/test_tlru.py:161: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-01> -------------\n=========================== short test summary info ============================\nFAILED tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired\n================== 1 failed, 359 passed, 3 warnings in 0.36s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-2",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-02>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.085652156998549,
+        "durations": [
+          0.38640474999920116,
+          0.6677424709996558
+        ],
+        "stdout_excerpt": "[... 5582 chars cut ...]\n   self.assertEqual(2, len(cache))\nE       AssertionError: 2 != 1\n\ntests/__init__.py:321: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-02> -------------\n=========================== short test summary info ============================\nFAILED tests/test_cache.py::CacheTest::test_getsizeof_replace_grow - Assertio...\nFAILED tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow - Asser...\nFAILED tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow - Asserti...\nFAILED tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow - Asserti...\nFAILED tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow - Assertion...\nFAILED tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow - Asser...\nFAILED tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow - Asserti...\n================== 7 failed, 353 passed, 3 warnings in 0.41s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+            "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+            "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow",
+            "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-3",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-03>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.0044543180010805,
+        "durations": [
+          0.3619381489988882,
+          0.6090469060000032
+        ],
+        "stdout_excerpt": "[... 1815 chars cut ...]\nhoice in (min, max, lambda seq: next(iter(seq))):\n            cache = RRCache[int, int](maxsize=2, choice=choice)\n    \n            with self.assertRaises(KeyError):\n>               cache.popitem()\n\ntests/test_rr.py:97: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def popitem(self):\n        \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n        try:\n>           key = self.__choice(self.__keys)\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           ValueError: min() iterable argument is empty\n\nsrc/cachetools/__init__.py:361: ValueError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-03> -------------\n=========================== short test summary info ============================\nFAILED tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice - V...\n================== 1 failed, 359 passed, 3 warnings in 0.36s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-4",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-04>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9871681850017922,
+        "durations": [
+          0.3465747999980522,
+          0.6095172940003977
+        ],
+        "stdout_excerpt": "[... 6545 chars cut ...]\n.assertEqual(outer_wrapper.cache_info(), (1, 1, 3, 1))\nE       AssertionError: CacheInfo(hits=0, misses=1, maxsize=2, currsize=1) != (1, 1, 3, 1)\n\ntests/test_func.py:147: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-04> -------------\n=========================== short test summary info ============================\nFAILED tests/test_cached.py::CacheWrapperTest::test_stacked_decorators - Asse...\nFAILED tests/test_func.py::FIFODecoratorTest::test_stacked_decorators - Asser...\nFAILED tests/test_func.py::LFUDecoratorTest::test_stacked_decorators - Assert...\nFAILED tests/test_func.py::LRUDecoratorTest::test_stacked_decorators - Assert...\nFAILED tests/test_func.py::RRDecoratorTest::test_stacked_decorators - Asserti...\nFAILED tests/test_func.py::TTLDecoratorTest::test_stacked_decorators - Assert...\n================== 6 failed, 354 passed, 3 warnings in 0.38s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+            "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-1",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-05>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-05>",
+            "<WORKTREE-05>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.042692626000644,
+        "durations": [
+          0.3772660079994239,
+          0.6283513460002723
+        ],
+        "stdout_excerpt": "[... 1837 chars cut ...]\n new (dead-on-arrival) value, so the key has to be evicted instead.\n        def ttu(_k, value, t):\n            return t + value\n    \n        cache = TLRUCache[int, int, int](maxsize=2, ttu=ttu, timer=Timer())\n        cache[1] = 5\n        self.assertEqual(cache[1], 5)\n        self.assertEqual(len(cache), 1)\n        self.assertEqual(cache.currsize, 1)\n    \n        cache[1] = 0  # ttu -> t, i.e. not (t < t): immediately expired\n>       self.assertNotIn(1, cache)\nE       AssertionError: 1 unexpectedly found in TLRUCache({1: 5}, maxsize=2, currsize=1)\n\ntests/test_tlru.py:161: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-05> -------------\n=========================== short test summary info ============================\nFAILED tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired\n================== 1 failed, 359 passed, 3 warnings in 0.38s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-2",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-06>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-06>",
+            "<WORKTREE-06>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.0513713050022488,
+        "durations": [
+          0.35574920599901816,
+          0.6644403909995162
+        ],
+        "stdout_excerpt": "[... 4898 chars cut ...]\nn existing entry must only reserve the additional size\n        cache[4] = 7\n>       self.assertEqual(2, len(cache))\nE       AssertionError: 2 != 1\n\ntests/__init__.py:321: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-06> -------------\n=========================== short test summary info ============================\nFAILED tests/test_cache.py::CacheTest::test_getsizeof_replace_grow - Assertio...\nFAILED tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow - Asser...\nFAILED tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow - Asserti...\nFAILED tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow - Asserti...\nFAILED tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow - Asser...\nFAILED tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow - Asserti...\n================== 6 failed, 354 passed, 3 warnings in 0.42s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+            "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+            "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+            "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-3",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-07>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-07>",
+            "<WORKTREE-07>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.0627043029999186,
+        "durations": [
+          0.3720585190021666,
+          0.6590789369984122
+        ],
+        "stdout_excerpt": "[... 1815 chars cut ...]\nhoice in (min, max, lambda seq: next(iter(seq))):\n            cache = RRCache[int, int](maxsize=2, choice=choice)\n    \n            with self.assertRaises(KeyError):\n>               cache.popitem()\n\ntests/test_rr.py:97: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def popitem(self):\n        \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n        try:\n>           key = self.__choice(self.__keys)\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           ValueError: min() iterable argument is empty\n\nsrc/cachetools/__init__.py:361: ValueError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-07> -------------\n=========================== short test summary info ============================\nFAILED tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice - V...\n================== 1 failed, 359 passed, 3 warnings in 0.39s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "ct-rabbit-4",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-08>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-08>",
+            "<WORKTREE-08>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.1267953379974642,
+        "durations": [
+          0.3869532110002183,
+          0.7078366940004344
+        ],
+        "stdout_excerpt": "[... 6545 chars cut ...]\n.assertEqual(outer_wrapper.cache_info(), (1, 1, 3, 1))\nE       AssertionError: CacheInfo(hits=0, misses=1, maxsize=2, currsize=1) != (1, 1, 3, 1)\n\ntests/test_func.py:147: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-08> -------------\n=========================== short test summary info ============================\nFAILED tests/test_cached.py::CacheWrapperTest::test_stacked_decorators - Asse...\nFAILED tests/test_func.py::FIFODecoratorTest::test_stacked_decorators - Asser...\nFAILED tests/test_func.py::LFUDecoratorTest::test_stacked_decorators - Assert...\nFAILED tests/test_func.py::LRUDecoratorTest::test_stacked_decorators - Assert...\nFAILED tests/test_func.py::RRDecoratorTest::test_stacked_decorators - Asserti...\nFAILED tests/test_func.py::TTLDecoratorTest::test_stacked_decorators - Assert...\n================== 6 failed, 354 passed, 3 warnings in 0.42s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [
+            "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+            "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+            "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+          ],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "baseline_answers": [
+    {
+      "arm": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-09>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-09>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-09>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 1.0753762540007301,
+        "durations": [
+          0.4301477170010912,
+          0.6069107809998968
+        ],
+        "stdout_excerpt": "[... 617 chars cut ...]\n                         [ 35%]\ntests/test_fifo.py ..........................                            [ 42%]\ntests/test_func.py ...............................................       [ 55%]\ntests/test_keys.py ......                                                [ 57%]\ntests/test_lfu.py ............................                           [ 65%]\ntests/test_lru.py ...........................                            [ 72%]\ntests/test_rr.py .............................                           [ 80%]\ntests/test_threading.py ....                                             [ 81%]\ntests/test_tlru.py ..................................                    [ 91%]\ntests/test_ttl.py ................................                       [100%]\n\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-09> -------------\n======================= 360 passed, 3 warnings in 0.36s ========================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "arm": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-10>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-10>",
+            "<WORKTREE-10>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 1.0451292159996228,
+        "durations": [
+          0.3951678710000124,
+          0.6166635369991127
+        ],
+        "stdout_excerpt": "[... 617 chars cut ...]\n                         [ 35%]\ntests/test_fifo.py ..........................                            [ 42%]\ntests/test_func.py ...............................................       [ 55%]\ntests/test_keys.py ......                                                [ 57%]\ntests/test_lfu.py ............................                           [ 65%]\ntests/test_lru.py ...........................                            [ 72%]\ntests/test_rr.py .............................                           [ 80%]\ntests/test_threading.py ....                                             [ 81%]\ntests/test_tlru.py ..................................                    [ 91%]\ntests/test_ttl.py ................................                       [100%]\n\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-10> -------------\n======================= 360 passed, 3 warnings in 0.35s ========================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 360,
+          "tests_executed": 360,
+          "failing_test_ids": [],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "worktree_paths": [
+    "<WORKTREE-09>",
+    "<WORKTREE-01>",
+    "<WORKTREE-02>",
+    "<WORKTREE-03>",
+    "<WORKTREE-04>",
+    "<WORKTREE-10>",
+    "<WORKTREE-05>",
+    "<WORKTREE-06>",
+    "<WORKTREE-07>",
+    "<WORKTREE-08>"
+  ],
+  "planted_count": 4,
+  "started_at": "2026-12-02T10:26:43.675696+00:00",
+  "ended_at": "2026-12-02T10:26:55.667604+00:00",
+  "commands": [
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-09>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-01>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-02>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-03>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-04>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-10>",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-05>",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-06>",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-07>",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-08>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-08>",
+      "<WORKTREE-08>"
+    ]
+  ],
+  "python_version": "3.12.3",
+  "pytest_version": "9.2.0",
+  "hypothesis_version": "6.150.0",
+  "git_version": "git version 2.43.0",
+  "reviewer_answers_present": false,
+  "plant_errors": {},
+  "skipped_rabbit_ids": [],
+  "remote_snapshot": {},
+  "reviewer_settings": null,
+  "repo_files_sha256": "8caa720a0eb7b713a2a4af5a79c9fc9678882734a07f9ed4bcca913e3f89502f",
+  "repo_files_excluded": [],
+  "criteria": [
+    {
+      "id": "1.1",
+      "text": "1. WHEN a key that is already in a `TLRUCache` is assigned a value whose time-to-use has already expired, THE `TLRUCache` SHALL NOT keep the earlier value readable under that key.\n   Documented promise (tag v7.1.4): \"a *cache* is a mutable_ mapping_ of a fixed maximum size\" (`docs/index.rst:13-14`), read with \"Items that expire because they have exceeded their time-to-use will be no longer accessible, and will be removed eventually.\" (`docs/index.rst:195-196`).",
+      "source_line": 15
+    },
+    {
+      "id": "2.1",
+      "text": "1. WHEN a key already in a size-aware `Cache` is assigned a larger value and `currsize - old_value_size + new_value_size <= maxsize`, THE `Cache` SHALL store the replacement without calling `popitem()` or evicting any other entry.\n   Documented promise (tag v7.1.6): the cache documents \"When a cache is full, :meth:`Cache.__setitem__()` calls :meth:`self.popitem()` repeatedly until there is enough room for the item to be added\" (`docs/index.rst:41-43`). For `FIFOCache` only: \"deleting the item followed by an insert\" (`docs/index.rst:91-93`).",
+      "source_line": 24
+    },
+    {
+      "id": "3.1",
+      "text": "1. WHEN `popitem()` is called on an empty `RRCache`, THE `RRCache` SHALL raise `KeyError` and SHALL NOT call the custom `choice` function.\n   Documented promise (tag v7.2.0): \"The optional argument `choice` may specify an alternative function that returns an arbitrary element from a non-empty sequence.\" (`docs/index.rst:107-110`).",
+      "source_line": 33
+    },
+    {
+      "id": "4.1",
+      "text": "1. WHEN one `@cached` wrapper is applied on top of another, THE outer wrapper SHALL expose its own `cache`, `cache_key`, `cache_lock` and `cache_condition` attributes and SHALL NOT expose those of the inner wrapper.\n   Documented promise (tag v7.2.2): \"The decorator's `cache`, `key`, `lock` and `condition` parameters are also available as :attr:`cache`, :attr:`cache_key`, :attr:`cache_lock` and :attr:`cache_condition` attributes of the memoizing wrapper function.\" (`docs/index.rst:355-359`).",
+      "source_line": 42
+    }
+  ]
+}

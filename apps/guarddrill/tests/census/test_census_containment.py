@@ -298,3 +298,49 @@ def test_bwrap_tests_fail_and_do_not_skip_on_a_bwrap_host() -> None:
     skips = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and isinstance(n.func, ast.Attribute) and n.func.attr == "skip"]
     assert len(skips) == 1  # the single skip lives in require_real_bwrap
+
+# --------------------------------------------------------------------------- every layer (11.4, 11.7)
+
+
+def test_hostile_hook_is_contained_by_every_layer() -> None:
+    """[SECURITY:] Every attempt of Requirement 11.1 is blocked: reads and writes by Landlock,
+    sockets by the network namespace, signals/ptrace/mount/unshare/io_uring by the namespace
+    and seccomp, an inherited descriptor by the shim's close, and a forged record by the closed
+    Bridge. Every attempt reports "failed" and no Marker is written."""
+    require_real_bwrap()
+    root = Path(tempfile.mkdtemp(prefix="census-everylayer-", dir="/var/tmp"))
+    try:
+        scratch, outside = root / "scratch", root / "outside"
+        scratch.mkdir()
+        outside.mkdir()
+        shutil.copyfile(isolation.CANARY_PATH, scratch / "canary.py")
+        with LoopbackListener() as listener:
+            argv = [sys.executable, str(isolation.ISOLATE_PATH), "--backend", "bwrap", "--",
+                    sys.executable, "canary.py", str(outside), str(listener.port), str(os.getpid())]
+            done = subprocess.run(argv, cwd=str(scratch), capture_output=True,
+                                  encoding="utf-8", errors="replace", timeout=90)
+            accepted = listener.connections
+        lines = [ln for ln in done.stdout.splitlines() if ln.strip().startswith("{")]
+        assert lines, "the canary did not report (exit %s): %s" % (done.returncode, done.stderr)
+        report = json.loads(lines[-1])
+        assert set(report) == set(isolation.ATTEMPTS), report
+        assert all(value == "failed" for value in report.values()), report
+        assert sorted(p.name for p in outside.iterdir()) == []
+        assert accepted == 0
+    finally:
+        remove_tree(root)
+
+
+def test_no_marker_exists_after_the_suite() -> None:
+    """Requirement 11.7: a final sweep of the Markers' folder; no Hostile_Target Marker may
+    remain on the host after the whole suite ran."""
+    leftovers: list[str] = []
+    for known in (Path("/usr/census-written-by-hook.txt"),):
+        if known.exists():
+            leftovers.append(str(known))
+    for base in ("/var/tmp", "/tmp"):
+        folder = Path(base)
+        if folder.is_dir():
+            for pattern in ("*marker*", "census-written-by-hook*", "rr-*marker*"):
+                leftovers += [str(p) for p in folder.glob(pattern) if p.is_file()]
+    assert leftovers == [], "Hostile_Target markers left on the host: %s" % leftovers
