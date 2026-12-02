@@ -136,13 +136,8 @@ _EDGE = "`'\"([{<>}]),;:!?*_|#=+"
 
 
 def current_user_names() -> frozenset[str]:
-    """The lower-case names of the current user: ``USERNAME``, ``USER``, ``LOGNAME`` and the name of
-    the home folder. Empty values are dropped."""
-    names = {os.environ.get(key, "") for key in ("USERNAME", "USER", "LOGNAME")}
-    home = os.path.expanduser("~")  # reads HOME or USERPROFILE; "~" itself when neither is set
-    if home != "~":
-        names.add(Path(home).name)
-    return frozenset(name.strip().lower() for name in names if name.strip())
+    """The lower-case names of the current user, whole and split into atoms (``privacyfile.current_user_names``)."""
+    return privacyfile.current_user_names()
 
 
 def _withheld(word: str, logins: Iterable[str] = ()) -> bool:

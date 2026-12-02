@@ -403,7 +403,8 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
         # The record the build rendered with: the provider strings, labels and commits, and the
         # digests of the Source_Records. The scan adds the sha256 of each file itself.
-        scan_privacy = build.site_privacy(plan)
+        # The scan also refuses the current user's name, whole and by atom (Requirement 15.16).
+        scan_privacy = build.site_privacy(plan).merged(Privacy(logins=privacyfile.current_user_names()))
     except (ValueError, UnicodeEncodeError) as exc:
         _say(f"error: the site could not be built: {exc}")
         return EXIT_FAILURE

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import tokenize
 from collections.abc import Iterable
 from pathlib import Path
@@ -58,8 +59,46 @@ def login_atoms(strings: Iterable[str]) -> frozenset[str]:
     return frozenset(atoms)
 
 
-def _absolute(text: str) -> bool:
-    return (
+def _user_atoms(name: str) -> list[str]:
+    """The runs of ASCII letters and digits of ``name``: a hyphen, an underscore, a dot, a space or
+    any other character ends an atom."""
+    atoms: list[str] = []
+    word = ""
+    for ch in name + " ":
+        if ch.isascii() and ch.isalnum():
+            word += ch
+            continue
+        if word:
+            atoms.append(word)
+        word = ""
+    return atoms
+
+
+def current_user_names() -> frozenset[str]:
+    """The lower-case names of the current user, the way a candidate is compared: the whole of
+    ``USERNAME``, ``USER``, ``LOGNAME`` and the home folder name, the whole name with every separator
+    written as ``_`` (a spec word keeps its underscores), and every atom of it, split at any
+    character that is not an ASCII letter or digit (hyphen, underscore, dot, space). Atoms of any
+    length are kept: a short atom is refused too, so the rule fails closed (a user named ``j.doe``
+    refuses a candidate ``j``). Empty values are dropped."""
+    raw = {os.environ.get(key, "") for key in ("USERNAME", "USER", "LOGNAME")}
+    home = os.path.expanduser("~")  # reads HOME or USERPROFILE; "~" itself when neither is set
+    if home != "~":
+        raw.add(os.path.basename(home.replace("\\", "/").rstrip("/")))
+    names: set[str] = set()
+    for value in raw:
+        value = value.strip().lower()
+        if not value:
+            continue
+        atoms = _user_atoms(value)
+        names.add(value)
+        if atoms:
+            names.add("_".join(atoms))
+            names.update(atoms)
+    return frozenset(names)
+
+
+def _absolute(text: str) -> bool:    return (
         text.startswith(("/", "\\\\"))
         or (len(text) > 2 and text[0].isalpha() and text[1] == ":" and text[2] in "/\\")
     )

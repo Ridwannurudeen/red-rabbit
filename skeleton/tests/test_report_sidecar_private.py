@@ -18,6 +18,7 @@ import pytest
 from _report_support import code_rabbit_dict, make_drill_dict
 from redrabbit import tracked
 from redrabbit.report import build, cli, index, scan
+from redrabbit.report import privacyfile
 from redrabbit.report.allow import Privacy
 from redrabbit.report.redact import redact
 
@@ -192,3 +193,78 @@ def test_a_word_that_ends_in_the_scheme_name_never_leaves_it_before_a_colon():
     privacy = Privacy(identifiers=frozenset({"scriptjavascript", "alert"}))
     assert redact("scriptjavascript:alert(1)", privacy) == "<redacted>:alert(1)"
     assert "javascript:" not in redact("see xJavaScript: now", privacy).lower()
+
+
+PUNCTUATED_USERS = ["Zqalpha-Zqbeta", "Zqalpha Zqbeta", "Zqalpha.Zqbeta", "Zqalpha_Zqbeta"]
+
+
+@pytest.mark.parametrize("name", PUNCTUATED_USERS)
+def test_current_user_names_hold_the_whole_name_and_every_atom(tmp_path, monkeypatch, name):
+    _set_user(monkeypatch, tmp_path, name)
+    names = privacyfile.current_user_names()
+    assert {"zqalpha", "zqbeta", "zqalpha_zqbeta", name.lower()} <= names
+    assert tracked.current_user_names() == names
+
+
+@pytest.mark.parametrize("name", PUNCTUATED_USERS)
+@pytest.mark.parametrize("candidate", ["Zqalpha", "zqBETA", "Zqalpha_Zqbeta"])
+def test_public_refuses_a_candidate_that_is_an_atom_or_the_whole_of_a_punctuated_name(
+    tmp_path, monkeypatch, capsys, name, candidate
+):
+    _set_user(monkeypatch, tmp_path, name)
+    root = _make_repo(tmp_path, {"src/other.py": f"{candidate} = 1\n"})
+    record = _record(tmp_path)
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(record, root, "HEAD")
+    assert tracked.main(["--repo", str(root), "--record", str(record), "--public", "HEAD"]) == 2
+    err = capsys.readouterr().err
+    assert "current user name" in err and "zqalpha" not in err.lower() and "zqbeta" not in err.lower()
+    assert not list(tmp_path.glob("*.privacy.json"))
+
+
+@pytest.mark.parametrize("name", PUNCTUATED_USERS)
+def test_public_refuses_the_atoms_of_a_punctuated_name_written_in_a_spec(tmp_path, monkeypatch, name):
+    _set_user(monkeypatch, tmp_path, name)
+    root = _make_repo(tmp_path, {".kiro/specs/feature/design.md": "Zqalpha writes the notes.\n"})
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(_record(tmp_path), root, "HEAD")
+    assert not list(tmp_path.glob("*.privacy.json"))
+
+
+@pytest.mark.parametrize("name", PUNCTUATED_USERS)
+def test_public_refuses_a_punctuated_home_folder_name(tmp_path, monkeypatch, name):
+    for key in ("USERNAME", "USER", "LOGNAME"):
+        monkeypatch.delenv(key, raising=False)
+    home = tmp_path / "accounts" / name
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    root = _make_repo(tmp_path, {"src/other.py": "zqbeta = 1\n"})
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(_record(tmp_path), root, "HEAD")
+    assert not list(tmp_path.glob("*.privacy.json"))
+
+
+def test_a_short_atom_of_the_user_name_is_refused_too(tmp_path, monkeypatch):
+    _set_user(monkeypatch, tmp_path, "Q.Zqgamma")
+    assert "q" in privacyfile.current_user_names()
+    root = _make_repo(tmp_path, {"src/other.py": "q = 1\n"})
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(_record(tmp_path), root, "HEAD")
+
+
+def test_an_unrelated_candidate_is_still_admitted_for_a_punctuated_name(tmp_path, monkeypatch):
+    _set_user(monkeypatch, tmp_path, "Zqalpha-Zqbeta")
+    root = _make_repo(tmp_path)
+    identifiers = set(json.loads(tracked.write_public_sidecar(_record(tmp_path), root, "HEAD").read_text(encoding="utf-8"))["identifiers"])
+    assert {"run_tool", PUBLIC_WORD} <= identifiers
+    assert not {i for i in identifiers if i.lower() in privacyfile.current_user_names()}
+
+
+def test_the_output_scan_reports_the_whole_name_and_each_atom(tmp_path, monkeypatch):
+    _set_user(monkeypatch, tmp_path, "Zqalpha-Zqbeta")
+    privacy = Privacy(logins=privacyfile.current_user_names(), identifiers=frozenset({"Zqalpha", "Zqbeta"}))
+    for text in ("Zqalpha-Zqbeta", "zqalpha", "ZQBETA"):
+        files = {"note.txt": text.encode("utf-8")}
+        assert scan.violations(files, privacy=privacy), text
+    assert not scan.violations({"note.txt": b"show the page"}, privacy=privacy)
