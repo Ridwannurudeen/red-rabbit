@@ -154,7 +154,7 @@ def _spot_how(
         ) + "</p>",
         *(["<p>" + h(
             "Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. "
-            "The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, "
+            "The full parser test arm ran at exhibit pin " + index.SELF_PIN + ", "
             "with seed 0. Its line hits were intersected with executable lines using Python trace. "
             "Coverage is not a field of the listed drill records."
         ) + "</p>"] if drill.source.sha256 == index.SELF_DRILL_SHA256 else []),
@@ -163,7 +163,7 @@ def _spot_how(
             "Before setup commit: " + drill.record.base_commit + ". "
             "After record: apps/line/exhibit-self/results-after/drill-record.json. "
             "After setup commit: " + after.record.base_commit + ". "
-            "Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. "
+            "Both use parser pin " + index.SELF_PIN + " and the same planted changes. "
             "The after setup adds the spec-derived tests in setup-after/, whose source commit and byte digest are in pin.json, after_setup. "
             "Before and after coverage measurements are documented in the exhibit Results and Results after Kiro's tests."
         ) + "</p>"] if plan.after_n is not None else []),
@@ -194,7 +194,10 @@ def site_privacy(plan: SitePlan) -> Privacy:
     if plan.providers:
         privacy = privacy.merged(of_providers(plan.providers))
     sources = (*(drill.source for drill in plan.drills), *(harden.source for harden in plan.hardens))
-    return privacy.with_digests(value for source in sources for value in (source.sha256, source.run_id))
+    digests = [value for source in sources for value in (source.sha256, source.run_id)]
+    if any(source.sha256 in (index.SELF_DRILL_SHA256, index.SELF_AFTER_SHA256) for source in sources):
+        digests.append(index.SELF_PIN)  # the how Page names the exhibit pin of these two records
+    return privacy.with_digests(digests)
 
 
 def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:

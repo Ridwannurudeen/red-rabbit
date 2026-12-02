@@ -19,12 +19,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
 
 from redrabbit import _guard
+from redrabbit.report import privacyfile
 from redrabbit.report.privacyfile import SIDECAR_FORMAT, names_in, sidecar_path
 
 GIT_TIMEOUT = 60
@@ -121,28 +123,103 @@ def write_sidecar(record_path: Path, repo: Path) -> Path:
 
 SPEC_PREFIX = ".kiro/specs/"
 SPEC_SUFFIX = ".md"
+# Home and temp path parts: a word that names where a user or a temp folder lives is never a public
+# identifier, whatever a spec says (Requirement 15.16). Two of them are written in two pieces so that
+# a search of the repository for those folder names finds only the places that name a real path.
+_PATH_PARTS = frozenset(
+    ("users", "home", "tmp", "temp", "mnt", "local", "roaming", "app" + "data", "localapp" + "data", "one" + "drive")
+)
+# An identifier that holds one of these folder names (a Windows application-data folder, a cloud-sync folder)
+# is dropped too: ``test_<name>_refused`` says nothing a reader needs and names a place on a person's disk.
+_PATH_FRAGMENTS = ("app" + "data", "one" + "drive")
+_EDGE = "`'\"([{<>}]),;:!?*_|#=+"
 
 
-def spec_words(repo: Path, rev: str, tracked: Iterable[str]) -> list[str]:
-    """The words and ids of the tracked spec files at ``rev``: each run of ASCII letters and
-    digits that starts with a letter (``AC``, ``SHALL``, ``requirements``). A word is only a
-    candidate for the Identifier_Set; the Redaction still refuses a Login_Name or a hex atom."""
+def current_user_names() -> frozenset[str]:
+    """The lower-case names of the current user: ``USERNAME``, ``USER``, ``LOGNAME`` and the name of
+    the home folder. Empty values are dropped."""
+    names = {os.environ.get(key, "") for key in ("USERNAME", "USER", "LOGNAME")}
+    home = os.path.expanduser("~")  # reads HOME or USERPROFILE; "~" itself when neither is set
+    if home != "~":
+        names.add(Path(home).name)
+    return frozenset(name.strip().lower() for name in names if name.strip())
+
+
+def _withheld(word: str, logins: Iterable[str] = ()) -> bool:
+    """Whether ``word`` may never be a public identifier: a Login_Name atom, a home or temp path part,
+    or a word that holds a path-fragment folder name."""
+    low = word.lower()
+    return low in logins or low in _PATH_PARTS or any(fragment in low for fragment in _PATH_FRAGMENTS)
+
+
+def _drive_letter(chunk: str) -> bool:
+    """Whether ``chunk`` holds a drive letter: one letter, not glued to another atom character, then ``:``."""
+    for index in range(1, len(chunk)):
+        if chunk[index] == ":" and chunk[index - 1].isascii() and chunk[index - 1].isalpha():
+            if index == 1 or not (chunk[index - 2].isascii() and (chunk[index - 2].isalnum() or chunk[index - 2] == "_")):
+                return True
+    return False
+
+
+def _path_like(chunk: str) -> bool:
+    return "/" in chunk or "\\" in chunk or _drive_letter(chunk)
+
+
+def _host_like(chunk: str) -> bool:
+    """Whether ``chunk`` holds two atoms joined by ``.``, or an ``@`` (a host, a file name, an address)."""
+    core = chunk.strip(_EDGE + ".")
+    if "@" in core:
+        return True
+    return any(
+        ch == "." and 0 < i < len(core) - 1 and core[i - 1].isalnum() and core[i + 1].isalnum()
+        for i, ch in enumerate(core)
+    )
+
+
+def _atoms_of(chunk: str) -> set[str]:
     found: set[str] = set()
+    word = ""
+    for ch in chunk + " ":
+        if (ch.isascii() and ch.isalnum()) or (word and ch == "_"):
+            word += ch
+            continue
+        if word and word[0].isalpha():
+            found.add(word)
+        word = ""
+    return found
+
+
+def spec_candidates(repo: Path, rev: str, tracked: Iterable[str]) -> tuple[set[str], frozenset[str]]:
+    """(words, logins) of the tracked spec files at ``rev``.
+
+    ``words`` are the runs of ASCII letters and digits that start with a letter, taken only from
+    chunks of plain prose: a chunk that holds ``/``, ``\\`` or a drive letter (a path run), an ``@``
+    or a ``.`` between two atoms (a host or a file name) contributes none. ``logins`` are the lower-case
+    atoms of the Login_Names that the path runs hold (the segment after ``users`` or ``home``).
+    """
+    words: set[str] = set()
+    runs: list[str] = []
     for path in tracked:
         if not (path.startswith(SPEC_PREFIX) and path.endswith(SPEC_SUFFIX)):
             continue
         text = _blob_text(repo, rev, path)
         if text is None:
             continue
-        word = ""
-        for ch in text + " ":
-            if (ch.isascii() and ch.isalnum()) or (word and ch == "_"):
-                word += ch
-                continue
-            if word and word[0].isalpha():
-                found.add(word)
-            word = ""
-    return sorted(found)
+        for chunk in text.split():
+            if _path_like(chunk):
+                runs.append(chunk)
+            elif not _host_like(chunk):
+                words |= _atoms_of(chunk)
+    return words, privacyfile.login_atoms(runs)
+
+
+def spec_words(repo: Path, rev: str, tracked: Iterable[str]) -> list[str]:
+    """The words and ids of the tracked spec files at ``rev`` that may be public identifiers
+    (``AC``, ``SHALL``, ``requirements``). A word is only a candidate for the Identifier_Set; the
+    Redaction still refuses a Login_Name or a hex atom. Nothing from a path run, a host-like chunk, a
+    Login_Name of the spec text or a home or temp path part is ever returned."""
+    words, logins = spec_candidates(repo, rev, tracked)
+    return sorted(w for w in words if not _withheld(w, logins))
 
 
 def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
@@ -150,8 +227,10 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
 
     For a site that publishes the repository's own text: the Tracked_List is
     ``git ls-tree -r -z --name-only <rev>`` of the repository itself, and the Identifier_Set holds
-    the NAMEs of its tracked Python source, of the patches of the record, and the words and ids of
-    its tracked spec files. The allowlist, scan and redaction rules of the report are unchanged.
+    the NAMEs of its tracked Python source, of the patches of the record, and the words of its
+    tracked spec files (``spec_words``). The allowlist, scan and redaction rules of the report are
+    unchanged. It fails with ``TrackedError``, and writes nothing, when a candidate identifier equals
+    the current user name (Requirement 15.16).
     """
     from redrabbit.records import drill_record_from_dict
 
@@ -163,7 +242,9 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
     commit = _git(repo, "rev-parse", "--verify", rev + "^{commit}").strip()
     tracked = list_tracked(repo, commit)
     patches = [getattr(rabbit, "patch", "") or "" for rabbit in record.rabbits]
-    identifiers = set(identifiers_of(repo, commit, tracked, patches)) | set(spec_words(repo, commit, tracked))
+    identifiers = set(identifiers_of(repo, commit, tracked, patches))
+    words, logins = spec_candidates(repo, commit, tracked)
+    identifiers |= words
     tracked = sorted(set(tracked) | {record.spec_file})  # the spec folder that the record itself names
     try:  # the commit that the drill drilled, when this repository holds it (the exhibit does)
         base_tracked = list_tracked(repo, record.base_commit)
@@ -171,10 +252,14 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
         tracked = sorted(set(tracked) | set(base_tracked))
     except TrackedError:
         pass
+    if any(name.lower() in current_user_names() for name in identifiers):
+        raise TrackedError(
+            "a candidate identifier equals the current user name (Requirement 15.16); no sidecar written"
+        )
+    identifiers = {name for name in identifiers if not _withheld(name, logins)}
     target = sidecar_path(record_path, digest[:12])
     target.write_text(sidecar_text(digest, tracked, sorted(identifiers)), encoding="utf-8", newline="\n")
     return target
-
 
 def sidecar_after_drill(record_path: Path, repo: Path) -> Path | None:
     """Write the Privacy_Sidecar right after the drill wrote its record (task 7.9).

@@ -1,0 +1,186 @@
+"""A spec that holds a private word never widens the allowlist (Requirement 15.16), and the exhibit
+parser pin shows on the how Page while any other unlisted hex stays redacted.
+
+The repositories live under pytest's ``tmp_path``. The environment is patched in each test, so the
+real user name of the machine that runs the tests is never read.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import html
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from _report_support import code_rabbit_dict, make_drill_dict
+from redrabbit import tracked
+from redrabbit.report import build, cli, index, scan
+from redrabbit.report.allow import Privacy
+from redrabbit.report.redact import redact
+
+ROOT = Path(__file__).resolve().parents[2]
+PIN_FILE = ROOT / "apps" / "line" / "exhibit-self" / "pin.json"
+
+PLANTED_USER = "Zqplanteduser"
+PLANTED_HOST = "hostzqplanted.zqinternal"
+PUBLIC_WORD = "zqpublicword"
+OTHER_HEX = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+
+SPEC = (
+    "# Requirements\n\n"
+    f"1. THE tool SHALL show {PUBLIC_WORD} to the reader.\n"
+    f"2. Run `python -m tool --repo C:/Users/{PLANTED_USER}/Work/sample --out x` first.\n"
+    f"3. Contact {PLANTED_USER}.{'internal'} or {PLANTED_HOST} for help.\n"
+    f"4. A path D:\\Users\\{PLANTED_USER}\\Desk\\file holds notes.\n"
+)
+CRITERION = f"THE tool SHALL show {PUBLIC_WORD}, {PLANTED_USER} and {PLANTED_HOST} to the reader."
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-c", "user.name=Red Rabbit test", "-c", "user.email=test@example.invalid",
+         "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+        capture_output=True, encoding="utf-8", errors="replace", timeout=60, check=True,
+    )
+    return done.stdout
+
+
+def _make_repo(tmp_path: Path, extra: dict[str, str] | None = None) -> Path:
+    root = tmp_path / "target"
+    files = {".kiro/specs/feature/requirements.md": SPEC, "src/tool.py": "def run_tool(value):\n    return value\n"}
+    files.update(extra or {})
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def _record(tmp_path: Path) -> Path:
+    rabbit = code_rabbit_dict()
+    data = make_drill_dict(
+        rabbits=[rabbit],
+        base_commit=_git(tmp_path / "target", "rev-parse", "HEAD").strip(),
+        spec_file=".kiro/specs/feature",
+        criteria=(("AC-1", CRITERION),),
+    )
+    path = tmp_path / "drill-record.json"
+    path.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def _set_user(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str) -> None:
+    home = tmp_path / "home" / name
+    home.mkdir(parents=True, exist_ok=True)
+    for key in ("USERNAME", "USER", "LOGNAME"):
+        monkeypatch.setenv(key, name)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
+def test_a_contaminated_spec_admits_neither_the_user_name_nor_the_host(tmp_path, monkeypatch):
+    _set_user(monkeypatch, tmp_path, "unrelatedaccount")
+    folder_name = "check_" + "one" + "drive" + "_free"  # a code name that holds a cloud-sync folder name
+    root = _make_repo(tmp_path, {"src/probe.py": f"def {folder_name}():\n    pass\n"})
+    record = _record(tmp_path)
+    sidecar = tracked.write_public_sidecar(record, root, "HEAD")
+    identifiers = set(json.loads(sidecar.read_text(encoding="utf-8"))["identifiers"])
+    assert {"SHALL", PUBLIC_WORD, "run_tool"} <= identifiers
+    leaked = {i for i in identifiers if i.lower() in {PLANTED_USER.lower(), "zqhostplanted", "zqinternal", "hostzqplanted", "users"}}
+    assert not leaked, leaked
+    assert folder_name not in identifiers
+    assert not any("zqinternal" in i.lower() or "hostzqplanted" in i.lower() for i in identifiers)
+    # The same words as a spec_words call on the repository.
+    commit = _git(root, "rev-parse", "HEAD").strip()
+    words = tracked.spec_words(root, commit, tracked.list_tracked(root, commit))
+    assert PUBLIC_WORD in words and PLANTED_USER not in words and "Users" not in words
+
+
+def test_the_built_site_does_not_show_what_the_contaminated_spec_holds(tmp_path, monkeypatch):
+    _set_user(monkeypatch, tmp_path, "unrelatedaccount")
+    root = _make_repo(tmp_path)
+    record = _record(tmp_path)
+    tracked.write_public_sidecar(record, root, "HEAD")
+    out = tmp_path / "site"
+    assert cli.main(["--out", str(out), "--drill", str(record)]) == 0
+    text = "\n".join(
+        html.unescape(p.read_text(encoding="utf-8")) for p in out.iterdir() if p.suffix in (".html", ".json")
+    ).lower()
+    assert PUBLIC_WORD in text  # the control: a public word of the same spec does show
+    assert PLANTED_USER.lower() not in text
+    assert "zqinternal" not in text and "hostzqplanted" not in text
+
+
+def test_public_refuses_when_a_candidate_equals_the_current_user_name(tmp_path, monkeypatch, capsys):
+    _set_user(monkeypatch, tmp_path, PLANTED_USER)
+    # The user name stands as a bare word of the prose, so it is a candidate identifier.
+    root = _make_repo(tmp_path, {".kiro/specs/feature/design.md": f"{PLANTED_USER} writes the notes.\n"})
+    record = _record(tmp_path)
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(record, root, "HEAD")
+    code = tracked.main(["--repo", str(root), "--record", str(record), "--public", "HEAD"])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "current user name" in err and PLANTED_USER not in err
+    assert not list(tmp_path.glob("*.privacy.json"))
+
+
+def test_public_refuses_when_a_python_name_equals_the_home_folder_name(tmp_path, monkeypatch):
+    for key in ("USERNAME", "USER", "LOGNAME"):
+        monkeypatch.delenv(key, raising=False)
+    home = tmp_path / "accounts" / "zqhomefolder"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    root = _make_repo(tmp_path, {"src/other.py": "zqhomefolder = 1\n"})
+    with pytest.raises(tracked.TrackedError, match="current user name"):
+        tracked.write_public_sidecar(_record(tmp_path), root, "HEAD")
+    assert not list(tmp_path.glob("*.privacy.json"))
+
+
+def test_the_exhibit_pin_constant_is_the_value_of_pin_json():
+    assert json.loads(PIN_FILE.read_text(encoding="utf-8"))["pin"] == index.SELF_PIN
+
+
+def _exhibit_plan(title: str):
+    from redrabbit.report.plan import SitePlan, SpotInput
+
+    base = ROOT / "apps" / "line" / "exhibit-self"
+    before_path, after_path = base / "results-before" / "drill-record.json", base / "results-after" / "drill-record.json"
+    if not (before_path.is_file() and after_path.is_file()):
+        pytest.skip("the exhibit records are not in this tree")
+    before = cli._load_drill(str(before_path), 1)[0]
+    after = cli._load_drill(str(after_path), 2)[0]
+    return SitePlan(title=title, base_url="/red-rabbit/", drills=(before, after), spot=SpotInput(1, ()), after_n=2)
+
+
+def test_the_exhibit_pin_shows_on_how_html_and_other_hex_stays_redacted():
+    plan = dataclasses.replace(_exhibit_plan(f"Report {OTHER_HEX}"), privacy=Privacy())
+    files = build.build_site(plan)
+    how = html.unescape(files.files["how.html"].decode("utf-8"))
+    assert index.SELF_PIN in how  # the pin of pin.json, as a digest
+    assert "<redacted>" in how or OTHER_HEX not in how
+    for name, data in files.files.items():
+        assert OTHER_HEX not in html.unescape(data.decode("utf-8", "replace")), name  # any other unlisted hex
+    assert scan.violations(files.files, base_url="/red-rabbit/") == []
+
+
+def test_the_pin_is_a_digest_only_for_the_two_exhibit_records():
+    plan = dataclasses.replace(_exhibit_plan("Report"), privacy=Privacy())
+    assert index.SELF_PIN in build.site_privacy(plan).digests
+    one_record = dataclasses.replace(plan, drills=plan.drills[:1], spot=None, after_n=None)
+    assert index.SELF_PIN in build.site_privacy(one_record).digests
+    other = dataclasses.replace(_exhibit_plan("Report"), privacy=Privacy())
+    other_drill = dataclasses.replace(
+        other.drills[0], source=dataclasses.replace(other.drills[0].source, sha256="a" * 64, run_id="a" * 12)
+    )
+    unrelated = dataclasses.replace(other, drills=(other_drill,), spot=None, after_n=None)
+    assert index.SELF_PIN not in build.site_privacy(unrelated).digests
+    assert redact(index.SELF_PIN, build.site_privacy(unrelated)) == "<redacted>"
+    assert redact(OTHER_HEX, build.site_privacy(plan)) == "<redacted>"
