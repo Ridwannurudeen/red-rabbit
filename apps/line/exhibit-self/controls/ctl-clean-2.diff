@@ -1,0 +1,38 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..210e151 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -63,7 +63,7 @@ def _scan(
+     index = start
+     while index < len(lines):
+         line = lines[index]
+-        number = index + 1
++        line_number = index + 1
+         if stop.match(line):
+             break
+         if not line.strip():
+@@ -80,13 +80,13 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = line_number
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+                     ParseWarning(
+                         message=f"Unparseable line in Acceptance Criteria section: {line!r}",
+-                        lines=[number],
++                        lines=[line_number],
+                     )
+                 )
+             index += 1
+@@ -95,7 +95,7 @@ def _scan(
+             result.warnings.append(
+                 ParseWarning(
+                     message=f"Indented line outside any criterion: {line!r}",
+-                    lines=[number],
++                    lines=[line_number],
+                 )
+             )
+             index += 1

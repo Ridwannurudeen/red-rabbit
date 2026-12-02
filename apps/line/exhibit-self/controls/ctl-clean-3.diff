@@ -1,0 +1,31 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..9b1cd11 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -53,9 +53,7 @@ def _scan(
+         if current_id is not None:
+             *head, (last, _) = current_lines
+             body = "".join(line + ending for line, ending in head) + last
+-            result.promises.append(
+-                Promise(id=current_id, text=body, source_line=current_line)
+-            )
++            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))
+         current_id = None
+         current_lines = []
+         pending_blanks = []
+@@ -83,12 +81,9 @@ def _scan(
+                 current_line = number
+                 current_lines = [(line, endings[index])]
+             else:
+-                result.warnings.append(
+-                    ParseWarning(
+-                        message=f"Unparseable line in Acceptance Criteria section: {line!r}",
+-                        lines=[number],
+-                    )
+-                )
++                result.warnings.append(ParseWarning(
++                    message=f"Unparseable line in Acceptance Criteria section: {line!r}",
++                    lines=[number]))
+             index += 1
+             continue
+         if current_id is None:
