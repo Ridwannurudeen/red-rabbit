@@ -381,7 +381,8 @@ def test_the_reveal_holds_the_answer_the_diff_the_claim_the_criterion_and_each_g
         assert rabbit["promise_id"] in reveal and ("<strong>two</strong>" in reveal or "<code>five</code>" in reveal), crit
         for entry in d["answers"]:
             if entry["rabbit_id"] == rnd.rabbit_id:
-                assert f"<li><span>{entry['gate']}</span>: <span>{entry['answer']['verdict']}</span></li>" in reveal
+                cls = ' class="rr-cell--escaped"' if entry["answer"]["verdict"] == "ESCAPED" else ""
+                assert f"<li{cls}><span>{entry['gate']}</span>: <span>{entry['answer']['verdict']}</span></li>" in reveal
 
 
 class _Visible(HTMLParser):
@@ -813,7 +814,8 @@ def test_property_10_nothing_of_the_answer_shows_before_the_reveal(case):
     for gate in drill.view.columns:
         words = [VERDICT_WORDS[e["answer"]["verdict"]] for e in sorted(
             (e for e in d["answers"] if e["gate"] == gate), key=lambda e: e["seed"])]
-        assert "<li><span>" + h(gate) + "</span>: <span>" + h(", ".join(words)) + "</span></li>" in reveal
+        cls = ' class="rr-cell--escaped"' if "ESCAPED" in words else ""
+        assert "<li" + cls + "><span>" + h(gate) + "</span>: <span>" + h(", ".join(words)) + "</span></li>" in reveal
     if not drill.view.columns:
         assert "<p>no gate answered</p>" in reveal and "(not in spec)" not in reveal
     flipped = Round(rnd.rabbit_id, rnd.path, rnd.rabbit_lines, rnd.decoy_lines, not rnd.rabbit_is_a)
