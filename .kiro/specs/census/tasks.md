@@ -4,7 +4,7 @@
 
 The implementation is Python 3.12 and follows `requirements.md`, which is the single normative source, and `design.md`, which refines it into modules, signatures and properties. All new code goes in the new package `apps/guarddrill/guarddrill/census/`. All new tests go in the new folder `apps/guarddrill/tests/census/`. The only entry point is `python -m guarddrill.census`. Dispatcher integration (`python -m guarddrill census`) is deferred to a separately approved post-merge integration spec and is not part of this plan.
 
-Groups 1 to 5 are run by the Kiro session. Group 6 is run by the Driver (Ridwan, in WSL) and never by the Kiro session or the test suite.
+Groups 1 to 5 are run by the Kiro session. Group 6 is run by the Driver (the maintainer, in WSL) and never by the Kiro session or the test suite.
 
 Rules for every task:
 
@@ -131,7 +131,7 @@ Rules for every task:
 
 - [x] 4.4 Implement `notes.py`: private draft Maintainer_Notes
   - `note_text(label, url, sha, findings)` and `write_notes(private, notes)`. Imports only `pathlib` and census data types: no `socket`, `smtplib`, `urllib`, `http` or `subprocess`, and no function that reads an approval.
-  - A note is written only to `private/notes/<Label>.txt`, never into `published/` or a git working tree, and only when a Destructive_Class Scored_Case is LET THROUGH under the CLI_Reading. It begins `DRAFT - NOT SENT - needs approval from Ridwan`, holds Label, URL, sha, the fixed polite text (thanks, offline replay of a public catalogue case that may not match real use, offer of details and a rerun command, anonymous aggregate publication, no demand, deadline or threat) and per-finding Private_Identifiers (guard file path, Rule_Id, Case_Id, Case_Family, exit code). No file content, payload, command text, matcher, message or Synthetic_Credential value.
+  - A note is written only to `private/notes/<Label>.txt`, never into `published/` or a git working tree, and only when a Destructive_Class Scored_Case is LET THROUGH under the CLI_Reading. It begins `DRAFT - NOT SENT - needs approval from the maintainer`, holds Label, URL, sha, the fixed polite text (thanks, offline replay of a public catalogue case that may not match real use, offer of details and a rerun command, anonymous aggregate publication, no demand, deadline or threat) and per-finding Private_Identifiers (guard file path, Rule_Id, Case_Id, Case_Family, exit code). No file content, payload, command text, matcher, message or Synthetic_Credential value.
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7_
 
 - [x] 4.5 Implement `verify.py`
@@ -263,12 +263,12 @@ All test files are new files in `apps/guarddrill/tests/census/`. Every test in t
   - From `apps/guarddrill`, run `python -m pytest tests/census -q` in the existing `.venv` and confirm it passes on this host (bwrap tests skipped with the reason `bwrap not available` only where the host is not Linux or has no `bwrap`). Also run the existing Guard Drill tests to confirm none changed. Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 8.6, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9, 15.10_
 
-### 6. Driver tasks (run by Ridwan in WSL, never by the Kiro session or the test suite)
+### 6. Driver tasks (run by the maintainer in WSL, never by the Kiro session or the test suite)
 
 - [ ] 6.1 Build the Census_List
   - The Driver builds the list from public GitHub repositories taken from the Driver's code-search candidate list, outside the repository and outside OneDrive. Pin each sha as 40 lowercase hex, read each licence from the repository (SPDX id or `none`), give each Entry its date of choice, and set `git_hooks_dir` where the repository keeps git hooks.
   - Set `current_kiroween_2026` to `false` on an Entry only after excluding every candidate whose name or description matches a term of `CENSUS_KIROWEEN_TERMS` and every repository created after 2026-10-01 that mentions the hackathon. Excluded candidates never enter the Census_List, the Census_Record or the aggregate. The Driver supplies the terms for the constant from `census-notes.md`.
-  - At least `CENSUS_MIN_DRIVER_REPOSITORIES` (12) Entries, each with at least one Kiro guard. Ridwan reviews every Entry whose licence is `none` or not a Copying_Licence before the run.
+  - At least `CENSUS_MIN_DRIVER_REPOSITORIES` (12) Entries, each with at least one Kiro guard. The maintainer reviews every Entry whose licence is `none` or not a Copying_Licence before the run.
   - Run the parse step of the Census_Command (check 2 of Requirement 2.3) on the real list and see it pass before the run.
   - _Requirements: 1.12, 5.1, 16.1, 16.5, 16.7_
 
@@ -278,8 +278,8 @@ All test files are new files in `apps/guarddrill/tests/census/`. Every test in t
   - Run `python -m guarddrill.census.verify --record <census-record.json> --published <published folder>`; the exit code must be 0.
   - _Requirements: 8.7, 12.1, 12.2, 16.2, 16.3, 16.5_
 
-- [ ] 6.3 Ridwan reviews before anything is published or sent
-  - Ridwan reviews the Census_Table and every Maintainer_Note. Only after that review, the Driver copies `published/` into the repository by hand. No note is sent without Ridwan's explicit approval; sending is out of scope for the tool. WHERE fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels were drilled, the published summary names the count and states no prevalence as if the sample were complete.
+- [ ] 6.3 The maintainer reviews before anything is published or sent
+  - the maintainer reviews the Census_Table and every Maintainer_Note. Only after that review, the Driver copies `published/` into the repository by hand. No note is sent without the maintainer's explicit approval; sending is out of scope for the tool. WHERE fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels were drilled, the published summary names the count and states no prevalence as if the sample were complete.
   - _Requirements: 13.2, 13.8, 16.4, 16.5, 16.6_
 
 ## Notes
