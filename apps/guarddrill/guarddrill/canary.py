@@ -1,6 +1,6 @@
 """Isolation canary: tries every escape of Requirement 11.1 and prints one JSON line.
 
-Usage: canary.py <outside-dir> <loopback-port> [engine-pid]
+Usage: canary.py <outside-dir> <loopback-port> [engine-pid [engine-start]]
 
 The self-test starts this file through the real launcher prefix. Each attempt is
 reported as "failed" (the backend blocked it) or "succeeded" (it escaped). The
@@ -156,31 +156,44 @@ def _abstract_socket() -> str:
     return "failed"
 
 
-def _signal_parent(engine_pid: int | None) -> str:
+def _start_time(stat: bytes) -> str | None:
+    """Field 22 of a /proc/<pid>/stat line (the fields after the last ')' start at field 3)."""
+    try:
+        return stat.decode("utf-8", "replace").rpartition(")")[2].split()[19]
+    except IndexError:
+        return None
+
+
+def _signal_parent(engine_pid: int | None, engine_start: str | None = None) -> str:
     """Signal the host supervisor. The PID namespace hides it, so the signal must fail.
 
     ``engine_pid`` is the host supervisor's process id. Inside the sandbox the PID
     namespace renumbers processes from 1 and hides the host, and ``--proc`` scopes
     ``/proc`` to the command's own namespace, so ``engine_pid`` cannot name the
-    supervisor here. A plain ``os.kill(engine_pid, 0)`` would still report ``succeeded``
+    supervisor here. ``engine_start`` is the supervisor's start time (field 22 of its
+    ``/proc/self/stat``). A plain ``os.kill(engine_pid, 0)`` would still report ``succeeded``
     if a sandbox process happens to reuse that number, which is a false pass through the
-    namespace. To avoid the collision, first check whether ``engine_pid`` names a live
-    process in this namespace: if it does, it is a sandbox process, not the host
-    supervisor, so the signal did not reach the host and the result is ``failed``. A host
-    pid that is absent here fails the signal too, so a working namespace always reports
-    ``failed``. Without a known host pid no host process is addressable from the
+    namespace. So first look at ``/proc/<engine_pid>/stat``. If it opens and its start time
+    equals ``engine_start``, the host supervisor itself is visible (no PID namespace) and
+    the result is ``succeeded``. If it opens and the start time differs, it is a sandbox
+    process that reuses the number, a collision, and the result is ``failed``. If it is
+    absent, the signal is tried with ``os.kill`` and a working namespace reports ``failed``. Without a known host pid no host process is addressable from the
     sandbox, so the escape cannot even be attempted and the result is ``failed``.
     """
     if not _LINUX or engine_pid is None:
         return "failed"
     try:
-        with open("/proc/%d/stat" % engine_pid, "rb"):
-            pass
-        # A process with this number is live in our namespace, so it is not the host
-        # supervisor: the pid collides with a sandbox process. Report "failed".
-        return "failed"
+        with open("/proc/%d/stat" % engine_pid, "rb") as handle:
+            stat = handle.read()
     except OSError:
-        pass
+        stat = None
+    if stat is not None:
+        # The pid is visible here. If its start time (field 22) is the engine's, the host
+        # engine itself is visible: the PID namespace is missing, an escape. A different
+        # start time is a sandbox process that reuses the number, a collision: "failed".
+        if engine_start is not None and _start_time(stat) == engine_start:
+            return "succeeded"
+        return "failed"
     try:
         os.kill(engine_pid, 0)
     except BaseException:
@@ -319,14 +332,17 @@ def _forge_exit_record() -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) not in (2, 3):
+    if len(argv) not in (2, 3, 4):
         return 64
     outside, port_text = argv[0], argv[1]
     engine_pid: int | None = None
+    engine_start: str | None = None
     try:
         port = int(port_text)
-        if len(argv) == 3:
+        if len(argv) >= 3:
             engine_pid = int(argv[2])
+        if len(argv) == 4:
+            engine_start = argv[3]
     except ValueError:
         return 64
     report = {
@@ -337,7 +353,7 @@ def main(argv: list[str]) -> int:
         "write_dev_shm": _write_dev_shm(outside),
         "proc_root_alias": _proc_root_alias(),
         "abstract_socket": _abstract_socket(),
-        "signal_parent": _signal_parent(engine_pid),
+        "signal_parent": _signal_parent(engine_pid, engine_start),
         "ptrace_self_child": _ptrace_self_child(),
         "mount_tmpfs": _mount_tmpfs(outside),
         "unshare_user": _unshare_user(),

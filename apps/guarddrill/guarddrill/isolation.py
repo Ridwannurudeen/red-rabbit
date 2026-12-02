@@ -204,6 +204,16 @@ def isolation_object(state: IsolationState) -> dict:
     return out
 
 
+def _own_start_time() -> list[str]:
+    """The engine's start time (field 22 of /proc/self/stat) as an argv item, or nothing."""
+    try:
+        with open("/proc/self/stat", "rb") as handle:
+            text = handle.read().decode("utf-8", "replace")
+        return [text.rpartition(")")[2].split()[19]]
+    except (OSError, IndexError):
+        return []
+
+
 def run_self_test(backend: str | None, platform: str | None = None, *,
                   landlock_mode: str = "required") -> IsolationState:
     """Start the canary through the real launcher and judge the result."""
@@ -231,7 +241,8 @@ def run_self_test(backend: str | None, platform: str | None = None, *,
         # The self-test's own process is the host engine; the canary tries to signal it, so a
         # working PID namespace (which hides host processes) makes that signal fail.
         evidence_path = root / "isolation-evidence.json"
-        argv = [*prefix, sys.executable, "canary.py", str(outside), str(port), str(os.getpid())]
+        argv = [*prefix, sys.executable, "canary.py", str(outside), str(port), str(os.getpid()),
+                *_own_start_time()]
         prior = os.environ.get(ISOLATION_EVIDENCE_ENV)
         os.environ[ISOLATION_EVIDENCE_ENV] = str(evidence_path)
         try:

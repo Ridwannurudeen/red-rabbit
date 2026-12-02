@@ -73,7 +73,9 @@ after the headcount has looked. :func:`run_contained` closes that gap:
 
 Remaining limits: a process started through a system service under another account
 cannot be attributed to the run. On Windows a process started through any other service or
-broker than WMI and the Task Scheduler is not seen (the run keeps its verdict); a
+broker than WMI and the Task Scheduler is not seen (the run keeps its verdict); on Linux
+the same holds for any broker reached through a filesystem socket outside /run, for example
+a tmux or editor server under /tmp or the home folder; a
 launcher-started process that already exited before the run ended is not seen, and neither
 is one that a service starts after the run has ended.
 Every containment failure is also recorded in a ledger that the headcount reads

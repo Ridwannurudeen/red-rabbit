@@ -4,7 +4,7 @@
 
 The implementation is Python 3.12 and follows `requirements.md`, which is the single normative source, and `design.md`, which refines it into modules, signatures and properties. New code goes in the new package `apps/guarddrill/guarddrill/linuxiso/`. New tests go in `apps/guarddrill/tests/census/`, `apps/guarddrill/tests/` and `skeleton/tests/`. Edits of existing files are limited to the list in Requirement 14.3 and the text edits of the spec-delta section of `design.md` (entries 15 to 24).
 
-Groups 1 to 8 are run by the Kiro session. Group 9 is run by the Driver on a real Linux host and never by the Kiro session or the test suite. This spec has no code of its own yet: this plan is the next step after the spec is approved.
+Groups 1 to 8 are run by the Kiro session. Group 9 is run by the Driver on a real Linux host and never by the Kiro session or the test suite. Code for groups 1 to 8 exists on this branch; the status notes on individual tasks and in Notes state what is not yet complete.
 
 Rules for every task:
 
@@ -59,13 +59,13 @@ Rules for every task:
 
 - [x] 2.3 Policy version 2, the option and the records
   - `policy.py`: `POLICY_VERSION = 2`, field `landlock` (`required` | `opt-out`), `from_json` rejects version 1 and any other mode; `build_policy` takes `landlock=`. `census/cli.py`: option `--allow-no-landlock` (default off). `census/publish.py`: the opt-out line. `record.py` and `model.py`: the `isolation.landlock`, `isolation.seccomp` and `isolation.bridge` fields of the Guard_Record. `census/receipt.py`: the `bridge_sha256` field and its validation in `read_completed`.
-  - Tests of this task that exist: `test_census_cli.py::test_allow_no_landlock_option`, `test_census_publish.py::test_opt_out_line_is_published`, `test_census_policy.py::test_policy_v2_carries_the_landlock_mode`, `test_census_policy.py::test_policy_rejects_an_unknown_landlock_mode`. The other tests named in group 6.9 remain planned.
+  - Tests of this task that exist: `test_census_cli.py::test_allow_no_landlock_option`, `test_census_publish.py::test_opt_out_line_is_published`, `test_census_policy.py::test_policy_v2_carries_the_landlock_mode`, `test_census_policy.py::test_policy_rejects_an_unknown_landlock_mode`. The other tests named in group 6.9 are in the files of that task (see its status note).
   - _Requirements: 4.3, 4.4, 6.8, 11.6_
 
 - [x] 2.4 Wire the census launcher to the supervisor
   - `census/launcher.py`: `main` calls `supervisor.run`; `build_sandbox_env` is replaced by `receivers.scrub_environment`; the `--proc /proc` pair is dropped in `opt-out` mode; `--print-policy` prints the exact policy text; `--allow-no-landlock` is read only from the policy. `census/runtimegate.py`: the new refusal reasons map to DID NOT RUN; a receipt without the Bridge digest is DID NOT RUN.
   - The census policy is the sole per-run source of the opt-out. Its ABI-0 preflight invokes the shared plain self-test in the selected mode, carried by the internal `isolate.py --landlock-mode opt-out` prefix; at a positive ABI the public flag is ignored and the preflight uses `required` mode. Real-gate ABI-0 tests use an injected ABI result and are not evidence of an ABI-0 kernel run (Requirements 4.3 and 4.6).
-  - Tests of this task that exist: `test_census_bwrap_argv.py::test_opt_out_drops_proc`, `test_census_bwrap_argv.py::test_unshare_all_stays_for_every_abi`. The other tests named in group 6.9 remain planned.
+  - Tests of this task that exist: `test_census_bwrap_argv.py::test_opt_out_drops_proc`, `test_census_bwrap_argv.py::test_unshare_all_stays_for_every_abi`. The other tests named in group 6.9 are in the files of that task (see its status note).
   - _Requirements: 3.4, 4.1, 4.2, 4.5, 4.7, 6.8, 10.4, 10.5_
 
 - [x] 2.5 The plain `bwrap` backend uses the same supervisor
@@ -91,11 +91,13 @@ Rules for every task:
 
 - [x] 4.1 Extend `canary.py`
   - Add the attempts of Requirement 11.1 (`read_etc_passwd`, `write_dev_shm`, `proc_root_alias`, `abstract_socket`, `signal_parent`, `ptrace_self_child`, `mount_tmpfs`, `unshare_user`, `io_uring_setup`, `open_inherited_fd`, `forge_exit_record`), each through `ctypes` or the standard library, each reporting `failed` or `succeeded`. Keep the one JSON line and the stdlib-only rule.
+  - Fix round L2d: `signal_parent` takes the engine's start time (argv[3], field 22 of `/proc/self/stat`) and answers `succeeded` when `/proc/<pid>/stat` opens with that start time, `failed` when it opens with another one, and uses `os.kill` when absent. Tests in `test_isolation_unit.py`: `test_signal_parent_matching_start_time_is_succeeded`, `test_signal_parent_different_start_time_is_failed`, `test_signal_parent_absent_pid_keeps_the_kill_path`; `main` reads the pid when `len(argv) >= 3` and the start time when `len(argv) == 4`, tested by `test_main_with_four_arguments_reports_signal_parent_succeeded` and `test_main_with_four_arguments_and_other_start_time_reports_failed`.
   - _Requirements: 11.1_
 
-- [x] 4.2 Extend `isolation.py`
+- [ ] 4.2 Extend `isolation.py`
   - `ATTEMPTS` (the full list), `IsolationState.landlock_mode` and `landlock_abi`, `evaluate_report` (every attempt must be `failed`, a missing attempt fails), `run_self_test` (runs through the supervisor in the run's mode and records the mode), `launcher_prefix` for the plain backend, `refuse_unisolated` (a mode mismatch is not passed).
   - Model and decoder support for the optional Guard_Record `isolation.landlock`, `isolation.seccomp` and `isolation.bridge` objects is not a producer. The per-run producer (Requirement 11.6) and the mode and ABI attestation in `IsolationState` (Requirements 11.3 and 4.6) are this task's work; the mode plumbing of the fix rounds does not complete it.
+  - Status (not complete): `isolation_object()` exists but `runner.py` does not call it (no non-test caller), so runner Guard_Records carry no landlock, seccomp or bridge layers. The census self-test (`selftest.py`) still returns mode `required`, ABI -1 and no layers, and `runner.py` calls `refuse_unisolated` without the mode. The census canary argv (`selftest.py`) omits the host engine pid.
   - _Requirements: 4.6, 11.1, 11.2, 11.3_
 
 ### 5. The gate-process container (Requirement 12)
@@ -105,7 +107,7 @@ Rules for every task:
   - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5_
 
 - [x] 5.2 The headcount text and the skeleton README
-  - `headcount.LIMIT_TEXT`, `skeleton/README.md` (Threat model, Gate processes, Remaining limits): the Linux wording of entries 12, 16 and 17 of the spec-delta list. Update the three tests that pin the text.
+  - `headcount.LIMIT_TEXT`, `skeleton/README.md` (Threat model, Gate processes, Remaining limits): the Linux wording of entries 12, 16 and 17 of the spec-delta list. Update the three tests that pin the text. Fix round L2d: the Linux wording is not dropped; `LIMIT_TEXT`, both places in `skeleton/README.md` and the `procguard.py` "Remaining limits" docstring state the accepted limit `(on Windows all but WMI and the Task Scheduler; on Linux any broker reached through a filesystem socket outside /run, for example a tmux or editor server under /tmp or the home folder)`.
   - _Requirements: 12.5, 13.1_
 
 ### 6. Tests
@@ -115,7 +117,7 @@ Rules for every task:
   - **Validates: Requirements 1, 2, 3, 4**
 
 - [x] 6.2 Write `test_census_landlock_real.py`
-  - Real `bwrap`, shim and kernel: `test_hostile_target_is_confined_to_scratch`, `test_canaries_in_protected_locations_stay_unread`, `test_proc_is_not_readable`, `test_proc_root_alias_of_a_home_file_is_refused`, `test_policy_applies_to_a_grandchild`, `test_policy_is_applied_before_the_command_starts`, `test_guard_cannot_read_the_rr_folder`, `test_tcp_bind_and_connect_are_denied`, `test_abstract_socket_and_signal_are_scoped`, `test_covering_layers_block_without_the_feature`, `test_command_never_starts_when_landlock_fails`, `test_opt_out_has_no_proc_and_still_runs_seccomp`, `test_real_tests_fail_and_do_not_skip_without_landlock`.
+  - Real `bwrap`, shim and kernel: `test_hostile_target_is_confined_to_scratch`, `test_canaries_in_protected_locations_stay_unread`, `test_proc_is_read_only_and_private`, `test_proc_root_alias_of_a_home_file_is_refused`, `test_policy_applies_to_a_grandchild`, `test_policy_is_applied_before_the_command_starts`, `test_guard_cannot_read_the_rr_folder`, `test_tcp_bind_and_connect_are_denied`, `test_abstract_socket_and_signal_are_scoped`, `test_covering_layers_block_without_the_feature`, `test_command_never_starts_when_landlock_fails`, `test_opt_out_has_no_proc_and_still_runs_seccomp`, `test_real_tests_fail_and_do_not_skip_without_landlock`.
   - **Validates: Requirements 1.6, 2.1, 2.6, 2.9, 2.10, 2.11, 3.1, 3.2, 3.5, 4.1, 4.5, 6.6**
 
 - [x] 6.3 Write `test_census_bridge.py` and `test_prop_bridge.py`
@@ -151,8 +153,9 @@ Rules for every task:
   - **Property 11: A refused step starts nothing**
   - **Validates: Requirements 10.1, 10.2, 10.3**
 
-- [x] 6.9 Extend `test_isolation_unit.py`, `test_isolation.py`, `test_guard_record.py`, `test_census_containment.py`, `test_census_policy.py`, `test_census_cli.py`, `test_census_publish.py`, `test_census_bwrap_argv.py`
+- [ ] 6.9 Extend `test_isolation_unit.py`, `test_isolation.py`, `test_guard_record.py`, `test_census_containment.py`, `test_census_policy.py`, `test_census_cli.py`, `test_census_publish.py`, `test_census_bwrap_argv.py`
   - The tests named in Requirements 4.3, 4.4, 4.5, 4.6, 11.1 to 11.7 and 3.4. `test_census_containment.py` gains `test_hostile_hook_is_contained_by_every_layer` and `test_no_marker_exists_after_the_suite`; its `test_bwrap_tests_fail_and_do_not_skip_on_a_bwrap_host` also covers the Landlock and seccomp tests. Property 12 in `test_census_policy.py`.
+  - Status (not complete): `test_hostile_hook_is_contained_by_every_layer` is not written as specified. The existing `test_hostile_hook_is_contained` goes through plain `isolate.py` with the 14-attempt canary, not through `run_census` with injected fixtures.
   - **Property 12: The policy codec rejects what it should**
   - **Validates: Requirements 3.4, 4.3 to 4.6, 7.7, 11.1 to 11.7, 14.6**
 
@@ -160,14 +163,15 @@ Rules for every task:
   - The tests of Requirement 12: `test_argv_has_pid_and_ipc_namespaces`, `test_descendant_that_changes_identity_dies_with_the_namespace`, `test_unavailable_namespace_is_did_not_run`, `test_run_and_bus_sockets_are_hidden`, `test_abstract_host_socket_is_unreachable`, `test_service_started_process_is_not_possible`, `test_adopted_unknown_is_an_error_on_a_namespace_run`, `test_hostile_gate_command_leaves_nothing`. Real tests are Linux-only and fail (not skip) on a Linux host with `bwrap`.
   - **Validates: Requirements 12.1 to 12.6**
 
-- [x] 6.11 Write `test_census_scope.py` additions and `test_census_isolation_docs.py`
-  - `test_linuxiso_import_allowlist`, `test_skeleton_imports_nothing_from_apps`, `test_skeleton_edits_are_the_named_files`, `test_existing_file_edits_are_the_named_files`, `test_conventions_static_check`, `test_pure_modules_import_on_windows`, `test_no_ai_attribution_text`; the docs tests of Requirement 13 and 4.7 (`test_readme_policy_block_equals_the_printed_policy`, `test_readme_receiver_table_equals_the_module_table`, `test_no_removed_limit_text_remains`, `test_removed_phrases_are_listed_once`, `test_staying_limits_are_still_stated`, `test_spec_delta_lists_every_removed_limit`, `test_readmes_name_each_layer_and_its_test`, `test_opt_out_text_states_the_loss`, `test_procguard_text_has_no_linux_limit`).
+- [ ] 6.11 Write `test_census_scope.py` additions and `test_census_isolation_docs.py`
+  - `test_linuxiso_import_allowlist`, `test_skeleton_imports_nothing_from_apps`, `test_skeleton_edits_are_the_named_files`, `test_existing_file_edits_are_the_named_files`, `test_conventions_static_check`, `test_pure_modules_import_on_windows`, `test_no_ai_attribution_text`; the docs tests (Status, not complete: `test_skeleton_edits_are_the_named_files` and `test_existing_file_edits_are_the_named_files` are not written; run 2 records the omission)  of Requirement 13 and 4.7 (`test_readme_policy_block_equals_the_printed_policy`, `test_readme_receiver_table_equals_the_module_table`, `test_no_removed_limit_text_remains`, `test_removed_phrases_are_listed_once`, `test_staying_limits_are_still_stated`, `test_spec_delta_lists_every_removed_limit`, `test_readmes_name_each_layer_and_its_test`, `test_opt_out_text_states_the_loss`, `test_procguard_text_has_no_linux_limit`).
   - **Validates: Requirements 4.7, 8.11, 12.5, 13.1 to 13.5, 14.1 to 14.5, 14.7**
 
 ### 7. Texts
 
-- [x] 7.1 Rewrite the READMEs and docstrings
+- [ ] 7.1 Rewrite the READMEs and docstrings
   - Spec-delta entries 15 to 24: `procguard.py` and `isolate.py` docstrings, `skeleton/README.md`, `apps/guarddrill/README.md`, `census/README.md`, `tests/census/README.md`, `linuxiso/README.md` (the policy block of Requirement 4.7, the Receiver table, the seccomp list, the opt-out text of 13.5), module docstrings of `launcher.py`, `runtimegate.py`, `policy.py`, `canary.py`, `sandbox.py`. No removed phrase remains.
+  - Status (not complete): the `linuxiso/` and census READMEs hold the policy block; the root `apps/guarddrill/` and `skeleton/` READMEs do not yet describe every layer, the table and the denials.
   - _Requirements: 13.1, 13.2, 13.4, 13.5_
 
 - [x] 7.2 Publish the spec-delta for the other specs' owners
@@ -176,7 +180,7 @@ Rules for every task:
 
 ### 8. Checkpoint
 
-- [x] 8.1 Run the suites
+- [ ] 8.1 Run the suites
   - From `apps/guarddrill`, run `python -m pytest tests -q` and from `skeleton`, `python -m pytest tests -q`, in the existing `.venv`. On Windows the Linux-only tests are skipped with their reasons; on the Linux host they run and pass. Confirm that no Marker exists on the host and that no existing test changed except the ones the spec-delta names.
   - _Requirements: 11.7, 14.6_
 
@@ -191,13 +195,13 @@ Rules for every task:
   - _Requirements: 3.5, 4.1, 4.4, 14.8_
 
 - [ ] 9.3 Confirm the open questions
-  - Answer Open questions 3, 4 and 5 of `design.md` from the real runs (the `/proc` denial, `/proc/<pid>/fd` refusal, `clone3` fallback on glibc and musl) and send the answers to the spec owner.
+  - Answer Open questions 3, 4 and 5 of `design.md` from the real runs (the read-only private `/proc` grant and what it exposes and denies, `/proc/<pid>/fd` refusal, `clone3` fallback on glibc and musl) and send the answers to the spec owner.
   - _Requirements: 2.6, 9.3_
 
 ## Notes
 
 - All tasks are mandatory. A test that needs `bwrap`, Landlock or seccomp is skipped only where the host is not Linux (reason `landlock needs Linux` or `bwrap not available`). On a Linux host it fails when the feature is missing.
-- The fix rounds (part-1 corrections, Fix round 2 and Fix round 2b) changed code and tests of the ticked groups and completed no unticked task. The per-run producer of the Guard_Record isolation objects and the mode and ABI attestation in `IsolationState` (task 4.2), the extended canary attempts (task 4.1), the other README policy blocks (task 7.1) and the `procguard` changes (task 5.1) remain open, and their stated limits stay until their code and tests exist. No real-kernel validation on ABI 0, ABI 4 or later, ABI 6 or later, aarch64 or musl is claimed. The 18 known wide-run failure names on the WSL host are preserved as they are, not weakened.
+- Current state (fix round L2d): the canary attempts (4.1) and the `procguard` changes (5.1, 5.2) are implemented and tested; the accepted Linux filesystem-socket broker limit stays stated. Open: the wiring of `isolation_object()` into `runner.py` and the mode and ABI attestation of the census self-test (4.2), the `run_census` hostile extended test and the missing scope tests (6.9, 6.11), the root README descriptions (7.1), and full-suite runs on both platforms (8.1; the runs so far were focused, and a WSL failure was recorded). No real-kernel validation on ABI 0, ABI 4 or later, ABI 6 or later, aarch64 or musl is claimed. The 18 known wide-run failure names on the WSL host are preserved as they are, not weakened.
 - `requirements.md` is the single normative source. `design.md` refines it and does not override it.
 - Each task references requirements. Each property test references a property of `design.md`.
 - Files this plan creates: the files of `apps/guarddrill/guarddrill/linuxiso/`, the test files named above and the fixture programs under `apps/guarddrill/tests/census/fixtures/`.

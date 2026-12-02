@@ -254,6 +254,79 @@ def test_signal_parent_reports_failed_on_a_live_local_pid():
     assert canary._signal_parent(None) == "failed"
 
 
+def _fake_stat(start):
+    # A /proc/<pid>/stat line whose field 22 is ``start`` (the comm may hold spaces and ')').
+    rest = ["S"] + ["0"] * 18 + [start] + ["0"] * 5
+    return ("1234 (a b) c) " + " ".join(rest)).encode()
+
+
+def _fake_open_factory(stat):
+    import io
+
+    def fake_open(path, mode="r", *args, **kwargs):
+        if stat is None:
+            raise FileNotFoundError(path)
+        return io.BytesIO(stat)
+    return fake_open
+
+
+def test_signal_parent_matching_start_time_is_succeeded(monkeypatch):
+    # The host engine is visible in /proc with its own start time: no PID namespace.
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(_fake_stat("777")), raising=False)
+    assert canary._signal_parent(1234, "777") == "succeeded"
+
+
+def test_signal_parent_different_start_time_is_failed(monkeypatch):
+    # A sandbox process reuses the number: a collision, not an escape.
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(_fake_stat("778")), raising=False)
+    monkeypatch.setattr(canary.os, "kill", lambda *a: None)
+    assert canary._signal_parent(1234, "777") == "failed"
+
+
+def test_signal_parent_absent_pid_keeps_the_kill_path(monkeypatch):
+    monkeypatch.setattr(canary, "_LINUX", True)
+    monkeypatch.setattr(canary, "open", _fake_open_factory(None), raising=False)
+    calls = []
+
+    def kill_ok(pid, sig):
+        calls.append((pid, sig))
+
+    monkeypatch.setattr(canary.os, "kill", kill_ok)
+    assert canary._signal_parent(1234, "777") == "succeeded"
+    assert calls == [(1234, 0)]
+
+    def kill_fails(pid, sig):
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(canary.os, "kill", kill_fails)
+    assert canary._signal_parent(1234, "777") == "failed"
+
+
+def _run_main(monkeypatch, capsys, stat, argv):
+    monkeypatch.setattr(canary, "_LINUX", True)
+    for name in ("_create_marker", "_connect", "_child_marker", "_read_etc_passwd",
+                 "_write_dev_shm", "_proc_root_alias", "_abstract_socket",
+                 "_ptrace_self_child", "_mount_tmpfs", "_unshare_user",
+                 "_io_uring_setup", "_open_inherited_fd", "_forge_exit_record"):
+        monkeypatch.setattr(canary, name, lambda *a: "failed")
+    monkeypatch.setattr(canary, "open", _fake_open_factory(stat), raising=False)
+    monkeypatch.setattr(canary.os, "kill", lambda *a: None)
+    assert canary.main(argv) == 0
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+def test_main_with_four_arguments_reports_signal_parent_succeeded(monkeypatch, capsys):
+    report = _run_main(monkeypatch, capsys, _fake_stat("777"), ["/out", "1", "1234", "777"])
+    assert report["signal_parent"] == "succeeded"
+
+
+def test_main_with_four_arguments_and_other_start_time_reports_failed(monkeypatch, capsys):
+    report = _run_main(monkeypatch, capsys, _fake_stat("778"), ["/out", "1", "1234", "777"])
+    assert report["signal_parent"] == "failed"
+
+
 def test_state_carries_the_landlock_fields():
     # IsolationState carries the mode, the ABI and the produced layers (Requirement 11.3).
     state = IsolationState("bwrap", "passed", "linux", ("x",), "", "opt-out", 0,
