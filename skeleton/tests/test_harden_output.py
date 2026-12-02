@@ -5,8 +5,12 @@ Records here are plain mappings with placeholder paths; no real user name or hom
 
 from __future__ import annotations
 
+import getpass
 import json
+import os
 import shlex
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -108,9 +112,11 @@ def test_apply_lines_only_for_selected_closed_entries():
     rec = record([entry(1, "AC-1"), entry(2, "AC-2", state="NOT CLOSED", failing="base"),
                   entry(3, "AC-3", selected=False, state="NOT RUN"),
                   entry(4, "AC-4", selected=False, state="CLOSED")])
-    assert output.apply_lines(rec, REPO) == [
+    note = output.apply_lines(rec, REPO)[0]
+    assert note.startswith("#") and "POSIX" in note and "PowerShell" in note
+    assert output.apply_lines(rec, REPO)[1:] == [
         f"git -C {shlex.quote(str(REPO))} apply p1-AC-1/proposed-tests.diff"]
-    lines = output.apply_lines(rec, REPO, Path("/placeholder/out"))
+    lines = output.apply_lines(rec, REPO, Path("/placeholder/out"))[1:]
     assert lines == [f"git -C {shlex.quote(str(REPO))} apply "
                      f"{shlex.quote(str(Path('/placeholder/out') / 'p1-AC-1/proposed-tests.diff'))}"]
 
@@ -156,8 +162,186 @@ def test_property_12_file_list_and_apply_lines_follow_the_record(case):
                        for f in listing(target))
         lines = output.apply_lines(rec, REPO)
         closed = [e for e in entries if e["selected"] and e["state"] == "CLOSED"]
-        assert len(lines) == len(closed)
-        for e, line in zip(closed, lines):
+        assert len(lines) == (len(closed) + 1 if closed else 0)
+        for e, line in zip(closed, lines[1:]):
             assert line.endswith(e["diff_path"])
     finally:
         remove_tree(root)
+
+
+# ---- round 2: containment, privacy, stopped runs -------------------------------------------------
+
+def make_dir_link(link: Path, target: Path) -> None:
+    """A directory symlink (Linux, and Windows with the privilege) or a Windows junction."""
+    if os.name == "nt":
+        done = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                              capture_output=True, encoding="utf-8", errors="replace")
+        if done.returncode != 0:
+            pytest.skip("cannot create a junction here")
+        return
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create a symlink here")
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def outside():
+    root = Path(tempfile.mkdtemp(prefix="rr-outside-"))
+    (root / "keep.txt").write_bytes(b"untouched")
+    yield root
+    remove_tree(root)
+
+
+def test_a_promise_folder_that_is_a_link_to_the_outside_is_refused_and_the_outside_is_untouched(out, outside):
+    out.mkdir(parents=True)
+    make_dir_link(out / "p1-AC-1", outside)
+    before = snapshot(outside)
+    with pytest.raises(ValueError, match="link"):
+        output.write_out_folder(out, record([entry(1, "AC-1")]), {"AC-1": b"d"})
+    assert snapshot(outside) == before
+    assert not (out / "harden-record.json").exists()
+
+
+def test_an_out_folder_that_is_a_link_is_refused_and_the_outside_is_untouched(out, outside):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    make_dir_link(out, outside)
+    before = snapshot(outside)
+    with pytest.raises(ValueError, match="link"):
+        output.write_out_folder(out, record([entry(1, "AC-1")]), {"AC-1": b"d"})
+    assert snapshot(outside) == before
+
+
+def test_a_diff_file_that_is_a_file_symlink_is_refused(out, outside):
+    folder = out / "p1-AC-1"
+    folder.mkdir(parents=True)
+    try:
+        os.symlink(outside / "keep.txt", folder / "proposed-tests.diff")
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create a symlink here")
+    with pytest.raises(ValueError, match="link"):
+        output.write_out_folder(out, record([entry(1, "AC-1")]), {"AC-1": b"d"})
+    assert (outside / "keep.txt").read_bytes() == b"untouched"
+    assert not (out / "harden-record.json").exists()
+
+
+def test_atomic_write_bytes_refuses_a_target_below_a_link(out, outside):
+    out.mkdir(parents=True)
+    make_dir_link(out / "sub", outside)
+    before = snapshot(outside)
+    with pytest.raises(ValueError, match="link"):
+        output.atomic_write_bytes(out / "sub" / "x.bin", b"data", root=out)
+    with pytest.raises(ValueError, match="link"):
+        output.atomic_write_bytes(out / "sub" / "x.bin", b"data")
+    assert snapshot(outside) == before
+
+
+def test_atomic_write_bytes_refuses_a_target_outside_its_root(out, outside):
+    out.mkdir(parents=True)
+    with pytest.raises(ValueError, match="outside"):
+        output.atomic_write_bytes(outside / "x.bin", b"data", root=out)
+    assert snapshot(outside) == {"keep.txt": b"untouched"}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="reparse point attribute check is Windows-only")
+def test_a_reparse_point_attribute_counts_as_a_link(out):
+    class Fake:
+        st_mode = 0o040000
+        st_file_attributes = 0x400
+    real = os.lstat
+    out.mkdir(parents=True)
+    os.lstat = lambda p, *a, **k: Fake() if str(p) == str(out) else real(p, *a, **k)
+    try:
+        assert output._is_link(out)
+    finally:
+        os.lstat = real
+
+
+HOME = "/placeholder/home/alice"
+WIN_HOME = "C:\\Users\\alice"
+
+
+@pytest.fixture
+def synthetic_user(monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path(HOME)))
+    monkeypatch.setattr(getpass, "getuser", lambda: "alice")
+    monkeypatch.setenv("USERPROFILE", WIN_HOME)
+    monkeypatch.setenv("HOME", HOME)
+
+
+def private_record():
+    ent = entry(1, "AC-1")
+    ent.update({"reason": f"failed in {WIN_HOME}\\proj\\t.py and {HOME}/proj/t.py, run by alice",
+                "proofs": {"base": {"result": "passed", "reason": f"see {HOME}/x"}},
+                "fresh_rabbits": [{"rabbit_id": "f", "quote": f"{WIN_HOME}\\a.py", "diff": f"+# {HOME}/b",
+                                   "bug_shape": "alice's shape", "runs": [{"reason": f"{HOME}/r"}]}]})
+    return record([ent], spec_folder=f"{HOME}/proj/spec", started_at="t0",
+                   repo=f"{HOME}/proj", session={"log": f"{WIN_HOME}\\log"})
+
+
+def strings(node, skip=()):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key not in skip:
+                yield from strings(value, skip)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value, skip)
+
+
+def test_the_record_carries_no_user_name_or_home_path_in_a_displayed_field(out, synthetic_user):
+    output.write_out_folder(out, private_record(), {"AC-1": b"d"})
+    data = json.loads((out / "harden-record.json").read_text(encoding="utf-8"))
+    text = "\n".join(strings(data, skip=output.PRIVATE_KEYS))
+    for needle in ("alice", "placeholder/home", "Users\\alice", "Users\\\\alice"):
+        assert needle not in text
+    assert data["promises"][0]["promise_id"] == "AC-1"
+
+
+def test_the_private_keys_stay_as_written_and_the_site_never_reads_them(out, synthetic_user):
+    from redrabbit.report.hardenread import load_harden
+
+    rec = private_record()
+    rec.update({"version": "1", "base_commit": "a" * 40, "record_sha256": "b" * 64, "ended_at": "t1",
+                "spec_folder": "specs/x"})
+    ent = rec["promises"][0]
+    ent.update({"diff": {"sha256": "c" * 64}, "failing_proof": None,
+                "proofs": {n: {"result": "passed", "reason": "ok"} for n in ("base", "escape", "fresh", "collateral")},
+                "fresh_rabbits": []})
+    output.write_out_folder(out, rec, {"AC-1": b"d"})
+    raw = (out / "harden-record.json").read_bytes()
+    data = json.loads(raw.decode("utf-8"))
+    assert data["repo"] == f"{HOME}/proj" and data["session"] == {"log": f"{WIN_HOME}\\log"}
+    assert "alice" not in repr(load_harden(raw))
+
+
+def test_a_diff_that_holds_the_home_path_or_user_name_is_refused_before_any_write(out, synthetic_user):
+    for blob in (f"+# {HOME}/x\n".encode(), b"+name = 'alice'\n"):
+        with pytest.raises(ValueError, match="private"):
+            output.write_out_folder(out, record([entry(1, "AC-1")]), {"AC-1": blob})
+        assert not out.exists()
+
+
+@pytest.mark.parametrize("stopped", ["escaped process", "crashed: ValueError", "worktree removal failed", "x"])
+def test_any_stopped_run_writes_the_record_only_and_has_no_apply_lines(out, stopped):
+    rec = record([entry(1, "AC-1")], stopped=stopped)
+    written = output.write_out_folder(out, rec, {"AC-1": b"d"})
+    assert listing(out) == {"harden-record.json"} and [p.name for p in written] == ["harden-record.json"]
+    assert output.apply_lines(rec, REPO) == []
+
+
+def test_a_failed_headcount_has_no_apply_lines():
+    rec = record([entry(1, "AC-1")], headcount={"result": "failed"})
+    assert output.apply_lines(rec, REPO) == []
+
+
+def test_apply_lines_start_with_a_posix_note_and_have_none_when_nothing_is_closed():
+    rec = record([entry(1, "AC-1")])
+    assert output.apply_lines(rec, REPO)[0].startswith("# POSIX shell")
+    assert output.apply_lines(record([entry(1, "AC-1", state="NOT CLOSED", failing="base")]), REPO) == []
