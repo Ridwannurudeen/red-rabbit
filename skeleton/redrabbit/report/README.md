@@ -21,6 +21,7 @@ from the committed file in `--repo` at the drill's `base_commit`.
 ```text
 python -m redrabbit.report --out docs --drill records/drill-record.json [--harden harden-record.json]
     [--spot records/drill-record.json --rabbits <Rabbit_Folder> --repo <git working tree>]
+    [--after apps/line/exhibit-self/results-after/drill-record.json]
     [--title TEXT] [--base-url /path/] [--repo-url https://github.com/<owner>/<repository>] [--check]
 ```
 
@@ -47,6 +48,15 @@ Metadata is capped at 131072 bytes and blob content at 2000000 bytes. The
 size check precedes the content read, which captures at most its cap plus
 one byte before UTF-8 replacement decoding. Standard error is discarded;
 overflow or timeout kills and reaps the child. Any refusal fails closed.
+
+`--after` is optional and requires `--spot` to name the exact before self-drill
+record among the `--drill` inputs. Both record digests are pinned in `index.py`.
+It adds the after record as the next drill map unless its bytes are already
+listed by `--drill`. The index compares each test gate's caught changes, rating,
+baseline tests executed and separately measured coverage of `parser.py`.
+Coverage measurements from the exhibit Results are bound to each exact digest.
+Spot always uses the before record. The how page names both setup commits and
+the parser pin, and its rebuild command includes `--after`.
 
 The checks run in a fixed order and the first failure ends the run: the
 arguments, `--title`, `--base-url` and `--repo-url`, each record (`--drill`
@@ -115,7 +125,7 @@ a double quote, a backslash, an angle bracket or a leading `-`. The page then
 calls the command a template and says what replaces each placeholder. No
 private value is encoded to get past the privacy rule.
 
-Spot builds also include `--spot`, `--rabbits` and `--repo`, resolved from
+Spot builds also include `--spot`, `--rabbits`, `--repo` and any `--after`, resolved from
 the output repository root. An input outside that root or one that cannot
 be shown exactly becomes `<spot>`, `<rabbits>` or `<repo>`, with an explanation.
 Record locations in a spot build use the same output root, including when

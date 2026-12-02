@@ -98,6 +98,7 @@ class SitePlan:
     hardens: tuple[HardenSource, ...] = ()
     providers: tuple[Provider, ...] = ()
     spot: SpotInput | None = None
+    after_n: int | None = None
 
 
 @dataclass(frozen=True)

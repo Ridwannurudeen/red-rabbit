@@ -8,7 +8,7 @@
     {
       "bytes": 4547,
       "name": "how.html",
-      "sha256": "2b6ba20b98c00d29a937e295e0d68ebfad21f170f4abc80824cdaf5df7165756"
+      "sha256": "b2145fc94eb7ffb097082037fd784d4a23f14a9340d850fe8e9f5c6b6ac7f068"
     },
     {
       "bytes": 3034,
@@ -21,9 +21,9 @@
       "sha256": "3bdfe79908cb7756e6bf73a9dfbd077a358af28d8700da48b5e645db08d1181a"
     },
     {
-      "bytes": 21275,
+      "bytes": 21877,
       "name": "rr.css",
-      "sha256": "806e3a7c6c42c79d45e3ab7cc40bdf23b952c2a2abe077e0e1d18d01122b007e"
+      "sha256": "efc301a66f03a22037912b1e322659b5ed01889c957d00829540ac71dccad251"
     }
   ],
   "format": "rr-site/1",
