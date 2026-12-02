@@ -47,6 +47,8 @@ python -m graveyard_shift report
 
 ## Drill and report behavior
 
+Before each drill the runner runs `python -m redrabbit containment install <repo>`, because the real drill refuses a repository without containment. That writes Red Rabbit's git hooks and a live folder into the configured repository's `.git` folder, and an integrity record in the home folder of the user who runs it. Point `repo` at a dedicated checkout, not at a working copy. If the install fails, the night is `containment_failed` and the drill does not start.
+
 The command builder passes the configured repository, spec, rabbits, output directory, gates and seeds to `python -m redrabbit drill`. It adds `--confirm-credits` exactly once if `reviewer` is selected, and omits it otherwise. It never passes `--kiro-cli` or `--reviewer-agent`. The report's credit label reflects this configuration and runner status; it is not a billing receipt. The CLI calls the runner directly, without invoking a Crew agent.
 
 The report reads structured drill records:

@@ -21,7 +21,7 @@ import json, os, sys, time
 
 argv = sys.argv[1:]
 log = os.environ.get("FAKE_RR_ARGV_LOG")
-if log:
+if log and argv[:1] != ["containment"]:
     with open(log, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(argv) + "\\n")
 mode = os.environ.get("FAKE_RR_MODE", "ok")
@@ -31,6 +31,23 @@ def opt(name):
     return argv[argv.index(name) + 1]
 
 
+if argv[:2] == ["containment", "install"]:
+    clog = os.environ.get("FAKE_RR_CONTAINMENT_LOG")
+    if clog:
+        with open(clog, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(argv) + "\\n")
+    if mode == "contfail":
+        sys.stderr.write("error: refusing to install while a rabbit is live\\n")
+        sys.exit(1)
+    if mode == "nomodule":
+        sys.stderr.write("No module named redrabbit\\n")
+        sys.exit(1)
+    sys.exit(0)
+if os.environ.get("FAKE_RR_REQUIRE_CONTAINMENT"):
+    clog = os.environ.get("FAKE_RR_CONTAINMENT_LOG")
+    if not clog or not os.path.exists(clog):
+        sys.stderr.write("error: containment is missing or invalid:\\n  - pre-commit: missing\\n")
+        sys.exit(1)
 if mode == "exit2":
     sys.stderr.write("error: the spec folder is wrong\\n")
     sys.exit(2)
@@ -115,11 +132,13 @@ def fake_rr(tmp_path, monkeypatch):
     log = tmp_path / "argv.log"
     monkeypatch.setenv("PYTHONPATH", str(root))
     monkeypatch.setenv("FAKE_RR_ARGV_LOG", str(log))
+    monkeypatch.setenv("FAKE_RR_CONTAINMENT_LOG", str(root / "containment.log"))
     monkeypatch.setenv("FAKE_RR_MODE", "ok")
 
     class Fake:
         path = root
         argv_log = log
+        containment_log = root / "containment.log"
 
         @staticmethod
         def record(name: str) -> None:
