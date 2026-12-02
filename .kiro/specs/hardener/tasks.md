@@ -262,11 +262,11 @@ Rules for every task:
 
 ### 4. Records, output and the pipeline
 
-- [ ] 4.1 Implement `hardenrecord.py`
+- [x] 4.1 Implement `hardenrecord.py`
   - Dataclasses, `dumps`, `loads`, `load_file` and `validate`. Every promise has the keys of Requirement 16.2 (`selected`, `session`, `isolation` and the rest). The `isolation` object holds `worktrees`; each worktree object has `role`, a **top-level boolean `required`**, `path`, `deleted_count`, `deleted_paths`, `leak_scan`, `isolation_notes` and `proof_isolation` (`mechanism`, `platform`, `result`, `reason`, `self_test`, `readable_forbidden_paths`, `writable_paths`, `canary_result`, with no `required` key). `proofs.base` also holds `baseline_runs`, `arm_floor` and `added_test_ids`; `proofs.fresh` holds `not_applied`; `guard_refusals` is `{count, first, hardener, planter}`. The loader rejects, naming the key: a missing key, a wrong type, a state other than `CLOSED`, `NOT CLOSED` or `NOT RUN`, a CLOSED whose four proofs are not all `passed`, a CLOSED with `selected` false, a CLOSED in which a worktree with `required` true has a result other than `enforced`, a self-test other than `passed`, a canary other than `unchanged` or a leak scan other than `clean`, a CLOSED without a required worktree for each of the four proofs, a `required` that is missing, not a boolean or wrong for its role, a `NOT RUN` with `selected` true or a reason other than `not selected`, a `selected` false with a state other than `NOT RUN`, a `failing_proof` that is not first among the failed proofs, and a repeated promise id. The prompt text is stored once with its sha256 and length. No field holds witness text.
   - _Requirements: 6.9, 7.5, 15.5, 15.6, 16.1, 16.2, 16.3, 16.4, 16.5, 16.7, 16.8, 16.10, 16.11, 16.12, 22.9_
 
-- [ ]* 4.2 Write property test for the record codec
+- [x]* 4.2 Write property test for the record codec
   - **Property 13: The record codec round-trips and the loader rejects every invalid record**
   - Put it in `skeleton/tests/test_harden_record.py`. The generator puts `required` true on base, escape, fresh and collateral worktrees and false on agent and apply-check worktrees, never inside `proof_isolation`. Examples: a CLOSED record whose agent and apply-check worktrees hold `not required` and whose test worktrees hold `enforced` loads; `required` inside `proof_isolation` or a missing top-level `required` is rejected naming the key; a baseline entry list is round-tripped.
   - **Validates: Requirements 16.7, 16.8, 16.11, 16.12**
