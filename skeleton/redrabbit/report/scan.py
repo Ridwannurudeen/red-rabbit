@@ -265,16 +265,21 @@ class _Pairs(list):
 
 
 def _json_strings(value: object) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, _Pairs):
-        for key, item in value:
-            yield key
-            yield from _json_strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _json_strings(item)
+    """Every string of a decoded JSON value, keys before their values, in document order.
 
+    The walk keeps its own stack, so the depth of the document is bounded by memory and never by
+    the interpreter's recursion limit."""
+    stack: list[object] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            yield item
+        elif isinstance(item, _Pairs):
+            for key, child in reversed(item):
+                stack.append(child)
+                stack.append(key)
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
 
 def _json_constructs(text: str, privacy: Privacy) -> set[str]:
     """What the decoded strings of a JSON document hold; ``invalid json`` when it does not parse."""

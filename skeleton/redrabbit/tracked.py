@@ -27,7 +27,7 @@ from pathlib import Path
 
 from redrabbit import _guard
 from redrabbit.report import privacyfile
-from redrabbit.report.privacyfile import SIDECAR_FORMAT, names_in, sidecar_path
+from redrabbit.report.privacyfile import SIDECAR_FORMAT, admitted_path, diff_names, names_in, sidecar_path
 
 GIT_TIMEOUT = 60
 MAX_SOURCE_FILES = 5000
@@ -76,7 +76,7 @@ def list_tracked(repo: Path, base_commit: str) -> list[str]:
     if not base_commit or not all(ch in "0123456789abcdef" for ch in base_commit) or len(base_commit) not in (40, 64):
         raise TrackedError("the base commit is not a full object id")
     output = _git(repo, "ls-tree", "-r", "-z", "--name-only", base_commit)
-    return sorted(path for path in output.split("\0") if path)
+    return sorted(path for path in output.split("\0") if admitted_path(path))
 
 
 def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches: Iterable[str]) -> list[str]:
@@ -90,7 +90,7 @@ def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches
         if text is not None:
             found |= names_in(text)
     for patch in patches:
-        found |= names_in(patch)
+        found |= diff_names(patch)  # no header that names a path that is not admitted is read
     return sorted(found)
 
 
@@ -217,6 +217,17 @@ def spec_words(repo: Path, rev: str, tracked: Iterable[str]) -> list[str]:
     return sorted(w for w in words if not _withheld(w, logins))
 
 
+def _path_names_user(paths: Iterable[str]) -> bool:
+    """Whether a tracked path holds the current user name: a whole segment, or any run of ASCII
+    letters and digits of it (``privacyfile.current_user_names`` holds the whole name and its atoms)."""
+    names = current_user_names()
+    for path in paths:
+        for segment in path.lower().split("/"):
+            if segment in names or any(atom in names for atom in privacyfile._user_atoms(segment)):
+                return True
+    return False
+
+
 def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
     """Write the Privacy_Sidecar of the record from the public files of ``repo`` at ``rev``.
 
@@ -240,14 +251,15 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
     identifiers = set(identifiers_of(repo, commit, tracked, patches))
     words, logins = spec_candidates(repo, commit, tracked)
     identifiers |= words
-    tracked = sorted(set(tracked) | {record.spec_file})  # the spec folder that the record itself names
+    # the spec folder that the record itself names, when it is an admitted path
+    tracked = sorted(set(tracked) | ({record.spec_file} if admitted_path(record.spec_file) else set()))
     try:  # the commit that the drill drilled, when this repository holds it (the exhibit does)
         base_tracked = list_tracked(repo, record.base_commit)
         identifiers |= set(identifiers_of(repo, record.base_commit, base_tracked, ()))
         tracked = sorted(set(tracked) | set(base_tracked))
     except TrackedError:
         pass
-    if any(name.lower() in current_user_names() for name in identifiers):
+    if any(name.lower() in current_user_names() for name in identifiers) or _path_names_user(tracked):
         raise TrackedError(
             "a candidate identifier equals the current user name (Requirement 15.16); no sidecar written"
         )

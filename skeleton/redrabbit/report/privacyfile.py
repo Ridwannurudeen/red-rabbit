@@ -18,7 +18,7 @@ from pathlib import Path
 
 from redrabbit.inputs import InputError
 from redrabbit.report import gitblob
-from redrabbit.report.allow import Privacy, commit_digests, fold, split_atoms
+from redrabbit.report.allow import MAX_VALUE_CHARS, Privacy, clean_tracked, commit_digests, fold, split_atoms
 
 SIDECAR_FORMAT = "rr-privacy/1"
 SIDECAR_KEYS = frozenset({"format", "record_sha256", "tracked_paths", "identifiers"})
@@ -105,18 +105,48 @@ def _absolute(text: str) -> bool:    return (
     )
 
 
+def _prefix_values(text: str) -> Iterable[str]:
+    """The folded path up to each Login_Name of ``text``, each cut at ``MAX_VALUE_CHARS``.
+
+    The matcher reads only the first ``MAX_VALUE_CHARS`` characters of a value, so a value is built
+    up to that length and no further. Each folded value is a prefix of the next one, so one running
+    string serves every position: the work is linear in the size of ``text``. Once the running
+    string reaches the cut, every later value is the same cut string, so it is yielded once.
+    """
+    segments = text.replace("\\", "/").split("/")
+    running = segments[0].rsplit("=", 1)[-1][:MAX_VALUE_CHARS].lower()
+    capped = len(running) >= MAX_VALUE_CHARS
+    for index in range(len(segments) - 1):
+        position = index + 1
+        part = segments[position][:MAX_VALUE_CHARS].lower()
+        if not capped and part:
+            running = f"{running}/{part}" if running else part
+            capped = len(running) >= MAX_VALUE_CHARS
+        root = segments[index]
+        if root.lower() not in _ROOT_SEGMENTS:
+            continue
+        name = segments[position]
+        if name and name.lower() not in _NOT_A_PERSON:
+            yield running[:MAX_VALUE_CHARS]
+            if capped:
+                return
+
+
 def known_private_values(strings: Iterable[str]) -> tuple[str, ...]:
-    """The absolute paths among ``strings``, and the path up to each Login_Name, folded."""
-    strings = [s for s in strings if isinstance(s, str)]
+    """The absolute paths among ``strings``, and the path up to each Login_Name, folded.
+
+    A value is cut at ``MAX_VALUE_CHARS`` characters, which is all that the matcher reads, and the
+    work is linear in the total size of ``strings``.
+    """
     values: dict[str, None] = {}
     for text in strings:
+        if not isinstance(text, str):
+            continue
         if _absolute(text):
-            values[fold(text)] = None
-    for segments, position in _login_segments(strings):
-        head = segments[0].rsplit("=", 1)[-1]
-        values[fold("/".join([head, *segments[1 : position + 1]]))] = None
+            values[fold(text)[:MAX_VALUE_CHARS]] = None
+        for value in _prefix_values(text):
+            values[value] = None
     return tuple(values)
-
 
 def record_strings(record) -> list[str]:
     """Every string of a Drill_Record that can name a local path: ``worktree_paths`` and each command."""
@@ -166,28 +196,85 @@ def names_in(text: str) -> set[str]:
     return found
 
 
-def _diff_paths(text: str) -> list[str]:
-    """The relative paths of the ``diff --git a/ b/``, ``--- a/`` and ``+++ b/`` headers of a unified diff."""
-    paths: list[str] = []
-    for line in text.split("\n"):
-        if line.startswith("diff --git "):
-            paths.extend(part[2:] for part in line[len("diff --git "):].split(" ") if part[:2] in ("a/", "b/") and part[2:])
-        for head in ("--- a/", "+++ b/"):
-            if line.startswith(head):
-                path = line[len(head):].rstrip("\r")
-                if path:
-                    paths.append(path)
-    return paths
+def admitted_path(path: object) -> bool:
+    """Whether ``path`` is a path that the site can ever list: a plain relative path that the
+    allowlist keeps (``allow.clean_tracked``: printable ASCII, no space, ``@``, ``~``, drive or backslash).
+
+    This is the one test for every path that a record, a diff header or a patch contributes. A path
+    that fails it is dropped before any identifier is built from it."""
+    return isinstance(path, str) and gitblob.plain_relative_path(path) and path in clean_tracked((path,))
 
 
-def _without_rejected_headers(text: str) -> str:
-    """``text`` without the diff header lines whose path is not a plain relative path."""
+def _side(text: str, prefix: str) -> list[str] | None:
+    """The path of one side of a header (``a/x``, ``b/x``, ``/dev/null``), or None when it is none of those."""
+    if text == "/dev/null":
+        return []
+    if text.startswith(prefix) and admitted_path(text[len(prefix):]):
+        return [text[len(prefix):]]
+    return None
+
+
+def _header(line: str) -> tuple[bool, list[str] | None]:
+    """(is a header line, the admitted paths it names, or None when the header is rejected).
+
+    A header is rejected when it names any path that is not admitted, or is not in the exact shape
+    of its form. The forms are the ``diff --git``, ``diff --cc`` and ``diff --combined`` lines, the
+    ``---`` and ``+++`` lines (also when a tab and a time stamp follow the path), ``rename from``,
+    ``rename to``, ``copy from``, ``copy to``, ``Binary files A and B differ`` and ``Index:``.
+    Leading white space and a trailing carriage return do not hide a header.
+    """
+    line = line.lstrip(" \t\v\f").rstrip("\r")
+    if line.startswith("diff --git "):
+        parts = line[len("diff --git "):].split(" ")
+        if len(parts) == 2:
+            old, new = _side(parts[0], "a/"), _side(parts[1], "b/")
+            if old and new:
+                return True, old + new
+        return True, None
+    for head in ("diff --cc ", "diff --combined ", "rename from ", "rename to ", "copy from ", "copy to ", "Index: "):
+        if line.startswith(head):
+            path = line[len(head):]
+            return True, [path] if admitted_path(path) else None
+    for head, prefix in (("--- ", "a/"), ("+++ ", "b/")):
+        if line.startswith(head):
+            return True, _side(line[len(head):].split("\t")[0], prefix)
+    if line.startswith("Binary files "):
+        body = line[len("Binary files "):]
+        if body.endswith(" differ") and body.count(" and ") == 1:
+            old_text, new_text = body[: -len(" differ")].split(" and ")
+            old, new = _side(old_text, "a/"), _side(new_text, "b/")
+            if old is not None and new is not None:
+                return True, old + new
+        return True, None
+    return False, []
+
+
+def screen_diff(text: str) -> tuple[str, list[str]]:
+    """(``text`` without the header lines that are rejected, the admitted paths of the headers that remain).
+
+    Lines are split the way ``str.splitlines`` splits them (a form feed, a vertical tab and the
+    Unicode line breaks end a line too), because the tokenizer and the line-by-line fallback of
+    ``names_in`` read a text that way: a header line that git would not see still never hides a path
+    from this screen."""
     kept: list[str] = []
-    for line in text.split("\n"):
-        if line.startswith(("diff --git ", "--- a/", "+++ b/")) and any(not gitblob.plain_relative_path(p) for p in _diff_paths(line)):
+    paths: list[str] = []
+    for line in text.splitlines():
+        is_header, named = _header(line)
+        if named is None:
             continue
         kept.append(line)
-    return "\n".join(kept)
+        paths.extend(named)
+    return "\n".join(kept), paths
+
+def _diff_paths(text: str) -> list[str]:
+    """The admitted relative paths of the headers of a unified diff (``screen_diff``)."""
+    return screen_diff(text)[1]
+
+
+def diff_names(text: str) -> set[str]:
+    """The NAMEs of a diff or patch, read after every header that names a path that is not admitted
+    has been dropped."""
+    return names_in(screen_diff(text)[0])
 
 
 def privacy_of_harden(harden) -> Privacy:
@@ -195,24 +282,26 @@ def privacy_of_harden(harden) -> Privacy:
     paths, the relative paths that the diff names (a diff file and the files it changes), and its
     ``base_commit`` with the 12-character prefix that the hardener Page shows.
 
-    A path counts only when it is a plain relative path (``gitblob.plain_relative_path``). A path
-    that fails that test, such as an absolute one, is neither tracked nor read for names, so no
-    name inside it becomes an identifier.
+    A path counts only when it is admitted (``admitted_path``), and a ``diff_path`` only when the
+    diff file beside the record was accepted (its text is not None). A path that fails these tests,
+    such as an absolute one, is neither tracked nor read for names, so no name inside it becomes an
+    identifier. Every header of a diff is screened before any name is read from the diff.
     """
     identifiers: set[str] = set()
     tracked: list[str] = []
     for hole in harden.view.holes:
-        if hole.diff_path and gitblob.plain_relative_path(hole.diff_path):
+        accepted = harden.diff_text_by_promise.get(hole.promise_id) is not None
+        if accepted and admitted_path(hole.diff_path):
             tracked.append(hole.diff_path)
             identifiers |= names_in(hole.diff_path)
     for text in harden.diff_text_by_promise.values():
         if not text:
             continue
-        identifiers |= names_in(_without_rejected_headers(text))
-        for path in _diff_paths(text):
-            if gitblob.plain_relative_path(path):
-                tracked.append(path)
-                identifiers |= names_in(path)
+        kept, paths = screen_diff(text)
+        identifiers |= names_in(kept)
+        for path in paths:
+            tracked.append(path)
+            identifiers |= names_in(path)
     return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers),
                    digests=commit_digests(getattr(harden.view, "base_commit", None)))
 
@@ -222,8 +311,9 @@ def privacy_of_spot(spot) -> Privacy:
     identifiers: set[str] = set()
     tracked: list[str] = []
     for round_ in spot.rounds:
-        tracked.append(round_.path)
-        identifiers |= names_in(round_.path)
+        if admitted_path(round_.path):
+            tracked.append(round_.path)
+            identifiers |= names_in(round_.path)
         identifiers |= names_in("\n".join((*round_.rabbit_lines, *round_.decoy_lines)))
     return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers))
 
