@@ -552,6 +552,39 @@ class TestLinuxKernel:
         started = time.monotonic()
         assert "timed out" in lx._read_probe_child(pid, read_fd, 0.5)
         assert time.monotonic() - started < 10
+    def test_the_launcher_runs_inside_the_bwrap_namespace_of_procguard(self, tmp_path):
+        # After the trunk merge procguard runs every gate command inside bwrap, whose binds are nosuid
+        # and locked in the nested user namespace. A read-only remount that dropped nosuid got EPERM.
+        from redrabbit import procguard
+        assert procguard._pidns_available(), "procguard cannot create its bwrap namespace here"
+        tree, scratch = tmp_path / "tree", tmp_path / "scratch"
+        tree.mkdir()
+        scratch.mkdir()
+        from redrabbit.hardener.isolation import OsBoundary
+
+        plan = {"version": 1, "platform": "linux", "interpreter_roots": OsBoundary()._interpreter_root_list(),
+                "system_roots": [], "read_roots": [str(tree)], "scratch": str(scratch),
+                "cwd": str(tree), "supervisor_pid": os.getpid()}
+        plan_path, marker = tmp_path / "plan.json", tmp_path / "marker.json"
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        cmd = [sys.executable, "-I", "-S", str(LAUNCHER), "--plan", str(plan_path), "--marker", str(marker),
+               "--", sys.executable, "-I", "-c", "print('inside')"]
+        done = subprocess.run(procguard._pidns_argv(cmd, tree), capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=60, check=False)
+        assert done.returncode == 0, (done.returncode, done.stderr)
+        assert done.stdout.strip() == "inside"
+        assert json.loads(marker.read_text(encoding="utf-8"))["ok"] is True
+
+    def test_a_read_only_remount_keeps_the_locked_flags_of_the_bind(self, monkeypatch):
+        class V:
+            f_flag = 0x2 | 0x4 | 0x400 | 0x1  # nosuid, nodev, noatime, read-only
+        monkeypatch.setattr(lx.os, "statvfs", lambda path: V())
+        assert lx._locked_flags("/x") == lx.MS_NOSUID | lx.MS_NODEV | lx.MS_NOATIME
+
+        def gone(path):
+            raise OSError("gone")
+        monkeypatch.setattr(lx.os, "statvfs", gone)
+        assert lx._locked_flags("/x") == 0
     def test_a_control_child_without_the_launcher_can_do_what_the_sandboxed_one_cannot(self, tmp_path):
         code = ("import os, sys\n"
                 "print(os.path.isdir('/home') and bool(os.listdir('/home')) , os.kill(int(sys.argv[1]), 0) is None)\n")

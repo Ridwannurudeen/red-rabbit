@@ -114,6 +114,22 @@ MS_REMOUNT = 0x20
 MS_BIND = 0x1000
 MS_REC = 0x4000
 MS_PRIVATE = 0x40000
+MS_NOATIME = 0x400
+MS_NODIRATIME = 0x800
+MS_RELATIME = 0x200000
+# statvfs f_flag bit -> the mount flag a remount must keep (the kernel locks these on a mount that a
+# less privileged user namespace inherited, and refuses a remount that clears one with EPERM).
+_KEPT_FLAGS = ((0x2, MS_NOSUID), (0x4, MS_NODEV), (0x8, MS_NOEXEC), (0x400, MS_NOATIME),
+               (0x800, MS_NODIRATIME), (0x1000, MS_RELATIME))
+
+
+def _locked_flags(path: str) -> int:
+    """The mount flags of ``path`` that a read-only remount must keep (0 when they cannot be read)."""
+    try:
+        have = os.statvfs(path).f_flag
+    except OSError:
+        return 0
+    return sum(ms for st_bit, ms in _KEPT_FLAGS if have & st_bit)
 MNT_DETACH = 0x2
 # pivot_root has no portable glibc wrapper, so it is called through ``syscall``.
 SYS_PIVOT_ROOT = {"x86_64": 155, "aarch64": 41}
@@ -562,6 +578,9 @@ def _bind_into(libc, newroot: str, source: str, *, read_only: bool, recursive: b
     The remount is tried recursively first and then for the top mount only, because a recursive
     read-only remount of a tree with locked submounts (``/dev``) is refused; Landlock enforces the
     read-only policy regardless, so a bind that is only non-recursively read-only is still safe.
+    The remount keeps the ``nosuid``, ``nodev``, ``noexec`` and atime flags the bind already has: when
+    the gate runs inside ``bwrap`` (``procguard``), every mount is ``nosuid`` and locked, and a remount
+    that would clear it is refused with EPERM.
     """
     if not os.path.lexists(source):
         return
@@ -581,7 +600,7 @@ def _bind_into(libc, newroot: str, source: str, *, read_only: bool, recursive: b
             open(target, "a", encoding="utf-8").close()
     _mount(libc, source, target, None, MS_BIND | (MS_REC if recursive else 0))
     if read_only:
-        base = MS_BIND | MS_REMOUNT | MS_RDONLY
+        base = MS_BIND | MS_REMOUNT | MS_RDONLY | _locked_flags(target)
         try:
             _mount(libc, None, target, None, base | MS_REC)
         except IsolationError:
