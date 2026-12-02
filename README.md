@@ -28,7 +28,7 @@ python -m guarddrill drill --project <absolute repo path> --out <output folder>
 
 ## Status
 
-Both applications run from source today, with offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. Neither power has run in a live Kiro session yet; the trial list is in [`TRIALS.md`](TRIALS.md).
+Both applications run from source today, with offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. The Line power has run in live headless kiro-cli 3.8.1 sessions (2 Dec 2026), but only from an edited local copy: the shipped `mcp.json` loads no server on that version, and a per-tool trust list does not keep its other tools out. The Guard Drill power has not been recorded in a live session. The trial list is in [`TRIALS.md`](TRIALS.md).
 
 The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
 
