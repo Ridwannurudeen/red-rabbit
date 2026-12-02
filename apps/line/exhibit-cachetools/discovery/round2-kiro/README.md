@@ -1,0 +1,7 @@
+﻿# Discovery, round 2 (Kiro), planter record
+
+The planter record of one `plant` run (`--controls --confirm-credits`) on the cachetools v7.2.3 pin plus the setup commit of `../README.md`, in a throwaway checkout with containment installed, after the Windows containment watch was changed to ignore a process whose parent pid was reused by a process that is not the run's.
+
+The run ended with `headcount failed` (exit code 1), with no containment escape this time. Nine sessions started: four witness sessions ran, planter sessions for 1.1, 2.1 and 4.1 ran, the planter session for 3.1 was marked DID NOT RUN (`[tool] status: Failed: Tool Call`), and the control session for 1.1 was marked DID NOT RUN (`git status failed after the session`). The record counts 3 planted and 3 counted back. Two engine errors ended the run: a `redrabbit-history` temporary folder lost a `0.diff` file, and a worktree could not be removed because its `.git` entry no longer existed. The live list then still held `plant-control-8-ae4f42ca.live`. Credits used: 24.87 (two `/usage` readings, which also include credits spent by other sessions on the same account).
+
+Two local path strings in the record were replaced with `<temp>` and `<checkout>`. Nothing else was edited and no verdict was changed. The result passes the four path patterns of `../../tests/test_exhibit_cachetools.py` plus user-name and app-data checks with 0 hits.
