@@ -295,3 +295,38 @@ def test_a_lone_surrogate_is_dropped_not_crashing():
     lone = chr(0xD800)  # a lone surrogate, built at runtime so no imperfect source literal
     out = scrub("Writes " + lone + " cache")
     assert lone not in out and "cache" in out and find_leaks(out) == []
+
+
+def test_two_authorization_headers_in_a_row_both_lose_their_credential():
+    # The first header's credential run used to swallow the second header's name, which left
+    # ": Basic <credential>" behind (found by the property test above on a re-run).
+    header = "Authorization: Basic YWxhZGRpbjpvcGVuc2VzYW1l"
+    out = scrub(f"{header} {header} ")
+    assert "YWxhZGRpbjpvcGVuc2VzYW1l" not in out
+
+
+@pytest.mark.parametrize("tail", [": rejected", " : rejected", ":rejected"])
+def test_a_credential_followed_by_a_colon_does_not_survive(tail):
+    out = scrub(f"Authorization: Basic AAAAbbbbCCCC1111{tail}")
+    assert "AAAAbbbbCCCC1111" not in out and find_leaks(out) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Authorization: Basic AAAAbbbbCCCC1111 Authorization: Basic ZZZZyyyyXXXX2222",
+        "Authorization: Basic AAAAbbbbCCCC1111\nProxy-Authorization: Basic ZZZZyyyyXXXX2222\n",
+        "Authorization: Basic AAAAbbbbCCCC1111 authorization=Basic ZZZZyyyyXXXX2222",
+        "AUTHORIZATION: Basic AAAAbbbbCCCC1111 PROXY-AUTHORIZATION: Basic ZZZZyyyyXXXX2222",
+    ],
+)
+def test_two_headers_in_a_row_lose_both_credentials(text):
+    out = scrub(text)
+    assert "AAAAbbbbCCCC1111" not in out and "ZZZZyyyyXXXX2222" not in out
+    assert find_leaks(out) == []
+
+
+@pytest.mark.parametrize("tail", [": rejected", " : rejected"])
+def test_find_leaks_flags_a_surviving_credential(tail):
+    assert find_leaks(f"Authorization: Basic AAAAbbbbCCCC1111{tail}") == ["secret"]
+    assert find_leaks("Authorization: [secret] ok") == []
