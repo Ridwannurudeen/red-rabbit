@@ -109,6 +109,7 @@ class SitePlan:
     spot: SpotInput | None = None
     # The Privacy_Record of the build (Requirement 15.13). None keeps the record that is in force.
     privacy: Privacy | None = None
+    after_n: int | None = None
 
 
 @dataclass(frozen=True)

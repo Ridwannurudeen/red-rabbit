@@ -1,0 +1,1405 @@
+{
+  "base_commit": "a7ad57a72e36268c6f9e391475a6788f0d576124",
+  "spec_file": ".kiro/specs/skeleton-core",
+  "spec_hash": "a01e6d8c55cceafcdef691498688adc6a91adc32039df9b2e1ffaaffd82f90ac",
+  "rabbits": [
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-1",
+      "promise_id": "AC-1",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..acd50cf 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -71,12 +71,13 @@ def _scan(\n                 pending_blanks.append((line, endings[index]))\n             index += 1\n             continue\n-        if line[0] not in \" \\t\":\n+        if line[0] not in \" \\t\" or _CRITERION_START_RE.match(line.lstrip(\" \\t\")):\n             if _BOUNDARY_RE.match(line):\n                 flush()\n                 index += 1\n                 continue\n-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None\n+            body = line.lstrip(\" \\t\")\n+            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None\n             flush()\n             if match:\n                 current_id = make_id(match.group(2), match.group(1))\n",
+      "patch_id": "452e265e7b99fa191ebf00b675de43a6b344378e",
+      "claim": "The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-2",
+      "promise_id": "AC-2",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..6cbdd96 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -110,7 +110,7 @@ def _scan(\n \n \n def _legacy_id(label: str | None, number: str) -> str:\n-    return label or number\n+    return label.upper() if label else number\n \n \n def parse_requirements(text: str) -> ParseResult:\n",
+      "patch_id": "0ec284686312a0e8395bbd7c505f176d0ebeda78",
+      "claim": "The promise id from a bracket label is upper-cased instead of used verbatim.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-3",
+      "promise_id": "AC-3",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..0de646e 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -52,7 +52,7 @@ def _scan(\n         nonlocal current_id, current_lines, pending_blanks\n         if current_id is not None:\n             *head, (last, _) = current_lines\n-            body = \"\".join(line + ending for line, ending in head) + last\n+            body = \"\".join(line + ending for line, ending in head) + last.rstrip()\n             result.promises.append(\n                 Promise(id=current_id, text=body, source_line=current_line)\n             )\n",
+      "patch_id": "b3bd037a885bdd4e01002ccc789e16247041f1c4",
+      "claim": "The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-4",
+      "promise_id": "AC-4",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..184e02f 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -80,7 +80,7 @@ def _scan(\n             flush()\n             if match:\n                 current_id = make_id(match.group(2), match.group(1))\n-                current_line = number\n+                current_line = index\n                 current_lines = [(line, endings[index])]\n             else:\n                 result.warnings.append(\n",
+      "patch_id": "96748220fc2fe5eb5115e2ddd8649a598a6295f4",
+      "claim": "The recorded source line of a promise is the 0-based line index, not the 1-based line number.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-5",
+      "promise_id": "AC-6",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..2fca89a 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -92,12 +92,6 @@ def _scan(\n             index += 1\n             continue\n         if current_id is None:\n-            result.warnings.append(\n-                ParseWarning(\n-                    message=f\"Indented line outside any criterion: {line!r}\",\n-                    lines=[number],\n-                )\n-            )\n             index += 1\n             continue\n         current_lines.extend(pending_blanks)\n",
+      "patch_id": "be955cb5de7b5c36f3d220d7caa673d929ecb735",
+      "claim": "An indented line that belongs to no criterion is dropped without a ParseWarning.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "sc-rabbit-6",
+      "promise_id": "AC-7",
+      "patch": "diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py\nindex 8bace50..a044473 100644\n--- a/skeleton/redrabbit/parser.py\n+++ b/skeleton/redrabbit/parser.py\n@@ -166,7 +166,6 @@ def parse_requirements(text: str) -> ParseResult:\n         index += 1\n \n     if not found:\n-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))\n         return result\n \n     # Native ids must be unique across the file. A repeated number in the source (a typo\n",
+      "patch_id": "07ec547aa39b83ff9485e2eb1a174141f23d8b69",
+      "claim": "A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.",
+      "situation": "",
+      "status": "planted"
+    }
+  ],
+  "answers": [
+    {
+      "rabbit_id": "sc-rabbit-1",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-01>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9980215329997009,
+        "durations": [
+          0.5386332729995047,
+          0.4513893900002586
+        ],
+        "stdout_excerpt": "[... 2321 chars cut ...]\n    result = parse_requirements(text)\n>       assert [p.id for p in result.promises] == [\"1\", \"2\", \"3\"]\nE       AssertionError: assert ['1', '1', '2', '2', '3', '3'] == ['1', '2', '3']\nE         \nE         At index 1 diff: '1' != '2'\nE         Left contains 3 more items, first extra item: '2'\nE         Use -v to get more diff\n\nskeleton/tests/test_parser.py:247: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-01> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise\nFAILED skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion\nFAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria\n============ 3 failed, 37 passed, 9 deselected, 3 warnings in 0.21s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise",
+            "skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion",
+            "skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-2",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-02>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9256452030003857,
+        "durations": [
+          0.4926747620011156,
+          0.4248304900011135
+        ],
+        "stdout_excerpt": "[... 566 chars cut ...]\ncase_preserved() -> None:\n        \"\"\"AC-2: the bracket label is the promise id exactly as written (no case change).\"\"\"\n        text = \"## Acceptance Criteria\\n1. [ac-1] lower\\n2. [Req-Mixed_7] mixed\\n3. **[AC-3]** bold\\n\"\n        result = parse_requirements(text)\n>       assert [p.id for p in result.promises] == [\"ac-1\", \"Req-Mixed_7\", \"AC-3\"]\nE       AssertionError: assert ['AC-1', 'REQ...ED_7', 'AC-3'] == ['ac-1', 'Req...ed_7', 'AC-3']\nE         \nE         At index 0 diff: 'AC-1' != 'ac-1'\nE         Use -v to get more diff\n\nskeleton/tests/test_parser.py:254: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-02> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved\n============ 1 failed, 39 passed, 9 deselected, 3 warnings in 0.20s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-3",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-03>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.924314971000058,
+        "durations": [
+          0.4848800649997429,
+          0.431620130999363
+        ],
+        "stdout_excerpt": "[... 1153 chars cut ...]\n  def test_ac3_trailing_whitespace_at_end_of_file_without_newline() -> None:\n        \"\"\"AC-3: verbatim text also holds for the final criterion of a file with no final newline.\"\"\"\n        result = parse_requirements(\"## Acceptance Criteria\\n1. one   \")\n>       assert result.promises[0].text == \"1. one   \"\nE       AssertionError: assert '1. one' == '1. one   '\nE         \nE         - 1. one   \nE         ?       ---\nE         + 1. one\n\nskeleton/tests/test_parser.py:279: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-03> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept\nFAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline\n============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.20s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept",
+            "skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-4",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-05>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-04>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-05>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9907965479997074,
+        "durations": [
+          0.5061815360004402,
+          0.4765699979998317
+        ],
+        "stdout_excerpt": "[... 5038 chars cut ...]\n SHALL open a session.\n\nskeleton/tests/test_parser.py:164: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-04> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...\nFAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...\nFAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings\nFAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...\nFAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines\nFAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids\nFAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines\n============ 7 failed, 33 passed, 9 deselected, 3 warnings in 0.23s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_source_line_is_one_based",
+            "skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim",
+            "skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings",
+            "skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break",
+            "skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines",
+            "skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids",
+            "skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-5",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-06>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-05>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-06>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9910895329994673,
+        "durations": [
+          0.5245585789998586,
+          0.45752268900105264
+        ],
+        "stdout_excerpt": "[... 2770 chars cut ...]\nage names the offending text.\"\"\"\n        result = parse_requirements(\"## Acceptance Criteria\\n  orphan-text\\n\")\n>       assert \"orphan-text\" in result.warnings[0].message\n                                ^^^^^^^^^^^^^^^^^^\nE       IndexError: list index out of range\n\nskeleton/tests/test_parser.py:324: IndexError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-05> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number\nFAILED skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns\nFAILED skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning\nFAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line\n============ 4 failed, 36 passed, 9 deselected, 3 warnings in 0.21s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number",
+            "skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns",
+            "skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning",
+            "skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-6",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-07>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-06>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-07>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 0.9582762749996618,
+        "durations": [
+          0.5098669809995044,
+          0.4404217259998404
+        ],
+        "stdout_excerpt": "[... 754 chars cut ...]\n = len([])\nE        +    where [] = ParseResult(promises=[], warnings=[]).warnings\n\nskeleton/tests/test_parser.py:53: AssertionError\n_______________ test_missing_section_warning_names_both_layouts ________________\n\n    def test_missing_section_warning_names_both_layouts() -> None:\n>       message = parse_requirements(\"# Title\\n\").warnings[0].message\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       IndexError: list index out of range\n\nskeleton/tests/test_parser.py:196: IndexError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-06> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...\nFAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts\n============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.21s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_missing_section_one_warning",
+            "skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-1",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-09>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-07>",
+            "<WORKTREE-09>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.4241941169984784,
+        "durations": [
+          0.4961893620002229,
+          0.9162393500009784
+        ],
+        "stdout_excerpt": "[... 2401 chars cut ...]\n    result = parse_requirements(text)\n>       assert [p.id for p in result.promises] == [\"1\", \"2\", \"3\"]\nE       AssertionError: assert ['1', '1', '2', '2', '3', '3'] == ['1', '2', '3']\nE         \nE         At index 1 diff: '1' != '2'\nE         Left contains 3 more items, first extra item: '2'\nE         Use -v to get more diff\n\nskeleton/tests/test_parser.py:247: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-07> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise\nFAILED skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion\nFAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria\n============ 3 failed, 39 passed, 7 deselected, 3 warnings in 0.68s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise",
+            "skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion",
+            "skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-2",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-10>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-08>",
+            "<WORKTREE-10>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.5500797199983936,
+        "durations": [
+          0.6287810000012541,
+          0.9098446029984188
+        ],
+        "stdout_excerpt": "[... 646 chars cut ...]\ncase_preserved() -> None:\n        \"\"\"AC-2: the bracket label is the promise id exactly as written (no case change).\"\"\"\n        text = \"## Acceptance Criteria\\n1. [ac-1] lower\\n2. [Req-Mixed_7] mixed\\n3. **[AC-3]** bold\\n\"\n        result = parse_requirements(text)\n>       assert [p.id for p in result.promises] == [\"ac-1\", \"Req-Mixed_7\", \"AC-3\"]\nE       AssertionError: assert ['AC-1', 'REQ...ED_7', 'AC-3'] == ['ac-1', 'Req...ed_7', 'AC-3']\nE         \nE         At index 0 diff: 'AC-1' != 'ac-1'\nE         Use -v to get more diff\n\nskeleton/tests/test_parser.py:254: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-08> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved\n============ 1 failed, 41 passed, 7 deselected, 3 warnings in 0.67s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-3",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-11>",
+            "--confcutdir=<WORKTREE-11>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-11>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-11>",
+            "--confcutdir=<WORKTREE-11>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-09>",
+            "<WORKTREE-11>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.486767405000137,
+        "durations": [
+          0.48930384300001606,
+          0.9851983890002884
+        ],
+        "stdout_excerpt": "[... 1233 chars cut ...]\n  def test_ac3_trailing_whitespace_at_end_of_file_without_newline() -> None:\n        \"\"\"AC-3: verbatim text also holds for the final criterion of a file with no final newline.\"\"\"\n        result = parse_requirements(\"## Acceptance Criteria\\n1. one   \")\n>       assert result.promises[0].text == \"1. one   \"\nE       AssertionError: assert '1. one' == '1. one   '\nE         \nE         - 1. one   \nE         ?       ---\nE         + 1. one\n\nskeleton/tests/test_parser.py:279: AssertionError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-09> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept\nFAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline\n============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.75s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept",
+            "skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-4",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-12>",
+            "--confcutdir=<WORKTREE-12>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-12>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-12>",
+            "--confcutdir=<WORKTREE-12>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-10>",
+            "<WORKTREE-12>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 2.559533386000112,
+        "durations": [
+          0.4893276330003573,
+          2.0589718660012295
+        ],
+        "stdout_excerpt": "[... 7012 chars cut ...]\n========================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-10> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...\nFAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...\nFAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings\nFAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...\nFAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines\nFAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids\nFAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines\nFAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid\n============ 8 failed, 34 passed, 7 deselected, 3 warnings in 1.81s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_source_line_is_one_based",
+            "skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim",
+            "skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings",
+            "skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break",
+            "skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines",
+            "skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids",
+            "skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines",
+            "skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-5",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-13>",
+            "--confcutdir=<WORKTREE-13>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-13>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-13>",
+            "--confcutdir=<WORKTREE-13>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-11>",
+            "<WORKTREE-13>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.4595328960003826,
+        "durations": [
+          0.4942619419998664,
+          0.9517902410007082
+        ],
+        "stdout_excerpt": "[... 2850 chars cut ...]\nage names the offending text.\"\"\"\n        result = parse_requirements(\"## Acceptance Criteria\\n  orphan-text\\n\")\n>       assert \"orphan-text\" in result.warnings[0].message\n                                ^^^^^^^^^^^^^^^^^^\nE       IndexError: list index out of range\n\nskeleton/tests/test_parser.py:324: IndexError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-11> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number\nFAILED skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns\nFAILED skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning\nFAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line\n============ 4 failed, 38 passed, 7 deselected, 3 warnings in 0.71s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number",
+            "skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns",
+            "skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning",
+            "skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rabbit_id": "sc-rabbit-6",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-14>",
+            "--confcutdir=<WORKTREE-14>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-14>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-14>",
+            "--confcutdir=<WORKTREE-14>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-12>",
+            "<WORKTREE-14>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 1.479537146000439,
+        "durations": [
+          0.5155139210000925,
+          0.9515950740005792
+        ],
+        "stdout_excerpt": "[... 834 chars cut ...]\n = len([])\nE        +    where [] = ParseResult(promises=[], warnings=[]).warnings\n\nskeleton/tests/test_parser.py:53: AssertionError\n_______________ test_missing_section_warning_names_both_layouts ________________\n\n    def test_missing_section_warning_names_both_layouts() -> None:\n>       message = parse_requirements(\"# Title\\n\").warnings[0].message\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       IndexError: list index out of range\n\nskeleton/tests/test_parser.py:196: IndexError\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-12> -------------\n=========================== short test summary info ============================\nFAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...\nFAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts\n============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.70s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [
+            "skeleton/tests/test_parser.py::test_missing_section_one_warning",
+            "skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts"
+          ],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "baseline_answers": [
+    {
+      "arm": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-13>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 1.106924470001104,
+        "durations": [
+          0.6805707139992592,
+          0.4118590980015142
+        ],
+        "stdout_excerpt": "============================= test session starts ==============================\nplatform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: <WORKTREE-01>\nconfigfile: pytest.ini\nplugins: hypothesis-6.150.0\ncollected 49 items / 9 deselected / 40 selected\n\nskeleton/tests/test_parser.py ........................................   [100%]\n\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-13> -------------\n================= 40 passed, 9 deselected, 3 warnings in 0.19s =================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 40,
+          "tests_executed": 40,
+          "failing_test_ids": [],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "arm": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-08>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-14>",
+            "<WORKTREE-08>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 1.632595893999678,
+        "durations": [
+          0.5175670970002102,
+          1.1034839629992348
+        ],
+        "stdout_excerpt": "============================= test session starts ==============================\nplatform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: <WORKTREE-08>\nconfigfile: pytest.ini\nplugins: hypothesis-6.150.0\ncollected 49 items / 7 deselected / 42 selected\n\nskeleton/tests/test_parser.py ........................................   [ 95%]\nskeleton/tests/test_properties.py ..                                     [100%]\n\n=============================== warnings summary ===============================\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-14> -------------\n================= 42 passed, 7 deselected, 3 warnings in 0.83s =================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 42,
+          "tests_executed": 42,
+          "failing_test_ids": [],
+          "warnings": [
+            {
+              "test_id": "skeleton/tests/conftest.py",
+              "reason": "settings profile"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "worktree_paths": [
+    "<WORKTREE-01>",
+    "<WORKTREE-02>",
+    "<WORKTREE-03>",
+    "<WORKTREE-04>",
+    "<WORKTREE-05>",
+    "<WORKTREE-06>",
+    "<WORKTREE-07>",
+    "<WORKTREE-08>",
+    "<WORKTREE-09>",
+    "<WORKTREE-10>",
+    "<WORKTREE-11>",
+    "<WORKTREE-12>",
+    "<WORKTREE-13>",
+    "<WORKTREE-14>"
+  ],
+  "planted_count": 6,
+  "started_at": "2026-12-02T07:26:01.652217+00:00",
+  "ended_at": "2026-12-02T07:26:22.961389+00:00",
+  "commands": [
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-13>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-01>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-02>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-03>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-04>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-05>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-06>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-08>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-14>",
+      "<WORKTREE-08>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-07>",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-08>",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-11>",
+      "--confcutdir=<WORKTREE-11>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-11>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-11>",
+      "--confcutdir=<WORKTREE-11>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-09>",
+      "<WORKTREE-11>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-12>",
+      "--confcutdir=<WORKTREE-12>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-12>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-12>",
+      "--confcutdir=<WORKTREE-12>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-10>",
+      "<WORKTREE-12>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-13>",
+      "--confcutdir=<WORKTREE-13>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-13>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-13>",
+      "--confcutdir=<WORKTREE-13>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-11>",
+      "<WORKTREE-13>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-14>",
+      "--confcutdir=<WORKTREE-14>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-14>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-14>",
+      "--confcutdir=<WORKTREE-14>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-12>",
+      "<WORKTREE-14>"
+    ]
+  ],
+  "python_version": "3.12.3",
+  "pytest_version": "9.2.0",
+  "hypothesis_version": "6.150.0",
+  "git_version": "git version 2.43.0",
+  "reviewer_answers_present": false,
+  "plant_errors": {},
+  "skipped_rabbit_ids": [],
+  "remote_snapshot": {},
+  "reviewer_settings": null,
+  "repo_files_sha256": "17c8aa1c10fef1fdcd12d754f6266ca57233be32608110e227c2a1c3ed46e112",
+  "repo_files_excluded": [],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "1. **[AC-1] Single promise per numbered criterion**\n   WHEN the parser reads a `requirements.md` file, it SHALL return one `Promise` per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, `AND`, or similar connectives.",
+      "source_line": 13
+    },
+    {
+      "id": "AC-2",
+      "text": "2. **[AC-2] Promise id from source label**\n   WHEN a numbered criterion carries an explicit bracket label (e.g. `[AC-3]`) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. `3`) as the promise id.",
+      "source_line": 16
+    },
+    {
+      "id": "AC-3",
+      "text": "3. **[AC-3] Verbatim promise text**\n   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).",
+      "source_line": 19
+    },
+    {
+      "id": "AC-4",
+      "text": "4. **[AC-4] Source line recorded**\n   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that `str.splitlines` treats as breaks (for example form feed or U+2028) do not start a new line.",
+      "source_line": 22
+    },
+    {
+      "id": "AC-5",
+      "text": "5. **[AC-5] Both fixture formats parsed**\n   WHEN the parser is given `sample-a.md` (plain numbered list, no bracket labels), it SHALL parse all six promises with ids `1`–`6`; AND WHEN it is given `sample-b.md` (bracket labels `[AC-1]`–`[AC-5]`), it SHALL parse all five promises with ids `AC-1`–`AC-5`.",
+      "source_line": 25
+    },
+    {
+      "id": "AC-6",
+      "text": "6. **[AC-6] Unparseable content reported, not dropped**\n   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a `ParseWarning` to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a `ParseWarning`. The one exception is a sub-heading (a line starting with three or more `#` followed by whitespace) and a horizontal rule (a line of three or more `-`): each ends the current criterion without a warning. The `requirements.md` of this spec SHALL parse with zero warnings.",
+      "source_line": 28
+    },
+    {
+      "id": "AC-7",
+      "text": "7. **[AC-7] Empty or missing Acceptance Criteria section**\n   WHEN a `requirements.md` file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one `ParseWarning` whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.",
+      "source_line": 31
+    },
+    {
+      "id": "AC-8",
+      "text": "8. **[AC-8] Rabbit record fields**\n   WHEN a rabbit record is created, it SHALL carry exactly these fields: `rabbit_id` (unique string per rabbit, e.g. a UUID or sequential slug; two rabbits may share the same `promise_id`), `promise_id` (string), `patch` (unified-diff string), `patch_id` (non-empty lowercase hex string, the first whitespace-separated field of the output of `git patch-id --stable` run on the whole patch), `claim` (single-line string, containing neither CR nor LF, describing what the planter did), `situation` (string describing what code situation the patch targets), and `status` (one of the literal strings `\"planted\"`, `\"witnessed\"`, `\"failed\"`). Loading a rabbit whose `patch_id` is not lowercase hex or whose `claim` contains CR or LF SHALL raise `ValueError`.",
+      "source_line": 38
+    },
+    {
+      "id": "AC-9",
+      "text": "9. **[AC-9] JSON round-trip**\n   WHEN a rabbit record is serialised to JSON and then deserialised, the resulting object SHALL be equal to the original in every field.",
+      "source_line": 41
+    },
+    {
+      "id": "AC-10",
+      "text": "10. **[AC-10] Detached worktree under temp**\n    WHEN the worktree manager creates a worktree, it SHALL resolve `tempfile.gettempdir()` and reject it with `WorktreeError` if any path component starts with `\"<SYNC_FOLDER>\"` (so `<SYNC_FOLDER> - Org` counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling `tempfile.mkdtemp()`; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (`mkdtemp(dir=<resolved temp directory>)`); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.",
+      "source_line": 48
+    },
+    {
+      "id": "AC-11",
+      "text": "11. **[AC-11] Patch applied cleanly**\n    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to `git -c core.autocrlf=false apply` on stdin as bytes (`patch.encode(\"utf-8\")`, `text=False`), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise `PatchApplyError` (a `WorktreeError`) carrying the git error text.",
+      "source_line": 51
+    },
+    {
+      "id": "AC-12",
+      "text": "12. **[AC-12] Git invocations use argument lists**\n    WHEN the worktree manager calls git, it SHALL do so via argument lists (a `list` passed to `subprocess.run` or equivalent); AND it SHALL never use `shell=True`.",
+      "source_line": 54
+    },
+    {
+      "id": "AC-13",
+      "text": "13. **[AC-13] Removal is idempotent**\n    WHEN the remove method is called on an already-removed worktree, it SHALL return without raising an exception. The implementation SHALL check whether the path exists on disk first: if the path is already gone, it runs `git worktree prune` and returns; otherwise it runs `git worktree remove --force` then `git worktree prune`.",
+      "source_line": 57
+    },
+    {
+      "id": "AC-14",
+      "text": "14. **[AC-14] Removal leaves no trace**\n    WHEN the remove method completes, the worktree directory SHALL not exist on disk; AND git SHALL not list the worktree in `git worktree list`.",
+      "source_line": 60
+    },
+    {
+      "id": "AC-15",
+      "text": "15. **[AC-15] Two arms**\n    WHEN the gate is invoked, it SHALL support exactly two arms: `\"examples\"` (adds `-m \"not hypothesis\"` to the pytest command) and `\"full\"` (runs the whole suite with no marker filter); AND any other arm SHALL raise `ValueError`; AND the gate SHALL run pytest with the import roots of the worktree prepended to `PYTHONPATH`, before any existing value, where an import root is every directory inside the worktree that contains a `pyproject.toml` or `setup.py` (the worktree root first when it has one), so that the code under test is imported from the worktree and never from the original checkout.",
+      "source_line": 67
+    },
+    {
+      "id": "AC-16",
+      "text": "16. **[AC-16] Hypothesis seed**\n    WHEN the gate is invoked, it SHALL pass `--hypothesis-seed=N` to pytest, where `N` is the integer seed supplied by the caller.",
+      "source_line": 70
+    },
+    {
+      "id": "AC-17",
+      "text": "17. **[AC-17] Baseline check before mutant**\n    WHEN a rabbit is about to be tested for a given arm and seed, the function `run_gate_with_baseline` in `redrabbit/drill.py` (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND `run_gate_with_baseline` SHALL cache the baseline result for each `(arm, seed)` pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be `DID_NOT_RUN` without running any mutant; AND the drill record SHALL store the baseline `GateAnswer` for each `(arm, seed)` pair in a dedicated `baseline_answers` field; AND replay SHALL obtain every baseline and mutant answer by calling `run_gate_with_baseline`, which cleans up the baseline worktree in a `finally` block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit's patch does not apply to the clean base commit, `run_gate_with_baseline` SHALL answer `DID_NOT_RUN` for it, record the git error for that `rabbit_id` in the ledger (`plant_errors`), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (`skipped_ids`).",
+      "source_line": 73
+    },
+    {
+      "id": "AC-18",
+      "text": "18. **[AC-18] Answer vocabulary**\n    WHEN the gate produces an answer for a rabbit, the answer SHALL be exactly one of three values: `CAUGHT` (the test suite exits with code 1 and at least one test was executed), `ESCAPED` (the test suite exits with code 0 and at least one test was executed), or `DID_NOT_RUN`.",
+      "source_line": 76
+    },
+    {
+      "id": "AC-19",
+      "text": "19. **[AC-19] DID_NOT_RUN conditions**\n    The gate SHALL record `DID_NOT_RUN`, and SHALL never record `ESCAPED`, when any of the following conditions holds: pytest exits with code 2 (collection error due to import failure or syntax error); pytest exits with code 3 (internal crash); pytest exits with code 4 (usage error); pytest exits with code 5 (no tests collected); a timeout expires; or zero tests are executed. A test counts as executed only when its JUnit testcase passed, failed or errored; skipped and deselected tests do not count, so an all-skipped suite has zero executed tests and is `DID_NOT_RUN`.",
+      "source_line": 79
+    },
+    {
+      "id": "AC-20",
+      "text": "20. **[AC-20] Gate metadata**\n    WHEN the gate produces an answer, it SHALL also record: the full pytest command list (including both the `--collect-only` command and the full run command) as a list of lists of strings, the exit code (or `null` on timeout), the seed, the wall-clock duration in seconds, the number of tests selected by the marker filter (from the collect pass), the number of tests actually executed (from the JUnit XML), and the ids of any failing tests (from the JUnit XML).",
+      "source_line": 82
+    },
+    {
+      "id": "AC-21",
+      "text": "21. **[AC-21] Seed-override warning**\n    WHEN the gate collects the test suite and finds any test decorated with `@seed(...)`, or any `hypothesis.settings` call with `derandomize=True`, or any settings profile registered or loaded in `conftest.py`, it SHALL add a `SeedWarning` to the gate result naming those tests; AND it SHALL still run and score normally.",
+      "source_line": 85
+    },
+    {
+      "id": "AC-22",
+      "text": "22. **[AC-22] Drill record fields**\n    WHEN a drill completes, it SHALL produce a JSON file containing: `base_commit` (full 40-character lowercase hex SHA resolved via `git rev-parse <commit>^{commit}`; loading any other value raises `ValueError`), `spec_file` (path string) and `spec_hash` (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in `spec_file` and, in `spec_hash`, the SHA-256 of the diff texts in lexicographic file-name order joined by `\"\\n\"`), every rabbit record (each carrying a `rabbit_id`), every gate answer indexed by `(rabbit_id, arm, seed)`, `baseline_answers` (a dict of `(arm, seed)` → `GateAnswer` for each baseline run), `worktree_paths` (list of every worktree path the drill created), `planted_count` (the number of distinct rabbits successfully planted, that is, whose patch applied), `plant_errors` (rabbit_id to the error of a patch that did not apply), `skipped_rabbit_ids` (rabbits never planted because every baseline was red), `started_at` and `ended_at` (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.",
+      "source_line": 92
+    },
+    {
+      "id": "AC-23",
+      "text": "23. **[AC-23] Drill record is self-contained**\n    WHEN the drill record JSON is read in isolation (without access to the original repository or spec file), it SHALL contain enough information to understand what was run, what was found, and what each gate decided.",
+      "source_line": 95
+    },
+    {
+      "id": "AC-24",
+      "text": "24. **[AC-24] No worktree left**\n    WHEN the headcount runs at the end of a drill, it SHALL verify that every worktree the drill created has been removed. The drill record SHALL store the path of every worktree it created (`worktree_paths: list[str]`); the headcount SHALL fail if any path in `worktree_paths` is still registered in `git worktree list --porcelain` OR still exists on disk, comparing `Path.resolve()` of both sides to handle mixed slash styles. A path registered but missing on disk fails; a path on disk but not registered fails. WHEN any worktree remains, it SHALL fail the drill with a descriptive error.",
+      "source_line": 102
+    },
+    {
+      "id": "AC-25",
+      "text": "25. **[AC-25] No ref reaches a rabbit tree**\n    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash's index parent and untracked-files parent) using `git rev-list`. For each reachable commit, the headcount SHALL check whether a rabbit's patch applies cleanly in reverse (`git apply --cached --check -R`) against that commit's tree, using a fresh temporary index for each commit, kept as `<dir>/index` inside a private `tempfile.TemporaryDirectory` (set as `GIT_INDEX_FILE`) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.\n\n    `run_headcount` SHALL return a `HeadcountReport` (planted count, counted-back count, leftover worktrees, refs that reach a rabbit) when every check passes, and SHALL raise `HeadcountError` on any mismatch.",
+      "source_line": 105
+    },
+    {
+      "id": "AC-26",
+      "text": "26. **[AC-26] Rabbit count matches**\n    WHEN the headcount runs, it SHALL verify that the number of rabbit records stored in the drill record (re-read from disk) equals the `planted_count` stored in that same drill record (the number of distinct rabbits successfully planted), not counting rabbits listed in `skipped_rabbit_ids`; AND WHEN the counts differ, it SHALL fail the drill with both numbers and with the recorded `plant_errors`.",
+      "source_line": 110
+    },
+    {
+      "id": "AC-27",
+      "text": "27. **[AC-27] CLI invocation**\n    WHEN the replay command is invoked as `python -m redrabbit replay <repo> <base-commit> <diff-folder> --seeds 0 1 2 --out <path>`, it SHALL locate every `.diff` file under `<diff-folder>` (each named `<rabbit_id>.diff` with a matching `<rabbit_id>.json` rabbit record in the same folder), check out `<base-commit>` as a detached worktree, run both arms for each seed for each diff, and write the drill record to `<path>`; AND it SHALL then call the headcount and fail loudly (non-zero exit) on a mismatch; AND the replay function SHALL return the drill record together with the `HeadcountReport` that the headcount returned. Every read and write of a `.diff` file SHALL use `encoding=\"utf-8\"` and `newline=\"\"`. Replay SHALL compute each rabbit's `patch_id` with `git patch-id --stable` on the loaded `.diff` (which must be in `git diff` format with a `diff --git` header, otherwise `ValueError`); a non-empty `patch_id` in the JSON record that differs from the computed one SHALL raise `ValueError`, and an empty or missing one is replaced. Replay SHALL remove and prune every worktree it created through `WorktreeManager.remove(path, repo)`, so none stays registered with git, even one whose directory is already gone.",
+      "source_line": 117
+    },
+    {
+      "id": "AC-28",
+      "text": "28. **[AC-28] Reviewer answers excluded**\n    WHEN replay writes its drill record, it SHALL not include any reviewer (Kiro agent) answers; AND the drill record format SHALL make clear that reviewer answers are absent.",
+      "source_line": 120
+    },
+    {
+      "id": "AC-29",
+      "text": "29. **[AC-29] Replay reproducibility**\n    WHEN the same `<base-commit>` and the same set of diffs are replayed with the same seeds on the same machine, the pytest answers for each `(rabbit_id, arm, seed)` triple SHALL be identical to those in the original drill record (assuming no changes to test code or dependencies).",
+      "source_line": 123
+    }
+  ]
+}

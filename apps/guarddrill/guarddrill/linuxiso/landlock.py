@@ -222,7 +222,8 @@ def build_rules(read_exec: Sequence[str], scratch: Sequence[str],
                 *, validated: Sequence[str] | None = None) -> list[Rule]:
     """The rule list of the policy (design, "Landlock policy").
 
-    ``read_exec`` and ``scratch`` are bind destinations that the launcher already validated.
+    ``read_exec`` and ``scratch`` are mount destinations that the launcher already validated.
+    The fresh private ``/proc`` in ``read_exec`` gets read rights only, never execute.
     When ``validated`` is given, a path outside ``validated``, ``/tmp`` and the device files
     is a programming error and raises ``LandlockError`` (Requirement 2.7). Rights that the
     ABI does not know are dropped from a rule; rights in ``NEVER_GRANTED`` are never granted.
@@ -244,7 +245,7 @@ def build_rules(read_exec: Sequence[str], scratch: Sequence[str],
     for path in read_exec:
         if allowed_paths is not None and path not in allowed_paths:
             raise LandlockError("rule path %s is not a validated bind destination" % path)
-        add(path, READ_EXEC & have)
+        add(path, (READ_EXEC - {"EXECUTE"} if path == "/proc" else READ_EXEC) & have)
     write_set = frozenset(have - NEVER_GRANTED)
     for path in [*scratch, PRIVATE_TMP]:
         if path in seen:
@@ -348,12 +349,18 @@ def policy_text() -> str:
         "read rules (EXECUTE, READ_FILE, READ_DIR): each read-only bind of the sandbox: /usr, "
         "/bin, /sbin, /lib, /lib64 (where present), the /etc entries ld.so.cache, ld.so.conf, "
         "ld.so.conf.d, alternatives and localtime, and the interpreter prefixes sys.prefix and "
-        "sys.base_prefix.",
+        "sys.base_prefix. A fresh --proc /proc with --unshare-all and --cap-drop ALL also gets READ_FILE and "
+        "READ_DIR only; its process entries belong to the private PID namespace. PID 1 and "
+        "shim cmdline/status are readable, exposing host bind and home paths and the guard "
+        "command. /proc/self/mountinfo is readable, including bind source roots and the "
+        "/etc/localtime target; /proc/cmdline and /proc/sys/* reads are also readable. "
+        "PID 1's environ, maps, mem and fd/root/cwd targets are denied by Landlock ptrace "
+        "scoping; the shim's are denied by non-dumpable plus no capabilities.",
         "write rules (every handled right except MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV): the "
         "run's working folder and the private /tmp. Nothing else is writable.",
         "device files, one rule per file and none on /dev: /dev/null READ_FILE, WRITE_FILE and "
         "TRUNCATE; /dev/zero, /dev/urandom and /dev/random READ_FILE.",
-        "no right on /proc, /sys, /run, /dev/shm, /dev/mqueue, /dev/tty, /.rr, the home folder "
+        "no right on /sys, /run, /dev/shm, /dev/mqueue, /dev/tty, /.rr, the home folder "
         "or any other path. MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV are never granted.",
         "TCP (ABI 4 and later): NET_BIND_TCP and NET_CONNECT_TCP are handled and no port rule "
         "is added, so every TCP bind and connect is denied.",

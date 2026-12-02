@@ -18,11 +18,20 @@ from redrabbit.report.text import NumberLedger, h
 
 DEFAULT_TITLE = "Red Rabbit report"
 ABOUT = (
-    "Red Rabbit plants one small candidate change for each acceptance criterion of a spec "
-    "in a throwaway copy of a project, sends it through the project's gates, and reports "
-    "which gates let it through. "
+    "Red Rabbit plants small changes, each aimed at one promise in your Kiro spec, "
+    "in a throwaway copy of a project, sends them through the project's gates, and reports "
+    "which gates noticed. "
     "Each card below is one stored record."
 )
+# Coverage is a separate measurement in exhibit-self/README.md, Results. Bind the
+# case study to these exact record bytes so another drill cannot inherit its claims.
+SELF_DRILL_SHA256 = "b15f143222f2da53a2af4a31125fb5f7c180dd2497594dcf4a495309a86d2de8"
+SELF_AFTER_SHA256 = "bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360"
+SELF_COVERAGE_LINES = (140, 141)
+SELF_GATE_COVERAGE = {
+    SELF_DRILL_SHA256: {"examples": (134, 141), "full": (140, 141)},
+    SELF_AFTER_SHA256: {"examples": (140, 141), "full": (140, 141)},
+}
 NO_GATE = "No gate ran."
 LINK_TEXT = {
     "drill": "Open the promise map",
@@ -119,14 +128,91 @@ def _card(card: Card, base_url: str) -> str:
     )
 
 
-def build(cards: Sequence[Card], title: str, base_url: str, spot: bool = False) -> Page:
-    """The Page ``index.html``: the title as its one ``h1``, one sentence, one card per record.
+def _comparison(before: DrillSource, after: DrillSource, base_url: str, ledger: NumberLedger) -> str:
+    added = after.record.baseline_answers[("full", 0)].tests_executed - before.record.baseline_answers[("full", 0)].tests_executed
+    out = [
+        '<section class="rr-comparison">',
+        '<h2>Before and after</h2>',
+        '<p>Kiro wrote ' + ledger.count(added, "after minus before full baseline tests executed") + ' new tests from the spec. '
+        'Same pinned parser, same ' + ledger.count(len(before.record.rabbits), "before comparison planted changes") + ' planted changes.</p>',
+        '<table class="rr-comparison-table">',
+        '<caption>Recorded test gates and measured line coverage of parser.py</caption>',
+        '<thead><tr><th scope="col">Before</th><th scope="col">After</th></tr></thead>',
+    ]
+    for gate in ("examples", "full"):
+        out.append('<tbody><tr><th colspan="2" scope="colgroup">' + h(gate) + '</th></tr><tr>')
+        for label, source in (("before", before), ("after", after)):
+            line = next(line for line in strength_lines(source.view, source.record, control_ids(source.record)) if line.gate == gate)
+            caught = ledger.count(line.caught, f"{label} {gate} caught planted changes")
+            total = ledger.count(len(source.record.rabbits), f"{label} {gate} planted changes")
+            tests = ledger.count(source.record.baseline_answers[(gate, 0)].tests_executed, f"{label} {gate} baseline tests executed")
+            hits, lines = SELF_GATE_COVERAGE[source.source.sha256][gate]
+            coverage = ledger.count(hits, f"exhibit-self Results {label} {gate} line hits") + ' of ' + ledger.count(lines, f"exhibit-self Results {label} {gate} executable lines")
+            out.append('<td><p><strong>' + caught + ' of ' + total + ' caught</strong><br>' + h(line.rating) + '</p>'
+                       '<p>' + tests + ' tests executed</p><p>' + coverage + ' lines ran (' + h(f"{100 * hits / lines:.2f}%") + ')</p></td>')
+        out.append('</tr></tbody>')
+    out.extend([
+        '</table>',
+        '<p>Full-arm coverage stayed at ' + h(f"{100 * SELF_COVERAGE_LINES[0] / SELF_COVERAGE_LINES[1]:.1f}%") + '. Coverage did not see the gap; the drill did.</p>',
+        '<p><a href="' + link(base_url, f"map-{before.n}.html") + '">Before evidence</a> and '
+        '<a href="' + link(base_url, f"map-{after.n}.html") + '">after evidence</a>.</p>',
+        '</section>',
+    ])
+    return "\n".join(out)
+
+
+def _finding(source: DrillSource, base_url: str, ledger: NumberLedger, after: DrillSource | None) -> str:
+    record = source.record
+    tested = ledger.count(record.baseline_answers[("full", 0)].tests_executed, "self-drill full baseline tests")
+    promises = {rabbit.promise_id for rabbit in record.rabbits}
+    guarded = {rabbit.promise_id for rabbit in record.rabbits
+               if record.answers[(rabbit.rabbit_id, "full", 0)].verdict == "CAUGHT"}
+    caught = ledger.count(len(guarded), "self-drill promises caught by full")
+    total = ledger.count(len(promises), "self-drill promises drilled")
+    escaped = ledger.count(sum(1 for rabbit in record.rabbits
+                               if all(record.answers[(rabbit.rabbit_id, gate, 0)].verdict == "ESCAPED"
+                                      for gate in ("examples", "full"))), "self-drill planted changes escaped both gates")
+    hits, lines = SELF_COVERAGE_LINES
+    coverage = ledger.count(hits, "exhibit-self Results full line hits") + " of " + ledger.count(lines, "exhibit-self Results executable lines")
+    percent = h(f"{100 * hits / lines:.1f}%")
+    return "\n".join([
+        '<section class="rr-finding">',
+        '<h1>' + tested + ' green tests caught planted changes for ' + caught + ' of ' + total + ' promises.</h1>',
+        '<p class="rr-hook">All green. That is the scary part.</p>',
+        '<p class="rr-lede">We drilled Red Rabbit\'s own parser. ' + escaped + ' planted changes passed both test gates.</p>',
+        '<p class="rr-primary"><a href="' + link(base_url, SPOT_NAME) + '">Spot the rabbit</a></p>',
+        '<div class="rr-contrast">',
+        '<div><p><strong>' + coverage + '</strong> executable lines of parser.py ran <strong>(' + percent + ')</strong>.</p>',
+        '<div class="rr-track rr-track--coverage" aria-hidden="true"><span></span></div></div>',
+        '<div><p><strong>' + caught + ' of ' + total + '</strong> drilled promises with a caught change. <strong>BLIND IN PLACES</strong>.</p>',
+        '<div class="rr-track rr-track--promises" aria-hidden="true"><span></span></div></div>',
+        '</div>',
+        '<p class="rr-provenance">Recorded self-drill, full arm, seed 0. Line coverage was measured separately at the exhibit pin. '
+        'These are ' + total + ' drilled promises, not the whole spec. '
+        '<a href="' + link(base_url, f"map-{source.n}.html") + '">Read the recorded evidence</a>.</p>',
+        *([_comparison(source, after, base_url, ledger)] if after is not None else []),
+        '</section>',
+        '<section class="rr-about"><h2>A fire drill for agent-written code.</h2>',
+        '<p>' + h(ABOUT) + '</p>',
+        '<p>Your tests, your Kiro reviewer and your hooks are the gates. '
+        'A check that is asleep looks the same as a check with nothing to catch.</p></section>',
+    ])
+
+
+def build(cards: Sequence[Card], title: str, base_url: str, spot: bool = False,
+          feature: DrillSource | None = None, ledger: NumberLedger | None = None,
+          after: DrillSource | None = None) -> Page:
+    """The index: a record-bound self-drill finding when available, then every evidence card.
 
     ``spot`` adds the link to ``spot.html`` (when the Site holds the spot the rabbit page).
     """
-    parts = ["<h1>" + h(title) + "</h1>", '<p class="rr-lede">' + h(ABOUT) + "</p>"]
+    featured = spot and feature is not None and feature.source.sha256 == SELF_DRILL_SHA256
+    if after is not None and (not featured or after.source.sha256 != SELF_AFTER_SHA256):
+        raise ValueError("after comparison requires the exact before and after self-drill records")
+    parts = ([_finding(feature, base_url, ledger if ledger is not None else NumberLedger(), after)] if featured else
+             ["<h1>" + h(title) + "</h1>", '<p class="rr-lede">' + h(ABOUT) + "</p>"])
     parts.extend(_card(card, base_url) for card in cards)
-    if spot:
+    if spot and not featured:
         parts.append('<p><a href="' + link(base_url, SPOT_NAME) + '">' + h("Spot the rabbit") + "</a></p>")
     parts.append('<p><a href="' + link(base_url, HOW_NAME) + '">' + h("How this was made") + "</a></p>")
     return Page(name="index.html", title=h(title), body="\n".join(parts))

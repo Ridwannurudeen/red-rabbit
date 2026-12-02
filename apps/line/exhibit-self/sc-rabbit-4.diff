@@ -1,0 +1,13 @@
+diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..184e02f 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -80,7 +80,7 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = index
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(

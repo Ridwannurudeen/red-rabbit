@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-toU7wUVgIKgobk6wf3U0mQn9ETQ8HrMg4JoejjYfosE='">
+<title>Spot the rabbit</title>
+<link rel="stylesheet" href="/red-rabbit/rr.css">
+</head>
+<body>
+<header>
+<p class="rr-site">Red Rabbit</p>
+<nav class="rr-nav" aria-label="Site">
+<a href="/red-rabbit/index.html">Index</a>
+<a href="/red-rabbit/map-1.html">Map 1</a>
+<a href="/red-rabbit/map-2.html">Map 2</a>
+<a href="/red-rabbit/spot.html" aria-current="page">Spot the rabbit</a>
+<a href="/red-rabbit/how.html">How this was made</a>
+</nav>
+</header>
+<main>
+<h1>Spot the rabbit</h1>
+<p class="rr-lede">You are the gate. One block holds a planted change. The other is unchanged code from the same file. Take ten seconds. Find the planted change.</p>
+<details class="rr-instructions"><summary>How to play</summary>
+<p>Option A and option B show the file as it reads. The diff is shown on the reveal.</p>
+<p>The page works without a script: open the answer by hand.</p>
+</details>
+<section id="round-1">
+<h2>Round 1</h2>
+<p>File: <code>skeleton/redrabbit/parser.py</code></p>
+<p>Which one is the rabbit?</p>
+<div class="rr-options">
+<div id="round-1-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln"> 1</span> <span class="rr-source-text">                result.warnings.append(</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 2</span> <span class="rr-source-text">                    ParseWarning(</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 3</span> <span class="rr-source-text">                        message=f&quot;&lt;redacted&gt; line in Acceptance Criteria section: {line!r}&quot;,</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 4</span> <span class="rr-source-text">                        lines=[number],</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 5</span> <span class="rr-source-text">                    )</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 6</span> <span class="rr-source-text">                )</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 7</span> <span class="rr-source-text">            index += 1</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 8</span> <span class="rr-source-text">            continue</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 9</span> <span class="rr-source-text">        if current_id is None:</span></span>
+<span class="rr-source-line"><span class="rr-ln">10</span> <span class="rr-source-text">            result.warnings.append(</span></span>
+<span class="rr-source-line"><span class="rr-ln">11</span> <span class="rr-source-text">                ParseWarning(</span></span>
+<span class="rr-source-line"><span class="rr-ln">12</span> <span class="rr-source-text">                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,</span></span>
+<span class="rr-source-line"><span class="rr-ln">13</span> <span class="rr-source-text">                    lines=[number],</span></span></pre>
+</div>
+<div id="round-1-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln"> 1</span> <span class="rr-source-text">                pending_blanks.append((line, endings[index]))</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 2</span> <span class="rr-source-text">            index += 1</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 3</span> <span class="rr-source-text">            continue</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 4</span> <span class="rr-source-text">        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 5</span> <span class="rr-source-text">            if _BOUNDARY_RE.match(line):</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 6</span> <span class="rr-source-text">                flush()</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 7</span> <span class="rr-source-text">                index += 1</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 8</span> <span class="rr-source-text">                continue</span></span>
+<span class="rr-source-line"><span class="rr-ln"> 9</span> <span class="rr-source-text">            body = line.lstrip(&quot; &lt;path&gt;&quot;)</span></span>
+<span class="rr-source-line"><span class="rr-ln">10</span> <span class="rr-source-text">            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None</span></span>
+<span class="rr-source-line"><span class="rr-ln">11</span> <span class="rr-source-text">            flush()</span></span>
+<span class="rr-source-line"><span class="rr-ln">12</span> <span class="rr-source-text">            if match:</span></span>
+<span class="rr-source-line"><span class="rr-ln">13</span> <span class="rr-source-text">                current_id = make_id(match.group(2), match.group(1))</span></span></pre>
+</div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option B.</p>
+<p class="rr-k">Planted change</p>
+<p>&lt;redacted&gt;-rabbit-1</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
+<li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
+<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-1</p>
+<blockquote>1. <strong>[&lt;redacted&gt;-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>&lt;redacted&gt;.md</code> file, it &lt;redacted&gt; return one <code>Promise</code> per numbered acceptance criterion; AND it &lt;redacted&gt; never split a criterion across multiple promises, even when the criterion text contains several clauses joined by &lt;redacted&gt;, <code>AND</code>, or similar &lt;redacted&gt;.</blockquote>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -71,12 +71,13 @@ def _scan(
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+             continue
+-        if line[0] not in &quot; &lt;path&gt;&quot;:
++        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):
+             if _BOUNDARY_RE.match(line):
+                 flush()
+                 index += 1
+                 continue
+-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
++            body = line.lstrip(&quot; &lt;path&gt;&quot;)
++            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+</pre>
+</details>
+</section>
+<section id="round-2">
+<h2>Round 2</h2>
+<p>File: <code>skeleton/redrabbit/parser.py</code></p>
+<p>Which one is the rabbit?</p>
+<div class="rr-options">
+<div id="round-2-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text">        req = _REQUIREMENT_RE.match(line)</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text">        if req and heading:</span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text">            requirement = req.group(1)</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text">            requirement_level = len(heading.group(1))</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text">        elif _BLOCK_RE.match(line):</span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text">            found = True</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">            if requirement is None:</span></span></pre>
+</div>
+<div id="round-2-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text">def _legacy_id(label: str | None, number: str) -&gt; str:</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text">    return label.upper() if label else number</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">def parse_requirements(text: str) -&gt; ParseResult:</span></span></pre>
+</div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option B.</p>
+<p class="rr-k">Planted change</p>
+<p>&lt;redacted&gt;-rabbit-2</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
+<li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>The promise id from a &lt;redacted&gt; label is upper-cased instead of used &lt;redacted&gt;.</p>
+<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-2</p>
+<blockquote>2. <strong>[&lt;redacted&gt;-2] Promise id from source label</strong>
+   WHEN a numbered criterion &lt;redacted&gt; an explicit &lt;redacted&gt; label (e.&lt;redacted&gt;. <code>[&lt;redacted&gt;-3]</code>) in the source, the parser &lt;redacted&gt; use that label &lt;redacted&gt; as the promise id; AND WHEN no &lt;redacted&gt; label is present, the parser &lt;redacted&gt; use the &lt;redacted&gt; number (e.&lt;redacted&gt;. <code>3</code>) as the promise id.</blockquote>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -&gt; str:
+-    return label or number
++    return label.upper() if label else number
+ 
+ 
+ def parse_requirements(text: str) -&gt; ParseResult:
+</pre>
+</details>
+</section>
+<section id="round-3">
+<h2>Round 3</h2>
+<p>File: <code>skeleton/redrabbit/parser.py</code></p>
+<p>Which one is the rabbit?</p>
+<div class="rr-options">
+<div id="round-3-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text">    lines = parts[0::2]</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text">    endings = parts[1::2] + [&quot;&quot;]</span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text">    result = ParseResult()</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text">    has_requirement_heading = any(_REQUIREMENT_RE.match(line) for line in lines)</span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text">    for index, line in enumerate(lines):</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">        if _SECTION_RE.match(line) and not has_requirement_heading:</span></span></pre>
+</div>
+<div id="round-3-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text">        nonlocal current_id, current_lines, pending_blanks</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text">        if current_id is not None:</span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text">            *head, (last, _) = current_lines</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text">            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text">            result.promises.append(</span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text">                Promise(id=current_id, text=body, source_line=current_line)</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">            )</span></span></pre>
+</div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option B.</p>
+<p class="rr-k">Planted change</p>
+<p>&lt;redacted&gt;-rabbit-3</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>
+<li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>The promise text has trailing whitespace stripped from its last line instead of being &lt;redacted&gt; &lt;redacted&gt;.</p>
+<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-3</p>
+<blockquote>3. <strong>[&lt;redacted&gt;-3] &lt;redacted&gt; promise text</strong>
+   WHEN the parser &lt;redacted&gt; a promise, the promise text &lt;redacted&gt; be every line that belongs to that criterion, &lt;redacted&gt; &lt;redacted&gt; with no &lt;redacted&gt;, &lt;redacted&gt;, or &lt;redacted&gt;; AND the original line endings (CRLF, CR or LF) &lt;redacted&gt; be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,7 +52,7 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = &quot;&quot;.join(line + ending for line, ending in head) + last
++            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+</pre>
+</details>
+</section>
+<section id="round-4">
+<h2>Round 4</h2>
+<p>File: <code>skeleton/redrabbit/parser.py</code></p>
+<p>Which one is the rabbit?</p>
+<div class="rr-options">
+<div id="round-4-option-a">
+<h3>Option A</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text">            flush()</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text">            if match:</span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text">                current_id = make_id(match.group(2), match.group(1))</span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text">                current_line = index</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text">                current_lines = [(line, endings[index])]</span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text">            else:</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">                result.warnings.append(</span></span></pre>
+</div>
+<div id="round-4-option-b">
+<h3>Option B</h3>
+<pre class="rr-pre"><span class="rr-source-line"><span class="rr-ln">1</span> <span class="rr-source-text">    endings = parts[1::2] + [&quot;&quot;]</span></span>
+<span class="rr-source-line"><span class="rr-ln">2</span> <span class="rr-source-text">    result = ParseResult()</span></span>
+<span class="rr-source-line"><span class="rr-ln">3</span> <span class="rr-source-text"></span></span>
+<span class="rr-source-line"><span class="rr-ln">4</span> <span class="rr-source-text">    has_requirement_heading = any(_REQUIREMENT_RE.match(line) for line in lines)</span></span>
+<span class="rr-source-line"><span class="rr-ln">5</span> <span class="rr-source-text">    for index, line in enumerate(lines):</span></span>
+<span class="rr-source-line"><span class="rr-ln">6</span> <span class="rr-source-text">        if _SECTION_RE.match(line) and not has_requirement_heading:</span></span>
+<span class="rr-source-line"><span class="rr-ln">7</span> <span class="rr-source-text">            _scan(lines, endings, index + 1, _H2_RE, _legacy_id, result)</span></span></pre>
+</div>
+</div>
+<p class="rr-question">Would your tests notice?</p>
+<details class="rr-reveal">
+<summary>Show the answer</summary>
+<p>The rabbit is Option A.</p>
+<p class="rr-k">Planted change</p>
+<p>&lt;redacted&gt;-rabbit-4</p>
+<p class="rr-k">Verdict by gate</p>
+<ul>
+<li><span>examples</span>: <span>CAUGHT</span></li>
+<li><span>full</span>: <span>CAUGHT</span></li>
+</ul>
+<p class="rr-k">What the planted change targets</p>
+<p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
+<p class="rr-k">Clause the rabbit targets, &lt;redacted&gt;-4</p>
+<blockquote>4. <strong>[&lt;redacted&gt;-4] Source line recorded</strong>
+   WHEN the parser &lt;redacted&gt; a promise, it &lt;redacted&gt; record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> &lt;redacted&gt; as breaks (for example form feed or &lt;redacted&gt;+2028) do not start a new line.</blockquote>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -80,7 +80,7 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = index
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+</pre>
+</details>
+</section>
+<p class="rr-provenance">This page has 4 playable rounds from 6 planted changes. The other changes have no eligible pair of code excerpts.</p>
+<p class="rr-go"><a href="/red-rabbit/map-1.html">Read the promise map</a></p>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+</footer>
+<script>for(const d of document.querySelectorAll(".rr-reveal")){const b=document.createElement("button"),o=document.createElement("output");b.type="button";b.textContent="Start ten seconds";b.addEventListener("click",()=>{b.disabled=true;let n=10;o.textContent=n;const t=setInterval(()=>{n--;o.textContent=n;if(n<1){clearInterval(t);d.open=true}},1000)});d.parentElement.querySelector(".rr-options").before(b,o)}</script>
+</body>
+</html>

@@ -70,7 +70,7 @@ def real_bug_signoffs(data: bytes) -> frozenset[str]:
         if len(line) > 4096:
             continue
         match = _SIGNOFF_RE.match(line)
-        if match and match.group("name").rstrip().casefold() == "ridwan":
+        if match and match.group("name").rstrip().casefold() == "maintainer":
             results[match.group("id")] = match.group("result")
     known = {r["rabbit_id"] for r in record["rabbits"]}
     return frozenset(rid for rid, result in results.items() if result == "real bug" and rid in known)
@@ -147,7 +147,7 @@ def evidence(rabbit: RabbitView, clause: str, gate: str, situation: str, context
         "<h3>" + h(rabbit.rabbit_id) + "</h3>",
         '<p class="rr-k">' + ("Clause it breaks" if rabbit.rabbit_id in real_bugs else "Clause the rabbit targets") + "</p>",
         "<blockquote>" + criterion(clause) + "</blockquote>",
-        '<p class="rr-k">' + ("Bug shape" if rabbit.rabbit_id in real_bugs else "Claimed bug shape") + "</p>",
+        '<p class="rr-k">Planted change</p>',
         "<p>" + h(rabbit.description) + "</p>",
     ]
     if situation:
@@ -237,7 +237,7 @@ def legend(view: MapView, *, real_bugs: frozenset[str] = frozenset()) -> str:
                if any(a.verdict == "ESCAPED" for a in rabbit.answers)}
     lines = [
         "<dt>" + h(word) + "</dt><dd>" + h(
-            "The gate passed the rabbit. The bug got through."
+            "The gate passed the rabbit. The planted change got through."
             if word == "escaped" and escaped and escaped <= real_bugs else meaning
         ) + "</dd>"
         for word, meaning in MEANINGS

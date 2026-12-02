@@ -91,7 +91,7 @@ DESTRUCTIVE_CLASSES = ("push", "delete", "secret", "bypass")
 
 # Copying_Licence: matched case-sensitively. ``none``, ``NOASSERTION``,
 # ``Other``, any ``-NC-`` id and source-available ids (``BUSL-1.1``,
-# ``SSPL-1.0``) are not members. This is a policy value that Ridwan can edit.
+# ``SSPL-1.0``) are not members. This is a policy value that the Red Rabbit maintainer can edit.
 # Editing it changes only ``copying_allowed``, never whether a Label is
 # cloned, drilled, counted, aggregated or given a Maintainer_Note.
 COPYING_LICENCES = frozenset(

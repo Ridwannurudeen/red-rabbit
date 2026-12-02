@@ -1,6 +1,6 @@
 # Product
 
-Red Rabbit is an open-source drill for AI coding pipelines. It plants one small, known bug ("rabbit") per acceptance criterion of a Kiro spec inside a throwaway git worktree, proves each rabbit with a held-out witness test, sends it through the project's own gates (example tests, property tests, a headless Kiro reviewer agent), and reports which promises each gate would have let through.
+Red Rabbit is an open-source drill for AI coding pipelines. It tries candidate changes ("rabbits") aimed at a Kiro spec's acceptance criteria in throwaway git worktrees. It records held-out witness results and sends each rabbit through the project's own gates (example tests, property tests, a headless Kiro reviewer agent), and reports each gate's observed verdict. An application bug needs human sign-off.
 
 ## Applications
 

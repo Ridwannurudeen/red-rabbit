@@ -196,7 +196,7 @@ def test_valid_command_runs_and_sees_no_leaked_fd(base):
     pol = _layout(base)
     scratch = base / "work" / "C01-tmp" / "wt"
     scratch.mkdir(parents=True)
-    # /proc is not granted by the Landlock policy, so the descriptor table is scanned with fstat.
+    # Scan with fstat so listing /proc/self/fd cannot introduce its own transient descriptor.
     code = _FD_SCAN + "\nprint('HELLO')\nfor fd in open_extra_fds(): print(fd)\n"
     argv = [*policy.argv_prefix(pol, _PYTHON), _PYTHON, "-c", code]
     done = subprocess.run(argv, cwd=str(scratch), env=_env(base), capture_output=True,
