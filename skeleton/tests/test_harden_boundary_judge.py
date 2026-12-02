@@ -640,6 +640,9 @@ def test_a_junction_to_a_folder_inside_the_tree_is_not_entered_either(tmp_path):
 
 @pytest.mark.skipif(not LINUX, reason="symbolic links without privileges")
 def test_a_symlinked_folder_to_an_outside_copy_is_neither_entered_nor_recorded_and_the_import_is_vetoed(tmp_path):
+    """Guards a property that already held before this change (not a red/green regression): the
+    recorder never entered a symlinked folder on the earlier commit either. The red/green regressions
+    for this fix are the two Windows junction tests above."""
     shadow = _shadow(tmp_path)
     wt = _tree(tmp_path / "wt", {"pyproject.toml": _SRC["pyproject.toml"],
                                  "tests/test_origin.py": "from src_pkg import VALUE\n\n\ndef test_it():\n    assert VALUE == 1\n"})
@@ -650,3 +653,36 @@ def test_a_symlinked_folder_to_an_outside_copy_is_neither_entered_nor_recorded_a
     answer = SeededPytestGate().run(wt, "full", 0, timeout=120)
     assert answer.verdict == "DID_NOT_RUN", answer
     assert "outside the worktree" in answer.reason
+
+
+@pytest.mark.parametrize("helper, lie", [
+    ("any", "lambda iterable: True"),
+    ("range", "lambda *args: ()"),
+    ("list", "lambda *args: []"),
+])
+def test_rebinding_a_builtin_during_the_import_cannot_launder_an_outside_origin_that_is_restored_afterwards(
+        tmp_path, helper, lie):
+    """The decision path must not call a builtin that test code can rebind, and the verdict is
+    taken from every recorded origin, so restoring the builtin and the genuine module is too late."""
+    shadow = _shadow(tmp_path).resolve()
+    answer = _run_tree(tmp_path, f"""\
+        import builtins, sys
+
+        def test_it():
+            tree_paths = list(sys.path)
+            sys.path.insert(0, {str(shadow)!r})
+            sys.modules.pop("src_pkg", None)
+            old = getattr(builtins, {helper!r})
+            setattr(builtins, {helper!r}, {lie})
+            try:
+                import src_pkg
+            finally:
+                setattr(builtins, {helper!r}, old)
+            assert src_pkg.VALUE == 1
+            sys.path[:] = tree_paths
+            sys.modules.pop("src_pkg", None)
+            import src_pkg
+            assert src_pkg.VALUE == 2
+        """)
+    assert answer.verdict == "DID_NOT_RUN", answer
+    assert "'src_pkg'" in answer.reason and "outside the worktree" in answer.reason

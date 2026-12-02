@@ -79,7 +79,7 @@ def _identity(path, _stat=_NATIVE_STAT):
     return found.st_dev, found.st_ino
 
 
-def _source_location(name, rel, _non_source=_NON_SOURCE_COMPONENTS):
+def _source_location(name, rel, _non_source=_NON_SOURCE_COMPONENTS, _len=len):
     """True when ``rel`` (the worktree-relative, ``/``-separated place the gate recorded for a
     file) is not a copy under a non-source folder.
 
@@ -97,17 +97,20 @@ def _source_location(name, rel, _non_source=_NON_SOURCE_COMPONENTS):
     # non-source component in the offset marks a copy.
     pkg_tail = base + ["__init__.py"]
     mod_tail = base[:-1] + [base[-1] + ".py"] if base else []
-    if len(comps) >= len(pkg_tail) and comps[-len(pkg_tail):] == pkg_tail:
-        offset = comps[: len(comps) - len(pkg_tail)]
-    elif mod_tail and len(comps) >= len(mod_tail) and comps[-len(mod_tail):] == mod_tail:
-        offset = comps[: len(comps) - len(mod_tail)]
-    elif base and len(comps) >= len(base) and comps[-len(base):] == base:
-        offset = comps[: len(comps) - len(base)]
+    if _len(comps) >= _len(pkg_tail) and comps[-_len(pkg_tail):] == pkg_tail:
+        offset = comps[: _len(comps) - _len(pkg_tail)]
+    elif mod_tail and _len(comps) >= _len(mod_tail) and comps[-_len(mod_tail):] == mod_tail:
+        offset = comps[: _len(comps) - _len(mod_tail)]
+    elif base and _len(comps) >= _len(base) and comps[-_len(base):] == base:
+        offset = comps[: _len(comps) - _len(base)]
     else:
         # The location does not spell out name's path (a namespace directory, or an
         # unusual location): treat the whole path as the offset.
         offset = comps
-    return not any(c in _non_source for c in offset)
+    for c in offset:  # a plain loop: no rebindable builtin on the decision path
+        if c in _non_source:
+            return False
+    return True
 
 def write_report(report_path, outside, _open=open, _dump=json.dump):
     """Write the report once; later sessions cannot overwrite it. True when written."""
@@ -137,43 +140,45 @@ def _locations(name):
 def _spec_locations(spec, namespace=True,
                     _file_loaders=(importlib.machinery.SourceFileLoader,
                                    importlib.machinery.SourcelessFileLoader,
-                                   importlib.machinery.ExtensionFileLoader)):
+                                   importlib.machinery.ExtensionFileLoader),
+                    _isinstance=isinstance, _getattr=getattr, _str=str):
     """Independent spec and file-loader locations, or namespace search locations."""
     paths = []
-    origin = getattr(spec, "origin", None)
-    if isinstance(origin, str) and origin not in ("", "built-in", "frozen"):
+    origin = _getattr(spec, "origin", None)
+    if _isinstance(origin, _str) and origin not in ("", "built-in", "frozen"):
         paths.append(origin)
-    loader = getattr(spec, "loader", None)
-    if isinstance(loader, _file_loaders):
+    loader = _getattr(spec, "loader", None)
+    if _isinstance(loader, _file_loaders):
         path = loader.path
-        if isinstance(path, str) and path not in paths:
+        if _isinstance(path, _str) and path not in paths:
             paths.append(path)
     if namespace and not paths:
-        paths.extend(str(p) for p in (getattr(spec, "submodule_search_locations", ()) or ()))
+        paths.extend(_str(p) for p in (_getattr(spec, "submodule_search_locations", ()) or ()))
     return paths
 
 
 def _module_locations(module, _module_type=type(sys),
-                      _getattribute=type(sys).__getattribute__, _spec_paths=_spec_locations):
+                      _getattribute=type(sys).__getattribute__, _spec_paths=_spec_locations,
+                      _isinstance=isinstance, _getattr=getattr, _str=str):
     """Both file and spec evidence, or the search locations of a namespace package.
     A regular package is judged by its ``__init__.py``, not its ``__path__``, so an
     ``extend_path`` namespace that also serves an installed dependency is not refused
     just because its path spans two locations.
     """
     # Reading a LazyLoader module through its override would execute its body.
-    namespace = _getattribute(module, "__dict__") if isinstance(module, _module_type) else None
-    origin = namespace.get("__file__") if namespace is not None else getattr(module, "__file__", None)
-    spec = namespace.get("__spec__") if namespace is not None else getattr(module, "__spec__", None)
+    namespace = _getattribute(module, "__dict__") if _isinstance(module, _module_type) else None
+    origin = namespace.get("__file__") if namespace is not None else _getattr(module, "__file__", None)
+    spec = namespace.get("__spec__") if namespace is not None else _getattr(module, "__spec__", None)
     paths = _spec_paths(spec, namespace=False)
-    if isinstance(origin, str) and origin:
+    if _isinstance(origin, _str) and origin:
         paths = [origin, *[p for p in paths if p != origin]]
     if paths:
         # A regular package's search path can legitimately include unheld dependencies.
         return paths
     paths = _spec_paths(spec)
-    search = namespace.get("__path__", ()) if namespace is not None else getattr(module, "__path__", ())
+    search = namespace.get("__path__", ()) if namespace is not None else _getattr(module, "__path__", ())
     for path in search or ():
-        if isinstance(path, str) and path not in paths:
+        if _isinstance(path, _str) and path not in paths:
             paths.append(path)
     return paths
 
@@ -220,6 +225,10 @@ def _install_check(settings, plugin_name):
     getframe = sys._getframe
     module_type = type(sys)
     module_getattribute = module_type.__getattribute__
+    is_instance = isinstance
+    as_tuple = tuple
+    as_sorted = sorted
+    span = range
     stdlib = frozenset(sys.stdlib_module_names)
     names = frozenset([*settings.get("packages", ()), *settings.get("declared", ())])
     held = set()
@@ -229,6 +238,9 @@ def _install_check(settings, plugin_name):
             parts.pop()
         held.add(".".join(parts))
     held = frozenset(held)
+    # Every observed origin: name -> {shown text: (identity or None, failure or None)}. The verdict
+    # is recomputed from this history, so it does not depend on the moment of the observation.
+    seen: dict[str, dict[str, tuple]] = {}
     recorded: dict[tuple[int, int], list[str]] = {}
     for dev, ino, rel in settings.get("identities", ()):
         recorded.setdefault((dev, ino), []).append(rel)
@@ -242,26 +254,32 @@ def _install_check(settings, plugin_name):
     audit_token = object()
 
     def checked(name):
-        return (isinstance(name, str) and name != "__main__"
+        return (is_instance(name, str) and name != "__main__"
                 and (name in names or (name.split(".", 1)[0] not in stdlib
                                        and name.casefold() in held)))
 
     def module_name(module):
-        if isinstance(module, module_type):
+        if is_instance(module, module_type):
             return module_getattribute(module, "__dict__").get("__name__")
         return getattr(module, "__name__", None)
+
+    def inside_tree(name, found):
+        """True when a recorded worktree file with this identity is a source location of ``name``."""
+        for rel in recorded.get(found, ()):
+            if source_location(name, rel):
+                return True
+        return False
 
     def remember(name, paths):
         if not active or not checked(name):
             return
         for path in paths:
-            if not isinstance(path, str) or path in ("", "built-in", "frozen"):
+            if not is_instance(path, str) or path in ("", "built-in", "frozen"):
                 continue
             failure = None
-            inside = False
+            found = None
             try:
                 found = identity(path)
-                inside = any(source_location(name, rel) for rel in recorded.get(found, ()))
             except (OSError, ValueError, TypeError) as exc:
                 failure = type(exc).__name__
             try:
@@ -269,11 +287,12 @@ def _install_check(settings, plugin_name):
             except Exception:
                 shown = path
             origins[name] = origins.get(name, frozenset()) | {shown}
+            seen.setdefault(name, {})[shown] = (found, failure)
             if failure is not None:
                 refused[name] = refused.get(name, frozenset()) | {
                     f"{shown} (an unknown location: {failure})"
                 }
-            elif not inside:
+            elif not inside_tree(name, found):
                 refused[name] = refused.get(name, frozenset()) | {shown}
 
     def observe(name, module):
@@ -289,7 +308,7 @@ def _install_check(settings, plugin_name):
         if not active or not isinstance(name, str):
             return
         parts = name.split(".")
-        for size in range(1, len(parts) + 1):
+        for size in span(1, len(parts) + 1):
             full = ".".join(parts[:size])
             observe(full, system.modules.get(full))
         observe(name, result)
@@ -348,7 +367,7 @@ def _install_check(settings, plugin_name):
         _redrabbit_origin_plugin = plugin_name
 
         def find_spec(self, fullname, path=None, target=None):
-            for finder in tuple(system.meta_path):
+            for finder in as_tuple(system.meta_path):
                 # A reload reuses this watcher. Separate check installations must not
                 # recursively delegate to one another either.
                 if getattr(finder, "_redrabbit_origin_plugin", None) is not None:
@@ -382,7 +401,7 @@ def _install_check(settings, plugin_name):
             observe(module_name(module), module)
 
     def outside(locate=False):
-        for name, module in tuple(system.modules.items()):
+        for name, module in as_tuple(system.modules.items()):
             observe(name, module)
         if locate:
             for name in names - {"__main__"}:
@@ -405,7 +424,18 @@ def _install_check(settings, plugin_name):
             refused["<import check>"] = refused.get("<import check>", frozenset()) | {
                 "the import origin audit observer was not installed"
             }
-        return [[name, pathsep.join(sorted(paths))] for name, paths in sorted(refused.items())]
+        # Reclassify every recorded origin from the stored history, whatever the modules are now.
+        verdict = dict(refused)
+        for name, places in as_tuple(seen.items()):
+            for shown, (found, failure) in as_tuple(places.items()):
+                if failure is not None:
+                    bad = f"{shown} (an unknown location: {failure})"
+                elif inside_tree(name, found):
+                    continue
+                else:
+                    bad = shown
+                verdict[name] = verdict.get(name, frozenset()) | {bad}
+        return [[name, pathsep.join(as_sorted(paths))] for name, paths in as_sorted(verdict.items())]
 
     def owns(session):
         nonlocal owner
