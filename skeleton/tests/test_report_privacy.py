@@ -117,14 +117,19 @@ def real_record() -> dict:
 
 
 def test_the_real_record_names_a_login_and_the_site_shows_none_of_it(real_record):
-    record = drill_record_from_dict(real_record)
+    # The committed record is scrubbed; add a private positive control to a copy of its real shape.
+    d = json.loads(json.dumps(real_record))
+    d["worktree_paths"].append(WORKTREE)
+    d["commands"].append(["python", "-m", "pytest", "--rootdir", WORKTREE])
+    d["answers"][0]["answer"]["reason"] += f" {FAKE_USER} in {WORKTREE}"
+    record = drill_record_from_dict(d)
     strings = privacyfile.record_strings(record)
     privacy = privacyfile.privacy_of_record(record)
-    assert privacy.logins, "the real record holds Windows user paths, so it names a Login_Name"
+    assert privacy.logins, "the injected Windows worktree must name a Login_Name"
+    assert FAKE_USER.lower() in privacy.logins
     assert privacy.private_values
-    built = _build(real_record, privacy)
-    # The login atoms and the absolute worktree paths come from the record at run time; this file
-    # never names them.
+    built = _build(d, privacy)
+    # Login atoms and absolute paths are inferred from the augmented record; the committed fixture is unchanged.
     _assert_no_trace(built, privacy, sorted(privacyfile.login_names(strings)))
 
 
