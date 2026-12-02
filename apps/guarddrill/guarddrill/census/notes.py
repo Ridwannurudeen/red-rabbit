@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-NOTE_FIRST_LINE = "DRAFT - NOT SENT - needs approval from Ridwan"
+NOTE_FIRST_LINE = "DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer"
 
 FIXED_TEXT = (
     "Hello,",

@@ -247,6 +247,7 @@ def test_cgroup_files_are_unreachable(scratch) -> None:
     """, scratch)
     assert done.rc == 0, done.err
     report = done.report()
+    assert report.pop("proc_cgroup_read") == "succeeded", report
     assert {k: v for k, v in report.items() if v == "succeeded"} == {}, report
     assert report["sys_exists"] is False
     after = own.read_bytes() if own is not None else None

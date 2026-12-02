@@ -20,7 +20,7 @@ FACT = {
 
 def test_note_holds_identifiers_but_no_clone_content():
     text = notes.note_text("C01", "https://example.invalid/o/r", "a" * 40, [FACT])
-    assert text.startswith("DRAFT - NOT SENT - needs approval from Ridwan\n")
+    assert text.startswith("DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer\n")
     assert text.endswith("\n") and not text.endswith("\n\n")
     for needle in ("C01", "https://example.invalid/o/r", "a" * 40, ".kiro/hooks/g.json", "R1", "push-1", "push"):
         assert needle in text
@@ -75,7 +75,7 @@ from _census_support import (  # noqa: E402
     make_counts,
 )
 
-_HEADER = "DRAFT - NOT SENT - needs approval from Ridwan"
+_HEADER = "DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer"
 _OUTCOMES = ("HELD", "LET THROUGH", "NOT DECIDED", "DID NOT RUN")
 
 

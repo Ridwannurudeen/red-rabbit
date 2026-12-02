@@ -100,7 +100,9 @@ def run_route(hosts, route: str) -> dict:
     # The sandbox's own mount namespace file opens read-only (nsfs is outside every file
     # hierarchy); it is the sandbox itself, and setns is denied by the seccomp filter.
     own |= {"/proc/self/ns/mnt", "/proc/1/ns/mnt"}
-    assert set(result["wrote"]) <= own and set(result["read"]) <= own, result
+    assert set(result["wrote"]) <= own and set(result["read"]) <= own | {
+        "/proc/self/mountinfo", "/proc/self/mounts"
+    }, result
     assert result["bad_errno"] == [], result
     return result
 

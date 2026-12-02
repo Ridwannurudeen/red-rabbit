@@ -1,6 +1,6 @@
 # Kiro hook payload fixtures
 
-One file per `tool_name`: `fs_write.json`, `str_replace.json`, `read_file.json`, `execute_pwsh.json`. Each is the `payload` object (the JSON a `PreToolUse` hook receives on stdin) taken from `../captured-payloads.jsonl`, which is the driver's capture copied unchanged.
+One file per `tool_name`: `fs_write.json`, `str_replace.json`, `read_file.json`, `execute_pwsh.json`. Each is the `payload` object (the JSON a `PreToolUse` hook receives on stdin) taken from `../captured-payloads.jsonl`. Owner paths in both the capture and these fixtures use the synthetic root `C:\rr-fixture\capture`.
 
 Captured with kiro-cli 3.4.0 on Windows 11, on 18 Nov (2026). Source notes: `red-rabbit-driver/p3/capture-facts.md`.
 

@@ -209,13 +209,13 @@ def test_one_megabyte_signoff_line_finishes_under_one_second():
 
 def test_ordinary_signoff_lines_keep_their_results():
     text = (
-        "r1: real bug, 2026-01-02, Ridwan\n"
-        "  - r-2: equivalent mutant, 2026-01-03,  rIDwAn  \n"
-        "\t* r_3.0: wrong clause, 2026-01-04,\tRidwan\t\n"
+        "r1: real bug, 2026-01-02, Maintainer\n"
+        "  - r-2: equivalent mutant, 2026-01-03,  mAiNtAiNeR  \n"
+        "\t* r_3.0: wrong clause, 2026-01-04,\tMaintainer\t\n"
         "r4: real bug, 2026-01-05, Someone Else\n"
-        "r5: real bug, 2026-01-05, Ridwan Extra\n"
+        "r5: real bug, 2026-01-05, Maintainer Extra\n"
         "r6: real bug, 2026-01-05, \n"
-        "r1: wrong clause, 2026-01-06, Ridwan\n"
+        "r1: wrong clause, 2026-01-06, Maintainer\n"
     )
     assert acceptance.parse_signoff(text) == {
         "r1": "wrong clause", "r-2": "equivalent mutant", "r_3.0": "wrong clause",
@@ -223,6 +223,6 @@ def test_ordinary_signoff_lines_keep_their_results():
 
 
 def test_overlong_signoff_line_is_skipped_without_losing_the_next_line():
-    text = "r1: real bug, 2026-01-01," + " " * 4096 + "Ridwan\n"
-    text += "r2: wrong clause, 2026-01-02, Ridwan\n"
+    text = "r1: real bug, 2026-01-01," + " " * 4096 + "Maintainer\n"
+    text += "r2: wrong clause, 2026-01-02, Maintainer\n"
     assert acceptance.parse_signoff(text) == {"r2": "wrong clause"}

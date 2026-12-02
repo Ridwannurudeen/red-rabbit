@@ -152,7 +152,7 @@ When a user reviewer is selected and the selected reply form of its reply is `VE
 | > 0 | > 0 | BLIND IN PLACES |
 ## Commands: drill and render
 
-`python -m redrabbit drill` plants one rabbit per acceptance criterion in throwaway worktrees, runs the chosen gates and writes three files to the output folder: `drill-record.json`, `promise-map.txt` and `promise-map.html`. `python -m redrabbit render` writes the two maps again from a stored record.
+`python -m redrabbit drill` plants rabbits (candidate changes), each aimed at one acceptance criterion, in throwaway worktrees, runs the chosen gates and writes three files to the output folder: `drill-record.json`, `promise-map.txt` and `promise-map.html`. `python -m redrabbit render` writes the two maps again from a stored record.
 
 ```
 python -m redrabbit drill --repo <repo> --spec <spec folder> --rabbits <folder> --out <folder>

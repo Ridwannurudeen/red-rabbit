@@ -85,6 +85,7 @@ def build_bwrap_command(cwd: str, command: list[str],
     The host TMPDIR is never bound. The sandbox gets a private tmpfs on /tmp and TMPDIR=/tmp.
     """
     argv = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all",
+            "--cap-drop", "ALL",
             "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
             "--setenv", "TMPDIR", "/tmp"]
     for path in READ_ONLY_SYSTEM:

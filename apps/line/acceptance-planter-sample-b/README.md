@@ -1,11 +1,11 @@
 # Acceptance run of the planter on sample B
 
-This folder holds the acceptance run of `python -m redrabbit plant` on the `retry-backoff` spec of `red-rabbit-sample-b` (the hole gate, Requirement 17 of the planter spec). The Driver runs every command below in a terminal. They start the real `kiro-cli` and cost credits. No test and no Kiro session runs them. Ridwan does the sign-off.
+This folder holds the acceptance run of `python -m redrabbit plant` on the `retry-backoff` spec of `red-rabbit-sample-b` (the hole gate, Requirement 17 of the planter spec). The Driver runs every command below in a terminal. They start the real `kiro-cli` and cost credits. No test and no Kiro session runs them. Maintainer does the sign-off.
 
 Folder contents:
 
 - `check_acceptance.py`: a plain script (not a test) that reads the two output folders and prints the findings.
-- `signoff.md`: Ridwan's one line per escape.
+- `signoff.md`: Maintainer's one line per escape.
 - `plant/`: the plant Out_Folder. It does not exist until the run writes it.
 - `drill/`: the drill Out_Folder. It does not exist until the run writes it.
 
@@ -14,7 +14,7 @@ Folder contents:
 1. Task 6.2: full test suite and the `/usage` check. Paste the output below.
 2. Task 6.3: the canary. Record the result below.
 3. Task 6.4: the acceptance run, then `check_acceptance.py`.
-4. Sign-off by Ridwan in `signoff.md`.
+4. Sign-off by Maintainer in `signoff.md`.
 
 ## Canary command line
 

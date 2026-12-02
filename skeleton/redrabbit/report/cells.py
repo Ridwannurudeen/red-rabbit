@@ -69,7 +69,7 @@ def real_bug_signoffs(data: bytes) -> frozenset[str]:
         if len(line) > 4096:
             continue
         match = _SIGNOFF_RE.match(line)
-        if match and match.group("name").rstrip().casefold() == "ridwan":
+        if match and match.group("name").rstrip().casefold() == "maintainer":
             results[match.group("id")] = match.group("result")
     known = {r["rabbit_id"] for r in record["rabbits"]}
     return frozenset(rid for rid, result in results.items() if result == "real bug" and rid in known)
