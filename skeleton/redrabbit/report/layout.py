@@ -764,12 +764,41 @@ footer {
   border-top-width: var(--rr-space-2);
 }
 
-.rr-track--coverage span {
-  width: var(--rr-coverage);
+.rr-comparison {
+  margin-top: var(--rr-space-5);
 }
 
-.rr-track--promises span {
-  width: var(--rr-guarded);
+.rr-comparison-table {
+  width: 100%;
+  max-width: var(--rr-measure);
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-comparison-table caption {
+  text-align: left;
+  margin-bottom: var(--rr-space-3);
+  color: var(--rr-muted);
+  font-size: var(--rr-text-0);
+}
+
+.rr-comparison-table th, .rr-comparison-table td {
+  padding: var(--rr-space-3) var(--rr-space-2);
+  border-bottom: thin solid var(--rr-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.rr-comparison-table tbody th {
+  padding-bottom: var(--rr-space-1);
+  border-bottom-style: none;
+  color: var(--rr-muted);
+}
+
+.rr-comparison-table p {
+  margin: 0 0 var(--rr-space-2);
 }
 
 .rr-provenance {
@@ -1085,7 +1114,8 @@ _GUARD_RULES = f"""
 """
 
 
-def stylesheet(gate_counts: tuple[int, ...] = (), guard: bool = False) -> str:
+def stylesheet(gate_counts: tuple[int, ...] = (), guard: bool = False,
+               finding_bars: tuple[tuple[int, int], ...] = ()) -> str:
     """The whole ``rr.css``: the token variables, then the rules, then the guard map rules when
     the Site holds a guard page."""
     grids = []
@@ -1097,4 +1127,6 @@ def stylesheet(gate_counts: tuple[int, ...] = (), guard: bool = False) -> str:
     for column in range(3, widest + 3):
         grids.append(f".rr-map td:nth-child({column}) > .rr-verdict > summary {{\n"
                      + f"  grid-column: {column};\n}}\n")
+    for name, (count, total) in zip(("coverage", "promises"), finding_bars):
+        grids.append(f".rr-track--{name} span {{\n  width: {100 * count / total:.1f}%;\n}}\n")
     return css_variables() + "\n" + "\n".join(grids) + _RULES + (_GUARD_RULES if guard else "")

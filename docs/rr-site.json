@@ -6,34 +6,39 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 7543,
+      "bytes": 9286,
       "name": "how.html",
-      "sha256": "31d32cb6c8194a7c60fe8342a6f6cc99277ba34bf2b6582d0df38bfc513aadec"
+      "sha256": "96a8859affdfc5049afb001cda9251c9568d56e19dc473d9ba9db49ef3747293"
     },
     {
-      "bytes": 5809,
+      "bytes": 8446,
       "name": "index.html",
-      "sha256": "ca339d6fd4ed35d33b3a00d64cee0dbea46af15acb58209050df20e3c81f0c66"
+      "sha256": "94061f6f84cfdb5f84fac5e62ac4db601d109ad373d6edb60cf395266106bfb4"
     },
     {
-      "bytes": 73792,
+      "bytes": 73835,
       "name": "map-1.html",
-      "sha256": "7557389213f293e1126f766d520572171631df2b947fc21b3408cd500e637dcd"
+      "sha256": "91c0ce7716cac02cd9b6e23d7ba2e10dd8f64a285412c1514a05e215eb940595"
     },
     {
-      "bytes": 61947,
+      "bytes": 61990,
       "name": "map-2.html",
-      "sha256": "a388d85373e9513d51be8cdd9c66a1cdaec41d8f7b10349035b76f1224a236d4"
+      "sha256": "37fd5622c78616b5f1cdbcd0550ad7b8623004919aa058841f447142e9eba7b2"
     },
     {
-      "bytes": 21395,
+      "bytes": 77756,
+      "name": "map-3.html",
+      "sha256": "d01dca044c44950dc0980d675d12aeb0e4b5da7f7ad1579c96163d9ca0bce5b0"
+    },
+    {
+      "bytes": 22089,
       "name": "rr.css",
-      "sha256": "863b6971b8475065b6d23252321c21724b2a6732ed8099d2ec4debe42e1cbfe5"
+      "sha256": "a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae"
     },
     {
-      "bytes": 19648,
+      "bytes": 19691,
       "name": "spot.html",
-      "sha256": "7202725968e55919d6f1695070dbf981a1b61d2629763680713d27507a2364d7"
+      "sha256": "ee64a92df30ce0061a42e078774bb2c6d6de77e89dc903cf8c8835a322f09390"
     }
   ],
   "format": "rr-site/1",
@@ -49,6 +54,12 @@
       "location": "apps/line/acceptance-sample-b/drill-record.json",
       "run_id": "1e0e45d7e099",
       "sha256": "1e0e45d7e0996d7699629daa21bb168467a7b7000f0591baf658da85532ba69b"
+    },
+    {
+      "kind": "drill",
+      "location": "apps/line/exhibit-self/results-after/drill-record.json",
+      "run_id": "bac5ce84ecd8",
+      "sha256": "bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360"
     }
   ]
 }

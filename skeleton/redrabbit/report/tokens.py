@@ -39,8 +39,6 @@ SHARED: dict[str, str] = {
     "--rr-display": "clamp(2.5rem, 5vw, 4.5rem)",
     "--rr-display-leading": "1.04",
     "--rr-display-measure": "16ch",
-    "--rr-coverage": "99.29%",
-    "--rr-guarded": "33.333%",
     "--rr-touch": "2.75rem",
     "--rr-measure": "46rem",
     "--rr-wide": "80rem",  # the one column that header, main and footer share
