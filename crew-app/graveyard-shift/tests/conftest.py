@@ -42,6 +42,8 @@ if argv[:2] == ["containment", "install"]:
     if mode == "nomodule":
         sys.stderr.write("No module named redrabbit\\n")
         sys.exit(1)
+    if mode == "contsleep":
+        time.sleep(30)
     sys.exit(0)
 if os.environ.get("FAKE_RR_REQUIRE_CONTAINMENT"):
     clog = os.environ.get("FAKE_RR_CONTAINMENT_LOG")

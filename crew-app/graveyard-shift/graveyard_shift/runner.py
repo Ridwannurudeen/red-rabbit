@@ -711,12 +711,23 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         try:
             # The drill refuses a repository without containment, so every night installs it first.
             # The install is idempotent: it rewrites the same hooks and keeps the live folder.
-            setup = subprocess.run(
-                build_containment_command(cfg), cwd=str(night_dir), stdin=subprocess.DEVNULL,
-                capture_output=True, encoding="utf-8", errors="replace",
-                timeout=min(cfg.timeout_secs, CONTAINMENT_TIMEOUT_SECS), env=env, shell=False,
-            )
-            if setup.returncode != 0:
+            install_timeout = min(cfg.timeout_secs, CONTAINMENT_TIMEOUT_SECS)
+            try:
+                setup = subprocess.run(
+                    build_containment_command(cfg), cwd=str(night_dir), stdin=subprocess.DEVNULL,
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    timeout=install_timeout, env=env, shell=False,
+                )
+            except subprocess.TimeoutExpired as install_exc:
+                # A stuck install is not a drill timeout: the drill never started.
+                setup = None
+                category, exit_code = "containment_failed", None
+                out = install_exc.stdout.decode("utf-8", "replace") if isinstance(install_exc.stdout, bytes) else (install_exc.stdout or "")
+                err = install_exc.stderr.decode("utf-8", "replace") if isinstance(install_exc.stderr, bytes) else (install_exc.stderr or "")
+                log = f"containment install timeout after {install_timeout}s\n--- stdout ---\n{_tail(out)}\n--- stderr ---\n{_tail(err)}\n"
+            if setup is None:
+                pass
+            elif setup.returncode != 0:
                 exit_code = setup.returncode
                 category = "not_installed" if "No module named redrabbit" in (setup.stderr or "") else "containment_failed"
                 log = (f"containment install exit {setup.returncode}\n--- stdout ---\n{_tail(setup.stdout or '')}"

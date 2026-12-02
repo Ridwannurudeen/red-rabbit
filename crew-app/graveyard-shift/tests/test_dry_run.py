@@ -47,3 +47,17 @@ def test_a_failed_install_is_a_failed_night_and_the_drill_never_starts(world, fa
     assert fake_rr.calls() == []
     log = (nights_dir(cfg.out_dir) / result.night_id / "drill.log").read_text(encoding="utf-8")
     assert "containment install exit 1" in log
+
+
+def test_an_install_that_times_out_is_a_containment_failure_not_a_drill_timeout(world, fake_rr):
+    from dataclasses import replace
+    cfg, _, _ = world
+    fake_rr.mode("contsleep")  # the stand-in install sleeps 30 s, far past the 2 s limit
+    result = run_nightly(replace(cfg, timeout_secs=2, gates=("examples", "reviewer")), now=T0)
+    assert result.status == "containment_failed" and not result.ok
+    assert "NIGHT FAILED: containment_failed." in result.report.text
+    assert "timeout" not in result.report.text.lower().replace("containment install timeout", "")
+    assert "Kiro credits: none used." in result.report.text
+    assert fake_rr.calls() == []
+    log = (nights_dir(cfg.out_dir) / result.night_id / "drill.log").read_text(encoding="utf-8")
+    assert "containment install timeout after 2s" in log
