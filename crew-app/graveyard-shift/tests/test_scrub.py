@@ -295,3 +295,11 @@ def test_a_lone_surrogate_is_dropped_not_crashing():
     lone = chr(0xD800)  # a lone surrogate, built at runtime so no imperfect source literal
     out = scrub("Writes " + lone + " cache")
     assert lone not in out and "cache" in out and find_leaks(out) == []
+
+
+def test_two_authorization_headers_in_a_row_both_lose_their_credential():
+    # The first header's credential run used to swallow the second header's name, which left
+    # ": Basic <credential>" behind (found by the property test above on a re-run).
+    header = "Authorization: Basic YWxhZGRpbjpvcGVuc2VzYW1l"
+    out = scrub(f"{header} {header} ")
+    assert "YWxhZGRpbjpvcGVuc2VzYW1l" not in out
