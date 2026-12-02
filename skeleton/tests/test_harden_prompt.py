@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from redrabbit.hardener import prompt as PR
@@ -46,6 +46,8 @@ def brute_longest_run(a: str, b: str, exempt: str) -> int:
 @given(PROMISE_TEXT, st.lists(NOISE, max_size=4), SAFE_PATH, SAFE_PATH, st.text(alphabet="ABC-123", min_size=1, max_size=8))
 def test_property_7_prompt_shares_nothing_with_rabbit_text_outside_the_promise(
         text, rabbit_texts, spec_rel, tests_path, pid):
+    # the generator must not draw a rabbit text that is the tests path (or the spec path) itself
+    assume(PR.shared_substring_len(f"{spec_rel}\n{tests_path}/", rabbit_texts) < PR.SHARED_LIMIT)
     promise = Promise(pid, text, 1)
     prompt = PR.build_prompt(promise, spec_rel, tests_path)
     # a rabbit text that is the promise itself is exempt; text from elsewhere shares < 20
