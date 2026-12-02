@@ -1351,3 +1351,94 @@ def test_property_29_the_folder_and_the_working_directory_of_a_run_carry_no_role
             assert not any(word in tail for word in ROLE_WORDS), tail
     finally:
         area.cleanup()
+
+# --- Property 19 (task 3.10): proof trees hold no forbidden material and no .git ---------------------
+
+PROOF_ROLES = ("base", "escape", "fresh", "collateral")
+_FORBIDDEN_IN_SAMPLE = frozenset({
+    ".kiro/red-rabbit/witnesses/test_w1.py", ".kiro/red-rabbit/v2/plan.json", ".kiro/hooks/repo-hook.json",
+    "drill-record.json", "rabbits.json", "patches/r1.diff"})
+_KEPT_IN_SAMPLE = frozenset({"app.py", "tests/test_app.py", "pytest.ini", "README.md"})
+
+
+def _p19_material():
+    import hashlib
+
+    from _harden_world import SAMPLE_FILES
+    from redrabbit.hardener.forbidden import Material
+
+    digests = frozenset(hashlib.sha256(SAMPLE_FILES[p]).hexdigest() for p in _FORBIDDEN_IN_SAMPLE)
+    return Material(digests=digests, needles=(), extra_paths=())
+
+
+def _p19_patch(repo, kind: str) -> str | None:
+    import _harden_world as hw
+
+    diff = hw.make_diff(repo, {hw.NEW_FILE: hw.GOOD_NEW_TEST.encode("utf-8")})
+    return {"none": None, "diff": diff, "joined": diff + hw.CAUGHT_PATCH}[kind]
+
+
+def _p19_check_tree(root: Path, extra_expected: frozenset[str]) -> None:
+    import _harden_world as hw
+    from redrabbit.hardener import forbidden
+
+    assert not os.path.lexists(root / ".git")
+    for current, dirs, names in os.walk(root):
+        for entry in [*dirs, *names]:
+            assert not os.path.islink(os.path.join(current, entry)), entry
+    files = {p for p in hw.tree_files(root) if p != ".rr-canary"}
+    assert forbidden.forbidden_paths(sorted(files), ()) == []  # no forbidden material
+    assert not files & _FORBIDDEN_IN_SAMPLE
+    assert _KEPT_IN_SAMPLE <= files  # the spec, the source and the existing tests stay
+    assert extra_expected <= files
+    scan = forbidden.leak_scan(root, _p19_material())
+    assert scan.clean and scan.first is None
+
+
+def _p19_run(kind: str) -> None:
+    import _harden_world as hw
+    from redrabbit import drill
+    from redrabbit.hardener import forbidden
+
+    repo, base = hw.make_sample_repo()
+    run_root = proofarea.new_run_root()
+    try:
+        patch = _p19_patch(repo, kind)
+        added = frozenset() if kind == "none" else frozenset({hw.NEW_FILE})
+        for role in PROOF_ROLES:
+            ledger = drill.DrillLedger()
+            with drill.live_worktree(repo, base, f"p19-{role}", patch, ledger) as handle:
+                facts = forbidden.prepare_worktree(handle, role, _p19_material())
+                assert facts.fault == "" and facts.leak_scan == "clean", facts
+                area = proofarea.export_tree(run_root, handle.path, proofarea.opaque_label())
+                try:
+                    _p19_check_tree(area.tree, added)
+                finally:
+                    area.cleanup()
+        # the apply-check worktree is never exported: its own disk holds none of it either
+        ledger = drill.DrillLedger()
+        with drill.live_worktree(repo, base, "p19-apply-check", patch, ledger) as handle:
+            facts = forbidden.prepare_worktree(handle, "apply-check", _p19_material())
+            assert facts.fault == "" and facts.leak_scan == "clean", facts
+            files = {p for p in hw.tree_files(handle.path)}
+            assert not files & _FORBIDDEN_IN_SAMPLE and _KEPT_IN_SAMPLE <= files and added <= files
+    finally:
+        proofarea.cleanup_run_root(run_root)
+        hw.drop_repo(repo)
+
+
+@pytest.mark.parametrize("kind", ["none", "diff", "joined"])
+def test_property_19_every_proof_role_exports_a_tree_without_forbidden_material_or_git(kind):
+    _p19_run(kind)
+
+
+def test_property_19_a_random_patch_choice_holds_for_every_role():
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=10, deadline=None)
+    @given(kind=st.sampled_from(["none", "diff", "joined"]))
+    def check(kind):
+        _p19_run(kind)
+
+    check()
