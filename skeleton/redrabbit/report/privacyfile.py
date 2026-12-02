@@ -9,12 +9,14 @@ no git command and uses no regular expression.
 
 from __future__ import annotations
 
+import io
 import json
+import tokenize
 from collections.abc import Iterable
 from pathlib import Path
 
 from redrabbit.inputs import InputError
-from redrabbit.report.allow import Privacy, fold, split_atoms
+from redrabbit.report.allow import Privacy, commit_digests, fold, split_atoms
 
 SIDECAR_FORMAT = "rr-privacy/1"
 SIDECAR_KEYS = frozenset({"format", "record_sha256", "tracked_paths", "identifiers"})
@@ -89,14 +91,86 @@ def record_strings(record) -> list[str]:
 
 
 def privacy_of_record(record, tracked: Iterable[str] = (), identifiers: Iterable[str] = ()) -> Privacy:
-    """The Privacy_Record of one Drill_Record and its sidecar lists."""
+    """The Privacy_Record of one Drill_Record and its sidecar lists. The record's ``base_commit``
+    and its 12-character prefix are digests that the build tracks (the map Page shows the prefix)."""
     strings = record_strings(record)
     return Privacy(
         tracked=frozenset(tracked),
         identifiers=frozenset(identifiers),
         logins=login_atoms(strings),
         private_values=known_private_values(strings),
+        digests=commit_digests(getattr(record, "base_commit", None)),
     )
+
+
+def names_in(text: str) -> set[str]:
+    """The NAME tokens of ``text``, read with ``tokenize``.
+
+    A source that stops tokenizing keeps the names read so far and is then read line by line, so a
+    patch or a diff (which is not a module) still gives its names.
+    """
+    found: set[str] = set()
+
+    def read(source: str) -> bool:
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(source).readline):
+                if token.type == tokenize.NAME:
+                    found.add(token.string)
+        except (tokenize.TokenError, SyntaxError, ValueError):
+            return False
+        return True
+
+    if not read(text):
+        for line in text.splitlines():
+            read(line + "\n")
+    return found
+
+
+def _diff_paths(text: str) -> list[str]:
+    """The relative paths of the ``diff --git a/ b/``, ``--- a/`` and ``+++ b/`` headers of a unified diff."""
+    paths: list[str] = []
+    for line in text.split("\n"):
+        if line.startswith("diff --git "):
+            paths.extend(part[2:] for part in line[len("diff --git "):].split(" ") if part[:2] in ("a/", "b/") and part[2:])
+        for head in ("--- a/", "+++ b/"):
+            if line.startswith(head):
+                path = line[len(head):].rstrip("\r")
+                if path:
+                    paths.append(path)
+    return paths
+
+
+def privacy_of_harden(harden) -> Privacy:
+    """What a Harden_Record adds (Requirement 15.13): the NAMEs of each Proposed_Diff and of its
+    paths, the relative paths that the diff names (a diff file and the files it changes), and its
+    ``base_commit`` with the 12-character prefix that the hardener Page shows."""
+    identifiers: set[str] = set()
+    tracked: list[str] = []
+    for hole in harden.view.holes:
+        if hole.diff_path:
+            tracked.append(hole.diff_path)
+            identifiers |= names_in(hole.diff_path)
+    for text in harden.diff_text_by_promise.values():
+        if not text:
+            continue
+        identifiers |= names_in(text)
+        for path in _diff_paths(text):
+            tracked.append(path)
+            identifiers |= names_in(path)
+    return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers),
+                   digests=commit_digests(getattr(harden.view, "base_commit", None)))
+
+
+def privacy_of_spot(spot) -> Privacy:
+    """What the spot inputs add: each rabbit file that the command read as a blob of the drill's
+    base_commit is a tracked path, and the NAMEs of the excerpts read from it are identifiers."""
+    identifiers: set[str] = set()
+    tracked: list[str] = []
+    for round_ in spot.rounds:
+        tracked.append(round_.path)
+        identifiers |= names_in(round_.path)
+        identifiers |= names_in("\n".join((*round_.rabbit_lines, *round_.decoy_lines)))
+    return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers))
 
 
 def load_sidecar(record_path: Path, record_sha256: str, run_id: str, *, argument: str = "--drill") -> tuple[list[str], list[str]]:

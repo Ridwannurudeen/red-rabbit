@@ -24,7 +24,7 @@ from dataclasses import replace
 from typing import Sequence
 
 from redrabbit.report import cells, drillpage, hardenpage, howpage, index, spotpage
-from redrabbit.report.allow import using
+from redrabbit.report.allow import Privacy, current, of_providers, using
 from redrabbit.report.layout import stylesheet
 from redrabbit.report.outdir import MANIFEST_FORMAT, MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, Card, Provider, SiteFiles, SitePlan, SourceInfo
@@ -163,11 +163,25 @@ def _spot_how(
     return replace(page, body="\n".join(out))
 
 
+def site_privacy(plan: SitePlan) -> Privacy:
+    """The Privacy_Record of the build of ``plan``: the one ``build_site`` renders with and the one
+    the command gives the Output_Scan (Requirement 15.11 and 15.13).
+
+    It is the plan's record (or the one in force), what the Providers of the plan add
+    (``allow.of_providers``: their fixed strings, their generated labels, the digests of their
+    Source_Records and their commit ids), and the sha256 and Run_Id of each ``--drill`` and
+    ``--harden`` Source_Record, which the build shows and the manifest lists.
+    """
+    privacy = current() if plan.privacy is None else plan.privacy
+    if plan.providers:
+        privacy = privacy.merged(of_providers(plan.providers))
+    sources = (*(drill.source for drill in plan.drills), *(harden.source for harden in plan.hardens))
+    return privacy.with_digests(value for source in sources for value in (source.sha256, source.run_id))
+
+
 def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
-    """Build every file of the Site from ``plan``. Pure. The Privacy_Record of the plan (or the one in force) is used."""
-    if plan.privacy is None:
-        return _build_site(plan, spot_paths=spot_paths)
-    with using(plan.privacy):
+    """Build every file of the Site from ``plan``. Pure. It renders with ``site_privacy(plan)``."""
+    with using(site_privacy(plan)):
         return _build_site(plan, spot_paths=spot_paths)
 
 
@@ -262,9 +276,11 @@ def _build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = Non
     files[NOJEKYLL_NAME] = b""
 
     hashes = {name: _sha256(data) for name, data in files.items()}
-    how = howpage.build(plan.drills, infos, hashes, plan.repo_url, ledger, title=plan.title, base_url=base_url)
-    if plan.spot is not None:
-        how = _spot_how(how, plan, infos, ledger, spot_paths)
-    files[HOW_NAME] = render(how, nav_items, base_url).encode("utf-8")
+    # The hashes of the files are digests that the site computes itself; the how Page lists them.
+    with using(current().with_digests(hashes.values())):
+        how = howpage.build(plan.drills, infos, hashes, plan.repo_url, ledger, title=plan.title, base_url=base_url)
+        if plan.spot is not None:
+            how = _spot_how(how, plan, infos, ledger, spot_paths)
+        files[HOW_NAME] = render(how, nav_items, base_url).encode("utf-8")
     files[MANIFEST_NAME] = _manifest(files, infos)
     return SiteFiles(files)

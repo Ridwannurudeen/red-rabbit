@@ -12,6 +12,7 @@ with two rounds. The guard golden is added by the task that builds that page.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -20,7 +21,8 @@ import pytest
 
 from _report_g3 import g3_plan
 from _report_site import golden_plan
-from redrabbit.report import build, scan
+from redrabbit.report import build, privacyfile, scan
+from redrabbit.report.allow import Privacy, split_atoms
 
 GOLDEN = Path(__file__).resolve().parent / "golden_report"
 ITEMS = ("index.html", "map-1.html", "how.html", "rr.css", "rr-site.json")
@@ -123,9 +125,31 @@ def test_the_golden_map_renders_the_criterion_spans_and_the_how_page_a_powershel
 G3_ITEMS = ("harden-1.html", "spot.html")
 
 
+def g3_privacy(plan):
+    """The Privacy_Record that the g3 fixture stands for, built as the command builds it: the words
+    of the fixture records are the identifiers of the "drilled repository" (the sidecar), and the
+    hardener and spot inputs add their own (Requirement 15.13)."""
+    words: set[str] = set()
+    for source in (*(d.source for d in plan.drills), *(h.source for h in plan.hardens)):
+        words.update(split_atoms(source.data.decode("utf-8")))
+    # The tracked files of the fixture repository: the source file, the spec folder's file.
+    tracked = {"src/ops.py", ".kiro/specs/retry-backoff/requirements.md"}
+    tracked.update(d.source.location for d in plan.drills)
+    privacy = Privacy(identifiers=frozenset(words), tracked=frozenset(tracked))
+    for drill in plan.drills:
+        privacy = privacy.merged(privacyfile.privacy_of_record(drill.record))
+    for harden in plan.hardens:
+        privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
+    if plan.spot is not None:
+        privacy = privacy.merged(privacyfile.privacy_of_spot(plan.spot))
+    return privacy
+
+
 @pytest.fixture(scope="module")
 def built_g3():
-    return build.build_site(g3_plan())
+    # A module fixture runs before the open record of conftest, so it brings its own record.
+    plan = g3_plan()
+    return build.build_site(dataclasses.replace(plan, privacy=g3_privacy(plan)))
 
 
 @pytest.mark.parametrize("name", G3_ITEMS)

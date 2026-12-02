@@ -346,6 +346,10 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
         spot = _load_spot(args.spot, args.rabbits, args.repo, drills) if args.spot is not None else None
+        for harden in hardens:
+            privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
+        if spot is not None:
+            privacy = privacy.merged(privacyfile.privacy_of_spot(spot))
     except InputError as exc:
         return _refuse(str(exc))
     if not drills and not hardens and not loaded:
@@ -374,9 +378,14 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             hardens = tuple(replace(harden, source=replace(harden.source, location=location))
                             for harden, location in zip(hardens, locations[len(drills):-3]))
             spot_paths = (locations[-3], locations[-2], locations[-1])
+            # The spellings relative to the Out_Folder's work tree root are made here, never typed.
+            privacy = privacy.with_tracked(location for location in locations if location != OUTSIDE)
         plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, hardens=hardens,
                         providers=loaded, spot=spot, privacy=privacy)
         files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
+        # The record the build rendered with: the provider strings, labels and commits, and the
+        # digests of the Source_Records. The scan adds the sha256 of each file itself.
+        scan_privacy = build.site_privacy(plan)
     except (ValueError, UnicodeEncodeError) as exc:
         _say(f"error: the site could not be built: {exc}")
         return EXIT_FAILURE
@@ -387,7 +396,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse(str(exc))
 
     # 6. The Output_Scan, then --check. The scan trusts the Base_Url of this run, not the pages.
-    found = scan.violations(files.files, repo_url, base_url=base_url, privacy=privacy)
+    found = scan.violations(files.files, repo_url, base_url=base_url, privacy=scan_privacy)
     if found:
         for violation in found:
             _say(f"error: {violation}")

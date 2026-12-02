@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import ast
 import functools
+import sys
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 
 ATOM_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
@@ -59,11 +61,10 @@ def _module_files() -> list[Path]:
     return files
 
 
-@functools.cache
-def _read() -> tuple[frozenset[str], frozenset[str]]:
-    atoms: set[str] = set(TOKEN_ATOMS)
+def _strings_of(files: list[Path]) -> tuple[frozenset[str], frozenset[str]]:
+    atoms: set[str] = set()
     characters: set[str] = set()
-    for path in _module_files():
+    for path in files:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except (OSError, SyntaxError, UnicodeDecodeError) as exc:  # fail closed: no source, no allowed words
@@ -74,6 +75,46 @@ def _read() -> tuple[frozenset[str], frozenset[str]]:
                 atoms |= _split_atoms(node.value)
                 characters.update(ch for ch in node.value if not ch.isascii())
     return frozenset(a.lower() for a in atoms), frozenset(characters)
+
+
+@functools.cache
+def _read() -> tuple[frozenset[str], frozenset[str]]:
+    atoms, characters = _strings_of(_module_files())
+    return atoms | TOKEN_ATOMS, characters
+
+
+def _visible(characters: frozenset[str]) -> frozenset[str]:
+    return frozenset(ch for ch in characters if unicodedata.category(ch)[0] in "LMNPS")
+
+
+@functools.cache
+def package_strings(folder: Path) -> tuple[frozenset[str], frozenset[str]]:
+    """The lower-case atoms and the visible non-ASCII characters of the string constants of the
+    modules of ``folder`` (docstrings excluded)."""
+    atoms, characters = _strings_of(sorted(folder.glob("*.py")))
+    return atoms, _visible(characters)
+
+
+def provider_strings(providers: Iterable[object]) -> tuple[frozenset[str], frozenset[str]]:
+    """The Generator_Atoms and visible characters of the packages that define ``providers``.
+
+    A provider (the Guard_Site_Builder) writes fixed labels of its own. Its package is found from
+    the module of its class, so this package imports nothing from an application: the
+    application hands its provider in, and the provider's own source is read with ``ast``.
+    A provider whose package cannot be found adds nothing (fail closed: its labels are refused).
+    """
+    atoms: set[str] = set()
+    characters: set[str] = set()
+    for provider in providers:
+        module = sys.modules.get(type(provider).__module__)
+        source = getattr(module, "__file__", None)
+        if not source:
+            continue
+        folder = Path(source).resolve().parent
+        found_atoms, found_characters = package_strings(folder)
+        atoms |= found_atoms
+        characters |= found_characters
+    return frozenset(atoms), frozenset(characters)
 
 
 def atoms() -> frozenset[str]:
@@ -87,4 +128,4 @@ def characters() -> frozenset[str]:
     A format, control, separator or other invisible character is never allowed, even when a fixed
     string holds one.
     """
-    return frozenset(ch for ch in _read()[1] if unicodedata.category(ch)[0] in "LMNPS")
+    return _visible(_read()[1])

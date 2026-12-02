@@ -9,22 +9,23 @@ Privacy_Sidecar next to the record. It holds:
 
 The sidecar is keyed by the sha256 of the record, so a record that was edited needs a new one.
 This module is the only place that runs git for the privacy rule. The report never does: it only
-looks names up in the two lists. Argument lists only, ``shell`` never, UTF-8 with replacement.
+looks names up in the two lists. Every git call goes through ``_guard.run_git`` (an argument
+list, a timeout, no repository config that starts a program, read-only commands only), and a
+repository that ``_guard.reaches_network`` names is refused, because the drill target is hostile.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import subprocess
 import sys
-import tokenize
 from collections.abc import Iterable
 from pathlib import Path
 
-from redrabbit.report.privacyfile import SIDECAR_FORMAT, sidecar_path
+from redrabbit import _guard
+from redrabbit.report.privacyfile import SIDECAR_FORMAT, names_in, sidecar_path
 
 GIT_TIMEOUT = 60
 MAX_SOURCE_FILES = 5000
@@ -36,46 +37,44 @@ class TrackedError(Exception):
 
 
 def _git(repo: Path, *args: str) -> str:
+    """Run a read-only git command in ``repo`` through ``_guard.run_git``: an argument list, a
+    timeout, no repository config that starts a program (the drill target is hostile)."""
     try:
-        done = subprocess.run(
-            ["git", "-C", str(repo), *args],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=GIT_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
+        done = _guard.run_git(list(args), str(repo), timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise TrackedError(f"git {args[0]} did not run: {exc}") from exc
     if done.returncode != 0:
-        raise TrackedError(f"git {args[0]} failed: {done.stderr.strip()}")
+        raise TrackedError(f"git {args[0]} failed: {(done.stderr or '').strip()}")
     return done.stdout
+
+
+def check_repo(repo: Path) -> Path:
+    """``repo`` as an absolute folder, refused when it names a network or device path."""
+    repo = Path(repo)
+    try:
+        if _guard.reaches_network(str(repo)):
+            raise TrackedError("the repository reaches the network; refused")
+    except ValueError as exc:
+        raise TrackedError(f"the repository cannot be checked: {exc}") from exc
+    if not repo.is_dir():
+        raise TrackedError("the repository is not a folder")
+    return repo.absolute()
+
+
+def _blob_text(repo: Path, base_commit: str, path: str) -> str | None:
+    """The text of the tracked blob ``path`` at ``base_commit``, or None when git refuses it."""
+    done = _guard.read_blob(f"{base_commit}:{path}", str(repo), timeout=GIT_TIMEOUT)
+    if done.returncode != 0 or len(done.stdout) > MAX_SOURCE_BYTES:
+        return None
+    return done.stdout.decode("utf-8", "replace")
 
 
 def list_tracked(repo: Path, base_commit: str) -> list[str]:
     """The tracked paths of ``base_commit`` in ``repo``, ``/`` separated."""
+    if not base_commit or not all(ch in "0123456789abcdef" for ch in base_commit) or len(base_commit) not in (40, 64):
+        raise TrackedError("the base commit is not a full object id")
     output = _git(repo, "ls-tree", "-r", "-z", "--name-only", base_commit)
     return sorted(path for path in output.split("\0") if path)
-
-
-def names_in(text: str) -> set[str]:
-    """The NAME tokens of ``text``. A source that stops tokenizing keeps the names read so far and is
-    then read line by line, so a patch (which is not a module) still gives its names."""
-    found: set[str] = set()
-
-    def read(source: str) -> bool:
-        try:
-            for token in tokenize.generate_tokens(io.StringIO(source).readline):
-                if token.type == tokenize.NAME:
-                    found.add(token.string)
-        except (tokenize.TokenError, SyntaxError, ValueError):
-            return False
-        return True
-
-    if not read(text):
-        for line in text.splitlines():
-            read(line + "\n")
-    return found
 
 
 def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches: Iterable[str]) -> list[str]:
@@ -83,10 +82,10 @@ def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches
     sources = [path for path in tracked if path.endswith(".py")][:MAX_SOURCE_FILES]
     for path in sources:
         try:
-            text = _git(repo, "show", f"{base_commit}:{path}")
-        except TrackedError:
-            continue
-        if len(text) <= MAX_SOURCE_BYTES:
+            text = _blob_text(repo, base_commit, path)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            text = None
+        if text is not None:
             found |= names_in(text)
     for patch in patches:
         found |= names_in(patch)
@@ -111,12 +110,26 @@ def write_sidecar(record_path: Path, repo: Path) -> Path:
     data = record_path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     record = drill_record_from_dict(json.loads(data.decode("utf-8")))
-    tracked = list_tracked(Path(repo), record.base_commit)
-    patches = [getattr(rabbit, "patch", "") for rabbit in record.rabbits]
-    identifiers = identifiers_of(Path(repo), record.base_commit, tracked, patches)
+    repo = check_repo(Path(repo))
+    tracked = list_tracked(repo, record.base_commit)
+    patches = [getattr(rabbit, "patch", "") or "" for rabbit in record.rabbits]
+    identifiers = identifiers_of(repo, record.base_commit, tracked, patches)
     target = sidecar_path(record_path, digest[:12])
     target.write_text(sidecar_text(digest, tracked, identifiers), encoding="utf-8", newline="\n")
     return target
+
+
+def sidecar_after_drill(record_path: Path, repo: Path) -> Path | None:
+    """Write the Privacy_Sidecar right after the drill wrote its record (task 7.9).
+
+    A failure is printed on standard error and never fails the drill: the record is valid
+    without a sidecar, and the report then builds with an empty Tracked_List.
+    """
+    try:
+        return write_sidecar(Path(record_path), Path(repo))
+    except (OSError, ValueError, KeyError, TypeError, UnicodeError, TrackedError) as exc:
+        print(f"warning: no privacy sidecar written: {exc}", file=sys.stderr)
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

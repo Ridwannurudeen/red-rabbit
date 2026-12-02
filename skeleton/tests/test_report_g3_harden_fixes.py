@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from redrabbit.report.redact import redact
+
 import re
 from dataclasses import replace
 from types import SimpleNamespace
@@ -106,7 +108,8 @@ def test_hardener_values_do_not_fuse_with_template_punctuation(field, value):
     source = _source(make_harden_dict(record_sha256=drill.source.sha256, promises=[promise]), drill_n=1)
     files = build.build_site(SitePlan(title="T", drills=(drill,), hardens=(source,)))
     assert scan.violations(files.files) == []
-    assert value in parse_page(files.files["harden-1.html"].decode("utf-8")).text_nodes
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert redact(value) in parse_page(files.files["harden-1.html"].decode("utf-8")).text_nodes
 
 
 def _visible(markup: str) -> str:

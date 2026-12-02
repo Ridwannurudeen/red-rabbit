@@ -2,15 +2,22 @@
 
 ``redact`` reads a string once and passes only what is known to be harmless:
 
-* characters: printable ASCII, white space and the four symbols ``— → ✓ ✗``; a chunk (a run of
+* characters: printable ASCII, space, LF and the four symbols ``— → ✓ ✗``; a chunk (a run of
   characters that are not white space) with any other character is replaced whole;
 * a chunk that holds ``/``, ``\\`` or ``~`` passes only as a tracked path of the drilled
-  repository, else it is ``<path>``; a chunk with an ``@`` after a letter or digit is ``<email>``;
-* an atom (a run of ``[A-Za-z0-9_]``) passes only as a number, a digest, an identifier of the
-  drilled repository, a Python or pytest word, a word of the vendored list or a word of the
-  Site_Builder's own strings; anything else is ``<redacted>``;
-* digits on a line that holds ``credit`` or ``credits``, and on the lines next to it, are
-  ``<credits>``;
+  repository, else it is ``<path>``; a chunk is a run of characters other than space and LF, so
+  TAB, a lone CR, VT and FF redact the chunk they touch (a CR LF line break passes);
+* a chunk with an e-mail address is ``<email>``: an ``@`` after an atom character anywhere in the
+  chunk or right after a character that a local part may end with (``"mark"@``, ``support'@``),
+  and any dotted name after an ``@`` (``@example.com``);
+* an atom (a run of ``[A-Za-z0-9_]``) passes only as a number, a digest that the Privacy_Record
+  holds, a label that a Provider of the build generated, an identifier of the drilled repository,
+  a Python or pytest word, a word of the vendored list or a word of the Site_Builder's own strings;
+  any other hexadecimal token and any other atom is ``<redacted>``;
+* a credit line holds the letters ``credit`` in any atom and any letter case (``credits_used``,
+  ``remainingCredits``), or a character outside the set (a chunk that is replaced unread may hide
+  the word); on a credit line and on the lines next to it each atom with a digit is ``<credits>``
+  and a path chunk with a digit is ``<path>``;
 * no atom of a Login_Name ever passes, not even inside a tracked path.
 
 There is no regular expression and no backtracking. Each line is read once, each chunk a few
@@ -31,10 +38,11 @@ from redrabbit.report.allow import (
     REDACTED_TOKEN,
     TEXT_CHARS,
     TOKENS,
-    WHITESPACE,
     Privacy,
-    atom_spans,
+    credit_word,
     current,
+    has_address,
+    hex_token,
     split_atoms,
     using,
 )
@@ -47,21 +55,19 @@ __all__ = [
 
 _LEADING = frozenset("\"'`([{<")
 _TRAILING = frozenset("\"'`)]}>,;:.!?")
-_EMAIL_BEFORE = ATOM_CHARS | frozenset(".+%-")
 _DIGITS = frozenset("0123456789")
-_KEYWORDS = ("credit", "credits")
 
 
 def _credit_lines(lines: list[str]) -> list[bool]:
-    """Which lines are credit lines or next to one (Requirement 15.3)."""
-    keyword = [False] * len(lines)
-    for index, line in enumerate(lines):
-        if "credit" not in line.lower():
-            continue
-        for start, end, wrapped in atom_spans(line):
-            if not wrapped and line[start:end].lower() in _KEYWORDS:
-                keyword[index] = True
-                break
+    """Which lines are credit lines or next to one (Requirement 15.3).
+
+    A line is a credit line when an atom of it holds the letters ``credit`` in any letter case
+    (``credits``, ``credits_used``, ``creditsUsed``, ``remainingCredits``; the token ``<credits>``
+    does not count), or when it holds a character outside the set: the chunk that holds such a
+    character is replaced unread, so it may hide the word (a homoglyph, an invisible character
+    inside it, a label in another script). ``lines`` are the line bodies, without the CR of a CR LF.
+    """
+    keyword = [credit_word(line) or any(ch not in TEXT_CHARS for ch in line) for line in lines]
     return [
         keyword[i] or (i > 0 and keyword[i - 1]) or (i + 1 < len(lines) and keyword[i + 1])
         for i in range(len(lines))
@@ -83,7 +89,13 @@ def _tracked(core: str, privacy: Privacy) -> bool:
             break
         position = norm.find(":", position + 1)
     head, suffix = norm[:cut], norm[cut:]
+    if head not in privacy.tracked and head[:2] in ("a/", "b/"):
+        head = head[2:]  # the a/ and b/ prefixes of a git diff header name the same tracked file
+    if "//" in head:
+        return False  # no tracked path has an empty segment, so a scheme's "//" never passes
     if head not in privacy.tracked or privacy.has_login(head):
+        return False
+    if any(hex_token(atom) and atom not in privacy.digests for atom in split_atoms(head)):
         return False
     if suffix:
         if any(ch in suffix for ch in "/\\~@") or any(ch not in TEXT_CHARS for ch in suffix):
@@ -92,25 +104,19 @@ def _tracked(core: str, privacy: Privacy) -> bool:
     return True
 
 
-def _path_chunk(chunk: str, privacy: Privacy) -> str:
+def _path_chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
     start = 0
     while start < len(chunk) and chunk[start] in _LEADING:
         start += 1
     end = len(chunk)
     while end > start and chunk[end - 1] in _TRAILING:
         end -= 1
-    if end > start and _tracked(chunk[start:end], privacy):
+    core = chunk[start:end]
+    # On a credit line a figure can ride in a path (``.kiro/specs:7301``), so a path with a digit,
+    # in its head or in its suffix, is never shown there (Requirement 15.3).
+    if end > start and not (credit and any(ch in _DIGITS for ch in core)) and _tracked(core, privacy):
         return chunk
     return chunk[:start] + PATH_TOKEN + chunk[end:]
-
-
-def _has_email_at(chunk: str) -> bool:
-    at = chunk.find("@")
-    while at >= 0:
-        if at > 0 and chunk[at - 1] in _EMAIL_BEFORE:
-            return True
-        at = chunk.find("@", at + 1)
-    return False
 
 
 def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
@@ -148,27 +154,33 @@ def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
 
 
 def _chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
-    if "/" in chunk or "\\" in chunk or "~" in chunk:
-        return _path_chunk(chunk, privacy)
-    if "@" in chunk and _has_email_at(chunk):
+    has_path = "/" in chunk or "\\" in chunk or "~" in chunk
+    # The character check comes first: no character outside the set leaves inside an accepted path.
+    if any(ch not in TEXT_CHARS for ch in chunk):
+        if has_path:
+            return PATH_TOKEN
+        return EMAIL_TOKEN if has_address(chunk) else REDACTED_TOKEN
+    if has_path:
+        return _path_chunk(chunk, privacy, credit)
+    if has_address(chunk):
         return EMAIL_TOKEN
-    if not (chunk.isascii() and chunk.isprintable()) and any(ch not in TEXT_CHARS for ch in chunk):
-        return REDACTED_TOKEN
     return _atoms(chunk, privacy, credit)
 
 
 def _line(line: str, privacy: Privacy, credit: bool) -> str:
+    """``line`` read as runs of spaces and chunks. Space is the only separator inside a line:
+    TAB, CR, VT and FF belong to the chunk they touch, which they redact (Requirement 15.1)."""
     out: list[str] = []
     size = len(line)
     index = 0
     while index < size:
         end = index
-        if line[index] in WHITESPACE:
-            while end < size and line[end] in WHITESPACE:
+        if line[index] == " ":
+            while end < size and line[end] == " ":
                 end += 1
             out.append(line[index:end])
         else:
-            while end < size and line[end] not in WHITESPACE:
+            while end < size and line[end] != " ":
                 end += 1
             out.append(_chunk(line[index:end], privacy, credit))
         index = end
@@ -181,5 +193,9 @@ def redact(text: str, privacy: Privacy | None = None) -> str:
         return text
     privacy = current() if privacy is None else privacy
     lines = text.split("\n")
-    credit = _credit_lines(lines)
-    return "\n".join(_line(line, privacy, credit[k]) for k, line in enumerate(lines))
+    last = len(lines) - 1
+    # A CR right before an LF is part of that line break (CR LF), not a character of a chunk.
+    endings = ["\r" if k < last and line.endswith("\r") else "" for k, line in enumerate(lines)]
+    bodies = [line[:-1] if ending else line for line, ending in zip(lines, endings)]
+    credit = _credit_lines(bodies)
+    return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))

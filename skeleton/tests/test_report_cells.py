@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from redrabbit.report.redact import redact
+
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 from _report_site import (
     CALC_PATCH,
     drill_source,
     golden_drill_dict,
+    plan_of,
     parsed,
     td_class,
     td_text,
@@ -148,7 +151,8 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
 @pytest.mark.parametrize("gate", ["/", "a /"])
 def test_an_answer_gate_cannot_fuse_with_its_template_semicolon(gate):
     html = cells.evidence(_rabbit(answers=[_answer(out="", err="")]), "clause", gate, "")
-    assert f"gate: {gate}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert f"gate: {redact(gate)}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
@@ -157,7 +161,8 @@ def test_a_pane_name_cannot_fuse_with_its_unique_suffix(rabbit_id):
     suffix = "cell 1-1, rabbit 1"
     html = cells.evidence(_rabbit(rabbit_id=rabbit_id, answers=[]), "clause", "examples", "", suffix=suffix)
     (pane,) = parse_page(html).tags("pre")
-    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {rabbit_id}")
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {redact(rabbit_id)}")
     assert pane.attrs["aria-label"].endswith(suffix)
     assert f"<h3>{h(rabbit_id)}</h3>" in html
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
@@ -177,7 +182,8 @@ def _map_cell(cell, row=None, situations=None, gate="examples", r=1, c=1):
 def test_a_cell_criterion_cannot_fuse_with_its_template_comma(criterion_id):
     cell = _cell(label="NOT TESTED", note="no witness")
     html = _map_cell(cell, row=_row(cell, cid=criterion_id))
-    assert f"{criterion_id}, examples" in parse_page(html).visible_text()
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert f"{redact(criterion_id)}, examples" in parse_page(html).visible_text()
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
@@ -259,7 +265,26 @@ def test_redaction_cannot_consume_the_renderer_generated_unique_pane_suffix():
     )
     labels = [pane.attrs["aria-label"] for pane in parse_page(_map_page_html(d)).tags("pre")]
     assert len(labels) == 2 and len(set(labels)) == 2
-    assert all("<credits>" in label for label in labels)
+    assert labels == [f"Diff, <redacted> , cell 1-{column}, rabbit 1" for column in (1, 2)]
+
+
+def test_credit_context_keeps_distinct_stream_names_and_generated_suffixes():
+    gates = ("Credits (1 of 2)", "remainingCredits")
+    d = make_drill_dict(
+        rabbits=[code_rabbit_dict()],
+        answers=[answer_entry("r1", gate, 0, answer_dict(
+            "CAUGHT", gate, 0, stdout_excerpt="output", stderr_excerpt="error"
+        )) for gate in gates],
+    )
+    plan = plan_of(d)
+    files = build.build_site(plan).files
+    assert scan.violations(files, privacy=build.site_privacy(plan)) == []
+    labels = [pane.attrs["aria-label"] for pane in parse_page(files["map-1.html"].decode("utf-8")).tags("pre")]
+    assert len(labels) == len(set(labels)) == 6
+    assert labels == [
+        f"{stream}, <redacted> , cell 1-{column}, rabbit 1" + (", answer 1" if stream != "Diff" else "")
+        for column in (1, 2) for stream in ("Diff", "stdout", "stderr")
+    ]
 
 
 @pytest.mark.parametrize("lines, focusable", [(1, False), (10, False), (11, True), (25, True)])
@@ -269,6 +294,10 @@ def test_only_panes_guaranteed_to_overflow_have_a_tab_stop(lines, focusable, new
     html = cells.evidence(_rabbit(patch=excerpt, answers=[_answer(out=excerpt, err=excerpt)]), "clause", "examples", "")
     panes = parse_page(html).tags("pre")
     assert len(panes) == 3
+    if newline == "\r":
+        # A lone CR is no line break under the allowlist (Requirement 15.1): it is a character of
+        # the chunk it touches, which becomes <redacted>, so the excerpt is one line.
+        focusable = False
     for pane in panes:
         assert (pane.attrs.get("tabindex") == "0") is focusable
         assert ("rr-pre--scroll" in pane.attrs["class"].split()) is focusable
@@ -662,9 +691,14 @@ def test_a_criterion_on_the_map_page_keeps_its_ids_counts_and_evidence():
 @given(text=st.one_of(hostile_text(max_size=120), st.lists(st.sampled_from(
     ["**", "`", "``", " ", "a", "C:", "\\Users\\x", "/opt/x", "@", "b.co", "<b>", "~", "/", "https:", "//"]),
     max_size=12).map("".join)))
+@example(text="/\x0c")  # the input that failed this property on the trunk
 def test_property_a_criterion_holds_only_strong_and_code_and_no_private_text(text):
     """**Validates: Requirements 6.10, 13.1, 13.3, 13.4, 15.5**"""
-    html = _criterion_html(text)
+    # The property is about the allowlist itself, so it runs under the strict record, not the
+    # open record of conftest (which lets every relative path and atom through).
+    with allow.using(Privacy()):
+        html = _criterion_html(text)
+        expected = h(text)
     page = parse_page(html)
     assert {e.tag for e in page.elements} <= {"strong", "code"}
     assert all(e.attrs == {} for e in page.elements)
@@ -675,4 +709,4 @@ def test_property_a_criterion_holds_only_strong_and_code_and_no_private_text(tex
         assert "https://" not in node.lower() and "http://" not in node.lower()
         assert "javascript:" not in node.lower()
     if "*" not in text and "`" not in text:
-        assert html == h(text)
+        assert html == expected

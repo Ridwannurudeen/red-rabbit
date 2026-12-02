@@ -22,10 +22,12 @@ Requirement 14.4, 14.5, 15.8):
   nothing otherwise. A prefix that is not a valid Base_Url allows nothing.
 * The only ``<link>`` is the Stylesheet link: exactly ``rel="stylesheet"`` and the
   ``href`` ``<Base_Url>rr.css``.
-* Privacy (Requirement 15.8) is two assertions, each on its own, and neither one reads the
-  output of the Redaction. (a) ``unlisted text``: every character of the decoded text of a
-  file is printable ASCII, white space, one of the four symbols, U+FFFD or a visible character
-  of the Site_Builder's own strings, and every atom of it is allowed by ``Privacy.scan_allowed``.
+* Privacy (Requirement 15.8) is three assertions, each on its own, and none reads the output of
+  the Redaction. (a) ``unlisted text``: every character of the decoded text of a file is printable
+  ASCII, white space, one of the four symbols, U+FFFD or a visible character of the Site_Builder's
+  own strings, every atom of it is allowed by ``Privacy.scan_allowed`` (a hexadecimal token only
+  as a digest that the record holds or the sha256 of a file of the site, which the scan computes
+  itself), and no chunk of it holds an e-mail address by the rule of ``allow.has_address``.
   The decoded text is the text nodes, comments and ``<style>`` bodies of a Page, inline text
   joined between block boundaries, every decoded attribute name and value (after
   ``html.parser`` has decoded its character references), every key and string of a JSON file,
@@ -35,7 +37,10 @@ Requirement 14.4, 14.5, 15.8):
   of the exact Stylesheet link, and the ``href`` of the one README anchor of ``how.html``; and
   the ``'sha256-...'`` source of the Content-Security-Policy. (b) ``private value``: no Known_
   Private_Value of the Privacy_Record occurs in the raw text or in a decoded text of any file,
-  and no atom of a Login_Name does. The scan never prints a value. There is no ``re`` here.
+  and no atom of a Login_Name does; the values are found by one automaton pass over the folded
+  text. (c) ``credit figure``: in each text node, comment, attribute value, JSON string and other
+  file, no digit stands on a line that holds the letters ``credit`` in an atom, or on a line next
+  to one. The scan never prints a value. There is no ``re`` here.
 * A JSON file (the manifest ``rr-site.json``) is read as JSON: every key and every
   string value, after its escapes are decoded (``\\u0040`` is ``@``, ``\\/`` is
   ``/``), is checked for every private pattern, for ``http://``, ``https://``,
@@ -49,6 +54,7 @@ Requirement 14.4, 14.5, 15.8):
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 from dataclasses import dataclass
@@ -85,6 +91,7 @@ _CSS_CONSTRUCTS = ("attr(", "@import", "@font-face", "url(")
 
 UNLISTED = "unlisted text"
 PRIVATE_VALUE = "private value"
+CREDIT_FIGURE = "credit figure"
 COLOUR = "colour literal"
 
 # The attributes that hold human text: a colour-like `#106;` in them is not a colour (Requirement 14.9).
@@ -183,21 +190,30 @@ def _without_csp_hashes(value: str) -> str:
 def _unlisted(text: str, privacy: Privacy) -> bool:
     """Assertion (a): a character or an atom of ``text`` that is not allowed."""
     extra = allow.extra_characters()
+    fixed = privacy.fixed_characters
     for ch in text:
-        if ch not in allow.TEXT_CHARS and ch not in allow.WHITESPACE and ch not in extra:
+        if ch not in allow.TEXT_CHARS and ch not in allow.WHITESPACE and ch not in extra and ch not in fixed:
             return True
     for start, end, wrapped in allow.atom_spans(text):
         if not wrapped and not privacy.scan_allowed(text[start:end]):
             return True
+    # The e-mail rule of the Redaction, checked again on the finished text: an address whose
+    # atoms all happen to be words is still not allowed text.
+    if "@" in text:
+        for chunk in text.split():
+            if "@" in chunk and allow.has_address(chunk):
+                return True
     return False
 
 
 def _private_value(text: str, privacy: Privacy) -> bool:
-    """Assertion (b): a Known_Private_Value, or an atom of a Login_Name, in ``text``."""
-    if privacy.private_values:
-        folded = allow.fold(text)
-        if any(value in folded for value in privacy.private_values):
-            return True
+    """Assertion (b): a Known_Private_Value, or an atom of a Login_Name, in ``text``.
+
+    The values are found with the automaton of the record (``Privacy.private_matcher``): one pass
+    over the folded text, however many values the record holds (Requirement 15.4).
+    """
+    if privacy.private_values and privacy.private_matcher.any_in(allow.fold(text)):
+        return True
     if privacy.logins:
         for start, end, wrapped in allow.atom_spans(text):
             if not wrapped and privacy.is_login(text[start:end]):
@@ -205,13 +221,42 @@ def _private_value(text: str, privacy: Privacy) -> bool:
     return False
 
 
+def _credit_figure(text: str) -> bool:
+    """Assertion (c): a digit on a line that holds the letters ``credit`` in an atom (any letter
+    case; the token ``<credits>`` does not count), or on a line next to one (Requirement 15.3)."""
+    if "credit" not in text.lower():
+        return False
+    lines = text.split("\n")
+    marked = [allow.credit_word(line) for line in lines]
+    last = len(lines) - 1
+    for index, line in enumerate(lines):
+        near = marked[index] or (index > 0 and marked[index - 1]) or (index < last and marked[index + 1])
+        if near and any(ch in allow.DIGITS for ch in line):
+            return True
+    return False
+
+
 def _checked(text: str, privacy: Privacy) -> set[str]:
-    """The privacy constructs that ``text`` holds."""
+    """The constructs of assertions (a) and (b) that ``text`` holds."""
     found: set[str] = set()
     if _unlisted(text, privacy):
         found.add(UNLISTED)
     if _private_value(text, privacy):
         found.add(PRIVATE_VALUE)
+    return found
+
+
+def _node_checked(text: str, privacy: Privacy) -> set[str]:
+    """``_checked`` and assertion (c), for a text that a page holds as one piece: a text node, a
+    comment, an attribute name or value, a JSON key or string, or a file that is not a Page.
+
+    Assertion (c) does not read the inline text that the scan joins between block boundaries,
+    because a page puts a count or a position next to a record string in one block (a seed beside
+    a reason, a line number beside a line of code), and those are not one string of a record.
+    """
+    found = _checked(text, privacy)
+    if _credit_figure(text):
+        found.add(CREDIT_FIGURE)
     return found
 
 
@@ -239,7 +284,7 @@ def _json_constructs(text: str, privacy: Privacy) -> set[str]:
         return {"invalid json"}
     found: set[str] = set()
     for string in _json_strings(document):
-        found |= _checked(string, privacy)
+        found |= _node_checked(string, privacy)
         found |= _url_constructs(string, attribute=False)
         if "<script" in string.lower():
             found.add("<script")
@@ -411,11 +456,11 @@ class _PageScan(HTMLParser):
             exempt = key == "href" and (
                 readme or stylesheet or (tag == "a" and text in self._site_links)
             )
-            self.found |= _checked(key, self._privacy)
+            self.found |= _node_checked(key, self._privacy)
             if not exempt:
                 if tag == "meta" and key == "content":
                     text = _without_csp_hashes(text)
-                self.found |= _checked(text, self._privacy)
+                self.found |= _node_checked(text, self._privacy)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _BLOCK_ELEMENTS:
@@ -450,11 +495,13 @@ class _PageScan(HTMLParser):
     def _flush_text(self) -> None:
         # Each node enters one chunk only, even when block elements nest deeply.
         if self._block_text:
-            self._text("".join(self._block_text))
+            joined = "".join(self._block_text)
             self._block_text.clear()
+            self.found |= _checked(joined, self._privacy)
+            self.found |= _url_constructs(joined, attribute=False)
 
     def _text(self, text: str) -> None:
-        self.found |= _checked(text, self._privacy)
+        self.found |= _node_checked(text, self._privacy)
         self.found |= _url_constructs(text, attribute=False)
 
 
@@ -473,10 +520,14 @@ def violations(
     the validated Base_Url of the build; without it the Base_Url is read from the
     Stylesheet links of the Pages (see the module notes). A value that is not a valid
     Base_Url allows no link. ``privacy`` is the Privacy_Record of the build (the record in force when
-    it is not given); the scan asserts, on its own, that all text is allowed and that no Known_
-    Private_Value occurs (Requirement 15.8).
+    it is not given; the command gives ``build.site_privacy`` of its plan); the scan adds the sha256 of
+    each file of ``files`` to its digests and asserts, on its own, that all text is allowed, that no
+    Known_Private_Value occurs and that no credit figure stands near the word credit (Requirement 15.8).
     """
     privacy = allow.current() if privacy is None else privacy
+    # The sha256 of each generated file is a digest that the site computes itself: the how Page and
+    # the manifest list them (Requirement 15.11). No other hexadecimal token is allowed by its form.
+    privacy = privacy.with_digests(hashlib.sha256(data).hexdigest() for data in files.values())
     readme_href: str | None = None
     if repo_url is not None:
         try:
@@ -541,11 +592,11 @@ def violations(
             decoded = _json_constructs(text, privacy)
             found |= decoded
             if "invalid json" in decoded:
-                found |= _checked(text, privacy)
+                found |= _node_checked(text, privacy)
         elif not is_page:
             # The Stylesheet and .nojekyll hold no href that looks like a path, so their whole
             # text is read as text (Requirement 14.5, 15.8).
-            found |= _checked(text, privacy)
+            found |= _node_checked(text, privacy)
         # Assertion (b) also reads the raw text of every file: a Known_Private_Value is not
         # allowed to occur anywhere, in markup, in a script or in a JSON escape.
         if _private_value(raw, privacy):

@@ -81,6 +81,14 @@ class BuildContext:
 
 @runtime_checkable
 class Provider(Protocol):
+    """A builder of pages that the shell does not own (the Guard_Site_Builder).
+
+    Two members are optional, and ``allow.of_providers`` reads them with ``getattr`` for the
+    Privacy_Record of the build (Requirement 15.11): ``labels()``, the exact labels that its pages
+    generate from a fixed letter and a position (``R01``), and ``commits()``, the commit ids of its
+    records whose 12-character prefix its pages show. A label or a commit of another form is dropped.
+    """
+
     kind: str
 
     def sources(self) -> Sequence[SourceInfo]: ...
