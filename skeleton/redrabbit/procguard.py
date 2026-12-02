@@ -8,12 +8,24 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``. Breakaway is not allowed. The process
   is created suspended, assigned to the job, and only then resumed, so it cannot
   spawn anything first. The job is terminated and closed before the call returns.
-* Linux: the command starts in a new session (its own process group) and the
-  whole group is sent SIGKILL before the call returns. The engine is also a child
-  subreaper (``prctl(PR_SET_CHILD_SUBREAPER)``), so a descendant that left the group
-  with ``setsid`` or ``setpgid`` is adopted by the engine when its parent dies. After
-  the run every adopted descendant is killed and reaped, and one that survives is a
-  containment failure.
+* Linux: the command runs inside a new PID and IPC namespace, started with
+  ``bwrap --dev-bind / / --unshare-pid --unshare-ipc --unshare-net
+  --unshare-cgroup-try --die-with-parent --proc /proc --tmpfs /run [--tmpfs /var/run]
+  --chdir <cwd> -- <command>`` (``--tmpfs /var/run`` is added only when ``/var/run`` is
+  a real directory). The kernel kills every process of a PID namespace when
+  its init exits, so no descendant can outlive the call, whatever it changes about
+  itself, and no descendant can be re-parented to the engine. The command runs in its
+  own process group and the whole group is sent SIGKILL before the call returns; the
+  engine is a child subreaper (``prctl(PR_SET_CHILD_SUBREAPER)``). These stay as a
+  second layer that checks the namespace held. ``/run`` and ``/var/run`` are empty
+  tmpfs and the network namespace is private, so the sockets of the user bus and of
+  system services, and every abstract socket, are unreachable; a filesystem socket bound
+  at any other path the bind exposes remains reachable (Requirement 12.3 hides only the
+  bus and service sockets). ``DBUS_SESSION_BUS_ADDRESS``, ``XDG_RUNTIME_DIR`` and
+  ``SSH_AUTH_SOCK`` are removed from the command's environment. When ``bwrap`` is not
+  available or the user namespace cannot be created, :func:`run_contained` raises
+  :class:`ContainError` with the reason ``pid namespace unavailable`` and the gate
+  answers ``DID_NOT_RUN``; there is no fallback to the poll alone.
 * Windows, second layer: a process snapshot (``CreateToolhelp32Snapshot``) is taken
   before and after the run. A process that is new, belongs to the current user and
   is still alive afterwards is an escape only when it can be attributed to the run:
@@ -43,29 +55,29 @@ after the headcount has looked. :func:`run_contained` closes that gap:
 * Linux: a poll thread walks ``/proc`` while the command runs and records the identity
   (pid plus start time from ``/proc/<pid>/stat``) of every descendant of the command. After
   the group kill, every recorded descendant that is still alive with the same start time
-  is killed and reaped, even after it changed session, working directory or command line.
-  Such a process is a proven descendant. A process that was never recorded is killed only
-  when it is a child the engine adopted during the run and it is attributed to the run
-  (same session or process group as the command, or a working directory or command line
-  that names the run's paths). Anything else is left alone.
+  is killed and reaped. This is a second-layer check on the namespace: because the kernel
+  kills every process of the PID namespace when its init exits, no recorded descendant
+  should remain. A survivor, or a process the engine could still adopt, is a containment
+  failure.
 
 * Windows, parent links: the poll thread records pid -> parent pid for each process first
   seen after the watch began. A new process counts as launcher-started when walking those
   links upward from its parent reaches a launcher, so a worker whose middle process (a
   ``cmd`` that WMI started) has exited is still tied to the launcher. The outcome is as for
   a direct child. A middle process that lives less than one poll (20 ms) is never recorded.
-* Linux, adopted unknowns: a live child of the engine that is new since the run began, was
-  never recorded, is not attributed and is in a session other than ``os.getsid(0)`` is never
-  killed; ``run_contained`` raises :class:`ContainError` and nothing is written to the ledger.
+* Linux, adopted unknowns: because every descendant runs in the PID namespace and is
+  re-parented to the namespace init, the engine cannot adopt a descendant, so an adopted
+  unknown is impossible. If :func:`run_contained` ever sees a live child of the engine that
+  is new since the run began and was never recorded, it raises :class:`ContainError` with
+  the reason ``adopted child on a namespace run`` and writes nothing to the ledger.
 
 Remaining limits: a process started through a system service under another account
-cannot be attributed to the run, and one started through any other service or broker is not
-seen (the run keeps its verdict). On Windows a launcher-started process that already
-exited before the run ended is not seen, and neither is one that a service starts after
-the run has ended. On Linux a descendant that forks and changes identity between two polls
-(5 ms) and is adopted before it is first seen cannot be proven to descend from the
-command; it is only caught when the attribution rule above applies, or when it is in a
-session other than the engine's (then the run is answered DID_NOT_RUN).
+cannot be attributed to the run. On Windows a process started through any other service or
+broker than WMI and the Task Scheduler is not seen (the run keeps its verdict); on Linux
+the same holds for any broker reached through a filesystem socket outside /run, for example
+a tmux or editor server under /tmp or the home folder; a
+launcher-started process that already exited before the run ended is not seen, and neither
+is one that a service starts after the run has ended.
 Every containment failure is also recorded in a ledger that the headcount reads
 (:func:`take_escapes`).
 
@@ -387,6 +399,59 @@ def _run_contained(
         )
 
 
+# The bwrap arguments that put the gate command in a new PID, IPC, network and cgroup
+# namespace, so no descendant can outlive the namespace init and no host service socket
+# under /run is reachable (Requirement 12). The command's working folder is the one it needs.
+_BWRAP_NAMESPACE = (
+    "--dev-bind", "/", "/", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+    "--unshare-cgroup-try", "--die-with-parent", "--proc", "/proc", "--tmpfs", "/run",
+)
+_HIDDEN_SOCKET_ENV = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")
+_pidns_probe: bool | None = None
+
+
+def _namespace_args() -> list[str]:
+    """The namespace arguments, with ``--tmpfs /var/run`` only when it is a real directory.
+
+    On most systems ``/var/run`` is a symlink to ``/run``; the fresh tmpfs on ``/run`` already
+    hides it, and bwrap cannot mount a tmpfs on the symlink. Where ``/var/run`` is a real
+    directory the tmpfs is added so its sockets are hidden too.
+    """
+    args = list(_BWRAP_NAMESPACE)
+    try:
+        if os.path.isdir("/var/run") and not os.path.islink("/var/run"):
+            args += ["--tmpfs", "/var/run"]
+    except OSError:
+        pass
+    return args
+
+
+def _pidns_argv(cmd, cwd) -> list[str]:
+    """The ``bwrap`` PID-namespace argument list wrapping ``cmd`` (Requirement 12.1)."""
+    return ["bwrap", *_namespace_args(), "--chdir", str(cwd), "--", *list(cmd)]
+
+
+def _pidns_available() -> bool:
+    """True when ``bwrap`` can create the PID namespace here. Probed once and cached."""
+    global _pidns_probe
+    if _pidns_probe is None:
+        try:
+            done = subprocess.run(
+                ["bwrap", *_namespace_args(), "--chdir", "/", "--", sys.executable, "-c", ""],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=30, check=False)
+            _pidns_probe = done.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _pidns_probe = False
+    return _pidns_probe
+
+
+def _reset_pidns_probe() -> None:
+    """Forget the cached probe result (tests only)."""
+    global _pidns_probe
+    _pidns_probe = None
+
+
 class _PosixContainer:
     def __init__(self, proc: subprocess.Popen) -> None:
         self.proc = proc
@@ -400,9 +465,15 @@ class _PosixContainer:
 
 
 def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
-    cmd, env, cgroup = live_list.launch(cmd, env)  # Linux: the run marker, and the run cgroup when delegated
+    if not _pidns_available():
+        raise ContainError("pid namespace unavailable")
+    guarded = {k: v for k, v in env.items() if k not in _HIDDEN_SOCKET_ENV}
+    namespaced = _pidns_argv(cmd, cwd)
+    # live_list.launch adds the run marker and, with a delegated cgroup, the stop-exec
+    # wrapper around the whole bwrap command, so the namespace starts inside the run cgroup.
+    launched, run_env, cgroup = live_list.launch(namespaced, guarded)
     proc = subprocess.Popen(
-        cmd, cwd=cwd, env=env, shell=False, stdin=stdin,
+        launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
         stdout=out, stderr=err, start_new_session=True,
     )
     if cgroup is not None:
@@ -630,10 +701,11 @@ class _PosixWatch:
                     if member:
                         claimed[pid] = start
                     elif state not in _DEAD_STATES:
-                        # A live child of the engine, new since the run began, never
-                        # recorded, not attributed and in a session other than the
-                        # engine's: it may be a descendant that changed identity between
-                        # two polls. It is never killed, and the run proves nothing.
+                        # A live child of the engine, new since the run began, never recorded,
+                        # not attributed and in a session other than the engine's. The PID
+                        # namespace re-parents every descendant to its own init, so the engine
+                        # cannot adopt one; if it ever sees this, the run proves nothing and
+                        # the caller raises ContainError ("adopted child on a namespace run").
                         fields = _stat_fields(pid)
                         if fields is not None and fields[1] != my_session:
                             unknown[pid] = start
@@ -665,9 +737,9 @@ class _PosixWatch:
     @staticmethod
     def _unknown_messages(unknown: dict[int, int]) -> list[str]:
         return [
-            f"process {pid} (adopted by the engine, parent {os.getpid()}) appeared during the "
-            "run in another session and cannot be attributed to the run; it was left running "
-            "and untouched, so the run proves nothing"
+            f"process {pid} (parent {os.getpid()}) was adopted by the engine during a "
+            "namespace run, which the PID namespace makes impossible: adopted child on a "
+            "namespace run; it was left running and untouched, so the run proves nothing"
             for pid in sorted(unknown)
         ]
 
