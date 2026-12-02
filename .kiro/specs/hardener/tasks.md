@@ -271,16 +271,16 @@ Rules for every task:
   - Put it in `skeleton/tests/test_harden_record.py`. The generator puts `required` true on base, escape, fresh and collateral worktrees and false on agent and apply-check worktrees, never inside `proof_isolation`. Examples: a CLOSED record whose agent and apply-check worktrees hold `not required` and whose test worktrees hold `enforced` loads; `required` inside `proof_isolation` or a missing top-level `required` is rejected naming the key; a baseline entry list is round-tripped.
   - **Validates: Requirements 16.7, 16.8, 16.11, 16.12**
 
-- [ ] 4.3 Implement `headcountrec.py`
+- [x] 4.3 Implement `headcountrec.py`
   - `merge_ledgers` and `build_headcount_record`: one `CodeRabbit` for every candidate whose patch was tried (planted or rejected), including the Drill_Record rabbits of the escape and collateral re-runs; `planted_count` equal to the number whose patch applied; patches that did not apply in both `plant_errors` and `skipped_rabbit_ids`; the `fresh-` id prefix for fresh candidates with ids unique across the run and never equal to a Drill_Record id; every worktree path, the apply-check and baseline worktrees included. It never calls `drillcmd.skipped_ids`.
   - _Requirements: 4.9, 13.12_
 
-- [ ]* 4.4 Write property test for the merged ledger
+- [x]* 4.4 Write property test for the merged ledger
   - **Property 15: The merged ledger satisfies the headcount arithmetic**
   - Put it in `skeleton/tests/test_harden_headcount.py`. Include the example test for Requirement 19.14 rule 4.9: a planted and a rejected fresh candidate are both counted, ids start with `fresh-`, the rejected one is in `plant_errors` and `skipped_rabbit_ids`, and `run_headcount` passes.
   - **Validates: Requirements 4.9, 4.10, 13.12**
 
-- [ ] 4.5 Implement `output.py`
+- [x] 4.5 Implement `output.py`
   - `write_out_folder`, `atomic_write_bytes`, `promise_folder_name` and `apply_lines(record, repo)`. Diff files first, `harden-record.json` last (UTF-8, no BOM, LF, atomic). The Out_Folder holds only the record and one `p<n>-<id>/proposed-tests.diff` folder per Selected_Hole whose failing proof is neither `attempt check` nor `hardener session`. An Unselected_Hole never gets a folder. `apply_lines` returns one `git -C <Repo> apply <diff>` line for each entry with `selected` true and state `CLOSED`, and for no other entry. No diff file is written when a removal or headcount failure stops the run. Nothing is written into the Repo.
   - _Requirements: 4.11, 4.12, 10.3, 10.7, 10.8, 15.6, 15.7, 16.6, 17.1_
 
