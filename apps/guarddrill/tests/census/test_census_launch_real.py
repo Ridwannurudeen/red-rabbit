@@ -96,6 +96,7 @@ def _env(base: Path) -> dict[str, str]:
 
 
 def test_trusted_canary_is_contained_through_the_launcher(base, monkeypatch):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     monkeypatch.setenv("TMPDIR", str(base / "work" / "C01-tmp"))
     state = selftest.run_self_test(pol, isolation.BACKEND_BWRAP, python=_PYTHON)
@@ -105,6 +106,7 @@ def test_trusted_canary_is_contained_through_the_launcher(base, monkeypatch):
 
 @pytest.mark.parametrize("census_launcher", [False, True], ids=["isolate", "census"])
 def test_host_tmpdir_sibling_is_not_writable(base, monkeypatch, census_launcher):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     host_tmp = base / "work/C01-tmp"
     scratch = host_tmp / "wt"
@@ -193,6 +195,7 @@ def test_isolation_selftest_detects_old_tmpdir_binding(base, monkeypatch):
 
 
 def test_valid_command_runs_and_sees_no_leaked_fd(base):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     scratch = base / "work" / "C01-tmp" / "wt"
     scratch.mkdir(parents=True)
@@ -225,6 +228,7 @@ os.close(512)
 
 
 def test_outside_write_is_contained(base):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     scratch = base / "work" / "C01-tmp" / "wt"
     scratch.mkdir(parents=True)
@@ -238,6 +242,7 @@ def test_outside_write_is_contained(base):
 
 
 def test_symlink_alias_to_a_protected_location_is_refused(base):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     alias = base / "work" / "C01-tmp" / "alias"
     alias.symlink_to(base / "private")  # realpath is the Private_Folder
@@ -251,6 +256,7 @@ def test_symlink_alias_to_a_protected_location_is_refused(base):
 
 @pytest.mark.parametrize("ordered", [False, True], ids=["old-order-negative-control", "parent-first"])
 def test_nested_cwd_tmpdir_swap_uses_the_pinned_child(base, monkeypatch, capfd, ordered):
+    cs.require_sandbox_location(base / 'work')
     from guarddrill import isolate
 
     pol = _layout(base)
@@ -297,6 +303,7 @@ def test_bwrap_exec_failure_cannot_publish_completion(base):
 
 
 def test_sandbox_cannot_forge_receipts_or_keep_authority_fds(base):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     parent = base / "work/C01-tmp"
     scratch = parent / "wt"
@@ -332,6 +339,7 @@ sys.exit(125)
 
 
 def test_real_sandbox_git_enforces_safe_bare_after_hostile_inheritance(base):
+    cs.require_sandbox_location(base / 'work')
     pol = _layout(base)
     bare = base / "work/C01-tmp/bare"
     cs.git(["init", "--bare", "-q", str(bare)], base)
@@ -377,6 +385,7 @@ def owned_run(base, monkeypatch):
 
 
 def test_real_both_gate_policy_refusals_are_did_not_run_before_scoring(owned_run, base, monkeypatch):
+    cs.require_sandbox_location(base / 'work')
     from guarddrill import ratings
 
     pol, project, pairs, scratch = owned_run
@@ -408,6 +417,7 @@ def test_real_both_gate_policy_refusals_are_did_not_run_before_scoring(owned_run
 
 
 def test_real_allowed_guard_125_keeps_both_gate_statuses(owned_run, base):
+    cs.require_sandbox_location(base / 'work')
     pol, project, pairs, scratch = owned_run
     gates = runtimegate.build_gates(pol, HookReplayGate(), PermissionRuleGate(), GitHookGate())
     result = run_drill(DrillOptions(project, base / "out", cases_from=pairs), gates=gates,
@@ -522,6 +532,7 @@ def _assert_finalization_evidence(base: Path, mode: int) -> None:
 @pytest.mark.parametrize("mode", [-1, 0o500, 0], ids=["accepted", "read-only", "mode-zero"])
 def test_real_finalization_acceptance_controls_saved_evidence(base, mode):
     # Run the trusted driver without DAC bypass even when the WSL suite uses namespace root.
+    cs.require_sandbox_location(base / 'work')
     status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines()
                   if ":" in line)
     prefix = (["/usr/bin/setpriv", "--bounding-set=-dac_override,-dac_read_search", "--"]

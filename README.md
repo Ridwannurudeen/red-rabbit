@@ -246,6 +246,14 @@ python -m pytest apps/guarddrill/tests -q
 python -m pytest apps/line/tests -q
 ```
 
+On Linux the Line suite takes about 20 seconds, the Guard Drill suite about 12 minutes and the skeleton suite about 1 hour (7,467 tests). For a quick check that should finish in a few minutes and pass:
+
+```
+python -m pytest apps/line/tests skeleton/tests/test_agents.py apps/guarddrill/tests/census/test_census_boundary.py -q
+```
+
+The Guard Drill census sandbox tests (`test_census_launch_real.py`, `test_census_drive.py` and one test in `test_census_boundary.py`) run the real sandbox, which refuses to bind `/tmp`, the home folder and any parent of its work folder. They need the venv and `TMPDIR` outside `/tmp` and the home folder. When they are not, those tests skip with the reason; they do not fail.
+
 No test starts `kiro-cli`.
 
 ### CI
