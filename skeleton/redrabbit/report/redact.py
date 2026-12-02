@@ -79,6 +79,8 @@ def _tracked(core: str, privacy: Privacy) -> bool:
     norm = core.replace("\\", "/")
     if norm.startswith("./"):
         norm = norm[2:]
+    if "javascript:" in norm.lower():
+        return False  # a tracked name never carries the scheme the scan refuses (Requirement 15.10)
     cut = norm.find("::")
     if cut < 0:
         cut = len(norm)

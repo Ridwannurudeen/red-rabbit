@@ -6,24 +6,29 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 9492,
+      "bytes": 11211,
       "name": "how.html",
-      "sha256": "1d80f56efcf7eee744e060f74aaf56fb799ac32c822b0a8eaf67bfb9da22a869"
+      "sha256": "7922f59c3530df5fb2f5ca503469173625bf80374782bfec1f427bdb06094ae9"
     },
     {
-      "bytes": 5823,
+      "bytes": 8407,
       "name": "index.html",
-      "sha256": "c7c0d690b1e8557970f8e6ead08ca18b03aede05db60dafbb15875ce91161867"
+      "sha256": "44558887150e9b36e57a4214db8223e724e9c264af4f36793966fe1867d8082d"
     },
     {
-      "bytes": 76037,
+      "bytes": 76080,
       "name": "map-1.html",
-      "sha256": "b6dc63db68e9550a65993672a75108eee73a9e046213f8fb48e57c95c2bd1d1b"
+      "sha256": "727618244b27bb53330ec4eb6d208514e323a0495500ec7ccc5716d51360e111"
     },
     {
-      "bytes": 64661,
+      "bytes": 64704,
       "name": "map-2.html",
-      "sha256": "122fedf818f242e52b31b7d62eb0a0f190b9425005e669d63ecd1ead53bc6c5d"
+      "sha256": "1c3e43f810abad0464a8cd1153607a63570409dfa994b5c071092b0abc79169c"
+    },
+    {
+      "bytes": 78841,
+      "name": "map-3.html",
+      "sha256": "922bea144e8195eb384723027fc143d8790395268e4eab9fa5f19880d618dab4"
     },
     {
       "bytes": 22089,
@@ -31,9 +36,9 @@
       "sha256": "a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae"
     },
     {
-      "bytes": 20323,
+      "bytes": 20366,
       "name": "spot.html",
-      "sha256": "525f4055b595575147cde2ddd07120adbe4187f8b04ea332dcf6bb63319f7b68"
+      "sha256": "4f07c5c3e0c711c877ad607cdc4de1537e5f03f656d2d56d50641f0dbfc211c0"
     }
   ],
   "format": "rr-site/1",
@@ -49,6 +54,12 @@
       "location": "apps/line/acceptance-sample-b/drill-record.json",
       "run_id": "1e0e45d7e099",
       "sha256": "1e0e45d7e0996d7699629daa21bb168467a7b7000f0591baf658da85532ba69b"
+    },
+    {
+      "kind": "drill",
+      "location": "apps/line/exhibit-self/results-after/drill-record.json",
+      "run_id": "bac5ce84ecd8",
+      "sha256": "bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360"
     }
   ]
 }

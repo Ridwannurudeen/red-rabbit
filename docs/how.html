@@ -15,6 +15,7 @@
 <a href="/red-rabbit/index.html">Index</a>
 <a href="/red-rabbit/map-1.html">Map 1</a>
 <a href="/red-rabbit/map-2.html">Map 2</a>
+<a href="/red-rabbit/map-3.html">Map 3</a>
 <a href="/red-rabbit/spot.html">Spot the rabbit</a>
 <a href="/red-rabbit/how.html" aria-current="page">How this was made</a>
 </nav>
@@ -23,16 +24,16 @@
 <h1>How this was made</h1>
 <p>Gate results come from the listed record files. Spot the rabbit also shows unchanged code excerpts read from --repo at the drill&#x27;s base_commit. Numbers inside those excerpts come from that committed file. The records are listed below.</p>
 <p>Coverage was measured separately, as documented in &lt;path&gt;, Results. The full parser test arm ran at exhibit pin &lt;redacted&gt;, with seed 0. Its line hits were intersected with executable lines using Python trace. Coverage is not a field of the listed drill records.</p>
+<p>Before record: apps/line/exhibit-self/results-before/drill-record.json. Before setup commit: 9a7a0840673ba3d344ffc907c61659979ddcf814. After record: apps/line/exhibit-self/results-after/drill-record.json. After setup commit: a7ad57a72e36268c6f9e391475a6788f0d576124. Both use parser pin &lt;redacted&gt; and the same planted changes. The after setup adds the spec-derived tests in &lt;path&gt;, whose source commit and byte digest are in pin.json, after_setup. Before and after coverage measurements are documented in the exhibit Results and Results after Kiro&#x27;s tests.</p>
 <h2>Rebuild it</h2>
 <p>This command is a template for PowerShell, not the exact command: this page does not show every value that the site was built with. Replace each placeholder in angle brackets with its value, in single quotes, and run the command from the root of the repository.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &lt;repo&gt;</pre>
+<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27;</pre>
 <p>The same command with --check writes nothing and says which file differs.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &lt;repo&gt; --check</pre>
+<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --check</pre>
 <h3>The placeholders of the command</h3>
 <ul>
 <li>&lt;base-url&gt;: the path prefix that every link of this site starts with.</li>
 <li>&lt;repo-url&gt;: the address of the repository: the start of the README link on this page, up to the repository name.</li>
-<li>&lt;repo&gt;: the path of the working tree containing the drill&#x27;s base_commit and its unchanged source files.</li>
 </ul>
 <h2>The records</h2>
 <table class="rr-table">
@@ -48,6 +49,11 @@ drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</sp
 1e0e45d7e099</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
 <code class="rr-hash">1e0e45d7e0996d7699629daa21bb168467a7b7000f0591baf658da85532ba69b</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 apps/line/acceptance-sample-b/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+bac5ce84ecd8</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-self/results-after/drill-record.json</td></tr>
 </tbody>
 </table>
 <h2>What each record is</h2>
@@ -69,6 +75,13 @@ apps/line/acceptance-sample-b/drill-record.json</td></tr>
 <dt>Hypothesis</dt><dd>6.150.0</dd>
 <dt>Git</dt><dd>git version 2.54.0.windows.1</dd>
 </dl>
+<h3>Drill 3</h3>
+<dl>
+<dt>Python</dt><dd>3.12.3</dd>
+<dt>pytest</dt><dd>9.2.0</dd>
+<dt>Hypothesis</dt><dd>6.150.0</dd>
+<dt>Git</dt><dd>git version 2.43.0</dd>
+</dl>
 <h2>Kiro features</h2>
 <p>A drill uses Kiro specs (the acceptance criteria of a spec are the promises) and a headless Kiro reviewer agent as one of its gates. A Guard Drill also drills hooks and agent permission rules.</p>
 <p>The Kiro feature table is in the repository: <a href="https://github.com/Ridwannurudeen/red-rabbit/blob/main/README.md">README.md</a></p>
@@ -85,19 +98,22 @@ apps/line/acceptance-sample-b/drill-record.json</td></tr>
 <code class="rr-hash">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 index.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">c7c0d690b1e8557970f8e6ead08ca18b03aede05db60dafbb15875ce91161867</code></td></tr>
+<code class="rr-hash">44558887150e9b36e57a4214db8223e724e9c264af4f36793966fe1867d8082d</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 map-1.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">b6dc63db68e9550a65993672a75108eee73a9e046213f8fb48e57c95c2bd1d1b</code></td></tr>
+<code class="rr-hash">727618244b27bb53330ec4eb6d208514e323a0495500ec7ccc5716d51360e111</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 map-2.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">122fedf818f242e52b31b7d62eb0a0f190b9425005e669d63ecd1ead53bc6c5d</code></td></tr>
+<code class="rr-hash">1c3e43f810abad0464a8cd1153607a63570409dfa994b5c071092b0abc79169c</code></td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+map-3.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">922bea144e8195eb384723027fc143d8790395268e4eab9fa5f19880d618dab4</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 rr.css</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
 <code class="rr-hash">a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 spot.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">525f4055b595575147cde2ddd07120adbe4187f8b04ea332dcf6bb63319f7b68</code></td></tr>
+<code class="rr-hash">4f07c5c3e0c711c877ad607cdc4de1537e5f03f656d2d56d50641f0dbfc211c0</code></td></tr>
 </tbody>
 </table>
 </main>

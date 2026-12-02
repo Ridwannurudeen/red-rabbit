@@ -9,7 +9,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 import test_report_hardenread as reader_tests
 from _report_site import drill_source, source_file
@@ -203,6 +203,7 @@ def _harden_display_cases(draw):
 
 
 @given(_harden_display_cases())
+@example(make_harden_dict(spec_folder="<b>/opt/xjavascript:alert(1)"))
 @settings(max_examples=100, deadline=None)
 def test_property_6_hardener_evidence_and_card_match_the_record(d):
     source = _source(d)
