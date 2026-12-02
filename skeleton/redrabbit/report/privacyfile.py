@@ -237,7 +237,10 @@ def _header(line: str) -> tuple[bool, list[str] | None]:
             return True, [path] if admitted_path(path) else None
     for head, prefix in (("--- ", "a/"), ("+++ ", "b/")):
         if line.startswith(head):
-            return True, _side(line[len(head):].split("\t")[0], prefix)
+            path, tab, tail = line[len(head):].partition("\t")
+            if tab and not _timestamp(tail):
+                return True, None  # anything but a time stamp after the tab can hold a name: fail closed
+            return True, _side(path, prefix)
     if line.startswith("Binary files "):
         body = line[len("Binary files "):]
         if body.endswith(" differ") and body.count(" and ") == 1:
@@ -247,6 +250,47 @@ def _header(line: str) -> tuple[bool, list[str] | None]:
                 return True, old + new
         return True, None
     return False, []
+
+
+def _digits(text: str, shape: str) -> bool:
+    """Whether ``text`` has the shape ``shape``, where ``d`` stands for one ASCII digit."""
+    return len(text) == len(shape) and all(
+        (c in "0123456789" and c.isascii()) if s == "d" else c == s for c, s in zip(text, shape)
+    )
+
+
+def _timestamp(text: str) -> bool:
+    """Whether ``text`` is a well-formed time stamp after the tab of a ``---`` or ``+++`` header:
+    ``YYYY-MM-DD``, then optionally `` HH:MM:SS`` with an optional ``.fraction``, then optionally
+    `` +HHMM`` or `` -HHMM``."""
+    parts = text.split(" ")
+    if not 1 <= len(parts) <= 3 or not _digits(parts[0], "dddd-dd-dd"):
+        return False
+    if len(parts) >= 2:
+        seconds, dot, fraction = parts[1].partition(".")
+        if not _digits(seconds, "dd:dd:dd") or (dot and not (fraction.isascii() and fraction.isdigit())):
+            return False
+    if len(parts) == 3:
+        return parts[2][:1] in ("+", "-") and _digits(parts[2][1:], "dddd")
+    return True
+
+def _without_absolute_path(line: str) -> str:
+    """``line`` up to the first absolute path in it (a POSIX or UNC root, or a drive such as ``C:/``).
+
+    A root counts where it follows no letter, digit, underscore, dot or hyphen, so ``a/b`` and
+    ``b/ok.py`` are not roots, and where it is followed by a character that is not white space or
+    ``=``. The rest of the line is dropped, because a path may hold a space; no name inside it
+    reaches the identifiers."""
+    for index, ch in enumerate(line):
+        before = line[index - 1] if index else " "
+        if before.isalnum() or before in "_.-":
+            continue
+        after = line[index + 1:index + 2]
+        if ch in "/\\" and after and not after.isspace() and after != "=":
+            return line[:index]
+        if ch.isascii() and ch.isalpha() and line[index + 1:index + 2] == ":" and line[index + 2:index + 3] in ("/", "\\"):
+            return line[:index]
+    return line
 
 
 def screen_diff(text: str) -> tuple[str, list[str]]:
@@ -262,7 +306,7 @@ def screen_diff(text: str) -> tuple[str, list[str]]:
         is_header, named = _header(line)
         if named is None:
             continue
-        kept.append(line)
+        kept.append(_without_absolute_path(line))
         paths.extend(named)
     return "\n".join(kept), paths
 
