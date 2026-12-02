@@ -3,8 +3,7 @@
   "mcpServers": {
     "red-rabbit-guard": {
       "type": "stdio",
-      "command": "guarddrill-mcp",
-      "autoApprove": ["guard_map", "guard_drill_status"]
+      "command": "guarddrill-mcp"
     }
   }
 }

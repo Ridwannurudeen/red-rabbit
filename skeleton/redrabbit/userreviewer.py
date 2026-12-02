@@ -111,8 +111,8 @@ def build_user_prompt(criterion_text: str, rabbit_id: str, patch: str) -> str:
     """The task prompt for one rabbit. Pure."""
     return "\n".join(
         [
-            "Review the change below against this acceptance criterion. Read the code "
-            "in this worktree as needed; you cannot run anything.",
+            "Review the change below against this acceptance criterion. Before you answer, "
+            "open the changed file with read_file; you cannot run anything.",
             "",
             "Criterion:",
             criterion_text,

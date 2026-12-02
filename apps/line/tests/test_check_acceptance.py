@@ -166,8 +166,8 @@ def test_escapes_without_signoff_are_unsigned():
 def test_signoff_lines_are_read_and_only_real_bug_is_a_hole():
     text = (
         "<rabbit id>: real bug | equivalent mutant | wrong clause, <date>, <name>\n"
-        "r1: real bug, 2026-01-02, Ridwan\n"
-        "r2: equivalent mutant, 2026-01-02, Ridwan\n"
+        "r1: real bug, 2026-01-02, Maintainer\n"
+        "r2: equivalent mutant, 2026-01-02, Maintainer\n"
         "r3: real bug, 2026-01-02, Someone Else\n"
     )
     result = _run(signoff_text=text)

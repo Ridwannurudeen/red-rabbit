@@ -1,6 +1,6 @@
 # apps/line
 
-Application 1: the slice drill. It plants candidate changes (rabbits), one per acceptance criterion of a Kiro spec, in throwaway git worktrees and reports which of a project's gates caught each one. The gates are the example tests, the full test suite and a headless Kiro reviewer agent on Kiro's V3 engine.
+Application 1: the slice drill. It plants rabbits (candidate changes), each aimed at one acceptance criterion of a Kiro spec, in throwaway git worktrees and reports which of a project's gates caught each one. The gates are the example tests, the full test suite and a headless Kiro reviewer agent on Kiro's V3 engine.
 
 The app is the Python package `line` in `line/`. It owns the slice drill's command line, its defaults and its acceptance-run helpers, and it does the work by calling public functions of the engine (`skeleton/redrabbit`). The engine never imports it. The spec is `.kiro/specs/line-app/`.
 

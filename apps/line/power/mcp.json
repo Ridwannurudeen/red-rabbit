@@ -3,12 +3,7 @@
   "mcpServers": {
     "red-rabbit": {
       "type": "stdio",
-      "command": "redrabbit-mcp",
-      "autoApprove": [
-        "map",
-        "task_promises",
-        "drill_status"
-      ]
+      "command": "redrabbit-mcp"
     }
   }
 }

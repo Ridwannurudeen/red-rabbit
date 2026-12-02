@@ -64,7 +64,7 @@ def test_forwarder_exposes_the_moved_functions() -> None:
 
 def test_script_and_action_give_the_same_text_and_code(capsys) -> None:
     planter, drill = passing_records()
-    opts = _write_run(make_tmp(), planter, drill, signoff="r1: real bug, 2026-01-02, Ridwan\n")
+    opts = _write_run(make_tmp(), planter, drill, signoff="r1: real bug, 2026-01-02, Maintainer\n")
     args = _flags(opts, "--plant-exit", "0", "--drill-exit", "0")
     code_script = _load_script().main(args)
     out_script = capsys.readouterr().out
@@ -193,10 +193,10 @@ def test_printed_check_reproduces_the_run_from_two_cwds(tmp_path, monkeypatch, c
     signoff_rel = Path(acceptance.PLANTER_ACCEPTANCE_REL) / acceptance.SIGNOFF_NAME_FILE
     default_signoff = source / signoff_rel
     default_signoff.parent.mkdir(parents=True)
-    default_signoff.write_text("r2: real bug, 2026-01-02, Ridwan\n", encoding="utf-8")
+    default_signoff.write_text("r2: real bug, 2026-01-02, Maintainer\n", encoding="utf-8")
     monkeypatch.setattr(acceptance, "REPO_ROOT", source)
     planter, drill = passing_records()
-    opts = _write_run(tmp_path / "run", planter, drill, "r1: real bug, 2026-01-02, Ridwan\n")
+    opts = _write_run(tmp_path / "run", planter, drill, "r1: real bug, 2026-01-02, Maintainer\n")
     sample = tmp_path / "sample"
     requirements = sample / acceptance.SPEC_REL / "requirements.md"
     requirements.parent.mkdir(parents=True)
@@ -208,10 +208,10 @@ def test_printed_check_reproduces_the_run_from_two_cwds(tmp_path, monkeypatch, c
     for cwd, result in zip(cwds, ["equivalent mutant", "wrong clause"]):
         decoy = cwd / signoff_rel
         decoy.parent.mkdir(parents=True)
-        decoy.write_text(f"r1: {result}, 2026-01-02, Ridwan\n", encoding="utf-8")
+        decoy.write_text(f"r1: {result}, 2026-01-02, Maintainer\n", encoding="utf-8")
     relative_decoy = tmp_path / "elsewhere" / "run" / "signoff.md"
     relative_decoy.parent.mkdir()
-    relative_decoy.write_text("r1: wrong clause, 2026-01-02, Ridwan\n", encoding="utf-8")
+    relative_decoy.write_text("r1: wrong clause, 2026-01-02, Maintainer\n", encoding="utf-8")
     monkeypatch.chdir(cwds[0])
     original_code = cli.main(["acceptance", "check", *_flags(opts, "--plant-exit", "0", "--drill-exit", "0")])
     original_output = capsys.readouterr()

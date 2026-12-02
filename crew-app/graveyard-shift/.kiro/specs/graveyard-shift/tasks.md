@@ -1,0 +1,31 @@
+# Tasks: Graveyard Shift
+
+- [x] 1. Write the spec: requirements, design, tasks
+- [x] 2. Manifest, agent, skill, cron (R1, R2)
+  - [x] 2.1 `app.json` with the documented fields only
+  - [x] 2.2 `agents/shift-reporter.json` with read-only `allowedTools`
+  - [x] 2.3 `skills/read-the-report/SKILL.md`
+- [x] 3. Scrubber (R6.8)
+  - [x] 3.1 `graveyard_shift/scrub.py`: `scrub`, `find_leaks`, `safe_id`
+- [x] 4. Config validation (R4)
+  - [x] 4.1 `graveyard_shift/config.py`: schema, network-path check, loader
+- [x] 5. Records and report (R6, R7)
+  - [x] 5.1 `graveyard_shift/records.py`: parse a record into verdicts
+  - [x] 5.2 `graveyard_shift/report.py`: counts, comparison, text, JSON, failure report
+- [x] 6. Runner (R3, R5)
+  - [x] 6.1 `graveyard_shift/runner.py`: command builder, subprocess, lock, night folders, prune
+  - [x] 6.2 `graveyard_shift/__main__.py`: `nightly`, `report`, `check-config`
+- [x] 7. MCP server (R8)
+  - [x] 7.1 `graveyard_shift/mcp_server.py` and `server.py`
+- [x] 8. UI source (R9)
+  - [x] 8.1 `ui/package.json`, config files and the page source
+- [x] 9. Tests from the spec
+  - [x] 9.1 Manifest, cron, permissions (P14)
+  - [x] 9.2 Config, hostile inputs (P2, P3)
+  - [x] 9.3 Command line per gate set (P1)
+  - [x] 9.4 Scrubber and report properties (P5 to P10)
+  - [x] 9.5 Runner with a fake `redrabbit` (P4, P11)
+  - [x] 9.6 Server (P12, P13)
+  - [x] 9.7 Stand-alone check (R10)
+- [x] 10. README and WRITEUP.md
+- [x] 11. Run the test suite offline and record the counts

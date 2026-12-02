@@ -34,9 +34,11 @@ from redrabbit.planter.claims import Claim, check_quote, parse_claims
 from redrabbit.planter.diffcheck import DiffCheck, check_diff
 from redrabbit.planter.headcountrec import build_headcount_record, make_listed_rabbit
 from redrabbit.planter.history import HistoryIndex
+from redrabbit.planter.mutations import proposal_json
 from redrabbit.planter.plan import Limits, PlantOutcome, PlantPlan
 from redrabbit.planter.proof import OtherOutcome, run_proof
 from redrabbit.planter.prompts import CARD_FILE, planter_prompt, witness_prompt
+from redrabbit.planter.neutral import replay_rabbit
 from redrabbit.planter.rules import is_source_path
 from redrabbit.planter.session import SessionOutcome, run_session
 from redrabbit.planter.states import PromiseFacts, promise_state
@@ -113,6 +115,7 @@ class RunContext:
     control_diffs: dict[str, str] = field(default_factory=dict)  # retained control id -> diff text
     control_rejected_diffs: dict[str, str] = field(default_factory=dict)  # invalid control id -> diff text
     control_rejected_files: dict[str, bytes] = field(default_factory=dict)  # "<id>/<repo path>" -> bytes
+    adapter: Any = None  # a neutral replay adapter (planter.neutral); none ships, so replays are "not replayed"
 
     @property
     def sessions_started(self) -> int:
@@ -427,6 +430,13 @@ class CandidateOutcome:
     reached_proof: bool = False  # a worktree was made for the candidate
     own_exit_code: int | None = None  # the own witness run after the patch, when it was judged
     own_failing: tuple[str, ...] = ()
+    own_runner: tuple = ()  # the run context of the own witness run (key, value pairs)
+    own_failures: tuple = ()  # the failure evidence of the own witness run (FailureNote)
+    mutation: Any = None  # the proposal that trusted code built the edit from
+    semantics: str = ""  # context-free or unresolved (the verdict of the context check)
+    semantics_reason: str = ""
+    semantics_model: str = ""
+    replay: Any = None  # a ReplayResult, set when the candidate became a rabbit
 
     def refuse(self, stage: str, reason: str) -> None:
         self.kind, self.stage, self.reason = "refused", stage, _cut(reason)
@@ -519,6 +529,7 @@ def _apply_verdict(o: CandidateOutcome, verdict: Any) -> None:
     own = getattr(verdict, "own", None)
     if own is not None:
         o.own_exit_code, o.own_failing = own.exit_code, tuple(own.failing_test_ids)
+        o.own_runner, o.own_failures = tuple(getattr(own, "runner", ())), tuple(getattr(own, "failures", ()))
     if verdict.kind == "rabbit":
         o.kind = "rabbit"
     elif verdict.kind == "collateral":
@@ -609,6 +620,8 @@ def stage_planter(ctx: RunContext, promise: Promise) -> PlanterState:
         if c.claim is not None:
             o.quote_given = c.claim.quote
         o.diff = c.diff_text
+        o.mutation, o.semantics = c.mutation, c.semantics
+        o.semantics_reason, o.semantics_model = c.semantics_reason, c.model
         if c.stage:
             o.refuse(_CLAIM_STAGE.get(c.stage, c.stage), c.fault or "")
             o.files = {p: bytes(d) for p, d in c.refused_files.items()}
@@ -643,6 +656,9 @@ def stage_planter(ctx: RunContext, promise: Promise) -> PlanterState:
         _apply_verdict(o, verdict)
         if o.kind == "rabbit":
             earlier[o.patch_id] = o.rabbit_id
+            o.replay = replay_rabbit(
+                ctx, o.rabbit_id, promise.id, o.diff or "", ctx.witnesses[promise.id].file_name
+            )
         _note_stop(ctx)
     return state
 
@@ -768,6 +784,13 @@ def _description(c: CandidateOutcome) -> str:
     return outmod.description_of(claim.bug_shape if claim else "", claim.situation if claim else "")
 
 
+def _runner_json(runner: tuple) -> dict | None:
+    """The run context pairs as the JSON object of the record (None when the run kept none)."""
+    if not runner:
+        return None
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in runner}
+
+
 def _rabbit_entry(ctx: RunContext, c: CandidateOutcome) -> pr.RabbitEntry:
     w = ctx.witnesses[c.promise_id]
     claim = c.claim
@@ -781,8 +804,15 @@ def _rabbit_entry(ctx: RunContext, c: CandidateOutcome) -> pr.RabbitEntry:
         bug_shape=claim.bug_shape, shape_reason=claim.shape_reason or "", situation=claim.situation,
         quote=c.quote, quote_given=c.quote_given, witness_file=WITNESS_PREFIX + w.file_name,
         witness_before=pr.WitnessBefore("passed", _three(w.fresh_runs if w.pruned else w.runs)),
-        witness_after=pr.WitnessAfter("failed", c.own_exit_code, c.own_failing),
-        proof=pr.ProofResult("pass", "pass", iso, "pass"),
+        witness_after=pr.WitnessAfter(
+            "failed", c.own_exit_code, c.own_failing, _runner_json(c.own_runner),
+            tuple(pr.FailureEvidence(f.test_id, f.kind, f.phase, f.message) for f in c.own_failures),
+        ),
+        proof=pr.ProofResult("pass", "pass", iso, "pass", c.replay if c.replay is not None else pr.DEFAULT_REPLAY),
+        semantics="context-free" if c.semantics == "context-free" else "unverified",
+        semantics_reason=c.semantics_reason if c.semantics != "context-free" else "",
+        semantics_model=c.semantics_model,
+        mutation=None if c.mutation is None else proposal_json(c.mutation),
     )
 
 

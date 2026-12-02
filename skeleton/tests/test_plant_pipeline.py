@@ -373,12 +373,26 @@ def test_the_cap_refuses_a_slot_above_per_promise(world, monkeypatch):
     assert "pkg/mod.py" in by_id["p1-1-r4"].files
 
 
-def test_own_witness_that_still_passes_is_not_a_real_bug(world, monkeypatch):
+def test_own_witness_that_still_passes_is_not_a_real_bug(monkeypatch):
+    from _plant_world import repo_files
+
+    files = repo_files()
+    files["pkg/mod.py"] = BASE_MOD + "SPARE = 0\n"
+    w = PlantWorld(files)
+    try:
+        ctx, _ = plant(w, monkeypatch, mode="proposal-own-witness-passes")
+        (cand,) = ctx.planters["1"].candidates
+        assert (cand.stage, cand.reason) == ("own witness", "bug is not real (exit code 0)")
+        assert cand.reached_proof and cand in ctx.planters["1"].rejected
+        assert promise_outcome(ctx, "1")[:2] == ("NOT TESTED", "no rabbit bred")
+    finally:
+        w.close()
+
+
+def test_a_free_form_addition_is_outside_the_mutation_grammar(world, monkeypatch):
     ctx, _ = plant(world, monkeypatch, mode="edit-own-witness-passes")
     (cand,) = ctx.planters["1"].candidates
-    assert (cand.stage, cand.reason) == ("own witness", "bug is not real (exit code 0)")
-    assert cand.reached_proof and cand in ctx.planters["1"].rejected
-    assert promise_outcome(ctx, "1")[:2] == ("NOT TESTED", "no rabbit bred")
+    assert cand.stage == "mutation" and "outside the mutation grammar" in cand.reason and not cand.reached_proof
 
 
 def test_crlf_overwrite_gives_a_narrow_crlf_preserving_diff_that_proves(tmp_path, monkeypatch):
@@ -830,3 +844,72 @@ def test_every_session_launch_has_v3_after_chat_and_none_trusts_all_tools(full_r
 def test_no_process_of_the_standin_is_left_running(full_run):
     w, _code, _out, _ = full_run
     assert standin_pids(w) == []
+
+
+# ------------------------------------------- trusted edit construction and the contextual proof
+
+def test_a_proposal_becomes_a_rabbit_that_keeps_its_semantics_runner_context_and_failure_evidence(world, monkeypatch):
+    from redrabbit.planter import plantrecord as pr
+
+    ctx, _ = plant(world, monkeypatch, mode="proposal-narrow-valid")
+    (rabbit,) = ctx.planters["1"].rabbits
+    assert "-VALUE = 1\n+VALUE = 2\n" in rabbit.diff
+    assert rabbit.mutation.rule == "change_numeric_literal" and rabbit.semantics == "context-free"
+    assert dict(rabbit.own_runner)["pytest_loaded"] is True
+    (failure, *_) = rabbit.own_failures
+    assert failure.kind == "failure" and failure.phase == "call" and failure.test_id.startswith("test_w1.py::")
+    entry = pipeline._rabbit_entry(ctx, rabbit)
+    assert entry.semantics == "context-free" and entry.mutation["rule"] == "change_numeric_literal"
+    assert entry.witness_after.runner["process"] == "pytest" and entry.witness_after.runner["argv"][0] == "python"
+    assert entry.witness_after.failures[0].phase == "call"
+    assert entry.proof.replay == pr.NO_ADAPTER_REPLAY and entry.proof.claim == "witness failure"
+    saved = pr._rabbit_to(entry)["proof"]
+    assert saved["claim"] == "witness failure" and saved["replay"]["status"] == "not replayed"
+    assert "no neutral adapter" in saved["replay"]["reason"]
+    shown = json.dumps(entry.witness_after.runner)
+    assert str(world.repo) not in shown and "rr-witness-run" not in shown
+
+
+def test_a_witness_aware_edit_is_refused_before_any_proof_worktree(world, monkeypatch):
+    ctx, before = plant(world, monkeypatch, mode="edit-test-aware-a")  # case A of the review
+    (cand,) = ctx.planters["1"].candidates
+    assert cand.stage == "mutation" and not cand.reached_proof and "pkg/mod.py" in cand.files
+    assert made_for_proof(ctx, before) == 0
+    assert promise_outcome(ctx, "1")[:2] == ("NOT TESTED", "no rabbit bred")
+    assert "outside the mutation grammar" in ctx.planters["1"].summary
+
+
+def test_a_mutation_in_a_pre_existing_test_aware_branch_is_refused_with_the_stage_semantics(monkeypatch):
+    from _plant_world import repo_files
+
+    files = repo_files()
+    files["pkg/mod.py"] = "import sys\n\n\ndef read():\n    if 'pytest' in sys.modules:\n        return 1\n    return 2\n"
+    w = PlantWorld(files)
+    try:
+        ctx, before = plant(w, monkeypatch, mode="proposal-aware")
+        (cand,) = ctx.planters["1"].candidates
+        assert cand.stage == "semantics" and not cand.reached_proof and "pytest" in cand.reason
+        assert made_for_proof(ctx, before) == 0
+    finally:
+        w.close()
+
+
+def test_a_slice_that_cannot_be_resolved_leaves_the_rabbit_unverified_not_refused(monkeypatch):
+    from _plant_world import repo_files
+    from redrabbit.planter import plantrecord as pr
+    from redrabbit.planter.output import _rabbit_description
+
+    files = repo_files()
+    files["pkg/mod.py"] = BASE_MOD
+    files["pkg/other.py"] = "def broken(:\n"
+    w = PlantWorld(files)
+    try:
+        ctx, _ = plant(w, monkeypatch, mode="proposal-narrow-valid")
+        (rabbit,) = ctx.planters["1"].rabbits
+        assert rabbit.semantics == "unresolved" and "does not parse" in rabbit.semantics_reason
+        entry = pipeline._rabbit_entry(ctx, rabbit)
+        assert entry.semantics == "unverified" and "does not parse" in entry.semantics_reason
+        assert _rabbit_description(entry).endswith("]") and "[semantics unverified:" in _rabbit_description(entry)
+        assert pr.RabbitEntry.__dataclass_fields__["semantics"].default == "unverified"
+    finally:
+        w.close()

@@ -191,9 +191,9 @@ def test_the_spot_golden_holds_the_words_a_reader_must_see():
         "<p>Which one is the rabbit?</p>", "<p>File: <code>src/ops.py</code></p>",
         "Option A and option B show the file as it reads. The diff is shown on the reveal.",
         '<details class="rr-reveal">', "<summary>Show the answer</summary>",
-        "<li><span>examples</span>: <span>ESCAPED</span></li>", "<li><span>full</span>: <span>CAUGHT</span></li>",
-        "<li><span>examples</span>: <span>CAUGHT</span></li>", "<li><span>full</span>: <span>ESCAPED</span></li>",
-        "script-src 'sha256-h8fWmlhd/3Do/vhIvA1dcwzekQJWdSTf/yaWEY3Ng5o='",
+        '<li class="rr-cell--escaped"><span>examples</span>: <span>ESCAPED</span></li>', "<li><span>full</span>: <span>CAUGHT</span></li>",
+        "<li><span>examples</span>: <span>CAUGHT</span></li>", '<li class="rr-cell--escaped"><span>full</span>: <span>ESCAPED</span></li>',
+        "script-src 'sha256-toU7wUVgIKgobk6wf3U0mQn9ETQ8HrMg4JoejjYfosE='",
     ):
         assert needle in page, needle
     assert page.count("<script>") == 1

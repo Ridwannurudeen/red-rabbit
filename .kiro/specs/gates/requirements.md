@@ -55,7 +55,7 @@ Out of scope: the Guard Drill report and its layer attribution, the hosted repor
 - **Git_Hook_Gate**: the gate (name `git-hook`) that runs a copy of an installed git hook file with a GuardRabbit's arguments and stdin.
 - **Reviewer_Gate**: the gate (name `reviewer`) that runs the headless Kiro reviewer agent read-only once per Promise_Group.
 - **Marker_Line**: the one line `AGENT: red-rabbit-reviewer <rabbit_id> <CAUGHT|ESCAPED>: <reason>` with which the reviewer answers for one rabbit of a Promise_Group.
-- **Witness**: the held-out test that proves a CodeRabbit breaks its promise. The reviewer never receives it.
+- **Witness**: the held-out test that records whether a CodeRabbit fails a check aimed at its promise. The reviewer never receives it.
 - **Containment_Layer**: the worktree lifecycle, the live list, the hardened gate environment and the Job Object or process group, as built by the `containment` spec.
 - **Drill_Record**: the `DrillRecord` dataclass and its JSON form. **Drill_Record codec** means `drill_record_to_dict` and `drill_record_from_dict`, which also serialise every GateAnswer.
 - **Rating**: the label of one gate over one drill: ASLEEP, BLIND IN PLACES or AWAKE. A gate with no CAUGHT and no ESCAPED verdict has no Rating (NOT RATED).

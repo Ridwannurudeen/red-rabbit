@@ -73,7 +73,7 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 - **Headcount_Record**: the `DrillRecord` that the Hardener builds in memory to feed `run_headcount`.
 - **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
 - **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off the new test (Requirement 21).
-- **Sample_B**: the repository `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b` with the spec folder `.kiro/specs/retry-backoff`.
+- **Sample_B**: the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec folder `.kiro/specs/retry-backoff`.
 - **Off_Limits_Files**: every file that the `planter` spec or the `wiring` spec creates or changes.
 
 ## Requirements
@@ -433,3 +433,4 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 10. IF the Proof_Isolation needs a change to an Engine file, THEN THE design SHALL list that file in its Engine-file change table (Requirement 18.3 and 18.6) with the exact change and the reason, and THE Hardener SHALL change no Engine file that the table omits.
 11. THE offline tests of Requirement 19.11 and 19.12 SHALL be required, and the spec SHALL NOT be complete until they pass on Windows 11 and on Linux.
 12. THE Proof_Isolation SHALL be such that the gate reads the sandboxed process's own exit status, and that process cannot open, trace, read the memory of or signal the gate. WITHOUT an enforced Proof_Isolation every proof stays `did not run`; there is no interim boundary.
+13. THE Hardener SHALL judge no Attempt, and the Proof_Isolation SHALL count as `unavailable`, until the import check classifies the origin of a held module without reading any state that Python code in the test process can rebind (for example the identity of the module file, taken through a function that the plugin captured when it loaded, compared with the identities that the gate recorded before the run), and the probes of review 2 (N1) are refused under the real boundary with the shadow copy outside the tree and with the copy written into the Proof_Scratch. THE Hardener SHALL NOT state that the Proof_Isolation closes the reach of tree code that runs inside the judged process.

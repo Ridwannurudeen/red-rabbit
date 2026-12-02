@@ -19,7 +19,7 @@ None of this runs in the test suite, and no automated job runs it. Outputs of th
 5. Read the comparison file in `<DIR>`. Without the credential names, or on Windows without the shim, the comparison reads `FAILED SETUP`, never `MATCH`. The `egress` and Launcher_Variant rows are then `false` and a Finding names the missing setup.
 6. Do not commit anything from `<DIR>`. The repository never holds a guard name, path, credential value or shim output.
 
-## IDE exit-code trials (Mon 23, run by Ridwan)
+## IDE exit-code trials (Mon 23, run by Maintainer)
 
 Five trials in the Kiro IDE, one per exit code: 0, 1, 2, 3 and 127. The stand-in hook is `ide_trial_hook.py`, which exits with the code given as its first argument and writes one line to standard error.
 

@@ -2,6 +2,8 @@
 
 This folder holds the rabbit set for the acceptance run against the `retry-backoff` spec in `red-rabbit-sample-b`.
 
+Owner paths in the stored drill record and its rendered HTML map use `<home>`, `<repo>` and `<temp>` placeholders. The recorded outcomes are unchanged.
+
 - `b-rabbit-1.diff` to `b-rabbit-5.diff`: five patches copied byte for byte (LF line endings) from `red-rabbit-spike/tools`.
 - `rabbits.json`: the manifest. Each entry names one diff, the criterion it breaks and a one-line description.
 
@@ -24,6 +26,8 @@ The same folder serves as `--rabbits` and `--out`. The driver starts the accepta
 ```
 python -m redrabbit drill --repo "<sample B repo>" --spec .kiro/specs/retry-backoff --rabbits apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out apps/line/acceptance-sample-b --confirm-credits
 ```
+
+The agent file named by `--reviewer-agent` is `.kiro/agents/rr-reviewer.json` **in the Sample B repository** (`<sample B repo>`). It is not in this repository, whose `.kiro/agents/` holds `red-rabbit-reviewer.json` instead. The stored record's `reviewer_settings` matches the Sample B file: agent `rr-reviewer`, `config_path` `.kiro/agents/rr-reviewer.json`, `config_sha256` `33fdf30c371be49776e723b8d528b50ff346fca8ecb1ad14f285168d73aa7f8e`.
 
 ## Checking the set
 

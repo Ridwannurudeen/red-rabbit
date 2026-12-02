@@ -7,7 +7,10 @@ reach the text.
 
 ``shared_substring_len`` measures the longest run that the prompt shares with the rabbit texts,
 leaving out runs that also occur in the promise text that the prompt quotes. The pipeline
-refuses a prompt whose value reaches ``SHARED_LIMIT`` (20 characters).
+must refuse a prompt whose value reaches ``SHARED_LIMIT`` (20 characters). Nothing in this module
+refuses it: ``build_prompt`` takes no rabbit text on purpose, so it cannot measure the run, and no
+code path of the package builds this prompt yet. The caller that holds the rabbit texts calls
+``shared_substring_len`` and compares the value with ``SHARED_LIMIT`` (the property tests do).
 """
 
 from __future__ import annotations

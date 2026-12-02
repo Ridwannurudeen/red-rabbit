@@ -648,7 +648,7 @@ A tool result is one text item. A Tool_Error is plain lines. A success is one JS
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "red-rabbit-line",
   "version": "0.1.0",
-  "description": "Plants one known bug per acceptance criterion in a throwaway worktree and reports which gates caught it, through the tools drill, drill_status, task_promises and map.",
+  "description": "Tries candidate changes aimed at a spec's acceptance criteria in throwaway worktrees and reports observed gate verdicts through drill, drill_status, task_promises and map.",
   "author": { "name": "Red Rabbit" },
   "keywords": ["red rabbit", "rabbit", "promise map", "drill", "acceptance criteria", "mutation", "gate"],
   "homepage": "https://github.com/OWNER/red-rabbit",

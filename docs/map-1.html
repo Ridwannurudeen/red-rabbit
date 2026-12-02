@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Promise map 1</title>
+<link rel="stylesheet" href="/red-rabbit/rr.css">
+</head>
+<body>
+<a class="rr-skip" href="#map">Skip to Map</a>
+<header>
+<p class="rr-site">Red Rabbit</p>
+<nav class="rr-nav" aria-label="Site">
+<a href="/red-rabbit/index.html">Index</a>
+<a href="/red-rabbit/map-1.html" aria-current="page">Map 1</a>
+<a href="/red-rabbit/map-2.html">Map 2</a>
+<a href="/red-rabbit/map-3.html">Map 3</a>
+<a href="/red-rabbit/spot.html">Spot the rabbit</a>
+<a href="/red-rabbit/how.html">How this was made</a>
+</nav>
+</header>
+<main>
+<h1>Promise map</h1>
+<p class="rr-lede">Each row is a promise of the spec and each column is a gate. A cell says what the gate did with the rabbit planted for that promise. Open a cell for its evidence.</p>
+<dl class="rr-meta">
+<div><dt>Spec folder</dt><dd>.kiro/specs/skeleton-core</dd></div>
+<div><dt>Commit</dt><dd><code class="rr-hash">9a7a0840673b</code></dd></div>
+<div><dt>Started</dt><dd><time datetime="2026-12-01T17:02:33+00:00">2026-12-01 17:02:33 UTC</time></dd></div>
+<div><dt>Reviewer</dt><dd>reviewer settings are not published</dd></div>
+</dl>
+<h2>Verdict by gate</h2>
+<ul class="rr-gates rr-gates--map">
+<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="#cell-1-1-evidence"><span class="rr-gate-name">examples</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">2</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">4</span></strong><span class="rr-sr"> | </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
+<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="#cell-1-2-evidence"><span class="rr-gate-name">full</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">2</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">4</span></strong><span class="rr-sr"> | </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
+</ul>
+<h2 id="map" tabindex="-1">Map</h2>
+<div class="rr-map rr-map--gates-2">
+<table class="rr-table">
+<thead><tr><th scope="col">ID</th><th scope="col">Criterion</th><th scope="col">examples</th><th scope="col">full</th></tr></thead>
+<tbody>
+<tr id="row-1">
+<th scope="row">AC-1</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</p>
+</td>
+<td id="cell-1-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
+<details class="rr-verdict"><summary id="cell-1-1-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-1</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-1</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, examples, sc-rabbit-1 , cell 1-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..acd50cf 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -71,12 +71,13 @@ def _scan(
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+             continue
+-        if line[0] not in &quot; \t&quot;:
++        if line[0] not in &quot; \t&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; \t&quot;)):
+             if _BOUNDARY_RE.match(line):
+                 flush()
+                 index += 1
+                 continue
+-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
++            body = line.lstrip(&quot; \t&quot;)
++            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-1, examples, sc-rabbit-1 , cell 1-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-02&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 9 deselected / 26 selected
+
+skeleton/tests/test_parser.py ..........................                 [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-01&gt; -------------
+================= 26 passed, 9 deselected, 3 warnings in 0.14s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-1-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
+<details class="rr-verdict"><summary id="cell-1-2-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-1</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-1</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>1. <strong>[AC-1] Single promise per numbered criterion</strong>
+   WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, full, sc-rabbit-1 , cell 1-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..acd50cf 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -71,12 +71,13 @@ def _scan(
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+             continue
+-        if line[0] not in &quot; \t&quot;:
++        if line[0] not in &quot; \t&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; \t&quot;)):
+             if _BOUNDARY_RE.match(line):
+                 flush()
+                 index += 1
+                 continue
+-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
++            body = line.lstrip(&quot; \t&quot;)
++            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-1, full, sc-rabbit-1 , cell 1-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-09&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 7 deselected / 28 selected
+
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-07&gt; -------------
+================= 28 passed, 7 deselected, 3 warnings in 0.59s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-2">
+<th scope="row">AC-2</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</p>
+</td>
+<td id="cell-2-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
+<details class="rr-verdict"><summary id="cell-2-1-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-2</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-2</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..6cbdd96 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -&gt; str:
+-    return label or number
++    return label.upper() if label else number
+ 
+ 
+ def parse_requirements(text: str) -&gt; ParseResult:
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-03&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 9 deselected / 26 selected
+
+skeleton/tests/test_parser.py ..........................                 [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-02&gt; -------------
+================= 26 passed, 9 deselected, 3 warnings in 0.14s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-2-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
+<details class="rr-verdict"><summary id="cell-2-2-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-2</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-2</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>2. <strong>[AC-2] Promise id from source label</strong>
+   WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..6cbdd96 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -&gt; str:
+-    return label or number
++    return label.upper() if label else number
+ 
+ 
+ def parse_requirements(text: str) -&gt; ParseResult:
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-10&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 7 deselected / 28 selected
+
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-08&gt; -------------
+================= 28 passed, 7 deselected, 3 warnings in 0.56s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-3">
+<th scope="row">AC-3</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</p>
+</td>
+<td id="cell-3-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
+<details class="rr-verdict"><summary id="cell-3-1-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-3</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-3</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..0de646e 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,7 +52,7 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = &quot;&quot;.join(line + ending for line, ending in head) + last
++            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-04&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 9 deselected / 26 selected
+
+skeleton/tests/test_parser.py ..........................                 [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-03&gt; -------------
+================= 26 passed, 9 deselected, 3 warnings in 0.14s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-3-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
+<details class="rr-verdict"><summary id="cell-3-2-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-3</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-3</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>3. <strong>[AC-3] Verbatim promise text</strong>
+   WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..0de646e 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,7 +52,7 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = &quot;&quot;.join(line + ending for line, ending in head) + last
++            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-11&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 7 deselected / 28 selected
+
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-09&gt; -------------
+================= 28 passed, 7 deselected, 3 warnings in 0.57s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-4">
+<th scope="row">AC-4</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</p>
+</td>
+<td id="cell-4-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<details class="rr-verdict rr-verdict--caught"><summary id="cell-4-1-evidence"><span class="rr-pill">caught</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-4</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-4</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, examples, sc-rabbit-4 , cell 4-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..184e02f 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -80,7 +80,7 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = index
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, examples, sc-rabbit-4 , cell 4-1, rabbit 1, answer 1">[... 5038 chars cut ...]
+ SHALL open a session.
+
+skeleton/tests/test_parser.py:164: AssertionError
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-04&gt; -------------
+=========================== short test summary info ============================
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...
+FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
+FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
+FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
+FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines
+FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
+FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
+============ 7 failed, 19 passed, 9 deselected, 3 warnings in 0.17s ============
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-4-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<details class="rr-verdict rr-verdict--caught"><summary id="cell-4-2-evidence"><span class="rr-pill">caught</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-4</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-4</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>4. <strong>[AC-4] Source line recorded</strong>
+   WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..184e02f 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -80,7 +80,7 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = index
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1, answer 1">[... 7012 chars cut ...]
+========================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-10&gt; -------------
+=========================== short test summary info ============================
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...
+FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
+FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
+FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
+FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines
+FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
+FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
+FAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid
+============ 8 failed, 20 passed, 7 deselected, 3 warnings in 1.51s ============
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-5">
+<th scope="row">AC-5</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>5. <strong>[AC-5] Both fixture formats parsed</strong>
+   WHEN the parser is given <code>sample-a.md</code> (plain numbered list, no bracket labels), it SHALL parse all six promises with ids <code>1</code>–<code>6</code>; AND WHEN it is given <code>sample-b.md</code> (bracket labels <code>[AC-1]</code>–<code>[AC-5]</code>), it SHALL parse all five promises with ids <code>AC-1</code>–<code>AC-5</code>.</p>
+</td>
+<td id="cell-5-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-5-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-6">
+<th scope="row">AC-6</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</p>
+</td>
+<td id="cell-6-1" class="rr-cell rr-cell--escaped"><span class="rr-label">examples</span>
+<details class="rr-verdict"><summary id="cell-6-1-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-6</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-5</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..2fca89a 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -92,12 +92,6 @@ def _scan(
+             index += 1
+             continue
+         if current_id is None:
+-            result.warnings.append(
+-                ParseWarning(
+-                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+-                    lines=[number],
+-                )
+-            )
+             index += 1
+             continue
+         current_lines.extend(pending_blanks)
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-06&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 9 deselected / 26 selected
+
+skeleton/tests/test_parser.py ..........................                 [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-05&gt; -------------
+================= 26 passed, 9 deselected, 3 warnings in 0.14s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-6-2" class="rr-cell rr-cell--escaped"><span class="rr-label">full</span>
+<details class="rr-verdict"><summary id="cell-6-2-evidence"><span class="rr-pill">escaped</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-6</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-5</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>6. <strong>[AC-6] Unparseable content reported, not dropped</strong>
+   WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..2fca89a 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -92,12 +92,6 @@ def _scan(
+             index += 1
+             continue
+         if current_id is None:
+-            result.warnings.append(
+-                ParseWarning(
+-                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+-                    lines=[number],
+-                )
+-            )
+             index += 1
+             continue
+         current_lines.extend(pending_blanks)
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: ESCAPED</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1, answer 1">============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: &lt;WORKTREE-13&gt;
+configfile: pytest.ini
+plugins: hypothesis-6.150.0
+collected 35 items / 7 deselected / 28 selected
+
+skeleton/tests/test_parser.py ..........................                 [ 92%]
+skeleton/tests/test_properties.py ..                                     [100%]
+
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-11&gt; -------------
+================= 28 passed, 7 deselected, 3 warnings in 0.67s =================
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-7">
+<th scope="row">AC-7</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</p>
+</td>
+<td id="cell-7-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<details class="rr-verdict rr-verdict--caught"><summary id="cell-7-1-evidence"><span class="rr-pill">caught</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-7</span>, examples</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-6</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, examples, sc-rabbit-6 , cell 7-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..a044473 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
+         index += 1
+ 
+     if not found:
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
+         return result
+ 
+     # Native ids must be unique across the file. A repeated number in the source (a typo
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>examples</span>; seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-7, examples, sc-rabbit-6 , cell 7-1, rabbit 1, answer 1">[... 754 chars cut ...]
+ = len([])
+E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
+
+skeleton/tests/test_parser.py:53: AssertionError
+_______________ test_missing_section_warning_names_both_layouts ________________
+
+    def test_missing_section_warning_names_both_layouts() -&gt; None:
+&gt;       message = parse_requirements(&quot;# Title\n&quot;).warnings[0].message
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+skeleton/tests/test_parser.py:196: IndexError
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-06&gt; -------------
+=========================== short test summary info ============================
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...
+FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
+============ 2 failed, 24 passed, 9 deselected, 3 warnings in 0.16s ============
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+<td id="cell-7-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<details class="rr-verdict rr-verdict--caught"><summary id="cell-7-2-evidence"><span class="rr-pill">caught</span></summary>
+<div class="rr-drawer">
+<p class="rr-k"><span>AC-7</span>, full</p>
+<div class="rr-evidence">
+<h3>sc-rabbit-6</h3>
+<p class="rr-k">Clause the rabbit targets</p>
+<blockquote>7. <strong>[AC-7] Empty or missing Acceptance Criteria section</strong>
+   WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
+<p class="rr-k">Planted change</p>
+<p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<p class="rr-k">Diff</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, full, sc-rabbit-6 , cell 7-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index 8bace50..a044473 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
+         index += 1
+ 
+     if not found:
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
+         return result
+ 
+     # Native ids must be unique across the file. A repeated number in the source (a typo
+</pre>
+<p class="rr-k">Gate answers</p>
+<div class="rr-answer">
+<p>gate: <span>full</span>; seed: 0; verdict: CAUGHT</p>
+<p>reason: </p>
+<p class="rr-k">stdout</p>
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-7, full, sc-rabbit-6 , cell 7-2, rabbit 1, answer 1">[... 834 chars cut ...]
+ = len([])
+E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
+
+skeleton/tests/test_parser.py:53: AssertionError
+_______________ test_missing_section_warning_names_both_layouts ________________
+
+    def test_missing_section_warning_names_both_layouts() -&gt; None:
+&gt;       message = parse_requirements(&quot;# Title\n&quot;).warnings[0].message
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       IndexError: list index out of range
+
+skeleton/tests/test_parser.py:196: IndexError
+=============================== warnings summary ===============================
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+&lt;VENV&gt;&lt;path&gt;
+  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
+    self._mark_plugins_for_rewrite(hook, disable_autoload)
+
+-- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+------------ generated xml file: &lt;JUNIT-12&gt; -------------
+=========================== short test summary info ============================
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...
+FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
+============ 2 failed, 26 passed, 7 deselected, 3 warnings in 0.60s ============
+</pre>
+<p class="rr-k">stderr: empty</p>
+</div>
+</div>
+</div>
+</details>
+</td>
+</tr>
+<tr id="row-8">
+<th scope="row">AC-8</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>8. <strong>[AC-8] Rabbit record fields</strong>
+   WHEN a rabbit record is created, it SHALL carry exactly these fields: <code>rabbit_id</code> (unique string per rabbit, e.g. a UUID or sequential slug; two rabbits may share the same <code>promise_id</code>), <code>promise_id</code> (string), <code>patch</code> (unified-diff string), <code>patch_id</code> (non-empty lowercase hex string, the first whitespace-separated field of the output of <code>git patch-id --stable</code> run on the whole patch), <code>claim</code> (single-line string, containing neither CR nor LF, describing what the planter did), <code>situation</code> (string describing what code situation the patch targets), and <code>status</code> (one of the literal strings <code>&quot;planted&quot;</code>, <code>&quot;witnessed&quot;</code>, <code>&quot;failed&quot;</code>). Loading a rabbit whose <code>patch_id</code> is not lowercase hex or whose <code>claim</code> contains CR or LF SHALL raise <code>ValueError</code>.</p>
+</td>
+<td id="cell-8-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-8-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-9">
+<th scope="row">AC-9</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>9. <strong>[AC-9] JSON round-trip</strong>
+   WHEN a rabbit record is serialised to JSON and then deserialised, the resulting object SHALL be equal to the original in every field.</p>
+</td>
+<td id="cell-9-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-9-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-10">
+<th scope="row">AC-10</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>10. <strong>[AC-10] Detached worktree under temp</strong>
+    WHEN the worktree manager creates a worktree, it SHALL resolve <code>tempfile.gettempdir()</code> and reject it with <code>WorktreeError</code> if any path component starts with <code>&quot;&lt;SYNC_FOLDER&gt;&quot;</code> (so <code>&lt;SYNC_FOLDER&gt; - Org</code> counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling <code>tempfile.mkdtemp()</code>; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (<code>mkdtemp(dir=&lt;resolved temp directory&gt;)</code>); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.</p>
+</td>
+<td id="cell-10-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-10-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-11">
+<th scope="row">AC-11</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>11. <strong>[AC-11] Patch applied cleanly</strong>
+    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.autocrlf=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
+</td>
+<td id="cell-11-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-11-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-12">
+<th scope="row">AC-12</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>12. <strong>[AC-12] Git invocations use argument lists</strong>
+    WHEN the worktree manager calls git, it SHALL do so via argument lists (a <code>list</code> passed to <code>subprocess.run</code> or equivalent); AND it SHALL never use <code>shell=True</code>.</p>
+</td>
+<td id="cell-12-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-12-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-13">
+<th scope="row">AC-13</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>13. <strong>[AC-13] Removal is idempotent</strong>
+    WHEN the remove method is called on an already-removed worktree, it SHALL return without raising an exception. The implementation SHALL check whether the path exists on disk first: if the path is already gone, it runs <code>git worktree prune</code> and returns; otherwise it runs <code>git worktree remove --force</code> then <code>git worktree prune</code>.</p>
+</td>
+<td id="cell-13-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-13-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-14">
+<th scope="row">AC-14</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>14. <strong>[AC-14] Removal leaves no trace</strong>
+    WHEN the remove method completes, the worktree directory SHALL not exist on disk; AND git SHALL not list the worktree in <code>git worktree list</code>.</p>
+</td>
+<td id="cell-14-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-14-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-15">
+<th scope="row">AC-15</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>15. <strong>[AC-15] Two arms</strong>
+    WHEN the gate is invoked, it SHALL support exactly two arms: <code>&quot;examples&quot;</code> (adds <code>-m &quot;not hypothesis&quot;</code> to the pytest command) and <code>&quot;full&quot;</code> (runs the whole suite with no marker filter); AND any other arm SHALL raise <code>ValueError</code>; AND the gate SHALL run pytest with the import roots of the worktree prepended to <code>PYTHONPATH</code>, before any existing value, where an import root is every directory inside the worktree that contains a <code>pyproject.toml</code> or <code>setup.py</code> (the worktree root first when it has one), so that the code under test is imported from the worktree and never from the original checkout.</p>
+</td>
+<td id="cell-15-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-15-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-16">
+<th scope="row">AC-16</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>16. <strong>[AC-16] Hypothesis seed</strong>
+    WHEN the gate is invoked, it SHALL pass <code>--hypothesis-seed=N</code> to pytest, where <code>N</code> is the integer seed supplied by the caller.</p>
+</td>
+<td id="cell-16-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-16-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-17">
+<th scope="row">AC-17</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>17. <strong>[AC-17] Baseline check before mutant</strong>
+    WHEN a rabbit is about to be tested for a given arm and seed, the function <code>run_gate_with_baseline</code> in <code>redrabbit/drill.py</code> (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND <code>run_gate_with_baseline</code> SHALL cache the baseline result for each <code>(arm, seed)</code> pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be <code>DID_NOT_RUN</code> without running any mutant; AND the drill record SHALL store the baseline <code>GateAnswer</code> for each <code>(arm, seed)</code> pair in a dedicated <code>baseline_answers</code> field; AND replay SHALL obtain every baseline and mutant answer by calling <code>run_gate_with_baseline</code>, which cleans up the baseline worktree in a <code>finally</code> block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit&#x27;s patch does not apply to the clean base commit, <code>run_gate_with_baseline</code> SHALL answer <code>DID_NOT_RUN</code> for it, record the git error for that <code>rabbit_id</code> in the ledger (<code>plant_errors</code>), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (<code>skipped_ids</code>).</p>
+</td>
+<td id="cell-17-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-17-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-18">
+<th scope="row">AC-18</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>18. <strong>[AC-18] Answer vocabulary</strong>
+    WHEN the gate produces an answer for a rabbit, the answer SHALL be exactly one of three values: <code>CAUGHT</code> (the test suite exits with code 1 and at least one test was executed), <code>ESCAPED</code> (the test suite exits with code 0 and at least one test was executed), or <code>DID_NOT_RUN</code>.</p>
+</td>
+<td id="cell-18-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-18-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-19">
+<th scope="row">AC-19</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>19. <strong>[AC-19] DID_NOT_RUN conditions</strong>
+    The gate SHALL record <code>DID_NOT_RUN</code>, and SHALL never record <code>ESCAPED</code>, when any of the following conditions holds: pytest exits with code 2 (collection error due to import failure or syntax error); pytest exits with code 3 (internal crash); pytest exits with code 4 (usage error); pytest exits with code 5 (no tests collected); a timeout expires; or zero tests are executed. A test counts as executed only when its JUnit testcase passed, failed or errored; skipped and deselected tests do not count, so an all-skipped suite has zero executed tests and is <code>DID_NOT_RUN</code>.</p>
+</td>
+<td id="cell-19-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-19-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-20">
+<th scope="row">AC-20</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>20. <strong>[AC-20] Gate metadata</strong>
+    WHEN the gate produces an answer, it SHALL also record: the full pytest command list (including both the <code>--collect-only</code> command and the full run command) as a list of lists of strings, the exit code (or <code>null</code> on timeout), the seed, the wall-clock duration in seconds, the number of tests selected by the marker filter (from the collect pass), the number of tests actually executed (from the JUnit XML), and the ids of any failing tests (from the JUnit XML).</p>
+</td>
+<td id="cell-20-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-20-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-21">
+<th scope="row">AC-21</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>21. <strong>[AC-21] Seed-override warning</strong>
+    WHEN the gate collects the test suite and finds any test decorated with <code>@seed(...)</code>, or any <code>hypothesis.settings</code> call with <code>derandomize=True</code>, or any settings profile registered or loaded in <code>conftest.py</code>, it SHALL add a <code>SeedWarning</code> to the gate result naming those tests; AND it SHALL still run and score normally.</p>
+</td>
+<td id="cell-21-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-21-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-22">
+<th scope="row">AC-22</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>22. <strong>[AC-22] Drill record fields</strong>
+    WHEN a drill completes, it SHALL produce a JSON file containing: <code>base_commit</code> (full 40-character lowercase hex SHA resolved via <code>git rev-parse &lt;commit&gt;^{commit}</code>; loading any other value raises <code>ValueError</code>), <code>spec_file</code> (path string) and <code>spec_hash</code> (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in <code>spec_file</code> and, in <code>spec_hash</code>, the SHA-256 of the diff texts in lexicographic file-name order joined by <code>&quot;\n&quot;</code>), every rabbit record (each carrying a <code>rabbit_id</code>), every gate answer indexed by <code>(rabbit_id, arm, seed)</code>, <code>baseline_answers</code> (a dict of <code>(arm, seed)</code> → <code>GateAnswer</code> for each baseline run), <code>worktree_paths</code> (list of every worktree path the drill created), <code>planted_count</code> (the number of distinct rabbits successfully planted, that is, whose patch applied), <code>plant_errors</code> (rabbit_id to the error of a patch that did not apply), <code>skipped_rabbit_ids</code> (rabbits never planted because every baseline was red), <code>started_at</code> and <code>ended_at</code> (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.</p>
+</td>
+<td id="cell-22-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-22-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-23">
+<th scope="row">AC-23</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>23. <strong>[AC-23] Drill record is self-contained</strong>
+    WHEN the drill record JSON is read in isolation (without access to the original repository or spec file), it SHALL contain enough information to understand what was run, what was found, and what each gate decided.</p>
+</td>
+<td id="cell-23-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-23-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-24">
+<th scope="row">AC-24</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>24. <strong>[AC-24] No worktree left</strong>
+    WHEN the headcount runs at the end of a drill, it SHALL verify that every worktree the drill created has been removed. The drill record SHALL store the path of every worktree it created (<code>worktree_paths: list[str]</code>); the headcount SHALL fail if any path in <code>worktree_paths</code> is still registered in <code>git worktree list --porcelain</code> OR still exists on disk, comparing <code>Path.resolve()</code> of both sides to handle mixed slash styles. A path registered but missing on disk fails; a path on disk but not registered fails. WHEN any worktree remains, it SHALL fail the drill with a descriptive error.</p>
+</td>
+<td id="cell-24-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-24-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-25">
+<th scope="row">AC-25</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>25. <strong>[AC-25] No ref reaches a rabbit tree</strong>
+    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash&#x27;s index parent and untracked-files parent) using <code>git rev-list</code>. For each reachable commit, the headcount SHALL check whether a rabbit&#x27;s patch applies cleanly in reverse (<code>git apply --cached --check -R</code>) against that commit&#x27;s tree, using a fresh temporary index for each commit, kept as <code>&lt;dir&gt;&lt;path&gt;</code> inside a private <code>tempfile.TemporaryDirectory</code> (set as <code>GIT_INDEX_FILE</code>) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.
+
+    <code>run_headcount</code> SHALL return a <code>HeadcountReport</code> (planted count, counted-back count, leftover worktrees, refs that reach a rabbit) when every check passes, and SHALL raise <code>HeadcountError</code> on any mismatch.</p>
+</td>
+<td id="cell-25-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-25-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-26">
+<th scope="row">AC-26</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>26. <strong>[AC-26] Rabbit count matches</strong>
+    WHEN the headcount runs, it SHALL verify that the number of rabbit records stored in the drill record (re-read from disk) equals the <code>planted_count</code> stored in that same drill record (the number of distinct rabbits successfully planted), not counting rabbits listed in <code>skipped_rabbit_ids</code>; AND WHEN the counts differ, it SHALL fail the drill with both numbers and with the recorded <code>plant_errors</code>.</p>
+</td>
+<td id="cell-26-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-26-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-27">
+<th scope="row">AC-27</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>27. <strong>[AC-27] CLI invocation</strong>
+    WHEN the replay command is invoked as <code>python -m redrabbit replay &lt;repo&gt; &lt;base-commit&gt; &lt;diff-folder&gt; --seeds 0 1 2 --out &lt;path&gt;</code>, it SHALL locate every <code>.diff</code> file under <code>&lt;diff-folder&gt;</code> (each named <code>&lt;rabbit_id&gt;.diff</code> with a matching <code>&lt;rabbit_id&gt;.json</code> rabbit record in the same folder), check out <code>&lt;base-commit&gt;</code> as a detached worktree, run both arms for each seed for each diff, and write the drill record to <code>&lt;path&gt;</code>; AND it SHALL then call the headcount and fail loudly (non-zero exit) on a mismatch; AND the replay function SHALL return the drill record together with the <code>HeadcountReport</code> that the headcount returned. Every read and write of a <code>.diff</code> file SHALL use <code>encoding=&quot;utf-8&quot;</code> and <code>newline=&quot;&quot;</code>. Replay SHALL compute each rabbit&#x27;s <code>patch_id</code> with <code>git patch-id --stable</code> on the loaded <code>.diff</code> (which must be in <code>git diff</code> format with a <code>diff --git</code> header, otherwise <code>ValueError</code>); a non-empty <code>patch_id</code> in the JSON record that differs from the computed one SHALL raise <code>ValueError</code>, and an empty or missing one is replaced. Replay SHALL remove and prune every worktree it created through <code>WorktreeManager.remove(path, repo)</code>, so none stays registered with git, even one whose directory is already gone.</p>
+</td>
+<td id="cell-27-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-27-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-28">
+<th scope="row">AC-28</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>28. <strong>[AC-28] Reviewer answers excluded</strong>
+    WHEN replay writes its drill record, it SHALL not include any reviewer (Kiro agent) answers; AND the drill record format SHALL make clear that reviewer answers are absent.</p>
+</td>
+<td id="cell-28-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-28-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+<tr id="row-29">
+<th scope="row">AC-29</th>
+<td class="rr-cell"><span class="rr-label">Criterion</span>
+<p>29. <strong>[AC-29] Replay reproducibility</strong>
+    WHEN the same <code>&lt;base-commit&gt;</code> and the same set of diffs are replayed with the same seeds on the same machine, the pytest answers for each <code>(rabbit_id, arm, seed)</code> triple SHALL be identical to those in the original drill record (assuming no changes to test code or dependencies).</p>
+</td>
+<td id="cell-29-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+<td id="cell-29-2" class="rr-cell rr-cell--neutral"><span class="rr-label">full</span>
+<p class="rr-verdict rr-verdict--quiet">no rabbit</p>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h2>Legend</h2>
+<div class="rr-legend">
+<dl>
+<dt>caught</dt><dd>The gate rejected the rabbit. This is an observed result, not a confirmed violation of the clause.</dd>
+<dt>escaped</dt><dd>The gate passed the rabbit. This is an observed result, not a confirmed missed bug.</dd>
+<dt>no rabbit</dt><dd>No rabbit was planted for this promise.</dd>
+<dt>counts</dt><dd>A cell with more than one answer lists each word with its count.</dd>
+<dt>observed or confirmed</dt><dd>A gate answer and a witness failure are observed results. A rabbit is a confirmed violation of its clause only with a real bug sign-off. A violation of the application, rather than of the witness, also needs a replay of the witnessed inputs through a neutral adapter.</dd>
+</dl>
+</div>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+</footer>
+</body>
+</html>
