@@ -84,3 +84,5 @@ python -m pytest tests -q
 ```
 
 The tests cover manifest structure, configuration, command construction, report comparisons, scrubbing, runner storage, containment checks and server requests. Runner fixtures supply a stand-in `redrabbit` module that writes canned records. Those tests do not establish a successful real Red Rabbit drill or a working Crew installation.
+
+Night 1 (20261202T183908Z, first night, commit cd155f6d023c, gates examples and full, Kiro credits: none used) recorded, for the six rabbits of the exhibit-self target, examples caught 2, escaped 4, did not run 0 and full caught 2, escaped 4, did not run 0; sc-rabbit-1, sc-rabbit-2, sc-rabbit-3 and sc-rabbit-5 got through both gates. The report is kept in `nights/night-1/` (`report.md`, `report.json`).
