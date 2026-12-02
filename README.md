@@ -8,7 +8,7 @@ The gates are your tests, your Kiro reviewer agent and your Kiro hooks. Each com
 
 Red Rabbit drills its own spec. 28 green parser tests, six promises drilled, two guarded (AC-4, AC-7). The four that escaped are planted changes, not bugs: each breaks an acceptance criterion that the tests still pass.
 
-After: pending.
+After: Kiro wrote 14 tests from the same spec. Same pinned parser, same six planted changes: both gates caught 6 of 6 and rate AWAKE. Line coverage of the parser was 99.3% before and after; coverage did not see the gap. Records and commands: [the exhibit](apps/line/exhibit-self/README.md#results-after-kiros-tests).
 
 ## Try it
 
