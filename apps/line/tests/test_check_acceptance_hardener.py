@@ -1,0 +1,374 @@
+"""Tests of the hardener's check_acceptance.py on canned records (task 6.3, Requirement 20.7).
+
+No kiro-cli, no git, no real output folder. Each record is built so that the loader of
+``redrabbit.hardener.hardenrecord`` accepts it (the PASS case proves that), then one piece is
+removed or changed per test. The checker is loaded by file path because the planter's
+acceptance folder holds a module of the same name.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from redrabbit.hardener import hardenrecord
+
+_SCRIPT = (Path(__file__).resolve().parent.parent / "acceptance-hardener-cachetools"
+           / "check_acceptance.py")
+_spec = importlib.util.spec_from_file_location("check_acceptance_hardener", _SCRIPT)
+check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(check)
+
+DIFF_PATH = "p1-P1/proposed-tests.diff"
+NODE = "tests/test_new.py::test_new"
+SEAL = [{"node_id": NODE, "file": "tests/test_new.py", "line": 3, "given": False}]
+
+
+# ---- canned record builders -------------------------------------------------------------------
+
+
+def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED") -> dict:
+    return {"arm": arm, "seed": seed, "label": f"{arm}-{seed}", "verdict": verdict, "exit_code": 0,
+            "tests_executed": 2, "failing_test_ids": [], "reason": ""}
+
+
+def per_id(arm: str, seed: int, answer: str = "executed", verdict: str = "ESCAPED") -> dict:
+    return {"node_id": NODE, "answer": answer, "detail": "d", "run": run(arm, seed, verdict)}
+
+
+def iso(required: bool) -> dict:
+    if not required:
+        return {"mechanism": None, "platform": "linux", "result": "not required", "reason": "",
+                "self_test": "not run", "readable_forbidden_paths": [], "writable_paths": [],
+                "canary_result": "not run"}
+    return {"mechanism": "landlock", "platform": "linux 6.6 landlock abi 3", "result": "enforced",
+            "reason": "", "self_test": "passed", "readable_forbidden_paths": [],
+            "writable_paths": ["scratch"], "canary_result": "unchanged"}
+
+
+def worktree(role: str) -> dict:
+    required = role in ("base", "escape", "fresh", "collateral")
+    return {"role": role, "required": required, "path": f"wt-{role}", "deleted_count": 0,
+            "deleted_paths": [], "leak_scan": "clean", "isolation_notes": "n",
+            "proof_isolation": iso(required)}
+
+
+def proof(**extra: Any) -> dict:
+    return {"result": "passed", "reason": "", "cause": "", "runs": [run()], **extra}
+
+
+def catch(rabbit_id: str, answer: str = "caught", verdict: str = "CAUGHT") -> dict:
+    return {"rabbit_id": rabbit_id, "node_id": NODE, "arm": "full",
+            "rabbit": per_id("full", 0, answer, verdict),
+            "base_before": per_id("full", 0), "base_after": per_id("full", 0)}
+
+
+def fresh_rabbit(rabbit_id: str = "fresh-1", accepted: bool = True, applied: bool = True) -> dict:
+    return {"rabbit_id": rabbit_id, "planter_rabbit_id": "p1", "patch_id": "abc", "bug_shape": "s",
+            "quote": "q", "diff": "--- a\n+++ b\n", "accepted": accepted, "applied": applied,
+            "reject_stage": "", "runs": [run()]}
+
+
+def session() -> dict:
+    prompt = "harden this"
+    sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    return {"ran": True, "reason": "ok", "launched": True, "duration_seconds": 1.5,
+            "launch_args": ["kiro-cli", f"sha256:{sha}"], "prompt_sha256": sha,
+            "prompt_length": len(prompt), "prompt_text": prompt, "exit_code": 0,
+            "output_excerpt": ""}
+
+
+def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
+    per_id_runs = [per_id(arm, seed) for seed in (0, 1, 2) for arm in ("examples", "full")]
+    return {
+        "promise_id": pid, "promise_position": pos, "selected": True, "escaped_rabbit_ids": ["rr1"],
+        "session": session(), "files_written": ["tests/test_new.py"],
+        "attempt": {"accepted": True, "reason": "ok", "paths": ["tests/test_new.py"]},
+        "diff_path": DIFF_PATH, "diff": {"sha256": "a" * 64, "bytes": 10, "files": 1},
+        "proofs": {
+            "base": proof(
+                baseline_runs=[{"arm": "full", "seed": 0, "verdict": "ESCAPED", "exit_code": 0,
+                                "tests_executed": 2}],
+                arm_floor={"full": "above", "examples": "above"}, added_test_ids=[NODE],
+                seal=copy.deepcopy(SEAL), collect_run=run(), per_id_runs=per_id_runs,
+                per_id_form=hardenrecord.PER_ID_FORM),
+            "escape": proof(rabbits=[{"rabbit_id": "rr1", "passed": True, "reason": "",
+                                      "runs": [run()]}], catches=[catch("rr1")]),
+            "fresh": proof(catches=[catch("fresh-1")], not_applied=[]),
+            "collateral": proof(reruns=[{"rabbit_id": "rr1", "arm": "full", "seed": 0,
+                                         "old_verdict": "CAUGHT", "new_verdict": "CAUGHT"}]),
+        },
+        "fresh_rabbits": [fresh_rabbit()],
+        "guard_refusals": {"count": 0, "first": [], "hardener": 0, "planter": 0},
+        "isolation": {"worktrees": [worktree(r) for r in
+                                    ("agent", "apply-check", "base", "escape", "fresh", "collateral")]},
+        "state": "CLOSED", "failing_proof": None, "reason": "all four proofs passed",
+    }
+
+
+def unselected_promise(pid: str = "P2", pos: int = 2) -> dict:
+    empty = {"result": "did not run", "reason": "not selected", "cause": "cascade", "runs": []}
+    return {
+        "promise_id": pid, "promise_position": pos, "selected": False, "escaped_rabbit_ids": [],
+        "session": {**session(), "ran": "not started", "reason": "", "launched": False,
+                    "duration_seconds": 0, "launch_args": [], "prompt_sha256": "",
+                    "prompt_length": 0, "prompt_text": "", "exit_code": None},
+        "files_written": [], "attempt": {"accepted": False, "reason": "not selected", "paths": []},
+        "diff_path": None, "diff": None,
+        "proofs": {
+            "base": {**empty, "baseline_runs": [], "arm_floor": {"full": "above", "examples": "equal"},
+                     "added_test_ids": [], "seal": [], "collect_run": None, "per_id_runs": [],
+                     "per_id_form": ""},
+            "escape": {**empty, "rabbits": [], "catches": []},
+            "fresh": {**empty, "catches": [], "not_applied": []},
+            "collateral": {**empty, "reruns": []},
+        },
+        "fresh_rabbits": [], "guard_refusals": {"count": 0, "first": [], "hardener": 0, "planter": 0},
+        "isolation": {"worktrees": []}, "state": "NOT RUN", "failing_proof": None,
+        "reason": "not selected",
+    }
+
+
+def not_closed_promise(failing: str = "fresh") -> dict:
+    p = closed_promise()
+    p["state"], p["failing_proof"], p["reason"] = "NOT CLOSED", failing, f"{failing} failed"
+    p["proofs"][failing]["result"] = "failed"
+    p["proofs"][failing]["reason"] = "failed"
+    p["proofs"][failing]["cause"] = "error"
+    return p
+
+
+def record(promises: list[dict] | None = None, **top: Any) -> dict:
+    data = {
+        "version": "1", "repo": "repo", "base_commit": "0123456789abcdef" * 2 + "01234567",
+        "spec_folder": ".kiro/specs/x", "record_file": "drill-record.json",
+        "record_sha256": "b" * 64, "planter_out": "planter", "fresh_requested": 1,
+        "tests_path": "tests", "started_at": "2025-01-02T03:04:05+00:00",
+        "ended_at": "2025-01-02T03:14:05+00:00", "kiro_cli_prefix": ["kiro-cli"],
+        "sessions_started": {"hardener": 1, "planter": 1, "total": 2},
+        "usage": {"before": None, "after": None, "by_name": {}, "credits_used": None,
+                  "reason": "not read"},
+        "headcount": {"result": "passed", "planted_count": 1, "counted_back_count": 1,
+                      "message": "ok"},
+        "escapes": [], "isolation_notes": "n", "stopped": None,
+        "promises": [closed_promise()] if promises is None else promises,
+    }
+    data.update(top)
+    return data
+
+
+def write(folder: Path, data: Any, with_diff: bool = True) -> Path:
+    path = folder / "harden-record.json"
+    text = data if isinstance(data, str) else json.dumps(data)
+    path.write_text(text, encoding="utf-8")
+    if with_diff:
+        diff = folder / DIFF_PATH
+        diff.parent.mkdir(parents=True, exist_ok=True)
+        diff.write_text("--- a/x\n+++ b/x\n", encoding="utf-8")
+    return path
+
+
+def verdict(path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    code = check.main(["--record", str(path)])
+    out = capsys.readouterr().out
+    return code, out.strip().splitlines()[-1]
+
+
+def assert_not_pass(path: Path, capsys: pytest.CaptureFixture[str], *needles: str) -> str:
+    code, last = verdict(path, capsys)
+    assert code == 1
+    assert last.startswith("VERDICT: FAIL"), last
+    assert "VERDICT: PASS" not in last
+    for needle in needles:
+        assert needle in last, (needle, last)
+    return last
+
+
+# ---- PASS -------------------------------------------------------------------------------------
+
+
+def test_the_canned_record_is_one_the_loader_accepts(tmp_path: Path) -> None:
+    loaded = hardenrecord.load_file(write(tmp_path, record()))
+    assert loaded.promises[0].state == "CLOSED"
+
+
+def test_closed_promise_with_all_pieces_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, last = verdict(write(tmp_path, record()), capsys)
+    assert (code, last) == (0, "VERDICT: PASS")
+
+
+def test_one_closed_promise_among_others_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    other = not_closed_promise()
+    other["promise_id"], other["promise_position"] = "P0", 0
+    data = record([other, closed_promise("P1", 1), unselected_promise("P2", 2)])
+    code, last = verdict(write(tmp_path, data), capsys)
+    assert (code, last) == (0, "VERDICT: PASS")
+
+
+# ---- one test per miss ------------------------------------------------------------------------
+
+
+def test_no_promise_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record([])), capsys, "no promise")
+
+
+def test_only_an_unselected_promise_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record([unselected_promise()])), capsys, "not selected")
+
+
+@pytest.mark.parametrize("failing", ["base", "escape", "fresh", "collateral"])
+def test_not_closed_promise_is_not_a_pass(failing: str, tmp_path: Path,
+                                          capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record([not_closed_promise(failing)])), capsys,
+                    "state is NOT CLOSED")
+
+
+@pytest.mark.parametrize("name", ["base", "escape", "fresh", "collateral"])
+@pytest.mark.parametrize("bad", ["failed", "did not run"])
+def test_closed_with_a_proof_not_passed_is_not_a_pass(name: str, bad: str, tmp_path: Path,
+                                                      capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"][name]["result"] = bad
+    assert_not_pass(write(tmp_path, data), capsys, "rejected by the loader")
+
+
+def test_missing_diff_file_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record(), with_diff=False), capsys, "does not exist")
+
+
+def test_diff_path_that_is_a_folder_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path, record(), with_diff=False)
+    (tmp_path / DIFF_PATH).mkdir(parents=True)
+    assert_not_pass(path, capsys, "does not exist")
+
+
+def test_no_diff_path_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["diff_path"], data["promises"][0]["diff"] = None, None
+    assert_not_pass(write(tmp_path, data), capsys, "no diff_path")
+
+
+def test_diff_path_outside_the_record_folder_is_not_a_pass(tmp_path: Path,
+                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["diff_path"] = "../outside.diff"
+    (tmp_path / "outside.diff").write_text("x", encoding="utf-8")
+    folder = tmp_path / "out"
+    folder.mkdir()
+    assert_not_pass(write(folder, data), capsys, "rejected by the loader")
+
+
+def test_fresh_answer_that_escaped_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"] = [catch("fresh-1", "no evidence", "ESCAPED")]
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_fresh_answer_caught_but_run_verdict_escaped_is_not_a_pass(tmp_path: Path,
+                                                                   capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"] = [catch("fresh-1", "caught", "ESCAPED")]
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_no_fresh_catch_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"] = []
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_caught_answer_for_an_unknown_rabbit_is_not_a_pass(tmp_path: Path,
+                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"] = [catch("fresh-9")]
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_catch_of_an_escaped_rabbit_does_not_count_as_fresh(tmp_path: Path,
+                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"] = [catch("rr1")]
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+@pytest.mark.parametrize("key", ["accepted", "applied"])
+def test_fresh_rabbit_not_accepted_or_not_applied_is_not_a_pass(key: str, tmp_path: Path,
+                                                                capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["fresh_rabbits"][0][key] = False
+    assert_not_pass(write(tmp_path, data), capsys, "Fresh_Rabbit")
+
+
+def test_no_fresh_rabbit_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["fresh_rabbits"] = []
+    assert_not_pass(write(tmp_path, data), capsys, "Fresh_Rabbit")
+
+
+# ---- records the loader rejects ---------------------------------------------------------------
+
+
+def test_record_with_a_closed_promise_after_a_failed_headcount_is_rejected(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record(headcount={"result": "failed", "planted_count": 2, "counted_back_count": 1,
+                             "message": "short"})
+    assert_not_pass(write(tmp_path, data), capsys, "rejected by the loader")
+
+
+def test_record_of_a_stopped_run_with_a_closed_promise_is_rejected(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record(stopped="credit limit")), capsys, "rejected by the loader")
+
+
+def test_closed_promise_without_an_executed_per_id_run_is_rejected(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["base"]["per_id_runs"].pop()
+    assert_not_pass(write(tmp_path, data), capsys, "rejected by the loader")
+
+
+def test_closed_promise_with_a_not_enforced_worktree_is_rejected(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    wt = next(w for w in data["promises"][0]["isolation"]["worktrees"] if w["role"] == "fresh")
+    wt["proof_isolation"] = {**iso(True), "result": "denied", "reason": "no landlock",
+                             "self_test": "not run", "writable_paths": [], "canary_result": "not run"}
+    assert_not_pass(write(tmp_path, data), capsys, "rejected by the loader")
+
+
+def test_record_with_an_unknown_key_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, record(extra="x")), capsys, "rejected by the loader")
+
+
+def test_record_that_is_not_json_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(write(tmp_path, "{not json"), capsys, "rejected by the loader")
+
+
+def test_record_with_duplicate_keys_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    text = json.dumps(record()).replace('"version": "1"', '"version": "1", "version": "1"', 1)
+    assert_not_pass(write(tmp_path, text), capsys, "rejected by the loader")
+
+
+def test_missing_record_file_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert_not_pass(tmp_path / "harden-record.json", capsys, "rejected by the loader")
+
+
+def test_unexpected_loader_error_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    path = write(tmp_path, record())
+
+    def boom(_path: Any) -> Any:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(check.hardenrecord, "load_file", boom)
+    assert_not_pass(path, capsys, "could not be checked")
+
+
+def test_check_uses_the_loader_of_the_engine() -> None:
+    assert check.hardenrecord.load_file is hardenrecord.load_file

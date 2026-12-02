@@ -4,7 +4,7 @@
 
 Implementation language: Python 3.12 (the design uses Python). Standard library, `pytest` and `hypothesis==6.150.0` only. The existing `.venv` is used and nothing is installed.
 
-All new code goes in `skeleton/redrabbit/hardener/`, with tests in `skeleton/tests/` (`test_harden_*.py`, `_harden_*.py`). The Engine-file change table of the design has exactly **two rows**: `skeleton/redrabbit/__main__.py` (registers `harden`, task 5.2) and `skeleton/redrabbit/gate.py` (the `isolation` hook of `SeededPytestGate` and the executed test ids in `detail`, task 1.8). `procguard.py` and `gateenv.py` stay unchanged. They get a row only if the AppContainer self-test shows a process escape from the Job Object snapshot (the conditional row of the design). If that happens the design table and `test_harden_scope.py` change first, and then the file. No task touches an Off_Limits file (the planter and wiring files listed in the design). The acceptance folder `apps/line/acceptance-hardener-sample-b/` and `apps/line/tests/test_check_acceptance_hardener.py` are the hardener's own paths.
+All new code goes in `skeleton/redrabbit/hardener/`, with tests in `skeleton/tests/` (`test_harden_*.py`, `_harden_*.py`). The Engine-file change table of the design has exactly **two rows**: `skeleton/redrabbit/__main__.py` (registers `harden`, task 5.2) and `skeleton/redrabbit/gate.py` (the `isolation` hook of `SeededPytestGate` and the executed test ids in `detail`, task 1.8). `procguard.py` and `gateenv.py` stay unchanged. They get a row only if the AppContainer self-test shows a process escape from the Job Object snapshot (the conditional row of the design). If that happens the design table and `test_harden_scope.py` change first, and then the file. No task touches an Off_Limits file (the planter and wiring files listed in the design). The acceptance folder `apps/line/acceptance-hardener-cachetools/` and `apps/line/tests/test_check_acceptance_hardener.py` are the hardener's own paths.
 
 Proof isolation (Requirement 22) adds these modules under `skeleton/redrabbit/hardener/`: `isolation.py` (task 1.5, 1.9), `proofarea.py` (1.6), `isolation_linux.py`, `isolation_windows.py` and `isolate_launcher.py` (1.7), plus the strip of every proof worktree in `forbidden.py` and `gateruns.py` (3.1, 3.3).
 
@@ -352,29 +352,29 @@ Rules for every task:
 
 ### 6. Acceptance folder and the driver run
 
-- [ ] 6.1 Create the acceptance checker and folder README
-  - Create `apps/line/acceptance-hardener-sample-b/check_acceptance.py`: reads `harden-record.json` with `redrabbit.hardener.hardenrecord.load_file` and prints PASS only when a promise is CLOSED with its four proofs `passed`, its `diff_path` file exists, and the Fresh_Rabbit's answers show CAUGHT. A record that the loader rejects, or any missing piece, prints a non-PASS verdict.
-  - Create `apps/line/acceptance-hardener-sample-b/README.md` as a template with empty fields for the commands, dates, Credit_Readings and result. It states that CLOSED means machine-proved and that the sign-off decision is recorded in `signoff.md` only.
+- [x] 6.1 Create the acceptance checker and folder README
+  - Create `apps/line/acceptance-hardener-cachetools/check_acceptance.py`: reads `harden-record.json` with `redrabbit.hardener.hardenrecord.load_file` and prints PASS only when a promise is CLOSED with its four proofs `passed`, its `diff_path` file exists, and the Fresh_Rabbit's answers show CAUGHT. A record that the loader rejects, or any missing piece, prints a non-PASS verdict.
+  - Create `apps/line/acceptance-hardener-cachetools/README.md` as a template with empty fields for the commands, dates, Credit_Readings and result. It states that CLOSED means machine-proved and that the sign-off decision is recorded in `signoff.md` only.
   - _Requirements: 16.1, 20.3, 20.7, 21.3_
 
-- [ ] 6.2 Create the `signoff.md` template
-  - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
+- [x] 6.2 Create the `signoff.md` template
+  - Create `apps/line/acceptance-hardener-cachetools/signoff.md`: names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
   - _Requirements: 21.1, 21.2_
 
-- [ ] 6.3 Write tests for the checker
+- [x] 6.3 Write tests for the checker
   - Create `apps/line/tests/test_check_acceptance_hardener.py`. Non-optional. It loads `check_acceptance.py` by file path with `importlib.util.spec_from_file_location`, because the planter's folder holds a module of the same name. Canned records only, no Kiro: PASS for a CLOSED promise with four passed proofs, enforced isolation facts, an existing diff file and a CAUGHT fresh answer; each missing piece, and a record that the loader rejects, gives a non-PASS.
   - _Requirements: 20.7_
 
 - [ ] 6.4 Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6.5 Driver task: harden a real hole on sample B and show it CLOSED
+- [ ] 6.5 Driver task: harden a real hole on cachetools v7.2.3 and show it CLOSED
   - The Driver runs this task by hand. A Kiro session and the test suite never run it. It needs the planter merged (`caps.check() == []`), a Kiro login and credits. This task starts `kiro-cli`, so it is not part of any automated test.
-  - Sample B is the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec `.kiro/specs/retry-backoff`. Do not change sample B and apply no Proposed_Diff to it.
-  - Step 1, the planter's hole-gate run: start from the planter's acceptance output on sample B (its `plant` run). Run the drill with `--gates examples full` (no credits) so the record's holes escaped every gate that ran. Record this run for the video (screen recording or transcript).
+  - The exhibit is cachetools v7.2.3 (the Cachetools_Exhibit, commit `eba200635273fe45b67e669b84cb45f995b27c24`, rabbits and spec in `apps/line/exhibit-cachetools/`). The run is live on WSL2 with Landlock ABI 3 or higher (`isolation_linux.py`, no `bwrap`). The Windows AppContainer boundary stays unexercised by this task. Do not change the cachetools checkout and apply no Proposed_Diff to it.
+  - Step 1, the planter's hole-gate run: start from the planter's output on cachetools v7.2.3 (its `plant` run; if the drill yields no Hole, add one or two under-tested `docs/index.rst` promises and `plant` once more). Run the drill with `--gates examples full` (no credits) so the record's holes escaped every gate that ran. Record this run for the video (screen recording or transcript).
   - Step 2: from that `drill-record.json`, pick at least one promise whose rabbit escaped the full suite and is a Hole under Requirement 2.
-  - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on Linux, AppContainer on Windows 11); with none, every proof is `did not run` and the result is recorded as it is.
-  - Step 4: store the output under `apps/line/acceptance-hardener-sample-b/` (`harden-record.json`, the Proposed_Diff, the recordings or transcripts of both runs). Fill in the README with the commands, dates, Credit_Readings and result. Run `check_acceptance.py`.
+  - Step 3, the harden run: `python -m redrabbit harden --repo <cachetools checkout at v7.2.3> --spec <spec folder of the Cachetools_Exhibit> --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on WSL2 Linux; Windows AppContainer is not exercised); with none, every proof is `did not run` and the result is recorded as it is.
+  - Step 4: store the output under `apps/line/acceptance-hardener-cachetools/` (`harden-record.json`, the Proposed_Diff, the recordings or transcripts of both runs). Fill in the README with the commands, dates, Credit_Readings and result. Run `check_acceptance.py`.
   - Expected result: at least one promise shown as `CLOSED (machine-proved, person sign-off pending)` with its Escape_Proof passed and one fresh rabbit CAUGHT by a New_Test_File. If no promise is CLOSED, record the result as it is with each failing proof named, and do not edit the record.
   - Separate step, not part of this task: Ridwan reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
