@@ -627,6 +627,7 @@ def _fake_watch(monkeypatch, after, images):
     watch.seen = {}
     watch.parents = {}
     watch.tree = {}
+    watch.parent_created = {}
     watch.unrecorded = []
     watch.record_error = None
     watch.poll_error = None
@@ -712,6 +713,32 @@ def test_task_host_outside_system32_or_with_an_unreadable_path_still_fails(monke
         _, unknown = watch._suspects()
         assert [key[0] for key in unknown] == [_HOST_PID]
         watch._stop.set()
+
+
+@windows_only
+def test_a_process_under_a_reused_parent_pid_is_not_attributed_to_the_run(monkeypatch):
+    # Pid 50 was a process of the run (created at 10) and exited. An unrelated process
+    # (a driver shell, created at 20) then took pid 50 and started a sleep (pid 60), and
+    # has itself exited by the time the run ends. The sleep is not the run's.
+    after = {(60, 30): (50, "sleep.exe", "S-1")}
+    watch = _fake_watch(monkeypatch, after, {})
+    watch.tree = {50: 10}
+    # what the poll reads for pid 50 when the sleep appears: another process now
+    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 20}.get(pid), raising=False)
+    suspects, unknown = watch._suspects()
+    assert suspects == {} and unknown == {}
+    watch._stop.set()
+
+
+@windows_only
+def test_a_process_under_a_real_exited_run_parent_is_still_an_escape(monkeypatch):
+    after = {(60, 30): (50, "sleep.exe", "S-1")}
+    watch = _fake_watch(monkeypatch, after, {})
+    watch.tree = {50: 10}
+    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 10}.get(pid), raising=False)  # same process
+    suspects, _ = watch._suspects()
+    assert [key[0] for key in suspects] == [60]
+    watch._stop.set()
 
 
 def test_exclusive_run_is_the_old_context_manager_and_holds_the_turn():

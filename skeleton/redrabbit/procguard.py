@@ -1206,6 +1206,16 @@ if sys.platform == "win32":
         count = min(int(info.NumberOfProcessIdsInList), 512)
         return [int(info.ProcessIdList[i]) for i in range(count)]
 
+    def _pid_created(pid: int) -> int | None:
+        """Creation time of a running process, or None when it cannot be opened."""
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            return _creation_time(handle)
+        finally:
+            _k32.CloseHandle(handle)
+
     def _procs_now() -> dict[int, tuple[int, str]]:
         """Map pid to ``(parent pid, exe name)`` for every running process; opens no handles."""
         snap = _k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
@@ -1252,6 +1262,10 @@ if sys.platform == "win32":
             # pid -> parent pid, for each process first seen after the watch began.
             self.parents: dict[int, int] = {}
             self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
+            # pid -> creation time of the parent process, read when the pid was first seen
+            # with a parent pid that is in the tree. A different creation time than the tree
+            # records means the parent pid was reused by a process that is not the run's.
+            self.parent_created: dict[int, int | None] = {}
             # Tree members not yet written to the live entry (a reader may hold it open).
             self.unrecorded: list[tuple[int, int]] = []
             self.record_error: str | None = None
@@ -1278,6 +1292,8 @@ if sys.platform == "win32":
                 for pid, (ppid, name) in procs.items():
                     if not first and pid not in self.seen:
                         self.parents[pid] = ppid
+                        if self.tree.get(ppid):
+                            self.parent_created[pid] = _pid_created(ppid)
                     self.seen.setdefault(pid, set()).add(name)
                 self._grow_tree(procs)
 
@@ -1290,6 +1306,8 @@ if sys.platform == "win32":
                 grew = False
                 for pid, (ppid, _name) in procs.items():
                     if pid in self.tree or pid == me or not (ppid in self.tree or pid in in_job):
+                        continue
+                    if pid not in in_job and self._parent_reused(pid, ppid):
                         continue
                     handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
                     if not handle:
@@ -1304,6 +1322,12 @@ if sys.platform == "win32":
                     self.unrecorded.append((pid, created))
                     grew = True
             self._flush(retry=False)  # one attempt per poll, so a held entry never stalls the watch
+
+        def _parent_reused(self, pid: int, ppid: int) -> bool:
+            """True when the parent pid of `pid` is in the tree but named another process then (lock held)."""
+            want = self.tree.get(ppid)
+            got = self.parent_created.get(pid)
+            return bool(want) and got is not None and got != want
 
         def _flush(self, retry: bool) -> None:
             """Write the unrecorded tree members to the live entry; keep the rest on failure (lock held)."""
@@ -1390,11 +1414,15 @@ if sys.platform == "win32":
                     launched[key] = info
             launched_pids = {key[0] for key in launched}
 
-            def chain_attributed(parent: int) -> bool:
+            def chain_attributed(child: int, parent: int) -> bool:
                 """(a) walk the parents through the snapshot taken after the run."""
                 visited: set[int] = set()
                 while parent and parent not in visited:
                     visited.add(parent)
+                    with self._lock:
+                        if self._parent_reused(child, parent):
+                            return False  # the parent pid was reused: not the run's process
+                    child = parent
                     if parent in launched_pids:
                         return True
                     anc = by_pid.get(parent)
@@ -1408,7 +1436,7 @@ if sys.platform == "win32":
 
             flagged = dict(launched)
             for key, info in new.items():
-                if key not in flagged and chain_attributed(info[0]):
+                if key not in flagged and chain_attributed(key[0], info[0]):
                     flagged[key] = info
             unattributed: dict[tuple[int, int], tuple[int, str, str | None, str]] = {}
             system_root = os.environ.get("SystemRoot")
