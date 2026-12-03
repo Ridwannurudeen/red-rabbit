@@ -438,9 +438,27 @@ Rules for every task:
   - `isolation_windows.py`: `grant_list` grants only the outermost roots and splits a root above a left-out folder (`RIGHTS_SELF` on the folder and its files, `RIGHTS_READ` on its other folders), with `MAX_GRANTS`.
   - _Requirements: 23.2, 23.9, 23.10_
 
-- [ ] 7.10 Driver task: the real Windows run
+- [ ] 7.10 Write the failing tests for the round 5 review (fakes only)
+  - In `skeleton/tests/test_harden_isolation_windows.py`, `skeleton/tests/test_harden_win_venv.py` and `skeleton/tests/test_harden_boundary.py`. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
+  - No widening: a link or junction in a listed folder is `Unavailable` and never granted; a protected entry is not granted and not listed; a state that cannot be read is `Unavailable`; a property test over random trees that the reach of the new grants is a subset of the reach of trunk's grants; the native layer adds `/L` for a link.
+  - Journal: an unreadable or malformed journal raises and no grant is made; the lock is exclusive and held across a read-modify-write; a reopened profile keeps its outstanding paths; an ACL read error after a removal keeps the path, also when the path is gone.
+  - Cleanup order: a gate exception after `start` still calls `finish` and `release_grants`; a tree that does not end revokes nothing, keeps the run in the journal marked compromised, and the gate leaves it alone.
+  - Budget: a no-break space, a space, a newline, one digit or Unicode digits leave the constant.
+  - Fixed texts: grant, revoke, check, list and launcher marker failures name no base name and no exception text; the gate drops a marker text that is not fixed.
+  - Linux: the gate thread lives through a probe longer than 120 s and a vanished thread fails the self-test.
+  - _Requirements: 23.5, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16_
+
+- [ ] 7.11 No widening and a journal that fails closed
+  - `isolation_windows.py`: `grant_list` inspects every listed entry (`layer.inspect`); `NativeLayer.inspect`, `/L` in `grant`, `revoke` and `grant_present`; `JournalError`, the lock file, the strict load, the merging `open_run`, `mark_compromised`; `grant_present` raises on every read error.
+  - _Requirements: 23.11, 23.12_
+
+- [ ] 7.12 Cleanup order, the budget, fixed texts and the Linux gate thread
+  - `gateruns.py`: `finish` and `release_grants` on every exception path. `isolation_windows.run_sandboxed`: no revoke when `kill_tree` fails. `isolation.release_grants` leaves a compromised run. `self_test_budget` checks the raw value. Fixed failure texts in `isolation_windows.py` and `isolate_launcher.py`, and `mechanism_errors` copies only fixed marker texts. `_gate_bait` holds the thread until the self-test ends and the self-test fails when it is gone.
+  - _Requirements: 23.13, 23.14, 23.15, 23.16_
+
+- [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
-  - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10_
+  - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_
 
 ## Notes
 
@@ -485,7 +503,9 @@ Rules for every task:
     { "id": 24, "tasks": ["7.6"] },
     { "id": 25, "tasks": ["7.7"] },
     { "id": 26, "tasks": ["7.8", "7.9"] },
-    { "id": 27, "tasks": ["7.10"] }
+    { "id": 27, "tasks": ["7.10"] },
+    { "id": 28, "tasks": ["7.11", "7.12"] },
+    { "id": 29, "tasks": ["7.13"] }
   ]
 }
 ```
