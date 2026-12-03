@@ -66,7 +66,7 @@ Rules for every task:
 - [x] 5.2 Implement `report/livepage.py` and its script, and load its inputs in the command
   - _Requirements: 1.4, 11.2 to 11.9, 12.2_
 
-- [ ] 5.3 Add the styles to the Stylesheet and check contrast and widths
+- [x] 5.3 Add the styles to the Stylesheet and check contrast and widths
   - _Requirements: 11.8_
 
 - [ ] 5.4 Rebuild `docs/` and check `--check` exits 0
