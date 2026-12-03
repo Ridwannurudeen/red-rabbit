@@ -10,7 +10,7 @@ import argparse
 import sys
 
 from .config import ConfigError, load_config
-from .runner import RunnerError, latest_report_text, run_nightly
+from .runner import RunnerError, allow_for, latest_report_text, run_nightly
 
 
 def _print(text: str) -> None:
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "report":
         try:
-            _print(latest_report_text(cfg.out_dir))
+            _print(latest_report_text(cfg.out_dir, allow_for(cfg)))
         except RunnerError as exc:
             _print(f"report not read: {exc}")
             return 1

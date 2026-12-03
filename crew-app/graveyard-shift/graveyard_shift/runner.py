@@ -14,17 +14,19 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
 import subprocess
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .allow import Allow, build_allow, default_allow
 from .config import Config
 from .records import MAX_RECORD_BYTES, RecordError, RecordView, decode_record
-from .report import FAILURE_EXPLAIN, NIGHT_ID, Report, build_failure_report, build_report
-from .scrub import find_leaks, safe_id, scrub
+from .report import FAILURE_EXPLAIN, NIGHT_ID, Report, build_failure_report, build_report, passes, withheld_report
+from .scrub import safe_id, scrub
+from .verify import HEX_COMMIT, check_text
 
 CONFIRM_FLAG = "--confirm-credits"
 LOG_TAIL = 20000
@@ -201,7 +203,13 @@ def _read_text(root: Path, path: Path, limit: int, errors: str = "strict", max_b
         return fh.read(limit)
 
 
-def _load_record(root: Path, path: Path) -> RecordView:
+def allow_for(cfg: Config) -> Allow:
+    """The claim allowlist for one configured repository: its tracked paths and source names, and the
+    local names (user, home, repository, output and rabbits folders) that are always denied."""
+    return build_allow(cfg.repo, [cfg.out_dir, cfg.rabbits], [cfg.label])
+
+
+def _load_record(root: Path, path: Path, allow: Allow | None = None) -> RecordView:
     """Read and parse a drill record under the output folder. RecordError when missing or unreadable."""
     try:
         text = _read_text(root, path, MAX_RECORD_BYTES + 1, max_bytes=MAX_RECORD_BYTES)
@@ -215,7 +223,7 @@ def _load_record(root: Path, path: Path) -> RecordView:
         raise RecordError("record: file cannot be read")
     if len(text) > MAX_RECORD_BYTES:
         raise RecordError("record: file is too large")
-    return decode_record(text)
+    return decode_record(text, allow)
 
 
 # ---------------------------------------------------------------- night folders
@@ -310,7 +318,7 @@ def _night_ok(out_dir: Path, night_id: str) -> bool:
     return isinstance(data, dict) and data.get("status") == "ok"
 
 
-def previous_valid(out_dir: Path, before_id: str) -> tuple[str | None, RecordView | None]:
+def previous_valid(out_dir: Path, before_id: str, allow: Allow | None = None) -> tuple[str | None, RecordView | None]:
     """The newest earlier good night whose record parses. A failed or refused night is skipped.
 
     The search is bounded by ``prune`` (at most ``keep_runs`` nights are on disk), so it scans every
@@ -322,7 +330,7 @@ def previous_valid(out_dir: Path, before_id: str) -> tuple[str | None, RecordVie
         if not _night_ok(out_dir, night_id):
             continue
         try:
-            return night_id, _load_record(out_dir, nights_dir(out_dir) / night_id / "drill" / RECORD_NAME)
+            return night_id, _load_record(out_dir, nights_dir(out_dir) / night_id / "drill" / RECORD_NAME, allow)
         except (RecordError, UnsafePathError):
             continue
     return None, None
@@ -517,6 +525,7 @@ if os.name == "nt":
         stack = [(top, info, False)]
         held = {top}
         removed = False
+        retries = 50  # One half-second wait budget for the entire tree.
         try:
             while stack:
                 h, inf, visited = stack.pop()
@@ -540,6 +549,12 @@ if os.name == "nt":
                     marked = False
                 else:
                     marked = _win_mark_delete(h)
+                    # A directory can still contain a delete-pending child held by another reader.
+                    # Retry only on the already inspected handle, never by reopening its path.
+                    while visited and not marked and ctypes.get_last_error() == 145 and retries:
+                        retries -= 1
+                        time.sleep(0.01)
+                        marked = _win_mark_delete(h)
                     # Only an identity-checked, single-link file may have its attributes changed.
                     if not marked and not attrs & (_FILE_ATTRIBUTE_DIRECTORY | _FILE_ATTRIBUTE_REPARSE_POINT):
                         if inf.nNumberOfLinks == 1 and attrs & _FILE_ATTRIBUTE_READONLY:
@@ -562,14 +577,53 @@ if os.name == "nt":
 
 def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
     target = path if parent is None else path.name
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    current = None
     try:
-        seen = os.lstat(target, dir_fd=parent)
+        current = os.open(target, flags, dir_fd=parent)
+        seen = os.fstat(current)
         if not stat.S_ISDIR(seen.st_mode) or (expect is not None and (seen.st_dev, seen.st_ino) != expect):
             return False
-        shutil.rmtree(target, dir_fd=parent)
+        stack = []
+        names = iter(os.listdir(current))
+        while True:
+            name = next(names, None)
+            if name is not None:
+                child = os.lstat(name, dir_fd=current)
+                if not stat.S_ISDIR(child.st_mode):
+                    os.unlink(name, dir_fd=current)
+                    continue
+                opened = os.open(name, flags, dir_fd=current)
+                stack.append((name, seen, names))
+                os.close(current)
+                current = opened
+                seen = os.fstat(current)
+                if not os.path.samestat(seen, child):
+                    return False
+                names = iter(os.listdir(current))
+                continue
+            if not stack:
+                if not os.path.samestat(os.lstat(target, dir_fd=parent), seen):
+                    return False
+                os.rmdir(target, dir_fd=parent)
+                return True
+            # Reopen the parent by handle and verify it before deleting through it.
+            # This keeps only two walk descriptors open, regardless of nesting depth.
+            name, expected_parent, names = stack.pop()
+            opened = os.open("..", flags, dir_fd=current)
+            os.close(current)
+            current = opened
+            if not os.path.samestat(os.fstat(current), expected_parent):
+                return False
+            if not os.path.samestat(os.lstat(name, dir_fd=current), seen):
+                return False
+            os.rmdir(name, dir_fd=current)
+            seen = expected_parent
     except OSError:
         return False
-    return True
+    finally:
+        if current is not None:
+            os.close(current)
 
 
 def _rmtree(path: Path, expect: tuple | None = None, parent=None) -> bool:
@@ -664,7 +718,11 @@ def _tail(text: str) -> str:
     return text if len(text) <= LOG_TAIL else text[-LOG_TAIL:]
 
 
-def _store(cfg: Config, night_dir: Path, report: Report) -> None:
+def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = None) -> Report:
+    """Write the report and return the report that was written. A report that fails the last check is
+    replaced by the withheld notice, and the notice is what is returned."""
+    if not passes(report, allow):  # a last check before anything is written; fail closed
+        report = withheld_report(cfg.label, night_dir.name, cfg.uses_credits, allow)
     files = [
         (night_dir / "report.md", report.text),
         (night_dir / "report.json", json.dumps(report.data, indent=2, sort_keys=True) + "\n"),
@@ -676,6 +734,7 @@ def _store(cfg: Config, night_dir: Path, report: Report) -> None:
         _check(cfg.out_dir, _staging(path), "file")
     for path, text in files:
         _write(cfg.out_dir, path, text)
+    return report
 
 
 def _refused(cfg: Config, night_id: str, exit_code: int | None, credits_used: bool) -> NightResult:
@@ -700,6 +759,8 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
     if not lock.acquire():
         return NightResult(night_id, "locked", build_failure_report(cfg.label, night_id, "locked", None, False), False)
     category, exit_code, started = "ok", None, False
+    t0 = time.monotonic()
+    allow = allow_for(cfg)
     try:
         night_id, night_dir = new_night(cfg.out_dir, now)
         drill_out = night_dir / "drill"
@@ -758,17 +819,24 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         if category == "ok":
             record_path = drill_out / RECORD_NAME
             try:
-                cur = _load_record(cfg.out_dir, record_path)
+                cur = _load_record(cfg.out_dir, record_path, allow)
             except RecordError as exc:
                 category = "no_record" if _check(cfg.out_dir, record_path, "file") is None else "bad_record"
                 _write(cfg.out_dir, night_dir / "drill.log", log + f"\n{exc}\n")
 
         if cur is None:
-            report = build_failure_report(cfg.label, night_id, category, exit_code, cfg.uses_credits and started)
+            report = build_failure_report(
+                cfg.label, night_id, category, exit_code, cfg.uses_credits and started, allow,
+            )
         else:
-            prev_id, prev = previous_valid(cfg.out_dir, night_id)
-            report = build_report(cfg.label, night_id, cur, prev, prev_id, cfg.uses_credits)
-        _store(cfg, night_dir, report)
+            prev_id, prev = previous_valid(cfg.out_dir, night_id, allow)
+            report = build_report(
+                cfg.label, night_id, cur, prev, prev_id, cfg.uses_credits,
+                duration_secs=int(time.monotonic() - t0), allow=allow,
+            )
+        report = _store(cfg, night_dir, report, allow)
+        if category == "ok" and report.data.get("status") != "ok":
+            category = "withheld"  # the report did not pass the check: the night is not an ok night
         prune(cfg.out_dir, cfg.keep_runs)
         return NightResult(night_id, category, report, True)
     except UnsafePathError:
@@ -779,20 +847,29 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
 
 # ---------------------------------------------------------------- reading stored nights
 
-def _clean_read(out_dir: Path, path: Path) -> str | None:
-    """A stored report, scrubbed again. None when missing; UnsafePathError when refused."""
+WITHHELD = "[report withheld: it did not pass the privacy check]"
+
+
+def _clean_read(out_dir: Path, path: Path, allow: Allow | None = None) -> str | None:
+    """A stored report, checked again by the independent verifier. None when missing; UnsafePathError
+    when refused. Text that fails the check is rewritten line by line by the allowlist scrubber and
+    checked once more; if it still fails, a fixed notice is returned instead."""
     try:
         text = _read_text(out_dir, path, MAX_REPORT_CHARS, errors="replace")
     except OSError:
         return None
     if text is None:
         return None
-    return scrub(text) if find_leaks(text) else text
+    allow = (allow or default_allow()).extended(private=(str(out_dir),))
+    if not check_text(text, allow):
+        return text
+    rewritten = scrub(text, allow)
+    return rewritten if not check_text(rewritten, allow) else WITHHELD
 
 
-def latest_report_text(out_dir: Path) -> str:
+def latest_report_text(out_dir: Path, allow: Allow | None = None) -> str:
     """The latest stored report. Raises UnsafePathError when the file or the folder is refused."""
-    text = _clean_read(out_dir, out_dir / "latest-report.md")
+    text = _clean_read(out_dir, out_dir / "latest-report.md", allow)
     return text if text is not None else "No night has run yet."
 
 
@@ -823,7 +900,7 @@ def list_nights(out_dir: Path) -> list[dict]:
         row = {"night": night_id, "status": status if status in ("ok", "failed") else "unknown"}
         if status == "ok":
             row.update({
-                "commit": safe_id(data.get("commit"), "unknown"),
+                "commit": data.get("commit") if isinstance(data.get("commit"), str) and HEX_COMMIT.fullmatch(data["commit"]) else "unknown",
                 "got_through": _report_count(data, "got_through_count", "got_through"),
                 "fell_asleep": _report_count(data, "fell_asleep_count", "fell_asleep"),
                 "credits_used": bool(data.get("credits_used")),
@@ -835,13 +912,13 @@ def list_nights(out_dir: Path) -> list[dict]:
     return rows
 
 
-def get_night(out_dir: Path, night_id: object) -> str:
+def get_night(out_dir: Path, night_id: object, allow: Allow | None = None) -> str:
     """The stored report of one night. Raises ValueError for any id that is not a night id, and for
     a night folder or report that is a link, a junction or a hard-linked file."""
     if not isinstance(night_id, str) or not NIGHT_ID.fullmatch(night_id):
         raise ValueError("night: expected an id like 20261125T020000Z")
     try:
-        text = _clean_read(out_dir, nights_dir(out_dir) / night_id / "report.md")
+        text = _clean_read(out_dir, nights_dir(out_dir) / night_id / "report.md", allow)
     except UnsafePathError as exc:
         raise ValueError("night: refused, the night folder or its report is a link, a junction or a hard-linked file") from exc
     if text is None:

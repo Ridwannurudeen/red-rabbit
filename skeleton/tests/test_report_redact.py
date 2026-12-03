@@ -7,9 +7,12 @@ Each test passes its own Privacy_Record, so the open record of conftest plays no
 
 from __future__ import annotations
 
-import pytest
+from time import perf_counter
 
-from redrabbit.report import allow, text
+import pytest
+from hypothesis import given, strategies as st
+
+from redrabbit.report import allow, scan, text
 from redrabbit.report.allow import Privacy
 from redrabbit.report.redact import redact
 
@@ -149,6 +152,32 @@ def test_an_address_chunk_is_email(value):
     assert redact(value, STRICT) == "<email>"
 
 
+@pytest.mark.parametrize("value", [
+    "a@b.co1z@d.co", "a@b.co-x@y.zz", "a@b.co_x@y.zz",
+    "a@b.co+x@y.zz", "a@b.co@x@y.zz", "a@b.co@d.co",
+])
+def test_adjacent_addresses_are_scrubbed_as_one_chunk(value):
+    assert redact(value, STRICT) == "<email>"
+
+
+@given(st.text(alphabet="abcXYZ019._%+-", min_size=1, max_size=100))
+def test_email_scrub_covers_local_part_characters(local):
+    assert redact(local + "@example.test", STRICT) == "<email>"
+
+
+@pytest.mark.parametrize("unit, replacement", [
+    ("a.-", None), ("a.-@", "<email>"), ("a.-@b.-", "<email>"),
+    ("9", "<redacted>"), ("a@b.co1z@d.co", "<email>"),
+])
+def test_long_email_like_text_is_scrubbed_in_under_a_second(unit, replacement):
+    value = unit * (200_000 // len(unit))
+    start = perf_counter()
+    result = redact(value, STRICT)
+    elapsed = perf_counter() - start
+    assert result == (value if replacement is None else replacement)
+    assert elapsed < 1
+
+
 @pytest.mark.parametrize("value", ["@@ -1,2 +1,2 @@", "@decorator", "(@x)"])
 def test_an_at_that_follows_no_address_character_is_no_address(value):
     assert "<email>" not in redact(value, Privacy(identifiers=frozenset({"decorator", "x"})))
@@ -172,6 +201,49 @@ def test_an_at_that_follows_no_address_character_is_no_address(value):
 )
 def test_digits_on_and_next_to_a_credit_line_are_credits(value, expected):
     assert redact(value, STRICT) == expected
+
+
+@pytest.mark.parametrize("value", [
+    "Credits (1 of 2)", "CREDITS  (1 OF 2)", "credits(1 of 2)",
+    "Credits (  32.50 of 50 covered in plan)", "Credits\t(\n1\tof\n2.5 left)",
+    "0.49 /4000 credits used", "0.49 / 4000 credits used", "0.49/ 4000 CREDITS  USED",
+    "0.49\t/4000\tCredits\tUsed", "0.49\n/4000 credits used", "1 /2 credit used",
+    "3 credits used~/x",
+])
+def test_credit_forms_hide_all_figures_and_are_idempotent(value):
+    result = redact(value, STRICT)
+    assert not any(ch.isdigit() for ch in result)
+    assert redact(result, STRICT) == result
+
+
+@pytest.mark.parametrize("plan", [
+    "Credits (1 of\n\n123)", "Credits\n\n(1.5 of\n\n123)",
+    "credits (1 of 123 covered\n\nwith 42 left)",
+    "credit\u017f(1 of\n\n123)", "CRED\u0130TS (1 of\n\n123)",
+])
+def test_multiline_plan_keeps_its_figures_private(plan):
+    value = plan + "\nnext 7"
+    result = redact(value, STRICT)
+    assert not any(ch.isdigit() for ch in result.split("next")[0])
+    assert result.endswith("next 7")
+    assert redact(result, STRICT) == result
+
+
+@pytest.mark.parametrize("label", ["Credits", "CRED\u0130TS", "cred\u0131ts", "credit\u017f"])
+def test_scan_refuses_plan_figures_separated_from_the_label(label):
+    files = {"excerpt.txt": (label + "\n\n(1.5 of\n\n123)").encode("utf-8")}
+    assert scan.Violation("excerpt.txt", scan.CREDIT_FIGURE) in scan.violations(files, privacy=STRICT)
+
+
+@pytest.mark.parametrize("label", ["credits", "Credits", "CREDITS"])
+@pytest.mark.parametrize("ending", ["", " covered in plan)"])
+def test_credit_plan_figures_are_private_even_without_a_closing_mark(label, ending):
+    value = label + "(1 of " + "9" * 200_000 + ending
+    start = perf_counter()
+    result = redact(value, STRICT)
+    elapsed = perf_counter() - start
+    assert result == label + "(<credits> of <credits>" + ending
+    assert elapsed < 1
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +296,8 @@ def test_a_token_is_left_as_it_is(value):
 
 @pytest.mark.parametrize(
     "value",
-    ["/home/zqx and zqx@x.y", "3 credits\n4", "a\r\nb\rc", "/\x0c", "tests/test_retry.py::t:3", "`x` **y**"],
+    ["/home/zqx and zqx@x.y", "3 credits\n4", "a\r\nb\rc", "/\x0c", "tests/test_retry.py::t:3", "`x` **y**",
+     "file:///C:/x", "/usr/bin/env", "a@b.co", "3 credits used", "https://a.b/c", "javascript:x", r"\\h\s\f"],
 )
 def test_a_second_pass_changes_nothing(value):
     once = redact(value, REPO)
@@ -241,6 +314,18 @@ def test_h_and_pre_redact_then_escape():
         assert text.h("<b>/opt/x</b> & zqxname") == "&lt;&lt;path&gt;&gt; &amp; &lt;redacted&gt;"
         assert text.pre("a\x0cb") == '<pre class="rr-pre">&lt;redacted&gt;</pre>'
         assert text.visible_text("/\x0c") == "<path>"
+        assert text.h("<b> /usr/bin/env") == "&lt;b&gt; &lt;path&gt;"
+        assert text.h("a & b") == "a &amp; b"
+        assert text.h("x <script>") == "x &lt;script&gt;"
+        assert text.pre("a<b") == '<pre class="rr-pre">a&lt;b</pre>'
+        assert text.pre("x", "c") == '<pre class="c">x</pre>'
+
+
+def test_number_ledger_records_counts():
+    ledger = text.NumberLedger()
+    assert ledger.count(3, "rows") == "3"
+    assert ledger.count(0, "cols") == "0"
+    assert ledger.entries() == ((3, "rows"), (0, "cols"))
 
 
 def test_criterion_keeps_strong_and_code_and_redacts_every_fragment():

@@ -8,7 +8,7 @@ from typing import Callable, IO
 
 from . import __version__
 from .config import Config, ConfigError, load_config
-from .runner import RunnerError, get_night, latest_report_text, list_nights, run_nightly
+from .runner import RunnerError, allow_for, get_night, latest_report_text, list_nights, run_nightly
 
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
 MAX_LINE = 1_000_000
@@ -89,12 +89,12 @@ def _run_tool(name: str, arguments: dict, cfg: Config) -> dict:
         result = run_nightly(cfg)
         return _text(result.report.text, not result.ok)
     if name == "latest_report":
-        return _text(latest_report_text(cfg.out_dir))
+        return _text(latest_report_text(cfg.out_dir, allow_for(cfg)))
     if name == "list_nights":
         return _text(json.dumps(list_nights(cfg.out_dir), indent=2))
     if name == "get_night":
         try:
-            return _text(get_night(cfg.out_dir, arguments.get("night")))
+            return _text(get_night(cfg.out_dir, arguments.get("night"), allow_for(cfg)))
         except ValueError as exc:
             return _text(str(exc), True)
     return _text(json.dumps(cfg.summary(), indent=2))

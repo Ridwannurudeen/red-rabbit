@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -343,7 +345,7 @@ def test_posix_prune_survives_nights_symlink_swap_after_check(world, monkeypatch
     (outside / oldest / "sub" / "victim2.txt").write_text("VICTIM2", encoding="utf-8")
     moved = cfg.out_dir / "nights-moved"
     fired = []
-    real_check, real_rmtree = runner._check, runner.shutil.rmtree
+    real_check, real_rmtree = runner._check, runner._rmtree_posix
 
     def swap():
         os.rename(nd, moved)
@@ -365,7 +367,7 @@ def test_posix_prune_survives_nights_symlink_swap_after_check(world, monkeypatch
     monkeypatch.setattr(runner, "list_night_ids", lambda root: ids)
     monkeypatch.setattr(runner, "_night_ok", lambda *args: False)
     monkeypatch.setattr(runner, "_check", checked)
-    monkeypatch.setattr(runner.shutil, "rmtree", deleted)
+    monkeypatch.setattr(runner, "_rmtree_posix", deleted)
     removed = prune(cfg.out_dir, 2)
     assert fired == [stage], "the real rename and symlink swap must happen"
     assert (outside / oldest / "victim.txt").read_text(encoding="utf-8") == "VICTIM"
@@ -617,3 +619,89 @@ def test_delete_handles_a_night_folder_nested_thousands_deep(tmp_path):
         os.mkdir(deep)
     runner._rmtree(base)  # must not raise RecursionError
     assert not base.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows delete-pending directory entries")
+def test_delete_finishes_when_a_deleted_child_handle_closes(tmp_path, monkeypatch):
+    import ctypes
+
+    night = tmp_path / "night"
+    child = night / "child"
+    child.mkdir(parents=True)
+    held = runner._k32.CreateFileW(
+        str(child), runner._FILE_READ_ATTRIBUTES, runner._FILE_SHARE_READ | runner._FILE_SHARE_WRITE | 4,
+        None, runner._OPEN_EXISTING, runner._FILE_FLAG_BACKUP_SEMANTICS, None,
+    )
+    assert held and held != runner._INVALID_HANDLE
+    real_mark = runner._win_mark_delete
+    pending = []
+
+    def mark(handle):
+        nonlocal held
+        marked = real_mark(handle)
+        if not marked and held is not None:
+            error = ctypes.get_last_error()
+            pending.append(error)
+            runner._k32.CloseHandle(held)
+            held = None
+            ctypes.set_last_error(error)
+        return marked
+
+    monkeypatch.setattr(runner, "_win_mark_delete", mark)
+    try:
+        removed = runner._rmtree(night)
+    finally:
+        if held is not None:
+            runner._k32.CloseHandle(held)
+    assert pending == [145]  # ERROR_DIR_NOT_EMPTY while the child is delete-pending
+    assert removed and not night.exists()
+
+
+def test_posix_delete_uses_bounded_directory_descriptors(tmp_path, monkeypatch):
+    """Run the fd walk on a real tree, modelling a small fd table even on Windows."""
+    import errno
+    import shutil
+
+    root = tmp_path / "night"
+    root.mkdir()
+    directory = root
+    for _ in range(32):
+        directory /= "d"
+        directory.mkdir()
+    (directory / "leaf").touch()
+
+    handles = {}
+    next_fd = 0
+
+    def relative(name, parent=None):
+        return Path(name) if parent is None else handles[parent] / name
+
+    def open_dir(name, flags, *, dir_fd=None):
+        nonlocal next_fd
+        if len(handles) >= 16:
+            raise OSError(errno.EMFILE, "directory descriptor budget exhausted")
+        path = relative(name, dir_fd).resolve(strict=True)
+        assert path.is_dir()
+        next_fd += 1
+        handles[next_fd] = path
+        return next_fd
+
+    fs = Mock(wraps=os)
+    fs.O_RDONLY, fs.O_DIRECTORY, fs.O_NOFOLLOW, fs.O_NONBLOCK = 0, 1, 2, 4
+    fs.path = os.path
+    fs.open = open_dir
+    fs.close = handles.pop
+    fs.fstat = lambda fd: handles[fd].stat()
+    fs.lstat = lambda name, dir_fd=None: relative(name, dir_fd).lstat()
+    fs.listdir = lambda fd: os.listdir(handles[fd])
+    fs.scandir = lambda fd: os.scandir(handles[fd])
+    fs.unlink = lambda name, dir_fd=None: relative(name, dir_fd).unlink()
+    fs.rmdir = lambda name, dir_fd=None: relative(name, dir_fd).rmdir()
+    monkeypatch.setattr(runner, "os", fs)
+    # Select the actual POSIX stdlib implementation if the deleter delegates to it.
+    monkeypatch.setattr(shutil, "_use_fd_functions", True)
+    monkeypatch.setattr(shutil, "os", fs)
+
+    assert runner._rmtree_posix(root)
+    assert not root.exists()
+    assert not handles

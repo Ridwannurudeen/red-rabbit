@@ -346,7 +346,7 @@ def test_a_claim_with_a_lone_surrogate_does_not_crash_the_night(world, fake_rr, 
     result = run_nightly(cfg, now=T0)
     assert result.ok and result.stored
     assert lone not in result.report.text
-    assert "cache" in result.report.text, "the rest of the claim survives"
+    assert result.report.data["got_through"][0]["claim"] == "[x]"
 
 
 def test_list_nights_does_not_crash_on_a_hand_edited_count(world):
@@ -378,10 +378,15 @@ def test_list_nights_validates_tampered_stored_fields(world, value):
         (row,) = list_nights(cfg.out_dir)
         assert row["status"] == (status if status in ("ok", "failed") else "unknown")
         if status == "ok":
-            assert row["commit"] == ("unexpected" if value == "unexpected" else "unknown")
+            assert row["commit"] == "unknown"  # a commit is hex or it is not shown
         else:
             assert row["category"] == "failed"
-        assert find_leaks(json.dumps(row)) == []
+        assert row["night"] == night.name
+        if status == "ok":
+            assert row == {"night": night.name, "status": "ok", "commit": "unknown",
+                           "got_through": 0, "fell_asleep": 0, "credits_used": False}
+        else:
+            assert row == {"night": night.name, "status": row["status"], "category": "failed"}
 
 
 @pytest.mark.parametrize("category", [
@@ -394,3 +399,67 @@ def test_list_nights_keeps_known_failure_categories(world, category):
     (night / "report.json").write_text(json.dumps({"status": "failed", "category": category}), encoding="utf-8")
     (row,) = list_nights(cfg.out_dir)
     assert row == {"night": night.name, "status": "failed", "category": category}
+
+
+# ---------------------------------------------------------------- round 4: runner follow-ups
+
+def test_a_report_withheld_at_store_time_is_the_one_returned_and_the_night_is_not_ok(world, fake_rr, monkeypatch):
+    import graveyard_shift.runner as runner
+
+    cfg, _, _ = world
+    fake_rr.record("night-a")
+    monkeypatch.setattr(runner, "passes", lambda report, allow=None: False)
+    result = run_nightly(cfg, now=T0)
+    assert result.status == "withheld" and not result.ok and result.stored
+    assert result.report.data["category"] == "withheld" and result.report.data["status"] == "failed"
+    night = nights_dir(cfg.out_dir) / result.night_id
+    assert (night / "report.md").read_text(encoding="utf-8") == result.report.text
+    assert json.loads((night / "report.json").read_text(encoding="utf-8")) == result.report.data
+    assert (cfg.out_dir / "latest-report.md").read_text(encoding="utf-8") == result.report.text
+    assert "NIGHT FAILED: withheld" in result.report.text
+
+
+def test_a_clean_night_is_still_ok_and_returns_what_was_stored(world, fake_rr):
+    cfg, _, _ = world
+    fake_rr.record("night-a")
+    result = run_nightly(cfg, now=T0)
+    assert result.status == "ok" and result.ok and result.report.data["status"] == "ok"
+    night = nights_dir(cfg.out_dir) / result.night_id
+    assert (night / "report.md").read_text(encoding="utf-8") == result.report.text
+
+
+def test_a_failed_night_report_is_built_with_the_allowlist(world, fake_rr, monkeypatch):
+    import graveyard_shift.runner as runner
+    from graveyard_shift.allow import Allow
+
+    cfg, _, _ = world
+    fake_rr.mode("exit2")
+    seen = []
+    original = runner.build_failure_report
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("allow", args[5] if len(args) > 5 else None))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "build_failure_report", spy)
+    result = run_nightly(cfg, now=T0)
+    assert result.status == "input_rejected"
+    assert seen and all(isinstance(a, Allow) for a in seen)
+
+
+def test_the_report_command_reads_with_the_repository_allowlist(tmp_path, fake_rr, monkeypatch, capsys):
+    import graveyard_shift.__main__ as cli
+    from graveyard_shift.allow import Allow
+
+    _, raw = make_world(tmp_path)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    seen = []
+
+    def spy(out_dir, allow=None):
+        seen.append(allow)
+        return "ok text"
+
+    monkeypatch.setattr(cli, "latest_report_text", spy)
+    assert cli_main(["report", "--config", str(path)]) == 0
+    assert len(seen) == 1 and isinstance(seen[0], Allow)
