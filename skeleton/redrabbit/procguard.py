@@ -1425,7 +1425,7 @@ if sys.platform == "win32":
             self.seen: dict[int, set[str]] = {}
             # pid -> parent pid, for each process first seen after the watch began.
             self.parents: dict[int, int] = {}
-            self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
+            self.tree: dict[int, frozenset[int]] = {}  # all run creation times for each pid
             # (pid, creation time of that child) -> (parent pid, creation time of the parent
             # when the child was seen), for children of tree members. Keyed by the child's own
             # creation time so a reused child pid never inherits an earlier child's record.
@@ -1449,12 +1449,16 @@ if sys.platform == "win32":
                 pass
             with self._lock:
                 self.container = container
-                self.tree[container.proc.pid] = created
+                pid = container.proc.pid
+                self.tree[pid] = self.tree.get(pid, frozenset()) | {created}
 
         def _note(self, procs: dict[int, tuple[int, str]], first: bool = False) -> None:
             with self._lock:
                 for pid, (ppid, name) in procs.items():
-                    if not first and pid not in self.seen:
+                    if not first and (
+                        pid in self.parents or pid not in self.seen
+                        or ((born := _pid_created(pid)) is not None and (pid, born) not in self.before)
+                    ):
                         self.parents[pid] = ppid
                     if not first and self.tree.get(ppid):
                         child_created = _pid_created(pid)
@@ -1471,20 +1475,15 @@ if sys.platform == "win32":
             while grew:
                 grew = False
                 for pid, (ppid, _name) in procs.items():
-                    if pid in self.tree or pid == me or not (ppid in self.tree or pid in in_job):
+                    if pid == me or not (ppid in self.tree or pid in in_job):
                         continue
-                    handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-                    if not handle:
-                        continue
-                    try:
-                        created = _creation_time(handle)
-                    finally:
-                        _k32.CloseHandle(handle)
-                    if created is None or (pid, created) in self.before:
+                    created = _pid_created(pid)
+                    times = self.tree.get(pid, frozenset())
+                    if created is None or created in times or (pid, created) in self.before:
                         continue
                     if pid not in in_job and self._parent_reused(pid, created, ppid):
                         continue
-                    self.tree[pid] = created
+                    self.tree[pid] = times | {created}
                     self.unrecorded.append((pid, created))
                     grew = True
             self._flush(retry=False)  # one attempt per poll, so a held entry never stalls the watch
@@ -1497,12 +1496,14 @@ if sys.platform == "win32":
             taken over after the child's birth proves nothing. Any unreadable time attributes.
             """
             want = self.tree.get(ppid)
-            if not want or not child_created:
+            if not want or 0 in want or not child_created:
                 return False
+            if min(want) > child_created:
+                return True
             rec = self.parent_created.get((pid, child_created))
             if rec is None or rec[0] != ppid or not rec[1]:
                 return False
-            return rec[1] != want and rec[1] <= child_created
+            return rec[1] not in want and rec[1] <= child_created
 
         def _flush(self, retry: bool) -> None:
             """Write the unrecorded tree members to the live entry; keep the rest on failure (lock held)."""
@@ -1582,37 +1583,33 @@ if sys.platform == "win32":
             # (b) started by a remote-creation launcher and naming the run's paths.
             launched: dict[tuple[int, int], tuple[int, str, str | None]] = {}
             for key, info in new.items():
-                if key[0] in tree or not self._launcher_parent(info[0], live):
+                if key[1] in tree.get(key[0], ()) or not self._launcher_parent(info[0], live):
                     continue
                 line = _command_line(key[0])
                 if line is not None and _names_path(line, self.needles):
                     launched[key] = info
-            launched_pids = {key[0] for key in launched}
 
             def chain_attributed(child: int, child_created: int | None, parent: int) -> bool:
                 """(a) walk the parents through the snapshot taken after the run."""
                 visited: set[int] = set()
                 while parent and parent not in visited:
                     visited.add(parent)
-                    with self._lock:
-                        if self._parent_reused(child, child_created, parent):
-                            return False  # the parent pid was reused: not the run's process
-                    born = child_created  # creation time of the child of `parent`
-                    child = parent
-                    if parent in launched_pids:
-                        return True
                     anc = by_pid.get(parent)
-                    child_created = anc[1] if anc else None
-                    if parent in tree:
-                        # Present now with another creation time: the pid was reused, unless
-                        # the new owner is younger than the child (it cannot be the parent)
-                        # or a time is unreadable (attribute).
-                        return (
-                            anc is None or tree[parent] == 0 or not anc[1] or not born
-                            or anc[1] == tree[parent] or anc[1] > born
-                        )
-                    if anc is None or anc in self.before:
+                    older = anc is None or not child_created or anc[1] <= child_created
+                    if anc in launched and older:
+                        return True
+                    times = tree.get(parent)
+                    if times:
+                        with self._lock:
+                            reused = self._parent_reused(child, child_created, parent)
+                        if not reused and (
+                            anc is None or not older or not child_created or not anc[1]
+                            or 0 in times or anc[1] in times
+                        ):
+                            return True
+                    if anc is None or not older or anc in self.before:
                         return False
+                    child, child_created = anc
                     parent = after[anc][0]
                 return False
 
@@ -1623,7 +1620,7 @@ if sys.platform == "win32":
             unattributed: dict[tuple[int, int], tuple[int, str, str | None, str]] = {}
             system_root = os.environ.get("SystemRoot")
             for key, info in new.items():
-                if key in flagged or key[0] in tree or not self._launcher_parent(info[0], live):
+                if key in flagged or key[1] in tree.get(key[0], ()) or not self._launcher_parent(info[0], live):
                     continue
                 # Windows task host housekeeping: started directly by the Task Scheduler's
                 # service host or by a launcher, image in System32. Anything it starts

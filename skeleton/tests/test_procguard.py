@@ -722,7 +722,7 @@ def test_a_process_under_a_reused_parent_pid_is_not_attributed_to_the_run(monkey
     # has itself exited by the time the run ends. The sleep is not the run's.
     after = {(60, 30): (50, "sleep.exe", "S-1")}
     watch = _fake_watch(monkeypatch, after, {})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     # what the poll reads for pid 50 when the sleep appears: another process now
     monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 20, 60: 30}.get(pid), raising=False)
     suspects, unknown = watch._suspects()
@@ -734,7 +734,7 @@ def test_a_process_under_a_reused_parent_pid_is_not_attributed_to_the_run(monkey
 def test_a_process_under_a_real_exited_run_parent_is_still_an_escape(monkeypatch):
     after = {(60, 30): (50, "sleep.exe", "S-1")}
     watch = _fake_watch(monkeypatch, after, {})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 10, 60: 30}.get(pid), raising=False)  # same process
     suspects, _ = watch._suspects()
     assert [key[0] for key in suspects] == [60]
@@ -979,8 +979,8 @@ def test_a_reused_child_pid_does_not_inherit_the_earlier_childs_parent_record(mo
     # Run process 10 (created 100) starts short-lived child 60, which exits. Run process 20
     # (created 120) then starts an escape that reuses pid 60 (created 200).
     watch = _fake_watch(monkeypatch, {(60, 200): (20, "sleep.exe", "S-1")}, {})
-    world = _World(monkeypatch, {10: 100, 20: 120, 60: 90})
-    watch.tree = {10: 100, 20: 120}
+    world = _World(monkeypatch, {10: 100, 20: 120, 60: 110})
+    watch.tree = {10: frozenset({100}), 20: frozenset({120})}
     watch._note({10: (1, "a.exe"), 20: (1, "a.exe"), 60: (10, "sleep.exe")})
     world.times[60] = 200  # the first child is gone; the pid is taken again
     suspects, unknown = watch._suspects()
@@ -994,7 +994,7 @@ def test_a_child_pid_already_seen_under_a_reused_parent_is_not_an_escape(monkeyp
     # 20, not the run's) starts a new process on the same pid 60. Not the run's.
     watch = _fake_watch(monkeypatch, {(60, 40): (50, "sleep.exe", "S-1")}, {})
     world = _World(monkeypatch, {50: 10, 60: 12})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     watch._note({50: (1, "a.exe"), 60: (50, "sleep.exe")})
     world.times.update({50: 20, 60: 40})
     suspects, unknown = watch._suspects()
@@ -1012,7 +1012,7 @@ def test_a_parent_pid_taken_after_the_childs_birth_does_not_clear_an_escape(monk
         after[(50, 15)] = (4, "other.exe", "S-1")
     watch = _fake_watch(monkeypatch, after, {})
     _World(monkeypatch, {50: 15, 60: 12})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     suspects, _ = watch._suspects()
     assert [key[0] for key in suspects] == [60]
     watch._stop.set()
@@ -1023,7 +1023,7 @@ def test_a_parent_pid_taken_before_the_childs_birth_still_clears_it(monkeypatch)
     after = {(60, 30): (50, "sleep.exe", "S-1"), (50, 20): (4, "other.exe", "S-1")}
     watch = _fake_watch(monkeypatch, after, {})
     _World(monkeypatch, {50: 20, 60: 30})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     suspects, unknown = watch._suspects()
     assert suspects == {} and unknown == {}
     watch._stop.set()
@@ -1038,7 +1038,7 @@ def test_a_parent_pid_taken_before_the_childs_birth_still_clears_it(monkeypatch)
 def test_an_unreadable_creation_time_attributes_the_process(monkeypatch, times):
     watch = _fake_watch(monkeypatch, {(60, 30): (50, "sleep.exe", "S-1")}, {})
     _World(monkeypatch, times)
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     suspects, _ = watch._suspects()
     assert [key[0] for key in suspects] == [60]
     watch._stop.set()
@@ -1049,7 +1049,7 @@ def test_a_present_parent_with_an_unreadable_time_is_attributed(monkeypatch):
     # The parent pid is in the tree with creation time 0 (never read): attribute.
     watch = _fake_watch(monkeypatch, {(60, 30): (50, "sleep.exe", "S-1"), (50, 20): (4, "o.exe", "S-1")}, {})
     _World(monkeypatch, {50: 20, 60: 30})
-    watch.tree = {50: 0}
+    watch.tree = {50: frozenset({0})}
     suspects, _ = watch._suspects()
     assert [key[0] for key in suspects] == [60]
     watch._stop.set()
@@ -1067,7 +1067,7 @@ def test_pid_created_returns_the_time_or_none_and_closes_the_handle(monkeypatch)
 def test_grow_tree_adds_descendants_and_skips_reused_and_old_processes(monkeypatch):
     watch = _fake_watch(monkeypatch, {}, {})
     _World(monkeypatch, {50: 10, 60: 30, 70: 31, 61: 35, 80: 40, 90: 41})
-    watch.tree = {50: 10}
+    watch.tree = {50: frozenset({10})}
     watch.before = {(90, 41)}
     # 61: its recorded parent was another process (created 5, older than the child)
     watch.parent_created = {(61, 35): (50, 5)}
@@ -1077,6 +1077,85 @@ def test_grow_tree_adds_descendants_and_skips_reused_and_old_processes(monkeypat
     }
     with watch._lock:
         watch._grow_tree(procs)
-    assert watch.tree == {50: 10, 60: 30, 70: 31}
+    assert watch.tree == {50: frozenset({10}), 60: frozenset({30}), 70: frozenset({31})}
     assert watch.unrecorded == [] or watch.unrecorded == [(60, 30), (70, 31)]
     watch._stop.set()
+
+
+@windows_only
+def test_job_records_both_owners_of_a_pid(monkeypatch):
+    child = (60, 250)
+    watch = _fake_watch(monkeypatch, {child: (50, "worker.exe", "S-1")}, {})
+    world = _World(monkeypatch, {50: 100})
+    recorded = []
+    monkeypatch.setattr(procguard.live_list, "record_process",
+                        lambda pid, created, retry: recorded.append((pid, created)))
+    watch.container = type("Container", (), {"job": 1})()
+    monkeypatch.setattr(procguard, "_job_pids", lambda job: [50])
+    watch._note({50: (1, "first.exe")})
+    world.times.update({50: 200, 60: 250})
+    watch._note({60: (50, "worker.exe"), 50: (1, "second.exe")})
+    suspects, unknown = watch._suspects()
+    assert set(suspects) == {child} and not unknown
+    assert sorted(recorded) == [(50, 100), (50, 200), child]
+
+
+@windows_only
+@pytest.mark.parametrize("parents_live", [True, False])
+def test_launcher_chain_through_a_reused_pid(monkeypatch, parents_live):
+    child = (60, 250)
+    after = {child: (50, "worker.exe", "S-1")}
+    if parents_live:
+        after.update({(40, 150): (_SCHEDULE_PID, "start.exe", "S-1"),
+                      (50, 200): (40, "middle.exe", "S-1")})
+    watch = _fake_watch(monkeypatch, after, {})
+    world = _World(monkeypatch, {50: 100})
+    watch.container = type("Container", (), {"job": 1})()
+    monkeypatch.setattr(procguard, "_job_pids", lambda job: [50])
+    watch._note({50: (1, "first.exe")})
+    watch.container = None
+    world.times.update({40: 150, 50: 200, 60: 250})
+    watch._note({40: (_SCHEDULE_PID, "start.exe"), 50: (40, "middle.exe"),
+                 60: (50, "worker.exe")})
+    watch.needles = ("scratch",)
+    named = 40 if parents_live else 60
+    monkeypatch.setattr(procguard, "_command_line", lambda pid: "scratch" if pid == named else "")
+    if not parents_live:
+        del world.times[40], world.times[50]
+    suspects, _ = watch._suspects()
+    assert child in suspects
+
+
+@windows_only
+@pytest.mark.parametrize("named", [True, False])
+def test_launcher_child_reusing_job_pid_is_classified(monkeypatch, named):
+    key = (50, 200)
+    watch = _fake_watch(monkeypatch, {key: (_SCHEDULE_PID, "worker.exe", "S-1")}, {})
+    world = _World(monkeypatch, {50: 100})
+    watch.container = type("Container", (), {"job": 1})()
+    monkeypatch.setattr(procguard, "_job_pids", lambda job: [50])
+    watch._note({50: (1, "first.exe")})
+    watch.container = None
+    world.times[50] = 200
+    watch.needles = ("scratch",)
+    monkeypatch.setattr(procguard, "_command_line", lambda pid: "scratch" if named else "")
+    suspects, unknown = watch._suspects()
+    assert (set(suspects), set(unknown)) == (({key}, set()) if named else (set(), {key}))
+
+
+@windows_only
+def test_job_parent_younger_than_strangers_child(monkeypatch):
+    key = (60, 12)
+    watch = _fake_watch(monkeypatch, {key: (50, "worker.exe", "S-1"),
+                                      (50, 15): (1, "job.exe", "S-1")}, {})
+    world = _World(monkeypatch, {50: 5, 60: 12})
+    watch._note({50: (1, "other.exe"), 60: (50, "worker.exe")})
+    world.times[50] = 15
+    watch.container = type("Container", (), {"job": 1})()
+    monkeypatch.setattr(procguard, "_job_pids", lambda job: [50])
+    recorded = []
+    monkeypatch.setattr(procguard.live_list, "record_process",
+                        lambda pid, created, retry: recorded.append((pid, created)))
+    suspects, unknown = watch._suspects()
+    assert key not in suspects and key not in unknown
+    assert recorded == [(50, 15)]
