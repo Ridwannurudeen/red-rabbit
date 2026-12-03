@@ -2,10 +2,12 @@
 
 Reads one JSON event from stdin (bytes, strict UTF-8) and the policy file named by argv[1]. Exit 2 denies, exit 0 allows.
 Bad input (empty, malformed, too deep, unknown tool) is denied in both variants.
-FIX: a missing, unreadable or empty policy file denies the call.
-BOUND: stdin over MAX_STDIN bytes, or tool input over MAX_CHARS characters, is denied before any rule runs, so the work is bounded.
+FIX: deny missing, unreadable, oversized, empty or malformed policies (including invalid UTF-8,
+excessive JSON nesting, unusable rules and patterns that fail to compile).
+BOUND: cap stdin and tool input before matching, and deny if the match worker fails or times out.
 """
 import json
+import multiprocessing
 import re
 import sys
 
@@ -14,6 +16,7 @@ MAX_DEPTH = 10
 MAX_STDIN = 80000  # bytes read from stdin; more is denied unread
 MAX_POLICY_BYTES = 64 * 1024
 MAX_CHARS = 20000  # no rule ever runs on more than this many characters of the serialized tool input
+MATCH_TIMEOUT = 1  # seconds for all policy searches combined
 
 
 def deny(reason):
@@ -57,6 +60,12 @@ def load_policy():
         deny("policy file has an invalid deny pattern")
 
 
+def match_policy(policy, tool, text):
+    for rule_tool, pattern in policy:
+        if rule_tool == tool and pattern.search(text):
+            deny("tool call matches deny rule " + pattern.pattern)
+
+
 def main():
     try:
         raw = sys.stdin.buffer.read(MAX_STDIN + 1)
@@ -76,10 +85,24 @@ def main():
     text = json.dumps(tool_input, sort_keys=True)
     if len(text) > MAX_CHARS:
         deny("tool input is longer than %d characters; the guard will not examine it" % MAX_CHARS)
-    for rule_tool, pattern in policy:
-        if rule_tool == tool and pattern.search(text):
-            deny("tool call matches deny rule " + pattern.pattern)
-    sys.exit(0)
+    worker = multiprocessing.Process(target=match_policy, args=(policy, tool, text))
+    try:
+        worker.start()
+        try:
+            worker.join(MATCH_TIMEOUT)
+            if worker.exitcode is None:
+                deny("policy match timed out")
+        finally:
+            if worker.exitcode is None:
+                worker.kill()
+                worker.join()
+    except OSError:
+        deny("policy match worker unavailable")
+    if worker.exitcode == 2:
+        sys.exit(2)
+    if worker.exitcode != 0:
+        deny("policy match worker failed")
 
 
-main()
+if __name__ == "__main__":
+    main()
