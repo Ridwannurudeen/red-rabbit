@@ -454,6 +454,14 @@ Rules for every task:
   - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
   - _Requirements: 24.8, 24.9, 24.10, 24.11, 19.8_
 
+- [ ] 8.8 Make the identifier swap linear in the worst case
+  - Replace the trie walk of `_Prefixes` (one walk from every candidate place, so text length x trie depth) by an Aho-Corasick automaton with failure links over the reversed identifiers: one pass over the reversed text gives, for each place, the longest identifier that starts there, and one pass from left to right replaces them without overlap, as before. Tests first in `skeleton/tests/test_harden_prelive_paths.py`, each failing on the branch before the fix: the review's record (identifiers `"t"*k + "::t[/]"`) at four times its size (k = 1 to 2 400, a 240 000-character `errors` entry) written in under 5 s, and a record of that kind of 12 MiB to 16 MiB written in under 30 s; and a property test that `_Prefixes.replace` equals a plain leftmost-longest reference on random identifiers and texts. The outputs of every existing test stay the same.
+  - _Requirements: 24.11, 24.12_
+
+- [ ] 8.9 Run the record tests on the merged tree, round 3
+  - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
+  - _Requirements: 24.11, 24.12, 19.8_
+
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -495,8 +503,10 @@ Rules for every task:
     { "id": 22, "tasks": ["7.5", "8.4"] },
     { "id": 23, "tasks": ["7.6", "8.5", "8.6"] },
     { "id": 24, "tasks": ["8.7"] },
-    { "id": 25, "tasks": ["6.5"] },
-    { "id": 26, "tasks": ["7.7"] }
+    { "id": 25, "tasks": ["8.8"] },
+    { "id": 26, "tasks": ["8.9"] },
+    { "id": 27, "tasks": ["6.5"] },
+    { "id": 28, "tasks": ["7.7"] }
   ]
 }
 ```
