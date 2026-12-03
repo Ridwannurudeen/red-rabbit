@@ -953,3 +953,18 @@ Site v4 changes values and layers, not structure. `tokens2.py` keeps the token n
 - **D-v4-1 (names kept).** Keeping the v3 token names keeps `tokens2.PAIRS` the one list that the contrast test reads, and no rule of v3 needs a rename.
 - **D-v4-2 (state is a word).** A tile prints ESCAPED, CAUGHT or DID NOT RUN beside its fill, and the fills differ in outline and hatch as well as hue.
 - **D-v4-3 (no reveal).** Nothing is hidden until a script runs; with scripts off every section shows.
+
+## Design "Site v5" (hero, Requirement 26)
+
+`play.py` splits the old hero in two. `rr-hero` becomes a full-height block that holds the text column (tagline with rule, H1, sub, two buttons), the decorative visual and the four-item strip. The Play card and the bars move into a `rr-stage` section below it, with the same markup. The visual is `ui.code_card` rows of round 1, rewritten as a plain `<div aria-hidden="true">` (no `role`, no `tabindex`, so it is not in the keyboard order) through the same ledger calls. `layout2.py` gets appended rules: the mask gradient, the glow on the escaped pair, the strip grid and the 860 and 520 px breakpoints. `tokens2.PAIRS` gets the hero text pairs; the visual's code text is decorative and sits at `--rr-faint` or darker, but the tests also compute it.
+
+| Pattern | Record object | Where |
+| --- | --- | --- |
+| Large faded diff | Round 1 card of the rounds | `play.py`, `layout2.py` |
+| Tagline and rule | The v4 eyebrow text | `play.py`, `layout2.py` |
+| Numbered strip | Planted, rule count, controls, records and seed, through the ledger | `play.py` |
+
+### Decisions
+
+- **D-v5-1 (decorative copy).** The visual repeats the Play card's diff and nothing depends on it, so `aria-hidden` loses no fact.
+- **D-v5-2 (no new script).** The fade-in is a CSS animation and is switched off under `prefers-reduced-motion`.

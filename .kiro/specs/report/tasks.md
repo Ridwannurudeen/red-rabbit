@@ -425,6 +425,33 @@ Group 10 implements Requirement 25 and Design "Site v4". The tasks run in order.
   - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots of every page at 1440, 390 and 320 px; fixes; retake.
   - _Requirements: 25.11_
 
+### 11. Site v5 (cinematic hero)
+
+Group 11 implements Requirement 26 and Design "Site v5". The tasks run in order.
+
+- [x] 11.1 Amend the spec first
+  - Requirement 26, the design section and this group, committed before the build.
+  - _Requirements: 26.1_
+
+- [ ] 11.2 Hero markup and strip
+  - `play.py` (and `ui.py` if needed): tagline with rule, visual from round 1, four-item strip; the Play card and bars below.
+  - _Requirements: 26.2, 26.3, 26.4, 26.5, 26.6, 26.7_
+
+- [ ] 11.3 Hero styles
+  - `layout2.py` and `tokens2.py`: full height, mask fade, glow, strip, breakpoints, motion budget, `PAIRS`.
+  - _Requirements: 26.1, 26.8_
+
+- [ ] 11.4 Three wording fixes
+  - `linepage.py` and `play.py`.
+  - _Requirements: 26.9_
+
+- [ ] 11.5 Tests
+  - The v4 tests that pinned old markup follow; new tests for 26.3, 26.6, 26.8, 26.9, 26.10.
+  - _Requirements: 26.11_
+
+- [ ] 11.6 Rebuild `docs/`, check it and look at it
+  - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots at 1440, 390 and 320 px; fixes; retake.
+  - _Requirements: 26.10_
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -469,7 +496,12 @@ Group 10 implements Requirement 25 and Design "Site v4". The tasks run in order.
     { "id": 26, "tasks": ["9.2", "9.3"] },
     { "id": 27, "tasks": ["9.4", "9.5", "9.6", "9.7", "9.8"] },
     { "id": 28, "tasks": ["9.9"] },
-    { "id": 29, "tasks": ["9.10"] }
+    { "id": 29, "tasks": ["9.10"] },
+    { "id": 30, "tasks": ["11.1"] },
+    { "id": 31, "tasks": ["11.2", "11.4"] },
+    { "id": 32, "tasks": ["11.3"] },
+    { "id": 33, "tasks": ["11.5"] },
+    { "id": 34, "tasks": ["11.6"] }
   ]
 }
 ```
