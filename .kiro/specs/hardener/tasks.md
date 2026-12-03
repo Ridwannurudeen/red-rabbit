@@ -284,7 +284,7 @@ Rules for every task:
   - `write_out_folder`, `atomic_write_bytes`, `promise_folder_name` and `apply_lines(record, repo)`. Diff files first, `harden-record.json` last (UTF-8, no BOM, LF, atomic). The Out_Folder holds only the record and one `p<n>-<id>/proposed-tests.diff` folder per Selected_Hole whose failing proof is neither `attempt check` nor `hardener session`. An Unselected_Hole never gets a folder. `apply_lines` returns one `git -C <Repo> apply <diff>` line for each entry with `selected` true and state `CLOSED`, and for no other entry. No diff file is written when a removal or headcount failure stops the run. Nothing is written into the Repo.
   - _Requirements: 4.11, 4.12, 10.3, 10.7, 10.8, 15.6, 15.7, 16.6, 17.1_
 
-- [ ] 4.6 Write property test for the record contents of a run
+- [x] 4.6 Write property test for the record contents of a run
   - **Property 12: Every input Hole appears exactly once; unselected are NOT RUN and never CLOSED; no non-Hole appears; only selected CLOSED diffs get apply instructions**
   - Put it in `skeleton/tests/test_harden_unselected.py` (and the Out_Folder file-list check in `skeleton/tests/test_harden_output.py`). Non-optional. The generator draws a partial selection of the Holes (empty meaning all, a single Hole, all but one), a `not_tested` map, caught and outside-spec promises, and any per-hole outcome of the selected ones. It checks the `assemble_promises` result, `apply_lines` and the Out_Folder file list as the design states.
   - **Validates: Requirements 2.10, 2.11, 3.7, 15.5, 15.6, 15.7, 16.2, 17.1**
@@ -323,15 +323,15 @@ Rules for every task:
 
 ### 5. CLI, the Engine edit and scans
 
-- [ ] 5.1 Implement `cli.py`
+- [x] 5.1 Implement `cli.py`
   - `run_harden`, `prepare`, `plan_text`, `promise_table`, `CREDITS_LINE` and `NO_HOLES_LINE`. Check inputs in the order of Requirement 1.15, with exit 2 for every input fault and for a missing `--confirm-credits` (nothing created, no live entry). The Tests_Path is the top-level `tests`, else `test`, of the Base_Commit, else exit 2 naming both. The Out_Folder checks (non-empty, inside the Repo, equal to or inside the Planter_Out) come before the credits gate. `--fresh` is an integer from 1 to 5, default 1. `--kiro-cli` goes through `drillcmd.check_kiro_cli`. No `--apply` option. `holes.partition` splits the Holes. Exit 1 for a missing capability, a `ContainmentError`, a removal or headcount failure, a changed repository, a stopped run or an unexpected error. `promise_table` reads the loaded record and prints one line per Hole of the input record: a Selected_Hole that is CLOSED as `CLOSED (machine-proved, person sign-off pending)` (a presentation string only; the stored state is the plain `CLOSED`), a NOT CLOSED Selected_Hole with its failing proof, an Unselected_Hole as `NOT RUN  not selected`. Print `output.apply_lines`, one `git -C <Repo> apply <diff>` line per Selected_Hole that is CLOSED and for no other Hole, and the final line with the CLOSED, NOT CLOSED and NOT RUN counts and the sessions started. Build the run with `pipeline.run(plan, breeder=PlanterBreeder(plan), boundary=isolation.OsBoundary())`. A record that the loader rejects is never printed as CLOSED.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 2.10, 2.11, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.1, 4.2, 4.13, 8.1, 15.4, 15.7, 17.3_
 
-- [ ] 5.2 Make the Engine edit in `skeleton/redrabbit/__main__.py` (row 1 of the Engine-file change table)
+- [x] 5.2 Make the Engine edit in `skeleton/redrabbit/__main__.py` (row 1 of the Engine-file change table)
   - In `_dispatch`, route `harden` to `redrabbit.hardener.cli.run_harden(argv[1:])`, and for exactly `-h` or `--help` print the captured help of `main` followed by one block that lists `harden` with its one-line help (`prove and propose tests that close the holes of a drill`). With no `harden` argument and not exactly `-h` or `--help`, behaviour stays byte-identical. Edit no other Engine file in this task (the second row, `gate.py`, is task 1.8).
   - _Requirements: 1.5, 18.2, 18.3_
 
-- [ ]* 5.3 Write CLI tests
+- [x]* 5.3 Write CLI tests
   - Put them in `skeleton/tests/test_harden_cli.py`: one test per exit-2 fault of the design's step table, the order check with two faults at once, `python -m redrabbit --help` (subprocess) lists `harden`, no `--apply` option, the credits gate leaves nothing, a run with no holes prints `no holes: nothing to harden` and writes an empty record, the capability refusal exits 1 with nothing started in the current tree, a missing `tests`/`test` folder exits 2 naming both. Presentation assertions on a canned loaded record: a CLOSED Selected_Hole prints `CLOSED (machine-proved, person sign-off pending)` while the stored `state` stays `CLOSED`; a NOT CLOSED hole prints its failing proof; an Unselected_Hole prints `NOT RUN  not selected`; the apply lines name only CLOSED Selected_Holes; the final line holds the three counts.
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.15, 2.10, 3.1, 3.4, 3.5, 3.6, 3.7, 4.1, 8.1, 15.4, 15.7, 17.3_
 
@@ -346,7 +346,7 @@ Rules for every task:
 - [ ] 5.6 Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5.7 Write the Unselected_Hole example tests
+- [x] 5.7 Write the Unselected_Hole example tests
   - Add to `skeleton/tests/test_harden_unselected.py`. Required. A drill record with two Holes and a run through the CLI and `StubBoundary(enforced)` with `--promise` naming one: the Harden_Record holds both promises exactly once, the unselected one is `NOT RUN` with the reason `not selected`, no diff and no failing proof, the printed table shows it, no apply line names it, no worktree or session was created for it, and the loader rejects a `CLOSED` state with `selected` false and a `NOT RUN` with `selected` true.
   - _Requirements: 2.11, 15.5, 15.6, 15.7, 16.7, 19.13_
 
