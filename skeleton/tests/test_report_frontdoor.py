@@ -136,7 +136,7 @@ def test_cli_after_adds_a_map_and_rebuild_option_without_changing_spot(tmp_path,
     before, after = self_source(), after_source()
     calls = []
 
-    def spot(record, rabbits, repo, drills):
+    def spot(record, rabbits, repo, drills, spot_ref=None):
         calls.append((record, tuple(d.source.sha256 for d in drills)))
         return SpotInput(1, ())
 

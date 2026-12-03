@@ -21,7 +21,9 @@ from redrabbit.report.text import NumberLedger
 
 if TYPE_CHECKING:  # modules of later tasks; never imported at run time
     from redrabbit.report.hardenread import HardenView
+    from redrabbit.report.rounds import Round2
     from redrabbit.report.spot import Round
+    from redrabbit.report.trail import Trail
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class BuildContext:
     repo_url: str | None
     nav: tuple[NavItem, ...]
     ledger: NumberLedger
+    v2: bool = False  # a v2 site: the provider renders with ``shell.render_v2`` and the Repo_Url is ``repo_url``
 
 
 @runtime_checkable
@@ -99,6 +102,16 @@ class Provider(Protocol):
 
 
 @dataclass(frozen=True)
+class SiteV2:
+    """What a v2 site reads besides the records (Requirement 23): the four rounds, the trail, the paths."""
+
+    rounds: tuple[Round2, ...]
+    trail: Trail
+    paths: Mapping[str, str]  # flag -> repo-relative location, or the words of ``sources.OUTSIDE``
+    spot_ref: str
+
+
+@dataclass(frozen=True)
 class SitePlan:
     title: str
     base_url: str = ""
@@ -110,6 +123,7 @@ class SitePlan:
     # The Privacy_Record of the build (Requirement 15.13). None keeps the record that is in force.
     privacy: Privacy | None = None
     after_n: int | None = None
+    v2: SiteV2 | None = None
 
 
 @dataclass(frozen=True)

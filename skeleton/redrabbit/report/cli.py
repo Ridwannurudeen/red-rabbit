@@ -45,11 +45,14 @@ from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
-from redrabbit.report import build, gitblob, outdir, privacyfile, scan
+from redrabbit.report import build, exhibit, gitblob, outdir, privacyfile, scan, site2, trail
 from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
-from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256
-from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SpotInput
+from redrabbit.report.controls import load_controls
+from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256, SELF_PIN
+from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SiteV2, SpotInput
+from redrabbit.report.redact import redact
+from redrabbit.report.rounds import Round2, pick_rounds
 from redrabbit.report.shell import check_base_url, readme_url
 from redrabbit.report.sources import OUTSIDE, read_source
 from redrabbit.report.spot import Round, build_round
@@ -96,6 +99,8 @@ def build_parser(guard: bool = False) -> argparse.ArgumentParser:
     parser.add_argument("--rabbits", metavar="FOLDER", help="the Rabbit_Folder of --spot")
     parser.add_argument("--repo", metavar="FOLDER", help="the git working tree of --spot")
     parser.add_argument("--spot-ref", metavar="COMMIT", help="the full commit whose files --spot reads (default: the base commit of the --spot record)")
+    parser.add_argument("--site-v2", action="store_true", help="write the v2 site: Play, Line, Guard Drill, cachetools and How it's made")
+    parser.add_argument("--controls", metavar="FOLDER", help="the folder of clean controls and evidence.json (with --site-v2)")
     parser.add_argument("--title", metavar="TEXT", help=f"the title of the index page (default: {DEFAULT_TITLE})")
     parser.add_argument("--base-url", metavar="PATH", help="a path prefix for every link, such as /red-rabbit/")
     parser.add_argument("--repo-url", metavar="URL", help="https://github.com/<owner>/<repository>")
@@ -215,8 +220,10 @@ def _read_text(path: Path, argument: str) -> str:
         raise InputError(f"{argument} {path.name}: cannot read as UTF-8: {exc}") from exc
 
 
-def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource], spot_ref: str | None = None) -> SpotInput:
-    """The rounds of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it."""
+def _spot_checks(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource],
+                 spot_ref: str | None = None) -> tuple[DrillSource, dict[str, CodeRabbit], gitblob.BlobReader]:
+    """The checks of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it,
+    and the blob reader opens the commit. Returns the drill, its code rabbits and the reader."""
     spot_path = Path(spot)
     try:
         with open(spot_path, "rb") as handle:
@@ -268,6 +275,12 @@ def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]
     read_blob = gitblob.BlobReader(repo_path, spot_ref if spot_ref is not None else record.base_commit)
     if spot_ref is not None and read_blob.commit is None:
         raise InputError("--spot-ref: the commit is not in --repo (a full commit id that the repository holds is needed)")
+    return match, by_id, read_blob
+
+
+def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource], spot_ref: str | None = None) -> SpotInput:
+    """The rounds of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it."""
+    match, by_id, read_blob = _spot_checks(spot, rabbits, repo, drills, spot_ref)
 
     rounds: list[Round] = []
     reasons: list[str] = []
@@ -280,6 +293,23 @@ def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]
     if not rounds:
         raise InputError("--spot: no round could be built. " + ("; ".join(reasons) or "the record holds no code rabbit"))
     return SpotInput(drill_n=match.n, rounds=tuple(rounds))
+
+
+def _load_v2(args: argparse.Namespace, drills: Sequence[DrillSource], privacy: Privacy) -> tuple[tuple[Round2, ...], trail.Trail]:
+    """The inputs of ``--site-v2`` besides the records: the four rounds, the controls and the trail."""
+    shown = exhibit.roles(drills)
+    match, _by_id, read_blob = _spot_checks(args.spot, args.rabbits, args.repo, drills, args.spot_ref)
+    if match.source.sha256 != shown.before.source.sha256:
+        raise InputError("--spot must name the exact self-drill before record")
+    if read_blob.commit is None:
+        raise InputError("--spot-ref: the commit of the spot files is not in --repo; give --spot-ref a commit that it holds")
+    controls = load_controls(Path(args.controls), shown.controls.record)
+    rounds = pick_rounds(shown.before, shown.reviewer, shown.controls, controls, read_blob,
+                         shows=lambda text: redact(text, privacy) == text)
+    found = trail.read(Path(args.repo))
+    if found.pin != SELF_PIN:
+        raise InputError("--repo: pin.json names another exhibit pin than the one of the records")
+    return rounds, found
 
 
 def _print_written(names: Sequence[str]) -> None:
@@ -317,6 +347,17 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         missing = [flag for flag, value in (("--rabbits", args.rabbits), ("--repo", args.repo)) if value is None]
         if missing:
             return _refuse(f"--spot needs {' and '.join(missing)}")
+    if args.controls is not None and not args.site_v2:
+        return _refuse("--controls needs --site-v2")
+    if args.site_v2:
+        for flag, value in (("--spot", args.spot), ("--controls", args.controls), ("--repo-url", args.repo_url)):
+            if value is None:
+                return _refuse(f"--site-v2 needs {flag}")
+        for flag, value in (("--after", args.after), ("--base-url", args.base_url), ("--title", args.title)):
+            if value is not None:
+                return _refuse(f"--site-v2 does not take {flag}: the pages link by file name and the site holds its own title")
+        if args.harden:
+            return _refuse("--site-v2 does not take --harden")
 
     # 2. --title, --base-url, --repo-url.
     title = DEFAULT_TITLE
@@ -368,7 +409,9 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             privacy = privacy.merged(after_privacy)
         hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
-        spot = _load_spot(args.spot, args.rabbits, args.repo, drills, args.spot_ref) if args.spot is not None else None
+        spot = (_load_spot(args.spot, args.rabbits, args.repo, drills, args.spot_ref)
+                if args.spot is not None and not args.site_v2 else None)
+        v2_rounds, v2_trail = _load_v2(args, drills, privacy) if args.site_v2 else ((), None)
         for harden in hardens:
             privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
         if spot is not None:
@@ -384,6 +427,27 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         state = outdir.check_out_folder(out)
     except InputError as exc:
         return _refuse(str(exc))
+    v2_plan = None
+    if args.site_v2:
+        def where(path: str) -> str:
+            if state.root is None:
+                return OUTSIDE
+            try:
+                return Path(path).resolve().relative_to(state.root).as_posix()
+            except (OSError, ValueError):
+                return OUTSIDE
+
+        flags = {"--spot": args.spot, "--rabbits": args.rabbits, "--repo": args.repo, "--controls": args.controls}
+        paths = {flag: where(path) for flag, path in flags.items()}
+        drills = tuple(replace(drill, source=replace(drill.source, location=where(path)))
+                       for drill, path in zip(drills, drill_paths))
+        loaded = tuple(loaded)
+        privacy = privacy.with_tracked(
+            location for location in (*paths.values(), *(d.source.location for d in drills),
+                                      *(i.location for p in loaded for i in p.sources())) if location != OUTSIDE)
+        v2_plan = SiteV2(rounds=v2_rounds, trail=v2_trail, paths=paths,
+                         spot_ref=args.spot_ref if args.spot_ref is not None
+                         else next(d for d in drills if d.source.sha256 == SELF_DRILL_SHA256).record.base_commit)
     try:
         spot_paths = None
         if spot is not None:
@@ -404,8 +468,11 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             # The spellings relative to the Out_Folder's work tree root are made here, never typed.
             privacy = privacy.with_tracked(location for location in locations if location != OUTSIDE)
         plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, hardens=hardens,
-                        providers=loaded, spot=spot, privacy=privacy, after_n=after_n)
-        files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
+                        providers=loaded, spot=spot, privacy=privacy, after_n=after_n, v2=v2_plan)
+        if v2_plan is not None:
+            files = site2.build_site2(plan)
+        else:
+            files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
         # The record the build rendered with: the provider strings, labels and commits, and the
         # digests of the Source_Records. The scan adds the sha256 of each file itself.
         # The scan also refuses the current user's name, whole and by atom (Requirement 15.16).
@@ -420,7 +487,11 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse(str(exc))
 
     # 6. The Output_Scan, then --check. The scan trusts the Base_Url of this run, not the pages.
-    found = scan.violations(files.files, repo_url, base_url=base_url, privacy=scan_privacy)
+    if v2_plan is not None:
+        found = scan.violations(files.files, repo_url, base_url=base_url, privacy=scan_privacy,
+                                scripts=site2.site_scripts(plan), repo_anchor=True)
+    else:
+        found = scan.violations(files.files, repo_url, base_url=base_url, privacy=scan_privacy)
     if found:
         for violation in found:
             _say(f"error: {violation}")

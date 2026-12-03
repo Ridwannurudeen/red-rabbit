@@ -24,7 +24,7 @@ from dataclasses import replace
 from typing import Sequence
 
 from redrabbit.report import cells, drillpage, hardenpage, howpage, index, spotpage
-from redrabbit.report.allow import Privacy, current, of_providers, using
+from redrabbit.report.allow import Privacy, commit_digests, current, of_providers, using
 from redrabbit.report.layout import stylesheet
 from redrabbit.report.outdir import MANIFEST_FORMAT, MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, Card, Provider, SiteFiles, SitePlan, SourceInfo
@@ -197,6 +197,9 @@ def site_privacy(plan: SitePlan) -> Privacy:
     digests = [value for source in sources for value in (source.sha256, source.run_id)]
     if any(source.sha256 in (index.SELF_DRILL_SHA256, index.SELF_AFTER_SHA256) for source in sources):
         digests.append(index.SELF_PIN)  # the how Page names the exhibit pin of these two records
+    if plan.v2 is not None:  # the how Page shows the exhibit pins of pin.json and the spot ref
+        for commit in (plan.v2.trail.pin, plan.v2.trail.after_setup_commit, plan.v2.spot_ref):
+            digests.extend(sorted(commit_digests(commit)))
     return privacy.with_digests(digests)
 
 

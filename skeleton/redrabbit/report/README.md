@@ -85,6 +85,21 @@ links between them (a hardener record to the drill whose sha256 is its
 `record_sha256`) and the `--spot` inputs, the Out_Folder, the build in memory,
 the preflight of the files to write, the Output_Scan, and the write.
 
+## Site v2 (`--site-v2`, Requirement 23)
+
+`--site-v2` builds the public site of this repository instead of the v1 page set: `index.html`
+(Play), `line.html`, `guard.html`, `cachetools.html` and `how.html`, linked by file name only,
+with one `Repo` link per page. It needs the seven exhibit records as `--drill` (found by sha256,
+`exhibit.py`), `--spot` (the self-drill before record), `--rabbits`, `--repo`, `--controls` (the
+clean-control folder, checked against its record and `evidence.json`, `controls.py`) and
+`--repo-url`; the Guard Drill page needs `python -m guarddrill.report` with the two guard records.
+`--spot-ref <commit>` names the commit whose blobs the code cards are checked against (default: the
+record's `base_commit`); the public build uses the exhibit pin, so a fresh clone can run it. The
+rounds of the game are chosen from a fixed seed among the candidates whose code card the Redaction
+leaves unchanged (`rounds.py`). The allowlist, the scan, the sidecars and `--check` are those of v1;
+the scan takes each page's script by exact bytes. The command that `docs/` is built with is printed
+on `how.html` and run with `--check` by the `site` job of `.github/workflows/ci.yml`.
+
 ## The hardener page and the spot page
 
 `hardenread.py` reads a Harden_Record (hardener data model, version 1) with
