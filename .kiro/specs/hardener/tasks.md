@@ -390,26 +390,32 @@ Rules for every task:
 
 ### 7. A venv interpreter inside the Windows boundary
 
-- [ ] 7.1 Write the failing tests for the grant decision and the self-test reason
+- [x] 7.1 Write the failing tests for the grant decision and the self-test reason
   - Create `skeleton/tests/test_harden_win_venv.py`. Fakes only: `NativeLayer._icacls` is replaced by canned `icacls` text, and the self-test runs with a fake runner. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
   - A venv root whose ACL holds stale `S-1-15-2-1…` package entries and no `ALL APPLICATION PACKAGES` entry is not readable by all packages, and `grant_list` grants it, its site-packages and the base root read and execute, and grants nothing above a root. Deny, inherit-only, no-propagate and read-only entries do not count. The standard `Program Files` entries (`(RX)` and `(OI)(CI)(IO)(GR,GE)`) and an inherited `(I)(OI)(CI)(RX)` still count.
   - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that text, and no home path, absolute path or user name.
   - _Requirements: 23.1, 23.2, 23.3, 23.5_
 
-- [ ] 7.2 Make the grant decision exact
+- [x] 7.2 Make the grant decision exact
   - In `isolation_windows.py`, add a pure `app_packages_can_read_text(text, is_dir)` and have `NativeLayer.app_packages_can_read` use it.
   - _Requirements: 23.1, 23.2, 23.4_
 
-- [ ] 7.3 Put the scrubbed stderr tail in the self-test reason
+- [x] 7.3 Put the scrubbed stderr tail in the self-test reason
   - In `isolation.py`, `_self_test_in` appends the tail when the probe did not report.
   - _Requirements: 23.3, 23.4_
 
-- [ ] 7.4 Gate the real-boundary tests on Windows
+- [x] 7.4 Gate the real-boundary tests on Windows
   - In `skeleton/tests/_harden_world.py`, add `real_windows_boundary_skipped(platform, env)` and the mark `needs_native_windows` (skip on Windows unless `RR_NATIVE_WINDOWS_ISOLATION=1`, never on Linux). Put it on every test of `test_harden_isolation_malicious.py` (`pytestmark`) and on `test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test`.
   - A test in `test_harden_win_venv.py` checks the condition and reads both files with `ast` (it imports neither and runs neither). No Kiro session runs either file on Windows before the gate is committed.
   - _Requirements: 23.6_
 
-- [ ] 7.5 Driver task: the real Windows run
+- [x] 7.5 Close the round 3 review findings (hostile icacls entries, spaced paths in the tail)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`, every hostile input of the review: `(DENY,RX)`, `(RX,DENY)`, `(DENY)`, an unknown word or group, `EVIL\`, `DOM\x` and `xAPPLICATION PACKAGE AUTHORITY\` before the name, on the first line and indented, alone and next to a good entry, and a first line that does not start with the path; stderr tails with a quoted and an unquoted path with spaces (home, cloud-sync name, drive, UNC, POSIX, relative, `~`), a bracket or semicolon inside a path, an unclosed quote, a word between two path parts, a window cut inside a line, and a property test that no word of a path with spaces reaches the tail.
+  - `isolation_windows.app_packages_can_read_text(text, is_dir, path)`: the entry must start with the exact name or `APPLICATION PACKAGE AUTHORITY\` and the name; a look-alike line, a group with `DENY` or an unknown word gives `False`.
+  - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts.
+  - _Requirements: 23.1, 23.3, 23.4, 23.5_
+
+- [ ] 7.6 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6_
 
@@ -452,7 +458,8 @@ Rules for every task:
     { "id": 20, "tasks": ["6.5"] },
     { "id": 21, "tasks": ["7.1"] },
     { "id": 22, "tasks": ["7.2", "7.3", "7.4"] },
-    { "id": 23, "tasks": ["7.5"] }
+    { "id": 23, "tasks": ["7.5"] },
+    { "id": 24, "tasks": ["7.6"] }
   ]
 }
 ```
