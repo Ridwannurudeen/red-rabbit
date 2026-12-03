@@ -1,4 +1,4 @@
-﻿# Implementation Plan: live-drill
+# Implementation Plan: live-drill
 
 ## Overview
 
