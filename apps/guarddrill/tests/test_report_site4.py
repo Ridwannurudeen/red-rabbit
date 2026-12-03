@@ -42,3 +42,20 @@ def test_no_page_makes_an_external_request():
 def test_every_page_has_a_dark_scheme_stylesheet():
     css = (DOCS / "rr.css").read_text(encoding="utf-8")
     assert "color-scheme: dark" in css and "--rr-canvas: #0A0A0B" in css
+
+
+def test_false_alarm_stat_counts_the_answered_controls_and_names_the_one_that_did_not_run():
+    html = _page("index.html")
+    stats = html[html.index('<dl class="rr-stats">'):]
+    assert '<dd class="rr-stat-n">0/7</dd>' in stats and "0/8" not in stats and "1 did not run" in stats
+
+
+def test_reviewer_is_said_to_have_caught_and_the_before_figure_is_neutral():
+    html = _page("index.html")
+    assert "promises the Kiro reviewer caught" in html and "reviewer guarded" not in html
+    assert 'class="rr-frac rr-frac-plain"><span class="rr-frac-n">2/6' in html
+
+
+def test_line_page_says_why_the_guard_hook_has_no_tile():
+    html = _page("line.html")
+    assert '<a href="guard.html">Guard Drill page</a> with attack probes' in html

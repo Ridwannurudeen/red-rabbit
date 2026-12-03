@@ -288,7 +288,6 @@ blockquote {
 .rr-section {
   padding: var(--rr-section) 0 0;
   border-top: 1px solid var(--rr-rule);
-  margin-top: var(--rr-section);
 }
 
 .rr-section > h2:first-child {
@@ -2176,7 +2175,7 @@ a.rr-pin:hover {
 
 .rr-rabbit {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) calc(3 * var(--rr-tile-w) + 2 * var(--rr-s2));
   gap: var(--rr-s4) var(--rr-s6);
   align-items: center;
   max-width: none;
@@ -2212,7 +2211,7 @@ a.rr-pin:hover {
   display: flex;
   flex-direction: column;
   gap: var(--rr-s1);
-  width: 140px;
+  width: var(--rr-tile-w);
   min-height: 64px;
   padding: var(--rr-s2) var(--rr-s3);
   border: 2px solid var(--rr-rule-strong);
@@ -2243,8 +2242,8 @@ a.rr-pin:hover {
 
 .rr-tile-escaped {
   border-color: var(--rr-bad);
-  background: var(--rr-bad-tint);
-  color: var(--rr-bad);
+  background: var(--rr-bad);
+  color: var(--rr-canvas);
 }
 
 .rr-tile-dnr {
@@ -2258,7 +2257,6 @@ a.rr-pin:hover {
 .rr-final {
   padding: var(--rr-section) 0;
   border-top: 1px solid var(--rr-rule);
-  margin-top: var(--rr-section);
 }
 
 .rr-final h2 {
@@ -2278,6 +2276,13 @@ a.rr-pin:hover {
 
 .rr-band .rr-numbers {
   margin-top: var(--rr-s6);
+  padding: var(--rr-s6);
+  border: 1px solid var(--rr-rule);
+  background: var(--rr-paper);
+}
+
+.rr-frac-plain .rr-frac-n {
+  color: var(--rr-ink);
 }
 
 @media (max-width: 1024px) {
@@ -2310,6 +2315,9 @@ a.rr-pin:hover {
     grid-template-columns: 1fr;
   }
 
+  .rr-rabbit {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .rr-probes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2377,10 +2385,6 @@ a.rr-pin:hover {
 
   h3 {
     font-size: 16px;
-  }
-
-  .rr-section {
-    margin-top: var(--rr-s7);
   }
 
   .rr-hero-h1 {
@@ -2597,7 +2601,6 @@ a.rr-pin:hover {
 @media (max-width: 640px) {
   .rr-section {
     padding-top: var(--rr-section-small);
-    margin-top: var(--rr-section-small);
   }
 
   .rr-protocol {
@@ -2606,7 +2609,6 @@ a.rr-pin:hover {
 
   .rr-final {
     padding: var(--rr-section-small) 0;
-    margin-top: var(--rr-section-small);
   }
 
   .rr-final h2 {
@@ -2628,6 +2630,10 @@ a.rr-pin:hover {
 
   .rr-big {
     font-size: var(--rr-t-big-small);
+  }
+
+  .rr-band .rr-numbers {
+    padding: var(--rr-s4);
   }
 
   .rr-frac-n {

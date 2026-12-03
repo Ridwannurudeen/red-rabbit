@@ -280,12 +280,13 @@ NUMBERS_LABEL = "Line coverage of the parser"
 NUMBERS_BEFORE = "promises guarded before"
 NUMBERS_ESCAPED = "promises escaped before"
 NUMBERS_AFTER = "promises guarded after"
-NUMBERS_REVIEWER = "promises the Kiro reviewer guarded"
+NUMBERS_REVIEWER = "promises the Kiro reviewer caught"
 STAT_TESTS = "Tests passing"
 STAT_PLANTED = "Planted changes"
 STAT_CONTROLS = "Clean controls"
 STAT_ROUNDS = "Rounds"
-STAT_ALARMS = "False alarms"
+STAT_ALARMS = "Reviewer false alarms of answered"
+STAT_ALARMS_NOT_RUN = "did not run"
 FINAL_HEAD = "Reproduce it"
 FINAL_HOW = "How it's made"
 FINAL_CHECK = "Verify with --check"
@@ -298,7 +299,7 @@ def _numbers(facts: Facts, total_rounds: int, ledger: NumberLedger) -> str:
     lines_text = ratio(hits, lines, ledger, "lines that ran")
     escaped_before = facts.promises - facts.guarded_before
     fracs = (
-        ("good", ratio(facts.guarded_before, facts.promises, ledger, "promises guarded before"), h(NUMBERS_BEFORE),
+        ("plain", ratio(facts.guarded_before, facts.promises, ledger, "promises guarded before"), h(NUMBERS_BEFORE),
          stamp(facts.rating_before)),
         ("bad", ratio(escaped_before, facts.promises, ledger, "promises escaped before"), h(NUMBERS_ESCAPED), ""),
         ("good", ratio(facts.guarded_after, facts.promises, ledger, "promises guarded after"), h(NUMBERS_AFTER),
@@ -306,13 +307,17 @@ def _numbers(facts: Facts, total_rounds: int, ledger: NumberLedger) -> str:
         ("good", ratio(facts.reviewer_caught, facts.promises, ledger, "promises the reviewer caught"), h(NUMBERS_REVIEWER),
          stamp(facts.rating_reviewer)),
     )
+    answered = facts.controls_flagged + facts.controls_escaped
+    alarms_label = h(STAT_ALARMS)
+    if facts.controls_not_run:
+        alarms_label += ", " + ledger.count(len(facts.controls_not_run), "controls answered DID_NOT_RUN") + " " + h(STAT_ALARMS_NOT_RUN)
     stats = (
         ("plain", ledger.count(facts.tests_before, "tests executed before, full gate"), h(STAT_TESTS)),
         ("plain", ledger.count(facts.rabbits, "planted changes of the before record"), h(STAT_PLANTED)),
         ("plain", ledger.count(facts.controls_total, "clean controls"), h(STAT_CONTROLS)),
         ("plain", ledger.count(total_rounds, "rounds"), h(STAT_ROUNDS)),
         ("bad" if facts.controls_flagged else "plain",
-         ratio(facts.controls_flagged, facts.controls_total, ledger, "controls flagged by the reviewer"), h(STAT_ALARMS)),
+         ratio(facts.controls_flagged, answered, ledger, "controls flagged by the reviewer, of those answered"), alarms_label),
     )
     return ('<section class="rr-section rr-band" id="numbers" aria-labelledby="numbers-h"><h2 id="numbers-h">' + h(MORE_FINDING)
             + "</h2>" + number_block(h(NUMBERS_LABEL), pct, lines_text + " " + h("lines ran, before and after."), fracs, stats)

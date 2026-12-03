@@ -17,13 +17,16 @@ from redrabbit.report.facts import Facts, ledger_n, number_word
 from redrabbit.report.index import card_date
 from redrabbit.report.plan import Card, DrillSource
 from redrabbit.report.rounds import promise_parts
-from redrabbit.report.shell import HOW_NAME, LINE_NAME, Page, link
+from redrabbit.report.shell import GUARD_NAME, HOW_NAME, LINE_NAME, Page, link
 from redrabbit.report.text import NumberLedger, criterion, h
 from redrabbit.report.ui import (
     DOT, DOWN, cell, chart, chart_row, gap, kpi, kpis, meta_strip, method_box, next_link, patch_card, percent, pin, ratio,
     stamp, table, tile, tile_row, tile_rows, time_range, width,
 )
 
+GUARD_NOTE_1 = "The guard hook is drilled on the"
+GUARD_NOTE_2 = "Guard Drill page"
+GUARD_NOTE_3 = "with attack probes, so it has no tile for each planted change."
 ARROW = " \u2192 "
 CONTROL_PREFIX = "control clean (verified): "
 INTRO_1 = "Red Rabbit drilled its own parser."
@@ -373,6 +376,7 @@ def _tiles(exhibit: Exhibit, ledger: NumberLedger) -> str:
         '<section class="rr-section" id="rabbits" aria-labelledby="rabbits-h">',
         '<h2 id="rabbits-h">' + h("Every planted change") + "</h2>",
         tile_rows(rows, "Every planted change, every gate"),
+        '<p class="rr-muted">' + h(GUARD_NOTE_1) + " <a href=\"" + link("", GUARD_NAME) + "\">" + h(GUARD_NOTE_2) + "</a> " + h(GUARD_NOTE_3) + "</p>",
         "</section>",
     ])
 

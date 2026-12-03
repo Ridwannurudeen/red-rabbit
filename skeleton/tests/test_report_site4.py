@@ -113,3 +113,31 @@ def test_tile_row_escapes_nothing_it_is_given_as_markup_but_tiles_are_lists():
 def test_breakpoint_is_640_and_reduced_motion_is_kept():
     assert "@media (max-width: 640px)" in RULES and "@media (max-width: 600px)" not in RULES
     assert "prefers-reduced-motion: reduce" in RULES
+
+
+def test_escaped_and_caught_tiles_are_both_solid_fills_of_one_size_and_weight():
+    escaped, caught = _body(".rr-tile-escaped"), _body(".rr-tile-caught")
+    assert "background: var(--rr-bad);" in escaped and "border-color: var(--rr-bad);" in escaped
+    assert "background: var(--rr-good);" in caught and "border-color: var(--rr-good);" in caught
+    assert "color: var(--rr-canvas);" in escaped and "color: var(--rr-canvas);" in caught
+    for body in (escaped, caught):
+        assert "tint" not in body and "border-style" not in body
+        for prop in ("width", "height", "padding", "font-size", "font-weight", "border-width", "min-height"):
+            assert prop + ":" not in body, prop
+    assert _ratio(tokens2.COLOURS["--rr-canvas"], tokens2.COLOURS["--rr-bad"]) >= 6.4
+
+
+def test_sections_have_one_gap_not_padding_plus_margin():
+    for selector in (".rr-section", ".rr-final"):
+        body = _body(selector)
+        assert "padding: var(--rr-section)" in body and "margin-top" not in body, selector
+
+
+def test_final_heading_is_88px_on_desktop_and_40px_small():
+    assert tokens2.SHARED["--rr-t-final"] == "88px" and tokens2.SHARED["--rr-t-final-small"] == "40px"
+
+
+def test_number_band_is_a_panel_and_tile_rows_use_a_fixed_column():
+    band = _body(".rr-band .rr-numbers")
+    assert "background: var(--rr-paper)" in band and "border: 1px solid" in band
+    assert "calc(3 * var(--rr-tile-w)" in _body(".rr-rabbit")
