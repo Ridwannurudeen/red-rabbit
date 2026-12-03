@@ -36,8 +36,11 @@ class FakeLayer:
 
     def __init__(self, *, alive=(), readable=(), fail_grant_at=None, fail_revoke=(), fail_profile=False,
                  fail_process=False, fail_delete=False, code=0, folders=None, sticky=(), fail_list=(),
-                 fail_kill=False):
+                 fail_kill=False, kinds=None, fail_inspect=(), fail_check=()):
         self.calls: list[tuple] = []
+        self.kinds = dict(kinds or {})  # path -> "plain" | "protected" | "reparse", for inspect
+        self.fail_inspect = set(fail_inspect)
+        self.fail_check = set(fail_check)  # paths whose ACL cannot be read after a revoke
         self.grants: dict[str, set[str]] = {}  # path -> sids that hold a grant right now
         self.profiles: set[str] = set()
         self.alive = set(alive)
@@ -62,6 +65,12 @@ class FakeLayer:
         if path in self.fail_list:
             raise PermissionError("access denied")
         return list(self.folders.get(path, []))
+
+    def inspect(self, path):
+        self.calls.append(("inspect", path))
+        if path in self.fail_inspect:
+            raise PermissionError("access denied")
+        return self.kinds.get(path, "plain")
 
     def create_profile(self, name):
         self.calls.append(("create_profile", name))
@@ -92,6 +101,8 @@ class FakeLayer:
 
     def grant_present(self, path, sid):
         self.calls.append(("grant_present", path, sid))
+        if path in self.fail_check:
+            raise OSError("icacls exited with 2")
         return sid in self.grants.get(path, set())
 
     def create_process(self, command, cwd, sid):
@@ -195,15 +206,16 @@ def test_a_refused_profile_is_unavailable_and_nothing_is_granted(tmp_path):
 
 def test_a_missing_acl_right_is_unavailable(tmp_path):
     layer = FakeLayer(fail_grant_at=1)
-    with pytest.raises(wn.Unavailable, match="cannot grant the package SID on py: OSError"):
+    with pytest.raises(wn.Unavailable) as caught:
         wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(str(tmp_path / "grants.json")))
+    assert str(caught.value) == "cannot grant the package SID (0 of 4 granted)"  # no base name, no exception text
 
 
 def test_a_grant_that_cannot_be_removed_stays_in_the_journal_and_the_next_sweep_removes_it(tmp_path):
     path = str(tmp_path / "grants.json")
     layer = FakeLayer(fail_revoke={str(tmp_path / "tree")})
     code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
-    assert len(errors) == 1 and "could not remove the grant on tree" in errors[0]
+    assert errors == ["1 grants could not be removed"]
     assert live_grants(layer) == {str(tmp_path / "tree"): {next(iter(layer.grants[str(tmp_path / "tree")]))}}
     left = wn.Journal(path).runs()
     assert list(left) == ["redrabbit-proof-abc123"] and left["redrabbit-proof-abc123"]["grants"] == [str(tmp_path / "tree")]
@@ -241,11 +253,99 @@ def test_the_next_run_starts_with_a_sweep_of_the_last_runs_leftovers(tmp_path):
     assert ("revoke", str(tmp_path / "old"), "S-1-15-2-9") in layer.calls
 
 
-def test_a_journal_that_is_not_json_is_an_empty_journal(tmp_path):
+def test_a_journal_that_cannot_be_read_or_is_not_a_journal_is_an_error_never_an_empty_journal(tmp_path):
     path = tmp_path / "grants.json"
-    for text in ("", "not json", "[]", '{"runs": 5}'):
+    assert wn.Journal(str(path)).runs() == {}  # a missing journal is an empty one
+    for text in ("", "not json", "[]", '{"runs": 5}', '{"version": 1, "runs": {"p": {"grants": "x"}}}',
+                 '{"version": 1, "runs": {"p": {"grants": [5]}}}', '{"version": 2, "runs": {}}'):
         path.write_text(text, encoding="utf-8")
-        assert wn.Journal(str(path)).runs() == {}
+        with pytest.raises(wn.JournalError) as caught:
+            wn.Journal(str(path)).runs()
+        assert str(caught.value) == "the grant journal is not valid"
+    folder = tmp_path / "a-folder"
+    folder.mkdir()
+    with pytest.raises(wn.JournalError) as caught:
+        wn.Journal(str(folder)).runs()  # cannot be read
+    assert str(caught.value) == "the grant journal cannot be read"
+    assert issubclass(wn.JournalError, wn.Unavailable)
+
+
+@pytest.mark.parametrize("text", ["not json", '{"runs": 5}'])
+def test_a_bad_journal_fails_the_run_closed_before_any_grant(tmp_path, text):
+    path = tmp_path / "grants.json"
+    path.write_text(text, encoding="utf-8")
+    layer = FakeLayer()
+    with pytest.raises(wn.Unavailable) as caught:
+        wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(str(path)))
+    assert str(caught.value) == "the grant journal is not valid"
+    assert [c for c in layer.calls if c[0] in ("create_profile", "grant", "create_process")] == []
+    assert path.read_text(encoding="utf-8") == text  # the evidence is kept as it was
+
+
+def test_every_read_modify_write_of_the_journal_holds_an_exclusive_lock(tmp_path, monkeypatch):
+    import threading
+
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    journal.open_run("redrabbit-proof-abc123")
+    monkeypatch.setattr(wn, "LOCK_WAIT_SECONDS", 0.3)
+    with journal.locked():
+        other = wn.Journal(str(tmp_path / "grants.json"))  # a second handle, as another launcher has
+        with pytest.raises(wn.JournalError) as caught:
+            other.record_grant("redrabbit-proof-abc123", "D:\\a")
+        assert str(caught.value) == "the grant journal is locked by another run"
+    assert journal.outstanding("redrabbit-proof-abc123") == []
+    monkeypatch.setattr(wn, "LOCK_WAIT_SECONDS", 30.0)
+    paths = [f"D:\\p{i}" for i in range(24)]
+    threads = [threading.Thread(target=wn.Journal(journal.path).record_grant, args=("redrabbit-proof-abc123", p))
+               for p in paths]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(journal.outstanding("redrabbit-proof-abc123")) == sorted(paths)  # no update is lost
+
+
+def test_the_journal_is_replaced_atomically_and_leaves_no_temporary_file(tmp_path):
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    journal.open_run("redrabbit-proof-abc123")
+    journal.record_grant("redrabbit-proof-abc123", "D:\\a")
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert left == ["grants.json", "grants.json.lock"]
+
+
+def test_reopening_a_profile_after_a_failed_sweep_keeps_its_outstanding_paths(tmp_path):
+    path = str(tmp_path / "grants.json")
+    old = str(tmp_path / "old")
+    Path(path).write_text(json.dumps({"version": 1, "runs": {"redrabbit-proof-abc123": {
+        "pid": 1111, "sid": "S-1-15-2-9", "grants": [old]}}}), encoding="utf-8")
+    layer = FakeLayer(fail_revoke={old})
+    layer.grants[old] = {"S-1-15-2-9"}
+    journal = wn.Journal(path)
+    journal.open_run("redrabbit-proof-abc123")  # the same run id launches again
+    assert journal.outstanding("redrabbit-proof-abc123") == [old]
+    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    assert errors  # the old grant could not be removed by the sweep nor at the end
+    assert old in journal.outstanding("redrabbit-proof-abc123")
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_removed_path_whose_acl_cannot_be_read_is_not_clean_and_stays(tmp_path, gone):
+    path = str(tmp_path / "grants.json")
+    judge = str(tmp_path / "judge")
+    layer = FakeLayer(fail_check={judge})
+    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
+    assert errors == ["1 removed grants still name the package SID or could not be checked"]
+    assert wn.Journal(path).outstanding("redrabbit-proof-abc123") == [judge]
+
+    class Gone(wn.NativeLayer):
+        def _icacls(self, args):
+            raise OSError("icacls exited with 2")
+
+    target = tmp_path / ("missing" if gone else "here")
+    if not gone:
+        target.mkdir()
+    with pytest.raises(OSError):
+        Gone().grant_present(str(target), "S-1-15-2-1-2")  # never "clean", also for a path that is gone
 
 
 _PATHS = st.lists(st.sampled_from(["a", "b", "c", "d", "e"]), min_size=1, max_size=5, unique=True)
@@ -282,12 +382,25 @@ def test_the_process_tree_is_killed_before_the_first_revoke(tmp_path, fail):
     assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
 
 
-def test_a_tree_that_does_not_end_is_a_cleanup_error_and_the_grants_are_still_removed(tmp_path):
-    layer = FakeLayer(fail_kill=True)
-    journal = wn.Journal(str(tmp_path / "grants.json"))
-    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
-    assert errors == ["the process tree of the command did not end: OSError"]
-    assert live_grants(layer) == {} and layer.profiles == set()
+@pytest.mark.parametrize("fail", [None, "process"])
+def test_a_tree_that_does_not_end_revokes_nothing_and_keeps_the_run_marked_compromised(tmp_path, fail):
+    layer = FakeLayer(fail_kill=True, fail_process=fail == "process")
+    path = str(tmp_path / "grants.json")
+    journal = wn.Journal(path)
+    try:
+        _code, errors, facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    except OSError:
+        assert fail == "process"
+    else:
+        assert errors == ["the process tree of the command did not end; 4 grants are kept"]
+        assert facts["compromised"] is True
+    granted = live_grants(layer)
+    assert len(granted) == 4 and layer.profiles == {"redrabbit-proof-abc123"}
+    assert [c for c in layer.calls if c[0] in ("revoke", "delete_profile")] == []
+    run = wn.Journal(path).runs()["redrabbit-proof-abc123"]
+    assert run["compromised"] is True and len(run["grants"]) == 4
+    # the next sweep, once the launcher of that run is gone (its Job Object is closed), removes it
+    assert wn.sweep(FakeLayer(), wn.Journal(path)) == [] and wn.Journal(path).runs() == {}
 
 
 def test_every_removed_path_is_checked_after_the_profile_is_deleted(tmp_path):
@@ -304,7 +417,7 @@ def test_a_path_that_still_names_the_sid_stays_in_the_journal_and_is_an_error(tm
     path = str(tmp_path / "grants.json")
     layer = FakeLayer(sticky={str(tmp_path / "judge")})
     _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
-    assert errors == ["the grant on judge still names the package SID"]
+    assert errors == ["1 removed grants still name the package SID or could not be checked"]
     assert wn.Journal(path).runs()["redrabbit-proof-abc123"]["grants"] == [str(tmp_path / "judge")]
     layer.sticky = set()
     assert wn.sweep(layer, wn.Journal(path)) == [] and wn.Journal(path).runs() == {}
@@ -405,8 +518,9 @@ def test_a_left_out_folder_under_a_root_that_all_packages_can_read_changes_nothi
 def test_a_folder_that_cannot_be_listed_is_unavailable_and_nothing_stays(tmp_path):
     layer = FakeLayer(folders=BASE_FOLDERS, fail_list={BASE_LIB})
     journal = wn.Journal(str(tmp_path / "grants.json"))
-    with pytest.raises(wn.Unavailable, match="cannot list a folder of the interpreter: PermissionError"):
+    with pytest.raises(wn.Unavailable) as caught:
         wn.run_sandboxed(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), ["x"], layer, journal)
+    assert str(caught.value) == "cannot list a folder of the interpreter"
     assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
 
 
@@ -442,6 +556,200 @@ def test_property_nothing_at_or_below_a_left_out_folder_is_granted_and_every_roo
             # a grant with inheritance never holds the left-out folder
             if rights == wn.RIGHTS_READ:
                 assert not skip_path.lower().startswith(path.lower() + "\\")
+
+
+# --- no grant reaches what trunk's inherited grants did not (Requirement 23.11) ---------------------
+
+@pytest.mark.parametrize("link", [BASE + "\\tcl", BASE_LIB + "\\os.py", BASE_LIB + "\\encodings"])
+def test_a_link_in_a_listed_folder_is_never_granted_and_the_run_is_unavailable(tmp_path, link):
+    layer = FakeLayer(folders=BASE_FOLDERS, kinds={link: "reparse"})
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    with pytest.raises(wn.Unavailable) as caught:
+        wn.run_sandboxed(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), ["x"], layer, journal)
+    assert str(caught.value) == "a folder of the interpreter holds a link"
+    assert [c for c in layer.calls if c[0] in ("grant", "create_process")] == []
+    assert journal.runs() == {} and layer.profiles == set()
+
+
+def test_a_protected_entry_is_not_granted_and_not_listed(tmp_path):
+    kinds = {BASE_LIB: "protected", BASE + "\\python.exe": "protected", BASE + "\\tcl": "protected"}
+    layer = FakeLayer(folders=BASE_FOLDERS, kinds=kinds)
+    grants = wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
+    paths = [p for p, _ in grants]
+    assert grants[:3] == [(BASE, wn.RIGHTS_SELF), (BASE + "\\DLLs", wn.RIGHTS_READ),
+                          (BASE + "\\python312.dll", wn.RIGHTS_SELF)]
+    assert not [p for p in paths if p in kinds or p.startswith(BASE_LIB + "\\")]
+    assert [c[1] for c in layer.calls if c[0] == "list_dir"] == [BASE]  # the protected Lib is not listed
+    inspected = [c[1] for c in layer.calls if c[0] == "inspect"]
+    assert sorted(inspected) == sorted(BASE + "\\" + n for n, _ in BASE_FOLDERS[BASE])
+
+
+def test_an_entry_whose_state_cannot_be_read_is_unavailable(tmp_path):
+    layer = FakeLayer(folders=BASE_FOLDERS, fail_inspect={BASE + "\\DLLs"})
+    with pytest.raises(wn.Unavailable) as caught:
+        wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
+    assert str(caught.value) == "cannot read the state of an entry of the interpreter"
+
+
+def test_a_root_granted_whole_is_not_inspected_as_before(tmp_path):
+    layer = FakeLayer(kinds={VENV: "reparse", BASE: "protected"})
+    grants = wn.grant_list(venv_plan(tmp_path), layer)
+    assert grants[:2] == [(BASE, wn.RIGHTS_READ), (VENV, wn.RIGHTS_READ)]  # trunk granted these the same way
+    assert not [c for c in layer.calls if c[0] in ("inspect", "list_dir")]
+
+
+# A model of trunk f119bf0: ``(OI)(CI)(RX)`` on every root that needs a grant. Windows hands an inheritable entry
+# down to every child whose ACL is not protected, and on below it; a protected object, a reparse point and what
+# lies below them do not get it (counted as not reached, the strictest reading).
+_TREE = {
+    "": [("a", True), ("b", True), ("f.py", False), ("g.dll", False)],
+    "a": [("site-packages", True), ("c", True), ("x.py", False)],
+    "a\\c": [("y.py", False), ("d", True)],
+    "a\\c\\d": [("z.py", False)],
+    "a\\site-packages": [("p", True)],
+    "a\\site-packages\\p": [("q.py", False)],
+    "b": [("w.py", False), ("site-packages", True)],
+    "b\\site-packages": [("s.py", False)],
+}
+_ROOT = "D:\\r"
+
+
+def _abs(rel):
+    return _ROOT + ("\\" + rel if rel else "")
+
+
+def _children(path):
+    rel = path[len(_ROOT) + 1:] if path != _ROOT else ""
+    return [(_abs((rel + "\\" if rel else "") + n), d) for n, d in _TREE.get(rel, [])]
+
+
+def _inherited(path, kinds):
+    out = set()
+    for child, is_dir in _children(path):
+        if kinds.get(child, "plain") == "plain":
+            out.add(child)
+            if is_dir:
+                out |= _inherited(child, kinds)
+    return out
+
+
+def _all_paths():
+    out = [_ROOT]
+    for rel, entries in _TREE.items():
+        out += [_abs((rel + "\\" if rel else "") + n) for n, _ in entries]
+    return sorted(set(out))
+
+
+_NON_ROOT = [p for p in _all_paths() if p != _ROOT]
+
+
+@settings(max_examples=60, deadline=None)
+@given(kinds=st.dictionaries(st.sampled_from(_NON_ROOT), st.sampled_from(["plain", "protected", "reparse"]),
+                             max_size=6),
+       skip=st.sampled_from(["a\\site-packages", "a\\c\\d", "b\\site-packages", "a", "zz"]),
+       nested=st.sampled_from([None, "a\\c", "b"]))
+def test_property_the_grants_reach_a_subset_of_what_trunks_grants_reached(kinds, skip, nested):
+    roots = [_ROOT] + ([_abs(nested)] if nested else [])
+    trunk = set()
+    for root in roots:  # trunk: an explicit inheritable grant on every root that needs one
+        trunk |= {root} | _inherited(root, kinds)
+    folders = {}
+    for path in _all_paths():
+        rel = path[len(_ROOT) + 1:] if path != _ROOT else ""
+        if rel in _TREE:
+            folders[path] = list(_TREE[rel])
+    layer = FakeLayer(folders=folders, kinds=kinds)
+    with tempfile.TemporaryDirectory() as d:
+        plan = plan_for(Path(d), interpreter_roots=roots, interpreter_skip=[_abs(skip)])
+        try:
+            grants = wn.grant_list(plan, layer)
+        except wn.Unavailable as exc:
+            assert str(exc) == "a folder of the interpreter holds a link"
+            listed = {c[1] for c in layer.calls if c[0] == "list_dir"}
+            assert any(kinds.get(child) == "reparse" for folder in listed for child, _ in _children(folder))
+            return
+    reach = set()
+    for path, rights in grants:
+        if not path.startswith(_ROOT):
+            continue
+        assert kinds.get(path) != "reparse" or path in roots
+        reach.add(path)
+        if rights == wn.RIGHTS_READ:
+            reach |= _inherited(path, kinds)
+        else:
+            assert rights == wn.RIGHTS_SELF
+    assert reach <= trunk, sorted(reach - trunk)
+
+
+def test_the_native_layer_acts_on_a_link_itself_with_slash_l(monkeypatch):
+    calls = []
+
+    class Recorder(wn.NativeLayer):
+        def _icacls(self, args):
+            calls.append(list(args))
+            return ""
+
+    layer = Recorder()
+    monkeypatch.setattr(layer, "_is_link", lambda path: path == "D:\\link")
+    layer.grant("D:\\link", "S-1-15-2-1-2", wn.RIGHTS_SELF)
+    layer.revoke("D:\\link", "S-1-15-2-1-2")
+    layer.grant_present("D:\\link", "S-1-15-2-1-2")
+    layer.grant("D:\\plain", "S-1-15-2-1-2", wn.RIGHTS_SELF)
+    assert [c.count("/L") for c in calls] == [1, 1, 1, 0]
+
+
+def test_the_native_layer_names_a_reparse_point_from_lstat(monkeypatch, tmp_path):
+    layer = wn.NativeLayer()
+    monkeypatch.setattr(layer, "_dacl_protected", lambda path: path.endswith("locked"))
+    mode = os.stat(tmp_path).st_mode
+
+    def fake_lstat(path):
+        if str(path).endswith("junction"):
+            return SimpleNamespace(st_mode=mode, st_file_attributes=wn.FILE_ATTRIBUTE_REPARSE_POINT,
+                                   st_reparse_tag=0xA0000003)
+        return SimpleNamespace(st_mode=mode, st_file_attributes=0x10, st_reparse_tag=0)
+
+    monkeypatch.setattr(layer, "_lstat", fake_lstat)
+    assert layer.inspect(str(tmp_path / "junction")) == "reparse"
+    assert layer.inspect(str(tmp_path / "locked")) == "protected"
+    assert layer.inspect(str(tmp_path / "plain")) == "plain"
+    assert layer._is_link(str(tmp_path / "junction")) is True and layer._is_link(str(tmp_path / "plain")) is False
+
+
+# --- failure texts are fixed, with counts only (Requirement 23.15) -----------------------------------
+
+def test_every_failure_text_is_a_fixed_text():
+    for text in ("cannot grant the package SID (0 of 4 granted)", "cannot list a folder of the interpreter",
+                 "a folder of the interpreter holds a link", "3 grants could not be removed",
+                 "AppContainer profile refused: PermissionError", "the profile could not be deleted",
+                 "1 removed grants still name the package SID or could not be checked",
+                 "the process tree of the command did not end; 4 grants are kept", "the launcher failed",
+                 "the grant journal is not valid", "the interpreter would need more than 4096 grants"):
+        assert wn.fixed_text(text), text
+    for text in ("could not remove the grant on tree: OSError", "cannot grant the package SID on py: OSError",
+                 "AppContainer profile refused: D:\\x", "3 grants could not be removed on secret", ""):
+        assert not wn.fixed_text(text), text
+
+
+def test_the_launcher_marker_holds_no_exception_text(tmp_path, capsys):
+    class Leaky(FakeLayer):
+        def create_process(self, command, cwd, sid):
+            raise RuntimeError("D:\\Clients\\Acme Merger\\secret.txt")
+
+    layer = Leaky()
+    code, marker = _launch(tmp_path, layer)
+    text = marker.read_text(encoding="utf-8")
+    said = json.loads(text)
+    assert code == 125 and said == {"ok": False, "error": "the launcher failed"}
+    assert "Acme" not in text and "Acme" not in capsys.readouterr().err
+    assert live_grants(layer) == {}
+
+
+def test_the_launcher_marker_of_a_grant_failure_names_no_base_name(tmp_path):
+    layer = FakeLayer(fail_grant_at=2)
+    code, marker = _launch(tmp_path, layer)
+    said = json.loads(marker.read_text(encoding="utf-8"))
+    assert code == 125 and said["error"] == "cannot grant the package SID (1 of 4 granted)"
 
 
 # --- the launcher on Windows, with the layer injected ----------------------------------------------

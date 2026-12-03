@@ -581,6 +581,9 @@ class _GateLayer:
     def list_dir(self, path):
         return []
 
+    def inspect(self, path):
+        return "plain"
+
     def pid_alive(self, pid):
         return True
 
@@ -720,12 +723,14 @@ def test_the_budget_is_a_named_constant_with_an_override_for_the_driver():
     assert isolation.SELF_TEST_BUDGET_SECONDS == 180.0
     assert isolation.SELF_TEST_BUDGET_ENV == "RR_SELF_TEST_BUDGET_SECONDS"
     assert isolation.self_test_budget({}) == 180.0
-    for text, value in (("45", 45.0), ("10", 10.0), ("3600", 3600.0), (" 600 ", 600.0), ("90.5", 90.5)):
+    for text, value in (("45", 45.0), ("10", 10.0), ("3600", 3600.0), ("600", 600.0), ("90.5", 90.5),
+                        ("120.125", 120.125)):
         assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == value
 
 
 @pytest.mark.parametrize("text", ["", " ", "abc", "nan", "inf", "-inf", "-5", "0", "9.9", "3601", "1e9", "0x10",
-                                  "45s", "4\u0665"])
+                                  "45s", "4\u0665", "\u00a045", " 45", "45 ", "45\n", "\t45", " 600 ", "5", "+45",
+                                  "45.", ".5", "12345", "\u0664\u0665", "\uff14\uff15", "45\u200b"])
 def test_any_other_override_leaves_the_constant(text):
     assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == 180.0
 
@@ -788,3 +793,139 @@ def test_a_grant_the_gate_cannot_remove_after_a_timeout_keeps_the_numbers(area, 
     _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
     expected = TIMED_OUT.format(budget or 180) + re.escape("; the grants of the run could not all be removed (1 left)")
     assert re.fullmatch(expected, facts.self_test), facts.self_test
+
+
+# --- the gate leaves a run whose tree did not end alone (Requirement 23.13) ------------------------------
+
+def _gate_iso(area, tmp_path, layer):
+    boundary = _gate_boundary(None, layer, tmp_path)
+    dirs = isolation._Dirs(run_root=Path(area.run_root), label=area.label, tree=Path(area.tree),
+                           scratch=Path(area.scratch), private=Path(area.private), judge=Path(area.judge))
+    plan, interp = boundary._make_plan(dirs)
+    iso = isolation._BoundaryIsolation(boundary, "self-test", None, dirs, plan, interp, "appcontainer",
+                                       "win32 test", "", None)
+    iso.launch(["python", "-c", "pass"], "run")
+    return iso
+
+
+def test_the_gate_never_revokes_a_run_whose_tree_did_not_end(area, tmp_path):
+    iso = _gate_iso(area, tmp_path, _NoLayer())
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    profile = wn.profile_name(iso._run_id)
+    journal.open_run(profile)
+    journal.set_sid(profile, "S-1-15-2-4242")
+    for path in ("D:\\a", "D:\\b"):
+        journal.record_grant(profile, path)
+    journal.mark_compromised(profile)
+    assert iso.release_grants() == 2  # the OS layer was not used (``_NoLayer`` raises)
+    assert iso.mechanism_errors().startswith("the process tree of the run did not end; its grants are kept (2 left)")
+    assert journal.outstanding(profile) == ["D:\\a", "D:\\b"]
+
+
+def test_a_journal_the_gate_cannot_read_is_a_grant_left_never_a_clean_run(area, tmp_path):
+    iso = _gate_iso(area, tmp_path, _NoLayer())
+    (tmp_path / "grants.json").write_text("not json", encoding="utf-8")
+    assert iso.release_grants() == 1
+    assert "the grants of the run could not all be removed (1 left)" in iso.mechanism_errors()
+
+
+# --- every exception path of a Gate_Run still finishes and releases (Requirement 23.13) ------------------
+
+class _RecIso:
+    judge = None
+
+    def __init__(self, fail_finish=False):
+        self.calls: list[tuple] = []
+        self.fail_finish = fail_finish
+
+    def finish(self, answer, prep):
+        self.calls.append(("finish", getattr(answer, "verdict", None)))
+        if self.fail_finish:
+            raise RuntimeError("finish broke")
+        return None
+
+    def release_grants(self):
+        self.calls.append(("release_grants",))
+        return 0
+
+
+class _Gate:
+    fail = True
+
+    def __init__(self, isolation):
+        self.isolation = isolation
+
+    def _answer(self):
+        if self.fail:
+            raise RuntimeError("the gate broke")
+        from redrabbit.records import GateAnswer
+
+        return GateAnswer(verdict="ESCAPED", gate="full", commands=[], exit_code=0, detail={})
+
+    def run(self, *a, **k):
+        return self._answer()
+
+    def collect(self, *a, **k):
+        return self._answer()
+
+
+@pytest.mark.parametrize("where", ["gate", "finish"])
+@pytest.mark.parametrize("path", ["gate run", "per id", "collect"])
+def test_a_gate_exception_still_calls_finish_and_the_grant_release(tmp_path, monkeypatch, where, path):
+    import redrabbit.gate
+    from redrabbit.hardener import gateruns
+
+    gate = type("G", (_Gate,), {"fail": where == "gate"})
+    monkeypatch.setattr(redrabbit.gate, "SeededPytestGate", gate)
+    iso = _RecIso(fail_finish=where == "finish")
+    world = SimpleNamespace(boundary=SimpleNamespace(start=lambda proof, area, hole=None: iso), hole=None)
+    area = SimpleNamespace(tree=tmp_path, new_scratch=lambda: SimpleNamespace(tree=tmp_path))
+    prep = SimpleNamespace(role="base", fault="")
+    if path == "gate run":
+        record, _runs = gateruns._gate_runs(world, area, prep, "L1", "full", 0, "base", "base", None, (), None)
+        assert record.verdict == "DID_NOT_RUN" and record.isolation.result == "compromised"
+    elif path == "per id":
+        seal = SimpleNamespace(items=(SimpleNamespace(node_id="tests/test_a.py::test_a"),))
+        one = gateruns._one_id_run(world, area, prep, "base", "base", None, "full", 0, seal, "tests/test_a.py::test_a")
+        assert one.answer == "no evidence"
+    else:
+        out = gateruns._collect_runs(world, area, prep, "L1", (), (), None, gate, lambda *a: None)
+        assert out.outcome == "isolation" and out.seal is None
+    expected = [("finish", "DID_NOT_RUN" if where == "gate" else "ESCAPED"), ("release_grants",)]
+    assert iso.calls == expected
+
+
+def test_a_start_that_raises_has_nothing_to_finish(tmp_path):
+    from redrabbit.hardener import gateruns
+
+    def start(proof, area, hole=None):
+        raise RuntimeError("no boundary")
+
+    world = SimpleNamespace(boundary=SimpleNamespace(start=start), hole=None)
+    record, _runs = gateruns._gate_runs(world, SimpleNamespace(tree=tmp_path), SimpleNamespace(role="base"), "L1",
+                                        "full", 0, "base", "base", None, (), None)
+    assert record.verdict == "DID_NOT_RUN" and record.isolation.result == "compromised"
+
+
+# --- the gate copies only fixed marker texts (Requirement 23.15) ------------------------------------------
+
+def _marker_runner(marker):
+    def run(cmd, cwd, env, limit):
+        Path(cmd[cmd.index("--marker") + 1]).write_text(json.dumps(marker), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return run
+
+
+@pytest.mark.parametrize("marker, kept, gone", [
+    ({"ok": False, "error": "cannot grant the package SID on secretname: OSError"},
+     "failed: the sandbox was not applied: no detail", "secretname"),
+    ({"ok": False, "error": "cannot grant the package SID (2 of 9 granted)"},
+     "failed: the sandbox was not applied: cannot grant the package SID (2 of 9 granted)", "\\"),
+    ({"ok": True, "cleanup_errors": ["could not remove the grant on secretname: OSError"]},
+     "failed: cleanup: an error without a fixed text", "secretname"),
+    ({"ok": True, "cleanup_errors": ["2 grants could not be removed"]},
+     "failed: cleanup: 2 grants could not be removed", "\\"),
+])
+def test_a_windows_marker_text_reaches_the_reason_only_when_it_is_fixed(area, tmp_path, marker, kept, gone):
+    _iso, facts = _self_test(_gate_boundary(_marker_runner(marker), _NoLayer(), tmp_path), area)
+    assert facts.self_test == kept and gone not in facts.self_test, facts.self_test
