@@ -50,6 +50,9 @@ Rules of `drill`:
   child's text. The code drilled is the code at `HEAD`, so commit the implementation
   changes of a task before the task is marked complete.
 - There is no `kiro_cli`, `command`, `env` or `shell` argument.
+- Exit code 3 means at least one gate had a red baseline. The Job returns `failed`
+  with a `NOT RATED` notice identifying the affected gates. The drill writes the
+  record and maps before it exits.
 
 ## Install notes
 

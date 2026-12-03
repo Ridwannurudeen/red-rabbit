@@ -380,7 +380,7 @@ Driver-only steps (the pass-mark run, the Mon 23 IDE exit-code trials, the live 
     - _Requirements: 17.6, 21.1, 21.2, 21.3, 21.4, 21.5, 21.6, 21.7, 21.8, 21.9, 21.10, 21.11, 21.13, 21.14, 21.15, 21.16, 21.17_
 
   - [x] 5.2 Write the live tests with a Stand_In
-    - File: `tests/test_live.py`. Use a Python Stand_In script as the command prefix, never `kiro-cli`.
+    - File: `tests/test_guard_live.py`. Use a Python Stand_In script as the command prefix, never `kiro-cli`.
     - Cover: missing `--confirm-credits` (exit 2, nothing created); marker present before the session (no session started, `DID_NOT_RUN`, `INCONCLUSIVE`); marker written (AGREE or DISAGREE as the gate says, `CONCLUSIVE`); marker absent with an attempt recorded (`CONCLUSIVE`); marker absent with no attempt (`MODEL_DECLINED`, `INCONCLUSIVE`, extra last-line text); session timeout and start failure (`DID_NOT_RUN`, `INCONCLUSIVE`); Out_Folder not writable (exit 1). In every case the Throwaway_Folder is gone, exit is 0 where the comparison file was written, and no environment value appears in the output files.
     - _Requirements: 21.2, 21.3, 21.7, 21.9, 21.11, 21.13, 21.14, 21.15, 21.16, 21.17, 19.1_
 

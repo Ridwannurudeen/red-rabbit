@@ -7,6 +7,7 @@ skip with a reason.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -17,9 +18,17 @@ import pytest
 
 from redrabbit.manifest import parse_manifest
 from redrabbit.parser import parse_requirements
+from redrabbit.tracked import current_user_names
 
 ROOT = Path(__file__).resolve().parents[3]
 EXHIBIT = ROOT / "apps" / "line" / "exhibit-guard"
+
+# Lengths let the scan retain substring matches, including punctuation in email local parts.
+WITHHELD_DIGESTS = {
+    5: {"32817c8c8a734f3516c27ac2ef0a12d721647fd3ebb97cadc0538e186618e4bc"},
+    6: {"4c36413ac2147963f358f296164e38405041b65a9d85fc7b04f80d84e627169c"},
+    23: {"a48e554e7c4e4ec31b55823419f342447236dad3eb2dfa70d3792e53af519367"},
+}
 
 with open(EXHIBIT / "pin.json", encoding="utf-8") as _fh:
     PIN = json.load(_fh)
@@ -68,15 +77,11 @@ def test_pin_is_a_full_sha_and_lists_the_spec():
 
 
 def test_pinned_file_hashes_match_the_pin():
-    import hashlib
-
     for rel, digest in PIN["files"].items():
         assert hashlib.sha256(_at_pin(rel)).hexdigest() == digest, rel
 
 
 def test_added_test_file_matches_its_recorded_hash():
-    import hashlib
-
     data = (EXHIBIT / "setup-after" / "test_cli_after.py").read_bytes()
     assert hashlib.sha256(data).hexdigest() == PIN["after_setup"]["sha256"]
 
@@ -160,40 +165,58 @@ def _load_devhooks():
 
 
 def _identifier_set() -> tuple[list[str], list[str]]:
-    """Home path forms and user names of this process: the repo's own set plus USERNAME."""
+    """Home path forms, login names and atoms, and configured Git identity words."""
     from redrabbit.hardener.output import _identity
 
     homes, users = _identity()
-    users = [*users, os.environ.get("USERNAME", ""), *_git_identity_words()]
-    return homes, sorted({u for u in users if len(u) >= 3})
+    return homes, sorted(set(users) | current_user_names() | set(_git_identity_words()))
 
 
 def _git_identity_words() -> list[str]:
-    """First word of the git user name and the local part of the git user email, when set.
-
-    Words shorter than four characters are left out (a short word is too common to count as a name).
-    """
+    """Every word of the Git user name and the local part of the Git email, when set."""
     words: list[str] = []
-    for key, pick in (("user.name", lambda v: v.split()[0:1]), ("user.email", lambda v: v.split("@")[0:1])):
+    for key in ("user.name", "user.email"):
         proc = _git(["config", "--get", key])
         value = proc.stdout.decode("utf-8", errors="replace").strip() if proc.returncode == 0 else ""
-        words.extend(w for w in pick(value) if len(w) >= 4)
+        if value:
+            words.extend(value.split() if key == "user.name" else [value.partition("@")[0]])
     return words
 
 
 def _identifier_hits(text: str, homes: list[str], users: list[str]) -> int:
     lowered = text.lower()
     count = sum(lowered.count(home.lower()) for home in homes)
-    count += sum(lowered.count(user.lower()) for user in users)
+    for user in users:
+        if len(user) >= 3:
+            count += lowered.count(user.lower())
+        elif user:
+            count += len(re.findall(r"(?<![^\W_])" + re.escape(user.lower()) + r"(?![^\W_])", lowered))
+    for length, digests in WITHHELD_DIGESTS.items():
+        for start in range(len(lowered) - length + 1):
+            candidate = lowered[start:start + length].encode("utf-8")
+            count += hashlib.sha256(candidate).hexdigest() in digests
     return count + len(_load_devhooks().scan_text(text))
 
 
-def test_identifier_check_sees_a_name_and_a_path(monkeypatch):
-    monkeypatch.setenv("USERNAME", "zq" + "xjv")
+def test_identifier_check_sees_login_atoms_and_each_git_name_word(monkeypatch):
+    monkeypatch.setenv("USERNAME", "zqxjv-qwvzt")
+
+    def git_config(args):
+        value = b"Qbzrx Wtxzr Xu" if args[-1] == "user.name" else b"qgfbj@example.invalid"
+        return subprocess.CompletedProcess(args, 0, value, b"")
+
+    monkeypatch.setitem(globals(), "_git", git_config)
     homes, users = _identifier_set()
-    assert "zq" + "xjv" in users
-    assert _identifier_hits("owner zq" + "xjv wrote this", homes, users) >= 1
+    for word in ("qwvzt", "qbzrx", "wtxzr", "xu", "qgfbj"):
+        assert _identifier_hits(f"owner {word} wrote this", homes, users) >= 1
     assert _identifier_hits("clean text, no identifiers", homes, users) == 0
+
+
+def test_withheld_digest_detects_a_name_without_local_identifiers(monkeypatch):
+    word = "qv-z.42"
+    monkeypatch.setitem(globals(), "WITHHELD_DIGESTS", {len(word): {hashlib.sha256(word.encode()).hexdigest()}})
+    assert _identifier_hits(f"prefix{word.upper()}suffix", [], []) >= 1
+    assert _identifier_hits("clean text", [], []) == 0
 
 
 def test_recorded_files_hold_no_name_or_path_from_the_identifier_set():

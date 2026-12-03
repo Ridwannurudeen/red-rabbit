@@ -18,7 +18,7 @@ import pytest
 import redrabbit._importcheck_plugin as import_plugin
 from _gitutil import make_repo, remove_tree
 from redrabbit import importcheck
-from redrabbit.drill import _is_green
+from redrabbit.drill import is_green
 from redrabbit.gate import SeededPytestGate, _import_roots
 from redrabbit.records import GateAnswer
 from redrabbit.worktree import WorktreeManager
@@ -699,11 +699,11 @@ def test_is_green_requires_a_verdict_other_than_did_not_run():
     did_not_run_answer = GateAnswer(
         verdict="DID_NOT_RUN", gate="examples", exit_code=0, detail={"tests_executed": 1}
     )
-    assert _is_green(did_not_run_answer) is False
+    assert is_green(did_not_run_answer) is False
     escaped = GateAnswer(
         verdict="ESCAPED", gate="examples", exit_code=0, detail={"tests_executed": 1}
     )
-    assert _is_green(escaped) is True
+    assert is_green(escaped) is True
 
 
 # --- finding 9: configuration precedence ---------------------------------------------

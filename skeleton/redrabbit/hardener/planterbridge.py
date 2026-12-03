@@ -12,6 +12,7 @@ names but not the lists). ``verify_pins()`` compares them with the live signatur
 
     The bridge is pinned to trunk's planter commit 316d958a1b13dd966814c32ce1ee7b30561f9204,
     which added the trusted mutation grammar and context checks.
+    It replaced the earlier pin to 30fb9dd, which was on an unmerged branch.
 
 If the planter is not merged
 ----------------------------
@@ -116,7 +117,7 @@ __all__ = [
     "planter_available", "read_usage", "sanitize_promise_id", "verify_pins",
 ]
 
-# Merged planter commit these pins were read from (git log on skeleton/redrabbit/planter):
+# The last trunk commit that changed planter code when these pins were read.
 PLANTER_COMMIT = "316d958a1b13dd966814c32ce1ee7b30561f9204"
 PIPELINE_MODULE = "redrabbit.planter.pipeline"
 REASON_CHARS = 300

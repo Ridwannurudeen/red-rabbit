@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from redrabbit import containment, guardscratch, outfiles
 from redrabbit import tracked
-from redrabbit.drill import DrillLedger, _is_green, run_all_gates
+from redrabbit.drill import DrillLedger, is_green, run_all_gates
 from redrabbit.gate import PYTEST_GATES
 from redrabbit.gateapi import GateContext
 from redrabbit.headcount import HeadcountError, run_headcount
@@ -264,7 +264,7 @@ def red_baseline_lines(record) -> list[str]:
     """
     lines: list[str] = []
     for (arm, seed), answer in record.baseline_answers.items():
-        if _is_green(answer):
+        if is_green(answer):
             continue
         why = " ".join(str(answer.reason or "").split())
         if not why:
