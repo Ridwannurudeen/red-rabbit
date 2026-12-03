@@ -60,10 +60,10 @@ Rules for every task:
 
 ### 5. The page
 
-- [ ] 5.1 Add the `connect-src` option and `drill.html` to the shell and the nav
+- [x] 5.1 Add the `connect-src` option and `drill.html` to the shell and the nav
   - _Requirements: 11.1, 12.1_
 
-- [ ] 5.2 Implement `report/livepage.py` and its script, and load its inputs in the command
+- [x] 5.2 Implement `report/livepage.py` and its script, and load its inputs in the command
   - _Requirements: 1.4, 11.2 to 11.9, 12.2_
 
 - [ ] 5.3 Add the styles to the Stylesheet and check contrast and widths

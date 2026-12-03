@@ -46,12 +46,12 @@ from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
-from redrabbit.report import build, exhibit, gitblob, outdir, privacyfile, scan, site2, trail, ui
+from redrabbit.report import build, exhibit, gitblob, livepage, outdir, privacyfile, scan, site2, trail, ui
 from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
 from redrabbit.report.controls import MAX_FILE_BYTES, load_controls
 from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256, SELF_PIN
-from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SiteV2, SpotInput
+from redrabbit.report.plan import DrillSource, HardenSource, LiveInput, Provider, SitePlan, SiteV2, SpotInput
 from redrabbit.report.redact import redact
 from redrabbit.report.rounds import Round2, pick_rounds
 from redrabbit.report.shell import check_base_url, readme_url
@@ -299,8 +299,10 @@ def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]
     return SpotInput(drill_n=match.n, rounds=tuple(rounds))
 
 
-def _load_v2(args: argparse.Namespace, drills: Sequence[DrillSource], privacy: Privacy) -> tuple[tuple[Round2, ...], trail.Trail]:
-    """The inputs of ``--site-v2`` besides the records: the four rounds, the controls and the trail."""
+def _load_v2(args: argparse.Namespace, drills: Sequence[DrillSource], privacy: Privacy
+             ) -> tuple[tuple[Round2, ...], trail.Trail, LiveInput, Privacy]:
+    """The inputs of ``--site-v2`` besides the records: the four rounds, the controls, the trail and
+    the live drill input, with the privacy record that adds the pinned file's path and names."""
     shown = exhibit.roles(drills)
     match, _by_id, read_blob = _spot_checks(args.spot, args.rabbits, args.repo, drills, args.spot_ref)
     if match.source.sha256 != shown.before.source.sha256:
@@ -313,7 +315,19 @@ def _load_v2(args: argparse.Namespace, drills: Sequence[DrillSource], privacy: P
     found = trail.read(Path(args.repo))
     if found.pin != SELF_PIN:
         raise InputError("--repo: pin.json names another exhibit pin than the one of the records")
-    return rounds, found
+    try:
+        live = livepage.load_input(shown, read_blob, found.pin, _read_text(Path(args.repo) / trail.PIN, "--repo"))
+    except livepage.LiveInputError as exc:
+        raise InputError(f"--site-v2: the live drill: {exc}") from exc
+    extra = livepage.privacy_of(live)
+    try:
+        shown = [livepage.encode_text(t) for p in live.promises for t in (p.pinned, p.recorded)]
+    except livepage.LiveInputError as exc:
+        raise InputError(f"--site-v2: the live drill: {exc}") from exc
+    for text in shown:
+        if redact(text, privacy.merged(extra)) != text:
+            raise InputError("--site-v2: the live drill: the Redaction would change the text of a pinned function")
+    return rounds, found, live, extra
 
 
 def _print_written(names: Sequence[str]) -> None:
@@ -415,7 +429,10 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
         spot = (_load_spot(args.spot, args.rabbits, args.repo, drills, args.spot_ref)
                 if args.spot is not None and not args.site_v2 else None)
-        v2_rounds, v2_trail = _load_v2(args, drills, privacy) if args.site_v2 else ((), None)
+        v2_rounds, v2_trail, v2_live = (), None, None
+        if args.site_v2:
+            v2_rounds, v2_trail, v2_live, live_privacy = _load_v2(args, drills, privacy)
+            privacy = privacy.merged(live_privacy)
         for harden in hardens:
             privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
         if spot is not None:
@@ -449,7 +466,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         privacy = privacy.with_tracked(
             location for location in (*paths.values(), *(d.source.location for d in drills),
                                       *(i.location for p in loaded for i in p.sources())) if location != OUTSIDE)
-        v2_plan = SiteV2(rounds=v2_rounds, trail=v2_trail, paths=paths,
+        v2_plan = SiteV2(rounds=v2_rounds, trail=v2_trail, paths=paths, live=v2_live,
                          spot_ref=args.spot_ref if args.spot_ref is not None
                          else next(d for d in drills if d.source.sha256 == SELF_DRILL_SHA256).record.base_commit)
     try:
