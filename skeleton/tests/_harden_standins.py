@@ -151,13 +151,10 @@ elif mode == "modify-existing":
 elif mode == "write-failing":
     guarded_write("tests/test_new.py", "from app import value\n\n\ndef test_fails():\n    assert value() == 2\n")
 elif mode == "write-flaky":
-    counter = os.environ["RR_STANDIN_COUNTER"]
+    # Flaky without a file write (the body allowlist refuses one, Requirement 22.13): it reads the clock.
     guarded_write("tests/test_new.py",
-                  "from pathlib import Path\n\nfrom app import value\n\n\ndef test_flaky():\n"
-                  "    p = Path(" + repr(counter) + ")\n"
-                  "    n = int(p.read_text(encoding='utf-8') or '0') + 1 if p.exists() else 1\n"
-                  "    p.write_text(str(n), encoding='utf-8')\n"
-                  "    assert n % 3 != 0 and value() == 1\n")
+                  "import time\n\nfrom app import value\n\n\ndef test_flaky():\n"
+                  "    assert time.time_ns() % 3 != 0 and value() == 1\n")
 elif mode == "write-unknown-import":
     guarded_write("tests/test_new.py", "import not_a_real_module_xyz\n\n\ndef test_unknown():\n    assert True\n")
 elif mode == "write-conftest":

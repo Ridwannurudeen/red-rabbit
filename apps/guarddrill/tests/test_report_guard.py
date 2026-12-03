@@ -31,11 +31,11 @@ from guarddrill.report.guardview import IDE_UNCONFIRMED, build_guard_view
 from guarddrill.report.provider import GuardProvider, default_label
 from redrabbit import promisemap
 from redrabbit.records import DrillRecord, GateAnswer, GuardRabbit
-from redrabbit.report import build, layout, scan, shell
+from redrabbit.report import allow, build, layout, scan, shell
 from redrabbit.report.plan import BuildContext, Card, Provider, SitePlan, SourceInfo
 from redrabbit.report.shell import NavItem
 from redrabbit.report.sources import OUTSIDE, SourceFile, read_source
-from redrabbit.report.text import NumberLedger
+from redrabbit.report.text import NumberLedger, h
 
 GOLDEN = Path(__file__).parent / "golden" / "report-guard.golden.html"
 CHECKOUT = Path(__file__).resolve().parents[3]
@@ -197,6 +197,12 @@ def source_file(data: bytes, location: str = OUTSIDE, name: str = "guard-drill-r
     digest = hashlib.sha256(data).hexdigest()
     return SourceFile(kind="guard", data=data, sha256=digest, run_id=digest[:12],
                       location=location, name=name)
+
+
+# The fixed fixture's provider supplies its exact generated labels and source digests.
+GUARD_PRIVACY = allow.of_providers([
+    GuardProvider(source_file(fixture_bytes()), fixture_decoded()[1], default_label(1), 1)
+])
 
 
 def render_fixture_page(**kw) -> str:
@@ -462,7 +468,7 @@ def test_page_equals_the_golden_byte_for_byte():
 def test_page_passes_the_output_scan_with_the_stylesheet():
     files = {"guard-1.html": render_fixture_page().encode("utf-8"),
              "rr.css": layout.stylesheet().encode("utf-8")}
-    assert scan.violations(files) == []
+    assert scan.violations(files, privacy=GUARD_PRIVACY) == []
 
 
 def test_page_table_ids_labels_and_classes_match_the_view():
@@ -555,7 +561,7 @@ def test_page_without_cases_or_rules():
         ctx = BuildContext(title="t", base_url="", repo_url=None, nav=NAV, ledger=NumberLedger())
         html = provider.pages(ctx)["guard-1.html"]
         page = parse(html)
-        assert scan.violations({"guard-1.html": html.encode("utf-8")}) == []
+        assert scan.violations({"guard-1.html": html.encode("utf-8")}, privacy=GUARD_PRIVACY) == []
         if with_rules:
             assert all(c["text"].strip().endswith("-") and not c["cases"] for c in page.cells.values())
             assert "<p>CLI and IDE readings agree (per documentation, not confirmed)</p>" in html
@@ -661,7 +667,8 @@ def test_provider_card_date_falls_back_to_the_whole_text():
     base = fixture_record()
     record = GuardRecord(**{**base.__dict__, "started_at": "yesterday evening"})
     (card,) = GuardProvider(source_file(b"{}"), record, "Guard 1", 1).cards(NumberLedger())
-    assert dict(card.rows)["Date"] == "yesterday evening"
+    # The whole text is shown through the Redaction; words the allowlist lacks are <redacted>.
+    assert dict(card.rows)["Date"] == h("yesterday evening")
 
 
 def test_provider_with_no_rules_has_an_empty_layer_list():
@@ -764,7 +771,7 @@ def test_guard_providers_build_a_whole_site_that_passes_the_output_scan(count):
     data, files = _guard_site(count)
     names = [f"guard-{n}.html" for n in range(1, count + 1)]
     assert sorted(files) == sorted([".nojekyll", "how.html", "index.html", "rr-site.json", "rr.css", *names])
-    assert scan.violations(dict(files)) == []
+    assert scan.violations(dict(files), privacy=GUARD_PRIVACY) == []
     index = files["index.html"].decode("utf-8")
     for n, name in enumerate(names, start=1):
         page = files[name].decode("utf-8")

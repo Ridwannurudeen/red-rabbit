@@ -58,6 +58,26 @@ Coverage measurements from the exhibit Results are bound to each exact digest.
 Spot always uses the before record. The how page names both setup commits and
 the parser pin, and its rebuild command includes `--after`.
 
+### Publishing the repository's own site: the sidecar
+
+The command reads the Privacy_Sidecar `<record>.<sha256 prefix>.privacy.json` that
+lies beside each `--drill` record. With no sidecar the Tracked_List is empty, and
+the site shows `<path>` for the spec folder and `<redacted>` for ids such as `AC-1`
+and for spec words. The rebuild command needs no extra flag: the sidecars are
+committed beside the records and found by name. Write them again, for each
+`--drill` record, whenever a record or a tracked file changes:
+
+```text
+python -m redrabbit.tracked --repo . --record apps/line/exhibit-self/results-before/drill-record.json --public HEAD
+```
+
+`--public REV` takes the Tracked_List from `git ls-tree -r` of the repository itself
+(and of the record's base commit when the repository holds it), and the Identifier_Set
+from the NAMEs of the tracked Python source, the record's patches, and the words and ids
+of the tracked spec files. The allowlist, the scan and the Redaction are unchanged;
+a Login_Name, a home or temp path, a credit figure and a non-public hex value are still
+removed. The git calls take about two minutes per record. Run the build, then `--check`.
+
 The checks run in a fixed order and the first failure ends the run: the
 arguments, `--title`, `--base-url` and `--repo-url`, each record (`--drill`
 files, `--harden` files, then the provider loader of the Guard command), the
@@ -168,7 +188,10 @@ until a person removes them.
 
 ## Modules
 
-- `redact.py`: the `PATTERNS` tuple and `redact(text)`.
+- `allow.py`, `_words.py`, `generator.py`: the allowlist (the Privacy_Record, the atom
+  rules, the vendored wordlist and the words of the builder's own strings).
+- `redact.py`: `redact(text)`, one linear pass of set lookups, no `re`.
+- `privacyfile.py`: Login_Names, Known_Private_Values and the Privacy_Sidecar reader.
 - `text.py`: `h`, `pre`, `criterion` and `NumberLedger`.
 - `tokens.py`, `layout.py`: every colour, spacing step and rule of `rr.css`.
 - `shell.py`: the page frame, links and the Content-Security-Policy.
@@ -203,18 +226,40 @@ the map page. A Site without a guard page gets the same `rr.css` as before.
 ## Privacy rule
 
 Record text reaches markup only through `text.h`, `text.pre` and
-`text.criterion`. All of them call `redact.redact` first (local paths become
-`<path>`, e-mail addresses `<email>`, credit figures `<credits>`, URL schemes
-and `javascript:` are defused with U+200B) and then `maphtml.esc`; `criterion`
-redacts the whole text before it reads the spans, and shows the text without
-markup when a delimiter would split private text out of the redaction.
-`text.py` is the only module that calls `maphtml.esc`. Redaction has no
-allowlist: `/usr/bin/env` is redacted like `/home/alice`. A `/` opens a path
-after white space, any quote or backtick, any bracket (round, square, curly
-or angle, except the `</` of a closing HTML tag), `=` or `:`.
+`text.criterion`. All of them call `redact.redact` first and then `maphtml.esc`;
+`criterion` redacts the whole text before it reads the spans, and shows the
+text without markup when a delimiter would split private text out of the
+redaction. `text.py` is the only module that calls `maphtml.esc`.
+
+The Redaction is an allowlist (Requirement 15). Text is read as chunks (runs
+of characters other than space and LF) and atoms (runs of `[A-Za-z0-9_]`). A
+chunk with a character outside printable ASCII and four symbols is replaced
+whole. A chunk with `/`, `\` or `~` passes only as a path of the Tracked_List
+(the drilled repository's `git ls-tree` at base_commit, from the
+Privacy_Sidecar that `python -m redrabbit.tracked` writes beside the record),
+and is `<path>` otherwise; a chunk with an address is `<email>`. An atom passes
+only as a number, a recorded or computed digest, an exact generated guard rule
+label (`R01`, `R02`, ... for the rule positions in this build), a name of the tracked source or the patches, a
+Python or pytest word, a word of the vendored list or a word of the builder's
+own strings; anything else is `<redacted>`. Hexadecimal atoms of at least twelve
+characters, including all-digit and all-letter values, need exact digest provenance;
+identifiers, generator words and tracked paths cannot override this rule. Quoted
+local parts and dotted names after `@` are treated as addresses even when their
+words are identifiers. A credit line holds `credit` anywhere inside an atom, in
+any case, or a character the redaction cannot show. Digits on that line or the
+adjacent lines are `<credits>`; a path chunk with a digit is `<path>`.
+No atom of a Login_Name passes, not even inside a tracked
+path. The limit: a chunk that holds a path is replaced whole, so text between
+two paths on one line can be swallowed.
 
 The manifest holds each record's location as redacted text (JSON is not
 HTML), and the digests of the input bytes unchanged; a kind, a Run_Id or a
 sha256 that is not what the build expects stops the build. The Output_Scan
 reads the manifest as JSON and checks every decoded key and string, and
-checks the stylesheet and every other file for every private pattern.
+asserts three things on its own, without reading the redaction's output: every
+atom of every decoded text is allowed, no Known_Private_Value occurs, and no
+credit figure occurs within a text node, comment, attribute, JSON string or other
+text file. Private values are matched with a cached Aho-Corasick automaton, with
+at most one million states and a matching prefix of at most 256 characters per
+value. Exceeding the state bound refuses publication. The scan computes the file
+hashes itself; it does not trust a digest merely because it appears in the manifest.

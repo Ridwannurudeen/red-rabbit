@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py
+index 5a0ec0a..46e4c18 100644
+--- a/apps/guarddrill/guarddrill/cli.py
++++ b/apps/guarddrill/guarddrill/cli.py
+@@ -125,7 +125,7 @@ def _check_drill_args(args: argparse.Namespace) -> DrillOptions:
+         catalogue = load_catalogue(catalogue_dir)
+     except CatalogueError as exc:
+         raise UsageError(str(exc)) from exc
+-    rules = tuple(dict.fromkeys(args.rule))
++    rules = tuple(args.rule)
+     # Check 8 (and the discovery that check 10 needs)
+     discovery = None
+     if rules or args.cases_from is not None:

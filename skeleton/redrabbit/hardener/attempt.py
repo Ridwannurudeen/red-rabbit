@@ -22,6 +22,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from redrabbit.hardener import bodycheck as _bodycheck
 from redrabbit.hardener import importtime as _importtime
 from redrabbit.hardener import imports as _imports
 
@@ -471,7 +472,7 @@ def check_attempt(attempt: Attempt, base: BaseFacts,
     First fault wins, walking the entries in status order: empty, then every entry (status
     code, path rule, file kind), then the file count, then per file the content checks, then
     the forbidden constructs, then the library rule, then the safe-import rule, then
-    the import-time allowlist (H14).
+    the import-time allowlist (H14), then the body allowlist of the whole file (Requirement 22.13).
     """
     try:
         return _check(attempt, base, is_test_path)
@@ -561,6 +562,11 @@ def _check(attempt: Attempt, base: BaseFacts,
         hit = _importtime.find_import_time_fault(texts[path])
         if hit:
             return _refuse(f"{_show(path)}:{hit[0]}: {_show(hit[1])} is not on the import-time allowlist", path)
+
+    for path in paths:
+        hit = _bodycheck.find_body_fault(texts[path])
+        if hit:
+            return _refuse(f"{_show(path)}:{hit[0]}: {_show(hit[1])} is not on the body allowlist", path)
 
     raw = {p: bytes(files[p].data) for p in paths}  # type: ignore[arg-type]
     listed = listed_tests(raw)

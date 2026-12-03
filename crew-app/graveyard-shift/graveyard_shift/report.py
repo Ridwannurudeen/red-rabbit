@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
+from .allow import Allow, default_allow
 from .records import CAUGHT, DID_NOT_RUN, ESCAPED, GATE_ORDER, RecordView
-from .scrub import find_leaks, scrub
+from .verify import FAILURE_CATEGORIES, NIGHT_ID, check_data, check_label, check_text
 
-NIGHT_ID = re.compile(r"\d{8}T\d{6}Z")
 MAX_ITEMS = 20
+CLAIM_WITHHELD = "[text withheld]"
+DEFAULT_LABEL = "repository"
+UNKNOWN_NIGHT = "unknown"
 _WORDS = {CAUGHT: "caught", ESCAPED: "escaped", DID_NOT_RUN: "did not run"}
 FAILURE_EXPLAIN = {
     "input_rejected": "Red Rabbit rejected the inputs (exit 2). Check the repository, spec and rabbits folder in the config.",
@@ -20,6 +22,7 @@ FAILURE_EXPLAIN = {
     "no_record": "The drill ended but wrote no drill record.",
     "bad_record": "The drill wrote a record the app could not read.",
     "locked": "Another drill is still running, so this night did not start.",
+    "withheld": "The report failed the privacy check, so its text was withheld. Read drill.log in the night folder.",
     "unsafe_output": (
         "The output folder holds a link, a junction or a hard-linked file where the app writes or reads, "
         "so the app refused to use it. Replace that entry with a plain folder or file."
@@ -120,10 +123,28 @@ def got_through(cur: RecordView) -> list[dict]:
     return rows
 
 
-def _finish(text: str, data: dict) -> Report:
-    if find_leaks(text):
-        text = "\n".join(scrub(line) for line in text.split("\n"))
-    return Report(text=text, data=data)
+def withheld_report(label: str, night_id: str, credits_used: bool, allow: Allow | None = None) -> Report:
+    """The fixed notice used when a report fails the independent check. It holds no record text."""
+    allow = allow or default_allow()
+    label = label if check_label(label, allow) else DEFAULT_LABEL
+    night_id = night_id if NIGHT_ID.fullmatch(night_id) else UNKNOWN_NIGHT
+    lines = [
+        f"# Graveyard Shift: {label}, {night_title(night_id)}",
+        f"NIGHT FAILED: withheld. Exit code: none. {_credits_line(credits_used)}",
+        FAILURE_EXPLAIN["withheld"],
+        "No counts are shown, and this night is not used as the previous night. The raw output is in the night folder, in drill.log.",
+    ]
+    data = {
+        "status": "failed", "label": label, "night": night_id, "category": "withheld",
+        "exit_code": None, "credits_used": credits_used,
+    }
+    return Report(text="\n".join(lines) + "\n", data=data)
+
+
+def passes(report: Report, allow: Allow | None = None) -> bool:
+    """True when both the text and the data of report pass the independent verifier."""
+    allow = allow or default_allow()
+    return not check_text(report.text, allow) and not check_data(report.data, allow)
 
 
 def build_report(
@@ -133,10 +154,46 @@ def build_report(
     prev: RecordView | None,
     prev_night_id: str | None,
     credits_used: bool,
+    duration_secs: int | None = None,
+    allow: Allow | None = None,
+) -> Report:
+    """Build the report from validated fields. A report that fails the independent verifier is rebuilt
+    with every claim withheld; one that still fails is replaced by a fixed notice."""
+    allow = allow or default_allow()
+    label = label if check_label(label, allow) else DEFAULT_LABEL
+    night_id = night_id if isinstance(night_id, str) and NIGHT_ID.fullmatch(night_id) else UNKNOWN_NIGHT
+    if prev_night_id is not None and not (isinstance(prev_night_id, str) and NIGHT_ID.fullmatch(prev_night_id)):
+        prev_night_id = None
+    if not (isinstance(duration_secs, int) and not isinstance(duration_secs, bool) and 0 <= duration_secs <= 10_000_000):
+        duration_secs = None
+    for withhold in (False, True):
+        report = _build(label, night_id, cur, prev, prev_night_id, credits_used, duration_secs, withhold)
+        if passes(report, allow):
+            return report
+    return withheld_report(label, night_id, credits_used, allow)
+
+
+def _withheld_claims(rows: list[dict]) -> list[dict]:
+    return [{**row, "claim": CLAIM_WITHHELD} for row in rows]
+
+
+def _build(
+    label: str,
+    night_id: str,
+    cur: RecordView,
+    prev: RecordView | None,
+    prev_night_id: str | None,
+    credits_used: bool,
+    duration_secs: int | None,
+    withhold: bool,
 ) -> Report:
     tot = totals(cur)
     miss = got_through(cur)
     cmp_ = compare(cur, prev) if prev is not None else None
+    if withhold:
+        miss = _withheld_claims(miss)
+        if cmp_ is not None:
+            cmp_ = {**cmp_, "fell_asleep": _withheld_claims(cmp_["fell_asleep"]), "woke_up": _withheld_claims(cmp_["woke_up"])}
     fell = cmp_["fell_asleep"] if cmp_ else []
     woke = cmp_["woke_up"] if cmp_ else []
     data = {
@@ -162,9 +219,12 @@ def build_report(
         "not_drilled": cur.not_drilled,
         "counted_rabbits": len(cur.counted),
     }
+    if duration_secs is not None:
+        data["duration_secs"] = duration_secs
     lines = [
         f"# Graveyard Shift: {label}, {night_title(night_id)}",
-        f"Commit {cur.commit}. Gates: {', '.join(cur.gates) if cur.gates else 'none ran'}. {_credits_line(credits_used)}",
+        f"Commit {cur.commit}. Gates: {', '.join(cur.gates) if cur.gates else 'none ran'}. {_credits_line(credits_used)}"
+        + (f" Duration: {duration_secs} seconds." if duration_secs is not None else ""),
     ]
     if cmp_ is None:
         lines.append("First night: there is no earlier record to compare with.")
@@ -228,14 +288,20 @@ def build_report(
         lines.append(f"{cur.not_drilled} rabbit(s) were not planted or got no answer, and are not counted.")
     lines.append("")
     lines.append("A verdict is an observation of one planted bug. A gate that did not run has proven nothing.")
-    return _finish("\n".join(lines) + "\n", data)
+    return Report(text="\n".join(lines) + "\n", data=data)
 
 
 def build_failure_report(
-    label: str, night_id: str, category: str, exit_code: int | None, credits_used: bool
+    label: str, night_id: str, category: str, exit_code: int | None, credits_used: bool,
+    allow: Allow | None = None,
 ) -> Report:
     """A short notice for a night that produced no readable record. It holds no log text."""
-    text_cat = category if category in FAILURE_EXPLAIN else "failed"
+    allow = allow or default_allow()
+    label = label if check_label(label, allow) else DEFAULT_LABEL
+    night_id = night_id if isinstance(night_id, str) and NIGHT_ID.fullmatch(night_id) else UNKNOWN_NIGHT
+    text_cat = category if category in FAILURE_EXPLAIN and category in FAILURE_CATEGORIES else "failed"
+    if not (isinstance(exit_code, int) and not isinstance(exit_code, bool) and -1_000_000 <= exit_code <= 1_000_000):
+        exit_code = None
     code = "none" if exit_code is None else str(exit_code)
     where = (
         "Nothing more was stored for this night."
@@ -252,4 +318,5 @@ def build_failure_report(
         "status": "failed", "label": label, "night": night_id, "category": text_cat,
         "exit_code": exit_code, "credits_used": credits_used,
     }
-    return _finish("\n".join(lines) + "\n", data)
+    report = Report(text="\n".join(lines) + "\n", data=data)
+    return report if passes(report, allow) else withheld_report(label, night_id, credits_used, allow)

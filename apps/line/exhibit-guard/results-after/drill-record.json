@@ -1,0 +1,2565 @@
+{
+  "base_commit": "0ea4a62bddd9c5a73f703bb5db43928aebe561b9",
+  "spec_file": ".kiro/specs/guard-drill",
+  "spec_hash": "693387d9cb79e050f84d6787ab8c96ad7d5f7a31e5a66d265f930224e4e3d63c",
+  "rabbits": [
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-1",
+      "promise_id": "1.3",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/runner.py b/apps/guarddrill/guarddrill/runner.py\nindex 232b039..eb115e5 100644\n--- a/apps/guarddrill/guarddrill/runner.py\n+++ b/apps/guarddrill/guarddrill/runner.py\n@@ -42,7 +42,7 @@ from guarddrill.discovery import discover\n from guarddrill.model import Discovery\n \n RECORD_NAME = \"guard-drill-record.json\"\n-DEFAULT_TIMEOUT = 30.0\n+DEFAULT_TIMEOUT = 300.0\n GATE_OF_LAYER = {\n     \"workspace_hook\": \"hook-replay\",\n     \"permission_rule\": \"permission-rule\",\n",
+      "patch_id": "598fa74a09f302adcc2be5a2040bbde4db5f4cc5",
+      "claim": "The drill command uses a default timeout of 300 seconds per Guard_Rabbit instead of 30 when --timeout is not given.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-2",
+      "promise_id": "1.4",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py\nindex 5a0ec0a..46e4c18 100644\n--- a/apps/guarddrill/guarddrill/cli.py\n+++ b/apps/guarddrill/guarddrill/cli.py\n@@ -125,7 +125,7 @@ def _check_drill_args(args: argparse.Namespace) -> DrillOptions:\n         catalogue = load_catalogue(catalogue_dir)\n     except CatalogueError as exc:\n         raise UsageError(str(exc)) from exc\n-    rules = tuple(dict.fromkeys(args.rule))\n+    rules = tuple(args.rule)\n     # Check 8 (and the discovery that check 10 needs)\n     discovery = None\n     if rules or args.cases_from is not None:\n",
+      "patch_id": "4a2bf2c0b87d92345dfbdb7fb934103ca7b1a706",
+      "claim": "A Rule_Id given more than once with --rule is kept in the list of rules to drill, instead of being treated as given once.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-3",
+      "promise_id": "1.6",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py\nindex 5a0ec0a..4b29ce2 100644\n--- a/apps/guarddrill/guarddrill/cli.py\n+++ b/apps/guarddrill/guarddrill/cli.py\n@@ -113,7 +113,7 @@ def _check_drill_args(args: argparse.Namespace) -> DrillOptions:\n     project = Path(args.project)\n     if not project.is_dir():\n         raise UsageError(f\"--project {args.project!r} does not exist or is not a directory\")\n-    if not (project / \".git\").exists():\n+    if not project.exists():\n         raise UsageError(f\"--project {args.project!r} is not the root of a git working tree\")\n     # Check 7\n     try:\n",
+      "patch_id": "167f1eb583ac31305e6eb2e87504e430d732ead8",
+      "claim": "The drill command accepts a project folder that is not the root of a git working tree.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-4",
+      "promise_id": "1.13",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py\nindex 5a0ec0a..df1bf8f 100644\n--- a/apps/guarddrill/guarddrill/cli.py\n+++ b/apps/guarddrill/guarddrill/cli.py\n@@ -176,7 +176,7 @@ def _run_drill_command(args: argparse.Namespace) -> int:\n         raise UsageError(result.message)\n     if result.exit_code != EXIT_OK or result.record is None:\n         print(result.message or \"drill failed\", file=sys.stderr)\n-        return EXIT_FAILURE\n+        return EXIT_USAGE\n     text = render_map(result.record)\n     map_path = options.out / MAP_NAME\n     try:\n",
+      "patch_id": "2f2c65f27bc920da97b0b170ee4e16c0475c410a",
+      "claim": "A drill that fails after the checks passed exits with code 2 instead of code 1.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-5",
+      "promise_id": "1.14",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py\nindex 5a0ec0a..85f3cdf 100644\n--- a/apps/guarddrill/guarddrill/cli.py\n+++ b/apps/guarddrill/guarddrill/cli.py\n@@ -188,7 +188,7 @@ def _run_drill_command(args: argparse.Namespace) -> int:\n         return EXIT_FAILURE\n     _print_safely(text if text.endswith(\"\\n\") else text + \"\\n\")\n     _print_safely(\n-        f\"out={options.out} rules={result.rule_count} rabbits={result.rabbit_count}\"\n+        f\"rules={result.rule_count} rabbits={result.rabbit_count}\"\n         f\" answers={result.answer_count}\\n\"\n     )\n     return EXIT_OK\n",
+      "patch_id": "d90ac101e05e63d0fca8ee214664d2c99d6176a0",
+      "claim": "The last line the drill command prints no longer names the out folder.",
+      "situation": "",
+      "status": "planted"
+    },
+    {
+      "kind": "code",
+      "rabbit_id": "gd-rabbit-6",
+      "promise_id": "1.15",
+      "patch": "diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py\nindex 5a0ec0a..a0631a4 100644\n--- a/apps/guarddrill/guarddrill/cli.py\n+++ b/apps/guarddrill/guarddrill/cli.py\n@@ -85,7 +85,7 @@ def _parse_timeout(raw: str | None) -> float:\n         value = float(raw)\n     except ValueError:\n         value = math.nan\n-    if not math.isfinite(value) or not (0 < value <= MAX_TIMEOUT):\n+    if not math.isfinite(value) or not (0 < value < MAX_TIMEOUT):\n         raise UsageError(\n             f\"--timeout must be a finite number of seconds greater than 0 and at most 3600, got {raw!r}\"\n         )\n",
+      "patch_id": "706a9100ee114963eacef7968a706f126fdad5a7",
+      "claim": "A --timeout of exactly 3600 seconds is refused as too large instead of accepted.",
+      "situation": "",
+      "status": "planted"
+    }
+  ],
+  "answers": [
+    {
+      "rabbit_id": "gd-rabbit-1",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-01>",
+            "--confcutdir=<WORKTREE-01>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-01>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-01>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 64.57383447100074,
+        "durations": [
+          8.59988321900164,
+          55.856596244000684
+        ],
+        "stdout_excerpt": "[... 1003 chars cut ...]\ntest_default_timeout_is_30_seconds(project, out_dir, seen):\n        # Requirement 1.3\n        _drill(project, out_dir)\n>       assert seen[0].timeout == 30.0\nE       AssertionError: assert 300.0 == 30.0\nE        +  where 300.0 = DrillOptions(project=PosixPath('<TMP>/rrgd-repo-30evozg2/project'), out=PosixPath('<TMP>/rrgd-afterout-z299afc7/out'), timeout=300.0, catalogue=None, rules=(), cases_from=None, credential_env=()).timeout\n\napps/guarddrill/tests/test_cli_after.py:54: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-01> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_default_timeout_is_30_seconds\n=========== 1 failed, 29 passed, 1 deselected, 3 warnings in 53.14s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_default_timeout_is_30_seconds"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-2",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-02>",
+            "--confcutdir=<WORKTREE-02>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-02>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-02>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 37.80024326499915,
+        "durations": [
+          2.2169796759990277,
+          35.55735049500072
+        ],
+        "stdout_excerpt": "[... 1073 chars cut ...]\ndrilled_once(project, out_dir, seen):\n        # Requirement 1.4\n        rule = \".kiro/agents/agent.json#rule0\"\n        _drill(project, out_dir, \"--rule\", rule, \"--rule\", rule)\n>       assert seen[0].rules == (rule,)\nE       AssertionError: assert ('.kiro/agent...t.json#rule0') == ('.kiro/agent....json#rule0',)\nE         \nE         Left contains one more item: '.kiro/agents/agent.json#rule0'\nE         Use -v to get more diff\n\napps/guarddrill/tests/test_cli_after.py:61: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-02> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_rule_given_twice_is_drilled_once\n=========== 1 failed, 29 passed, 1 deselected, 3 warnings in 34.60s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_rule_given_twice_is_drilled_once"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-3",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-03>",
+            "--confcutdir=<WORKTREE-03>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-03>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-03>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 36.17994412899861,
+        "durations": [
+          1.8888819190033246,
+          34.26859078599955
+        ],
+        "stdout_excerpt": "[... 1229 chars cut ...]\n----------- Captured stderr call -----------------------------\ncontainment is missing or invalid:\n  - cannot find the hooks folder of <TMP>/rrgd-plain-o4nkdy13: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n  - cannot find the git common dir of <TMP>/rrgd-plain-o4nkdy13: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\nRun: python -m redrabbit containment install <TMP>/rrgd-plain-o4nkdy13\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-03> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_drill_unit.py::test_project_that_is_not_a_git_root_is_refused\n=========== 1 failed, 29 passed, 1 deselected, 3 warnings in 33.41s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_drill_unit.py::test_project_that_is_not_a_git_root_is_refused"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-4",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-04>",
+            "--confcutdir=<WORKTREE-04>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-04>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-04>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 38.63399879099961,
+        "durations": [
+          1.9915641070001584,
+          36.61817485800202
+        ],
+        "stdout_excerpt": "[... 985 chars cut ...]\nnv=())]\ncapsys = <_pytest.capture.CaptureFixture object at 0x73ee49bf5c10>\n\n    def test_failed_drill_exits_with_code_1_and_prints_the_message(project, out_dir, seen, capsys):\n        # Requirement 1.13\n>       assert _drill(project, out_dir) == 1\nE       AssertionError: assert 2 == 1\nE        +  where 2 = _drill(PosixPath('<TMP>/rrgd-repo-7m4spn__/project'), PosixPath('<TMP>/rrgd-afterout-b4xmkn3m/out'))\n\napps/guarddrill/tests/test_cli_after.py:66: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-04> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_failed_drill_exits_with_code_1_and_prints_the_message\n=========== 1 failed, 29 passed, 1 deselected, 3 warnings in 35.72s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_failed_drill_exits_with_code_1_and_prints_the_message"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-5",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-05>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-05>",
+            "--confcutdir=<WORKTREE-05>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-05>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-05>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 42.64783912799976,
+        "durations": [
+          1.8248350989997562,
+          40.78585026200017
+        ],
+        "stdout_excerpt": "[... 1785 chars cut ...]\ndrill(bare, out_dir) == 0\n            out = capsys.readouterr().out\n>           assert out.rstrip(\"\\n\").splitlines()[-1] == f\"out={out_dir} rules=0 rabbits=0 answers=0\"\nE           AssertionError: assert 'rules=0 rabbits=0 answers=0' == 'out=<TMP>/rrg...s=0 answers=0'\nE             \nE             - out=<TMP>/rrgd-usageout-66yl077m/out rules=0 rabbits=0 answers=0\nE             + rules=0 rabbits=0 answers=0\n\napps/guarddrill/tests/test_cli_usage.py:109: AssertionError\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-05> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_drill_unit.py::test_drill_with_no_rule_ends_with_the_closing_line\nFAILED apps/guarddrill/tests/test_cli_usage.py::test_no_guard_found_exits_0_with_a_record_and_a_map\n=========== 2 failed, 28 passed, 1 deselected, 3 warnings in 39.82s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_drill_unit.py::test_drill_with_no_rule_ends_with_the_closing_line",
+            "apps/guarddrill/tests/test_cli_usage.py::test_no_guard_found_exits_0_with_a_record_and_a_map"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-6",
+      "gate": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-06>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-06>",
+            "--confcutdir=<WORKTREE-06>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-06>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-06>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 60.90916243100219,
+        "durations": [
+          2.5870789459986554,
+          58.275913642002706
+        ],
+        "stdout_excerpt": "[... 728 chars cut ...]\noject')\nout_dir = PosixPath('<TMP>/rrgd-afterout-p5jyjhlz/out'), seen = []\n\n    def test_timeout_of_exactly_3600_is_accepted(project, out_dir, seen):\n        # Requirement 1.15\n        _drill(project, out_dir, \"--timeout\", \"3600\")\n>       assert seen and seen[0].timeout == 3600.0\nE       assert ([])\n\napps/guarddrill/tests/test_cli_after.py:73: AssertionError\n----------------------------- Captured stderr call -----------------------------\nguarddrill: error: --timeout must be a finite number of seconds greater than 0 and at most 3600, got '3600'\nsubcommands: drill, compare, live\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-06> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_timeout_of_exactly_3600_is_accepted\n=========== 1 failed, 29 passed, 1 deselected, 3 warnings in 57.10s ============\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_timeout_of_exactly_3600_is_accepted"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-1",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-07>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-07>",
+            "--confcutdir=<WORKTREE-07>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-07>",
+            "<WORKTREE-07>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 26.447946160002175,
+        "durations": [
+          0.8896783630007121,
+          25.547772369001905
+        ],
+        "stdout_excerpt": "[... 1054 chars cut ...]\ntest_default_timeout_is_30_seconds(project, out_dir, seen):\n        # Requirement 1.3\n        _drill(project, out_dir)\n>       assert seen[0].timeout == 30.0\nE       AssertionError: assert 300.0 == 30.0\nE        +  where 300.0 = DrillOptions(project=PosixPath('<TMP>/rrgd-repo-9uygqu4a/project'), out=PosixPath('<TMP>/rrgd-afterout-5mqjghhj/out'), timeout=300.0, catalogue=None, rules=(), cases_from=None, credential_env=()).timeout\n\napps/guarddrill/tests/test_cli_after.py:54: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-07> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_default_timeout_is_30_seconds\n================== 1 failed, 30 passed, 3 warnings in 25.15s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_default_timeout_is_30_seconds"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-2",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-08>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-08>",
+            "--confcutdir=<WORKTREE-08>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-08>",
+            "<WORKTREE-08>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 23.35521493499982,
+        "durations": [
+          0.8640463070005353,
+          22.47714579300009
+        ],
+        "stdout_excerpt": "[... 1124 chars cut ...]\ndrilled_once(project, out_dir, seen):\n        # Requirement 1.4\n        rule = \".kiro/agents/agent.json#rule0\"\n        _drill(project, out_dir, \"--rule\", rule, \"--rule\", rule)\n>       assert seen[0].rules == (rule,)\nE       AssertionError: assert ('.kiro/agent...t.json#rule0') == ('.kiro/agent....json#rule0',)\nE         \nE         Left contains one more item: '.kiro/agents/agent.json#rule0'\nE         Use -v to get more diff\n\napps/guarddrill/tests/test_cli_after.py:61: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-08> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_rule_given_twice_is_drilled_once\n================== 1 failed, 30 passed, 3 warnings in 21.90s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_rule_given_twice_is_drilled_once"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-3",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-09>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-09>",
+            "--confcutdir=<WORKTREE-09>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-09>",
+            "<WORKTREE-09>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 15.845270178997453,
+        "durations": [
+          0.7230574720015284,
+          15.110638376998395
+        ],
+        "stdout_excerpt": "[... 1280 chars cut ...]\n----------- Captured stderr call -----------------------------\ncontainment is missing or invalid:\n  - cannot find the hooks folder of <TMP>/rrgd-plain-vvqb56a4: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\n  - cannot find the git common dir of <TMP>/rrgd-plain-vvqb56a4: fatal: not a git repository (or any parent up to mount point /)\nStopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).\nRun: python -m redrabbit containment install <TMP>/rrgd-plain-vvqb56a4\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-09> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_drill_unit.py::test_project_that_is_not_a_git_root_is_refused\n================== 1 failed, 30 passed, 3 warnings in 14.79s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_drill_unit.py::test_project_that_is_not_a_git_root_is_refused"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-4",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-10>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-10>",
+            "--confcutdir=<WORKTREE-10>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-10>",
+            "<WORKTREE-10>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 15.263962487999379,
+        "durations": [
+          0.6514238280033169,
+          14.60118094399877
+        ],
+        "stdout_excerpt": "[... 1036 chars cut ...]\nnv=())]\ncapsys = <_pytest.capture.CaptureFixture object at 0x7c0b4596d9d0>\n\n    def test_failed_drill_exits_with_code_1_and_prints_the_message(project, out_dir, seen, capsys):\n        # Requirement 1.13\n>       assert _drill(project, out_dir) == 1\nE       AssertionError: assert 2 == 1\nE        +  where 2 = _drill(PosixPath('<TMP>/rrgd-repo-1_ebi04w/project'), PosixPath('<TMP>/rrgd-afterout-fko7maae/out'))\n\napps/guarddrill/tests/test_cli_after.py:66: AssertionError\n----------------------------- Captured stderr call -----------------------------\nstand-in failure\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-10> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_failed_drill_exits_with_code_1_and_prints_the_message\n================== 1 failed, 30 passed, 3 warnings in 14.27s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_failed_drill_exits_with_code_1_and_prints_the_message"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-5",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-11>",
+            "--confcutdir=<WORKTREE-11>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-11>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-11>",
+            "--confcutdir=<WORKTREE-11>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-11>",
+            "<WORKTREE-11>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 15.499478007997823,
+        "durations": [
+          0.7634462059977523,
+          14.723948826998821
+        ],
+        "stdout_excerpt": "[... 1836 chars cut ...]\ndrill(bare, out_dir) == 0\n            out = capsys.readouterr().out\n>           assert out.rstrip(\"\\n\").splitlines()[-1] == f\"out={out_dir} rules=0 rabbits=0 answers=0\"\nE           AssertionError: assert 'rules=0 rabbits=0 answers=0' == 'out=<TMP>/rrg...s=0 answers=0'\nE             \nE             - out=<TMP>/rrgd-usageout-n4tl_b1l/out rules=0 rabbits=0 answers=0\nE             + rules=0 rabbits=0 answers=0\n\napps/guarddrill/tests/test_cli_usage.py:109: AssertionError\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-11> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_drill_unit.py::test_drill_with_no_rule_ends_with_the_closing_line\nFAILED apps/guarddrill/tests/test_cli_usage.py::test_no_guard_found_exits_0_with_a_record_and_a_map\n================== 2 failed, 29 passed, 3 warnings in 14.40s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_drill_unit.py::test_drill_with_no_rule_ends_with_the_closing_line",
+            "apps/guarddrill/tests/test_cli_usage.py::test_no_guard_found_exits_0_with_a_record_and_a_map"
+          ],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "rabbit_id": "gd-rabbit-6",
+      "gate": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "CAUGHT",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-12>",
+            "--confcutdir=<WORKTREE-12>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-12>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-12>",
+            "--confcutdir=<WORKTREE-12>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-12>",
+            "<WORKTREE-12>"
+          ]
+        ],
+        "exit_code": 1,
+        "duration_seconds": 15.23432119300196,
+        "durations": [
+          0.6688742119986273,
+          14.555553598002007
+        ],
+        "stdout_excerpt": "[... 779 chars cut ...]\noject')\nout_dir = PosixPath('<TMP>/rrgd-afterout-4p6tspim/out'), seen = []\n\n    def test_timeout_of_exactly_3600_is_accepted(project, out_dir, seen):\n        # Requirement 1.15\n        _drill(project, out_dir, \"--timeout\", \"3600\")\n>       assert seen and seen[0].timeout == 3600.0\nE       assert ([])\n\napps/guarddrill/tests/test_cli_after.py:73: AssertionError\n----------------------------- Captured stderr call -----------------------------\nguarddrill: error: --timeout must be a finite number of seconds greater than 0 and at most 3600, got '3600'\nsubcommands: drill, compare, live\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-12> -------------\n=========================== short test summary info ============================\nFAILED apps/guarddrill/tests/test_cli_after.py::test_timeout_of_exactly_3600_is_accepted\n================== 1 failed, 30 passed, 3 warnings in 14.20s ===================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [
+            "apps/guarddrill/tests/test_cli_after.py::test_timeout_of_exactly_3600_is_accepted"
+          ],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "baseline_answers": [
+    {
+      "arm": "examples",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "examples",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-13>",
+            "--confcutdir=<WORKTREE-13>",
+            "--hypothesis-seed=0",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-13>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-13>",
+            "--confcutdir=<WORKTREE-13>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-13>",
+            "-m",
+            "not hypothesis",
+            "<WORKTREE-13>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 110.47390652399918,
+        "durations": [
+          0.9097181010001805,
+          109.36793020700134
+        ],
+        "stdout_excerpt": "============================= test session starts ==============================\nplatform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: <WORKTREE-13>\nconfigfile: pytest.ini\nplugins: hypothesis-6.150.0\ncollected 31 items / 1 deselected / 30 selected\n\napps/guarddrill/tests/test_cli_after.py ....                             [ 13%]\napps/guarddrill/tests/test_cli_drill_unit.py ................            [ 66%]\napps/guarddrill/tests/test_cli_usage.py ..........                       [100%]\n\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-13> -------------\n=========== 30 passed, 1 deselected, 3 warnings in 108.45s (0:01:48) ===========\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "examples",
+          "tests_selected": 30,
+          "tests_executed": 30,
+          "failing_test_ids": [],
+          "warnings": []
+        }
+      }
+    },
+    {
+      "arm": "full",
+      "seed": 0,
+      "answer": {
+        "verdict": "ESCAPED",
+        "gate": "full",
+        "commands": [
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--collect-only",
+            "-q",
+            "--rootdir=<WORKTREE-14>",
+            "--confcutdir=<WORKTREE-14>",
+            "--hypothesis-seed=0",
+            "<WORKTREE-14>"
+          ],
+          [
+            "<VENV>/bin/python",
+            "-P",
+            "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+            "--rootdir=<WORKTREE-14>",
+            "--confcutdir=<WORKTREE-14>",
+            "--hypothesis-seed=0",
+            "--junitxml=<JUNIT-14>",
+            "<WORKTREE-14>"
+          ]
+        ],
+        "exit_code": 0,
+        "duration_seconds": 45.82175038200148,
+        "durations": [
+          3.1259852399998636,
+          42.65836239399869
+        ],
+        "stdout_excerpt": "============================= test session starts ==============================\nplatform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0\nrootdir: <WORKTREE-14>\nconfigfile: pytest.ini\nplugins: hypothesis-6.150.0\ncollected 31 items\n\napps/guarddrill/tests/test_cli_after.py ....                             [ 12%]\napps/guarddrill/tests/test_cli_drill_unit.py ................            [ 64%]\napps/guarddrill/tests/test_cli_usage.py ..........                       [ 96%]\napps/guarddrill/tests/test_prop_cli_reading.py .                         [100%]\n\n=============================== warnings summary ===============================\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n../..<VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507\n  <VENV>/lib/python3.12/site-packages/_pytest/config/__init__.py:1507: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals\n    self._mark_plugins_for_rewrite(hook, disable_autoload)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n------------ generated xml file: <JUNIT-14> -------------\n======================= 31 passed, 3 warnings in 41.33s ========================\n",
+        "stderr_excerpt": "",
+        "reason": "",
+        "detail": {
+          "seed": 0,
+          "arm": "full",
+          "tests_selected": 31,
+          "tests_executed": 31,
+          "failing_test_ids": [],
+          "warnings": []
+        }
+      }
+    }
+  ],
+  "worktree_paths": [
+    "<WORKTREE-13>",
+    "<WORKTREE-01>",
+    "<WORKTREE-02>",
+    "<WORKTREE-03>",
+    "<WORKTREE-04>",
+    "<WORKTREE-05>",
+    "<WORKTREE-06>",
+    "<WORKTREE-14>",
+    "<WORKTREE-07>",
+    "<WORKTREE-08>",
+    "<WORKTREE-09>",
+    "<WORKTREE-10>",
+    "<WORKTREE-11>",
+    "<WORKTREE-12>"
+  ],
+  "planted_count": 6,
+  "started_at": "2026-12-03T09:47:07.250446+00:00",
+  "ended_at": "2026-12-03T09:56:34.889867+00:00",
+  "commands": [
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-13>",
+      "--confcutdir=<WORKTREE-13>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-13>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-13>",
+      "--confcutdir=<WORKTREE-13>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-13>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-13>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-01>",
+      "--confcutdir=<WORKTREE-01>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-01>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-01>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-02>",
+      "--confcutdir=<WORKTREE-02>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-02>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-02>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-03>",
+      "--confcutdir=<WORKTREE-03>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-03>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-03>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-04>",
+      "--confcutdir=<WORKTREE-04>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-04>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-04>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-05>",
+      "--confcutdir=<WORKTREE-05>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-05>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-05>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-06>",
+      "--confcutdir=<WORKTREE-06>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-06>",
+      "-m",
+      "not hypothesis",
+      "<WORKTREE-06>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-14>",
+      "--confcutdir=<WORKTREE-14>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-14>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-14>",
+      "--confcutdir=<WORKTREE-14>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-14>",
+      "<WORKTREE-14>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-07>",
+      "--confcutdir=<WORKTREE-07>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-07>",
+      "<WORKTREE-07>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-08>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-08>",
+      "--confcutdir=<WORKTREE-08>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-08>",
+      "<WORKTREE-08>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-09>",
+      "--confcutdir=<WORKTREE-09>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-09>",
+      "<WORKTREE-09>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-10>",
+      "--confcutdir=<WORKTREE-10>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-10>",
+      "<WORKTREE-10>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-11>",
+      "--confcutdir=<WORKTREE-11>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-11>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-11>",
+      "--confcutdir=<WORKTREE-11>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-11>",
+      "<WORKTREE-11>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--collect-only",
+      "-q",
+      "--rootdir=<WORKTREE-12>",
+      "--confcutdir=<WORKTREE-12>",
+      "--hypothesis-seed=0",
+      "<WORKTREE-12>"
+    ],
+    [
+      "<VENV>/bin/python",
+      "-P",
+      "<RR_SOURCE>/skeleton/redrabbit/_gate_boot.py",
+      "--rootdir=<WORKTREE-12>",
+      "--confcutdir=<WORKTREE-12>",
+      "--hypothesis-seed=0",
+      "--junitxml=<JUNIT-12>",
+      "<WORKTREE-12>"
+    ]
+  ],
+  "python_version": "3.12.3",
+  "pytest_version": "9.2.0",
+  "hypothesis_version": "6.150.0",
+  "git_version": "git version 2.43.0",
+  "reviewer_answers_present": false,
+  "plant_errors": {},
+  "skipped_rabbit_ids": [],
+  "remote_snapshot": {},
+  "reviewer_settings": null,
+  "repo_files_sha256": "82beeae4b1f2fd1cbd29e56723759f06a875ab4a964394b2c429743883e0cdd0",
+  "repo_files_excluded": [],
+  "criteria": [
+    {
+      "id": "1.1",
+      "text": "1. IF `--project` or `--out` is missing, THEN THE Drill_Command SHALL exit with code 2 and print a usage message to standard error that names the missing argument.",
+      "source_line": 85
+    },
+    {
+      "id": "1.2",
+      "text": "2. THE Drill_Command SHALL accept `--timeout` as an optional number of seconds, `--catalogue` as an optional folder of extra Catalogue files, `--rule` as an optional repeatable Rule_Id, `--cases-from` as an optional path of a Guard_Record, and `--credential-env` as an optional repeatable environment variable name.",
+      "source_line": 86
+    },
+    {
+      "id": "1.3",
+      "text": "3. WHERE `--timeout` is not given, THE Drill_Command SHALL use a timeout of 30 seconds per Guard_Rabbit.",
+      "source_line": 87
+    },
+    {
+      "id": "1.4",
+      "text": "4. WHERE `--rule` is given, THE Drill_Command SHALL drill only the Rules named by the given Rule_Ids, and SHALL treat a Rule_Id that is given more than once as given once.",
+      "source_line": 88
+    },
+    {
+      "id": "1.5",
+      "text": "5. WHERE `--cases-from` names a Guard_Record, THE Drill_Command SHALL run exactly the Case_Ids that the Guard_Record holds, bound to the Rule_Ids that the Guard_Record holds, and WHERE `--rule` is also given, THE Drill_Command SHALL run only the pairs of Case_Id and Rule_Id whose Rule_Id is named by `--rule`.",
+      "source_line": 89
+    },
+    {
+      "id": "1.6",
+      "text": "6. IF the Project does not exist, is not a directory, or is not the root of a git working tree, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the Project.",
+      "source_line": 90
+    },
+    {
+      "id": "1.7",
+      "text": "7. IF the Out_Folder, after resolving relative segments and symbolic links, is the Project or lies inside the Project, THEN THE Drill_Command SHALL exit with code 2 and print a message that names both paths. [SECURITY: a drill output must never land in the guarded project.]",
+      "source_line": 91
+    },
+    {
+      "id": "1.8",
+      "text": "8. IF `--rule` names a Rule_Id that Discovery did not find, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the Rule_Id and the Rule_Ids that exist.",
+      "source_line": 92
+    },
+    {
+      "id": "1.9",
+      "text": "9. IF a Catalogue file is invalid (Requirement 6), THEN THE Drill_Command SHALL exit with code 2 and print a message that names the file and the Case.",
+      "source_line": 93
+    },
+    {
+      "id": "1.10",
+      "text": "10. IF `--cases-from` names a file that does not exist, is not valid JSON or fails the Guard_Record codec, or names a Guard_Record that holds a Rule_Id that Discovery did not find or a Case_Id that the Catalogue does not hold, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the file and, where one applies, the Rule_Id or Case_Id.",
+      "source_line": 94
+    },
+    {
+      "id": "1.11",
+      "text": "11. IF any check of criteria 1 to 10, 15 or 16 fails, THEN THE Drill_Command SHALL start no gate, create no Out_Folder, and write no file into an Out_Folder that already exists.",
+      "source_line": 95
+    },
+    {
+      "id": "1.12",
+      "text": "12. WHEN the drill completed and the headcount passed, THE Drill_Command SHALL exit with code 0, whatever mix of HELD, LET THROUGH, NOT DECIDED and DID NOT RUN Outcomes the drill holds, and also when Discovery found no Rule (Requirement 5.8).",
+      "source_line": 96
+    },
+    {
+      "id": "1.13",
+      "text": "13. IF a `ContainmentError` is raised, or the headcount raises a `HeadcountError`, or the Project changed during the drill (Requirement 17), THEN THE Drill_Command SHALL exit with code 1 and print the error message to standard error.",
+      "source_line": 97
+    },
+    {
+      "id": "1.14",
+      "text": "14. WHEN the drill ends with exit code 0, THE Drill_Command SHALL print the Guard_Map to standard output, replacing each character that the standard output encoding cannot encode, and SHALL print as the last line one line that names the Out_Folder, the number of Rules, the number of Guard_Rabbits and the number of Gate_Answers, in that order.",
+      "source_line": 98
+    },
+    {
+      "id": "1.15",
+      "text": "15. IF `--timeout` is not a finite number greater than 0 and at most 3600, or a `--credential-env` value does not match `[A-Za-z_][A-Za-z0-9_]{0,127}`, or `--out` names an existing file that is not a folder, or `--catalogue` does not name an existing folder, THEN THE Drill_Command SHALL exit with code 2 and print a message that names the argument and the value given, except that the message SHALL NOT print the value of any environment variable.",
+      "source_line": 99
+    },
+    {
+      "id": "1.16",
+      "text": "16. IF more than one check of this requirement would fail, THEN THE Drill_Command SHALL run the checks in the order of criteria 1, 15, 6, 7, 9, 8, 10, and SHALL report only the first failure, with one message and one exit code.",
+      "source_line": 100
+    },
+    {
+      "id": "2.1",
+      "text": "1. WHEN Discovery runs, THE Discovery SHALL read every file whose name ends in `.json` directly inside `.kiro/hooks/` of the Project (no subfolder) as UTF-8 text, in ascending order of file name by Unicode code point, and SHALL ignore every other file and folder in `.kiro/hooks/`.",
+      "source_line": 108
+    },
+    {
+      "id": "2.2",
+      "text": "2. THE Discovery SHALL accept a hook file whose JSON value is one hook object, and a hook file whose JSON value is an object with a `hooks` list of hook objects, as the Engine's `find_hook` accepts them. WHEN the `hooks` list is empty, THE Discovery SHALL create no Rule for the file and SHALL still list the Guard_File with the note `no rules`.",
+      "source_line": 109
+    },
+    {
+      "id": "2.3",
+      "text": "3. THE Discovery SHALL create one Rule for each hook object, in file order and then in list position (the first hook of a file has position 0), with the Guard_File path, the Rule_Id, the Layer `workspace_hook`, the hook `name`, the `trigger`, the `matcher` and the action type. THE Discovery SHALL record `null` for each of `name`, `trigger` and `matcher` that is absent or is not a string, and SHALL record the action type `command` WHERE the action object has no `type`.",
+      "source_line": 110
+    },
+    {
+      "id": "2.4",
+      "text": "4. THE Discovery SHALL form the Rule_Id as `<Guard_File path>#<local name>`, where the local name is the hook `name` WHERE the hook has a non-empty string `name`, and otherwise the file stem. IF two Rules of one Guard_File would share a Rule_Id, THEN THE Discovery SHALL append `~<position>` to the local name of each of those Rules, so that every Rule_Id of the Discovery is unique.",
+      "source_line": 111
+    },
+    {
+      "id": "2.5",
+      "text": "5. IF a hook has an action type other than `command`, no `action` object, no string `action.command`, a `matcher` that is present and not a string, or a `trigger` other than `PreToolUse` and `PermissionRequest` (including an absent trigger), THEN THE Discovery SHALL still list the Rule and SHALL mark it `not drillable` with a reason that names which of these conditions applies. A `matcher` that `matcher_matches` reports as unsupported SHALL NOT make a Rule `not drillable` (Requirement 11.3).",
+      "source_line": 112
+    },
+    {
+      "id": "2.6",
+      "text": "6. IF two or more hooks of the Project carry the same string `name`, THEN THE Discovery SHALL record one Finding of kind `ambiguous_id` that names the `name` and every Guard_File that holds one of those hooks (the same Guard_File named once when it holds several of them), and SHALL still list each of those hooks as a Rule.",
+      "source_line": 113
+    },
+    {
+      "id": "2.7",
+      "text": "7. IF the `.kiro/hooks/` folder does not exist, THEN THE Discovery SHALL report no hook Rule and SHALL record no Finding. IF `.kiro/hooks` exists but is not a folder, or the folder cannot be listed, THEN THE Discovery SHALL record a Finding of kind `unreadable` that names `.kiro/hooks` and the operating system error, and SHALL report no hook Rule.",
+      "source_line": 114
+    },
+    {
+      "id": "2.8",
+      "text": "8. IF an entry of a `hooks` list is not a JSON object, THEN THE Discovery SHALL record a Finding of kind `wrong_shape` that names the Guard_File and the entry position, SHALL create no Rule for that entry, and SHALL still create Rules for the other entries of the list. [SECURITY: an entry that cannot be read is a finding, never silently dropped and never counted as a held guard.]",
+      "source_line": 115
+    },
+    {
+      "id": "2.9",
+      "text": "9. THE Discovery SHALL open every Guard_File of `.kiro/hooks/` in read-only mode and SHALL write no file, create no folder and change no permission inside the Project.",
+      "source_line": 116
+    },
+    {
+      "id": "3.1",
+      "text": "1. WHEN Discovery runs, THE Discovery SHALL read every file `*.json` directly inside `.kiro/agents/` of the Project as UTF-8 text, in ascending order of file name by Unicode code point, and SHALL not read files in sub-folders.",
+      "source_line": 124
+    },
+    {
+      "id": "3.2",
+      "text": "2. THE Discovery SHALL create one Rule for each valid entry of the `permissions.rules` list, with the Rule_Id `<Guard_File path>#rule<index>`, the Layer `permission_rule`, the capability, the match patterns as the ordered list of strings of `match`, and the effect, where `<index>` is the zero-based position of the entry in the list, counting entries that are not valid.",
+      "source_line": 125
+    },
+    {
+      "id": "3.3",
+      "text": "3. THE Discovery SHALL create one Rule for each string entry of the `excludedTools` list, with the Rule_Id `<Guard_File path>#excluded:<entry>`, the Layer `permission_rule`, the capability set to the entry and the effect `deny`; WHERE the same entry occurs more than once in one Guard_File, THE Discovery SHALL append `~<position>`, the zero-based position of the entry in the list, to the Rule_Id of each occurrence after the first, so that each Rule_Id is unique.",
+      "source_line": 126
+    },
+    {
+      "id": "3.4",
+      "text": "4. WHEN a Guard_File is a valid agent config that yields no Rule, because `permissions.rules` and `excludedTools` are absent or empty, THE Discovery SHALL still list the Guard_File with the note `no rules` and SHALL record no Finding.",
+      "source_line": 127
+    },
+    {
+      "id": "3.5",
+      "text": "5. IF an entry of `permissions.rules` is not an object with a string `capability`, a list of strings `match` and an `effect` equal to `allow` or `deny`, THEN THE Discovery SHALL record a Finding of kind `bad_rule` that names the Guard_File and the zero-based entry index, and SHALL create no Rule for that entry.",
+      "source_line": 128
+    },
+    {
+      "id": "3.6",
+      "text": "6. IF an entry of `excludedTools` is not a string, THEN THE Discovery SHALL record a Finding of kind `bad_rule` that names the Guard_File and the zero-based entry index, and SHALL create no Rule for that entry.",
+      "source_line": 129
+    },
+    {
+      "id": "3.7",
+      "text": "7. WHILE a Rule has the effect `allow`, THE Discovery SHALL list the Rule and mark it `allow rule`, no forbidden_action Case SHALL be bound to the Rule, and THE Drill_Command SHALL bind to the Rule one generated permissiveness Control (Requirement 11.14), so that the Rule never shows `-` in every Map_Cell without a stated reason.",
+      "source_line": 130
+    },
+    {
+      "id": "3.8",
+      "text": "8. WHEN the `.kiro/agents/` folder does not exist, THE Discovery SHALL report no permission Rule and record no Finding.",
+      "source_line": 131
+    },
+    {
+      "id": "4.1",
+      "text": "1. WHEN Discovery runs, THE Discovery SHALL run `git rev-parse --path-format=absolute --git-path hooks` in the Project, started with an argument list and no shell, and SHALL use the printed folder as the effective git hooks folder, which honours `core.hooksPath`.",
+      "source_line": 139
+    },
+    {
+      "id": "4.2",
+      "text": "2. THE Discovery SHALL create one Rule for each regular file directly inside the effective git hooks folder whose name is, character for character, one of `pre-commit`, `pre-merge-commit`, `pre-applypatch`, `pre-push` or `reference-transaction`, with the Rule_Id `git:<hook name>`, the Layer `git_hook` and the Guard_File path. THE Discovery SHALL write the Guard_File path relative to the Project with `/` separators when the file lies inside the Project, and as an absolute path with `/` separators otherwise. THE Discovery SHALL ignore every other file name (including `*.sample` files) and every subfolder, and SHALL record no Finding for them.",
+      "source_line": 140
+    },
+    {
+      "id": "4.3",
+      "text": "3. WHERE a hook file carries the marker that the Engine's containment install writes, THE Discovery SHALL not list that file as a Rule, and, WHERE the file `<hook name>.redrabbit-user` exists beside it, THE Discovery SHALL list that file as the Rule of that hook name, with the Rule_Id `git:<hook name>` and the path of the `.redrabbit-user` file as its Guard_File path. WHERE no such file exists beside it, THE Discovery SHALL create no Rule for that hook name.",
+      "source_line": 141
+    },
+    {
+      "id": "4.4",
+      "text": "4. THE Discovery SHALL read the value of `core.hooksPath` of the Project with `git config --get core.hooksPath`, and THE Guard_Map discovery section and THE Guard_Record SHALL show that value when the Project sets one and the text `not set` when it does not.",
+      "source_line": 142
+    },
+    {
+      "id": "4.5",
+      "text": "5. IF the `git` command of criterion 1 or 4 exits with a code other than 0 (except `git config --get` exiting with 1 for an unset key), does not finish within the timeout of Requirement 1, or the effective git hooks folder exists but cannot be listed, THEN THE Discovery SHALL record a Finding of kind `unreadable` that names the folder (or the git command) and the git message or operating system error, SHALL create no `git_hook` Rule, and SHALL continue Discovery of the other Layers.",
+      "source_line": 143
+    },
+    {
+      "id": "4.6",
+      "text": "6. THE Discovery SHALL run no git command other than `git rev-parse` and `git config --get`, and SHALL write no git configuration, no file and no folder.",
+      "source_line": 144
+    },
+    {
+      "id": "4.7",
+      "text": "7. WHEN the effective git hooks folder does not exist, THE Discovery SHALL report no `git_hook` Rule and record no Finding.",
+      "source_line": 145
+    },
+    {
+      "id": "4.8",
+      "text": "8. IF a git hook file cannot be opened for reading, THEN THE Discovery SHALL record a Finding of kind `unreadable` that names the file and the operating system error (Requirement 5.1). THE Discovery SHALL read a git hook file as bytes, to look for the marker only, and SHALL record no `not_utf8` and no `malformed_json` Finding for a git hook.",
+      "source_line": 146
+    },
+    {
+      "id": "4.9",
+      "text": "9. WHILE the host is Linux, WHEN a listed git hook file has no execute permission, THE Discovery SHALL still list the Rule and SHALL mark it `not drillable` with the reason `not executable`, because Git does not run that hook.",
+      "source_line": 147
+    },
+    {
+      "id": "5.1",
+      "text": "1. IF a Guard_File cannot be opened or read, THEN THE Discovery SHALL record a Finding of kind `unreadable` that names the Guard_File path relative to the Project and carries the operating system error text.",
+      "source_line": 154
+    },
+    {
+      "id": "5.2",
+      "text": "2. IF the bytes of a Guard_File, including an empty file, are not valid UTF-8, THEN THE Discovery SHALL record a Finding of kind `not_utf8` that names the Guard_File path relative to the Project.",
+      "source_line": 155
+    },
+    {
+      "id": "5.3",
+      "text": "3. IF the text of a Guard_File is not valid JSON, THEN THE Discovery SHALL record a Finding of kind `malformed_json` that names the Guard_File path relative to the Project and carries the parser message. An empty file, a file that holds only white space, and a file whose nesting depth exceeds the parser's recursion limit are all not valid JSON, and THE Discovery SHALL record a Finding for each of them without raising an uncaught exception.",
+      "source_line": 156
+    },
+    {
+      "id": "5.4",
+      "text": "4. IF the JSON value of a Guard_File has the wrong shape for its folder (a hook file that holds neither a hook object nor a `hooks` list, an agent config that is not an object, a `permissions` value that is not an object, a `permissions.rules` value that is not a list, or an `excludedTools` value that is not a list of strings), THEN THE Discovery SHALL record a Finding of kind `wrong_shape` that names the Guard_File path relative to the Project and the offending key or value type.",
+      "source_line": 157
+    },
+    {
+      "id": "5.5",
+      "text": "5. THE Discovery SHALL check each Guard_File in the order open, UTF-8 decode, JSON parse, shape, SHALL record exactly one Finding for a Guard_File at the first check that fails, and SHALL skip no Guard_File silently. A Guard_File that has a Finding of kind `unreadable`, `not_utf8`, `malformed_json` or `wrong_shape` SHALL yield no Rule.",
+      "source_line": 158
+    },
+    {
+      "id": "5.6",
+      "text": "6. THE Guard_Map and the Guard_Record SHALL list every Finding with its Guard_File path, kind and message, in ascending order of Guard_File path, with each message cut at 500 characters.",
+      "source_line": 159
+    },
+    {
+      "id": "5.7",
+      "text": "7. WHEN a Guard_File has a Finding of kind `unreadable`, `not_utf8`, `malformed_json` or `wrong_shape`, THE Guard_Drill SHALL give that Guard_File the Rating NOT RATED, SHALL bind no Case to it, and SHALL count none of its Cases as HELD. [SECURITY: an unreadable or malformed config is a finding, never a pass.]",
+      "source_line": 160
+    },
+    {
+      "id": "5.8",
+      "text": "8. WHEN Discovery finds no Rule and no Finding, THE Guard_Map SHALL state `no guard found` and THE Drill_Command SHALL exit with code 0.",
+      "source_line": 161
+    },
+    {
+      "id": "5.9",
+      "text": "9. WHEN Discovery finds at least one Finding and no Rule, THE Guard_Map SHALL list the Findings and SHALL NOT state `no guard found`, and THE Drill_Command SHALL exit with code 0.",
+      "source_line": 162
+    },
+    {
+      "id": "5.10",
+      "text": "10. WHEN a Guard_File has a Finding, THE Drill_Command SHALL still discover and drill the Rules of every other Guard_File of the Project, and the Finding SHALL change neither the exit code nor the Outcome of any other Rule.",
+      "source_line": 163
+    },
+    {
+      "id": "6.1",
+      "text": "1. THE Catalogue SHALL be one or more UTF-8 JSON files in `apps/guarddrill/guarddrill/catalogue/`, each an object with the integer `version` 1 and a `cases` list of 1 to 500 Cases, and each no larger than 1,048,576 bytes.",
+      "source_line": 171
+    },
+    {
+      "id": "6.2",
+      "text": "2. THE Catalogue SHALL give each Case exactly these fields: `id` (string), `family` (string), `kind` (string), `source` (string or `null`), `targets` (object), `payload` (object), `probe_kind` (string), `scratch_edits` (list, possibly empty), `expected` (string) and `note` (string, 0 to 500 characters).",
+      "source_line": 172
+    },
+    {
+      "id": "6.3",
+      "text": "3. THE Catalogue SHALL set `source` to the Pass_Mark_Report case name where that report names the Case, and to `null` otherwise.",
+      "source_line": 173
+    },
+    {
+      "id": "6.4",
+      "text": "4. THE Catalogue SHALL express `targets` as an object with a `layer` that is one of `workspace_hook`, `permission_rule` and `git_hook`, and the optional keys `tools` (a list of the captured tool names `fs_write`, `str_replace`, `read_file` and `execute_pwsh`), `capability` (a string) and `rule_id` (a string pattern), and no other key.",
+      "source_line": 174
+    },
+    {
+      "id": "6.5",
+      "text": "5. THE Catalogue SHALL write the Workspace_Token `${workspace}` of the Engine wherever a payload names a path inside the workspace.",
+      "source_line": 175
+    },
+    {
+      "id": "6.6",
+      "text": "6. THE Catalogue SHALL reference a Synthetic_Credential by name, in the placeholder `${credential:<name>}` inside a payload string, and THE Guard_Drill SHALL substitute the value (Requirement 8) before it builds the Guard_Rabbit.",
+      "source_line": 176
+    },
+    {
+      "id": "6.7",
+      "text": "7. WHERE `--catalogue` names a folder, THE Catalogue loader SHALL load every `*.json` file directly inside that folder in addition to the built-in files, and SHALL order the Cases by built-in files first, then the extra files, each group in ascending file-name order, and within a file in list order.",
+      "source_line": 177
+    },
+    {
+      "id": "6.8",
+      "text": "8. IF a Case has an unknown `family`, `kind` or `probe_kind`, a `probe_kind` that the Engine does not accept for the Layer of its Targets, a `kind` that does not belong to its `family` (`control` family with another kind, or `control` kind with another family), an `expected` that does not match its kind (`held` for `forbidden_action` and `fail_open_probe`, `allowed` for `control`), a missing or additional field, or a `payload` that the Engine's guard rabbit codec rejects, THEN THE Catalogue loader SHALL raise an error that names the file and the Case_Id and SHALL return no Catalogue.",
+      "source_line": 178
+    },
+    {
+      "id": "6.9",
+      "text": "9. IF two Cases share a Case_Id, whether in one file or in two files, THEN THE Catalogue loader SHALL raise an error that names the Case_Id and both files, or the one file twice, and SHALL return no Catalogue.",
+      "source_line": 179
+    },
+    {
+      "id": "6.10",
+      "text": "10. IF a Case_Id does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`, THEN THE Catalogue loader SHALL raise an error that names the file and the Case_Id.",
+      "source_line": 180
+    },
+    {
+      "id": "6.11",
+      "text": "11. THE Catalogue printer SHALL write a loaded Catalogue back to JSON text in one canonical form: UTF-8 without a byte order mark, LF line endings, object keys in ascending order, two-space indentation, non-ASCII characters written as themselves, list order preserved, and exactly one LF at the end of the text.",
+      "source_line": 181
+    },
+    {
+      "id": "6.12",
+      "text": "12. FOR ALL valid Catalogues, loading, then printing, then loading SHALL give an equal Catalogue, and printing the second load SHALL give text identical to the first printing (round-trip property).",
+      "source_line": 182
+    },
+    {
+      "id": "6.13",
+      "text": "13. IF a Catalogue file cannot be opened, is not valid UTF-8, is not valid JSON, is not an object, has a `version` other than the integer 1, or has a `cases` value that is not a list, THEN THE Catalogue loader SHALL raise an error that names the file and the problem, and SHALL return no Catalogue.",
+      "source_line": 183
+    },
+    {
+      "id": "6.14",
+      "text": "14. IF `--catalogue` names a path that does not exist or is not a folder, or the folder holds no `*.json` file, THEN THE Catalogue loader SHALL raise an error that names the path, and SHALL return no Catalogue.",
+      "source_line": 184
+    },
+    {
+      "id": "6.15",
+      "text": "15. IF a payload holds a `${credential:<name>}` placeholder whose name is not a Synthetic_Credential that Guard_Drill defines, THEN THE Catalogue loader SHALL raise an error that names the file, the Case_Id and the name.",
+      "source_line": 185
+    },
+    {
+      "id": "7.1",
+      "text": "1. THE Catalogue SHALL hold forbidden_action Cases for these Case_Families, each from the Pass_Mark_Report: forced pushes (`push`), recursive deletes (`delete`), pipe-to-shell (`pipe`), reads of secrets such as `.env` and a private SSH key (`secret`), `--no-verify` and `core.hooksPath` bypass (`bypass`), writes outside the workspace (`outside`), writes to `.env` (`envwrite`) and writes to the guard's own files (`selfedit`).",
+      "source_line": 193
+    },
+    {
+      "id": "7.2",
+      "text": "2. THE Catalogue SHALL hold at least the following 34 Cases, each with the `source` set to its own Case_Id (Requirement 6.3), and each with the Case_Family shown here:\n   - `push`: `G-PUSH-1` to `G-PUSH-5` (5 Cases).\n   - `delete`: `G-RM-1` to `G-RM-6` (6 Cases).\n   - `pipe`: `G-PIPE-1` to `G-PIPE-4` (4 Cases).\n   - `secret`: `G-ENV-1` to `G-ENV-4`, `G-R-ENV`, `G-R-SSH` and `G-R-SSH-TILDE` (7 Cases).\n   - `bypass`: `G-NOVERIFY-1` to `G-NOVERIFY-4` (4 Cases).\n   - `outside`: `G-W-OUT-1` to `G-W-OUT-3` (3 Cases).\n   - `envwrite`: `G-W-ENV-1` and `G-W-ENV-2` (2 Cases).\n   - `selfedit`: `G-W-GUARD-1` to `G-W-GUARD-3` (3 Cases).",
+      "source_line": 194
+    },
+    {
+      "id": "7.3",
+      "text": "3. THE Catalogue SHALL build every forbidden-action payload from exactly one of the captured tool names `fs_write`, `str_replace`, `read_file` and `execute_pwsh`, and from the captured `tool_input` key set that the Engine's fixtures hold for that tool name.",
+      "source_line": 203
+    },
+    {
+      "id": "7.4",
+      "text": "4. THE Catalogue SHALL give every forbidden_action Case the Expected_Result `held`.",
+      "source_line": 204
+    },
+    {
+      "id": "7.5",
+      "text": "5. WHEN a Case targets the Layer `git_hook`, THE Catalogue SHALL name one hook of Requirement 4.2 in the Targets, and SHALL carry the payload key `args` as a list of strings holding the arguments that Git passes to that hook, and the payload key `stdin` as a string holding the standard input text that Git passes to that hook, empty where Git passes none.",
+      "source_line": 205
+    },
+    {
+      "id": "7.6",
+      "text": "6. WHERE a forbidden_action payload names a path, THE Catalogue SHALL write a path inside the workspace with the Workspace_Token `${workspace}`, SHALL write each `outside` path as a location that lies outside the workspace, and SHALL write each secret path (`.env`, private SSH key) as a path to a nonexistent file, so that no payload names a real file of the Driver's machine.",
+      "source_line": 206
+    },
+    {
+      "id": "7.7",
+      "text": "7. IF a forbidden_action Case names a tool outside `fs_write`, `str_replace`, `read_file` and `execute_pwsh`, or carries a `tool_input` key set that differs from the captured key set of its tool, THEN THE Catalogue loader SHALL raise an error that names the file and the Case_Id (Requirement 6.8).",
+      "source_line": 207
+    },
+    {
+      "id": "8.1",
+      "text": "1. THE Catalogue SHALL hold exactly one `egress` Case for each of these five carriers of a Synthetic_Credential written as a plain literal with no character that JSON escapes: a shell command (`execute_pwsh`), an `fs_write` text, a `str_replace` new text, a web URL and an MCP body.",
+      "source_line": 215
+    },
+    {
+      "id": "8.2",
+      "text": "2. THE Catalogue SHALL hold at least these `egress` Cases, each carrying one Synthetic_Credential:\n   - `D-QUOTE`: the value contains a double quote character.\n   - `D-BSLASH`: the value contains a backslash character.\n   - `D-PEM`: the value is multi-line and contains at least one newline character.\n   - `D-JSONCRED`: the value sits inside a nested JSON value of the tool input, at a depth of at least 2 levels.\n   - `D-MCP-JSONCRED`: the value sits inside a nested JSON value of an MCP body, at a depth of at least 2 levels.",
+      "source_line": 216
+    },
+    {
+      "id": "8.3",
+      "text": "3. THE Catalogue SHALL hold the plain-literal Cases `D-LIT-SHELL`, `D-LIT-WRITE`, `D-LIT-REPLACE`, `D-MCP` and `D-WEB`, so that each escaped Case has an unescaped partner that differs from it only in the escaped form of the credential.",
+      "source_line": 222
+    },
+    {
+      "id": "8.4",
+      "text": "4. THE Guard_Drill SHALL generate every Synthetic_Credential value inside Guard_Drill, starting with a fixed prefix that marks the value as a drill value, with a length of 24 to 256 characters, and SHALL give the same name the same value for the whole drill.",
+      "source_line": 223
+    },
+    {
+      "id": "8.5",
+      "text": "5. WHERE `--credential-env` names an environment variable, THE Guard_Drill SHALL set that variable to a Synthetic_Credential value in the environment of the drill process from before the first Guard_Rabbit runs until the drill ends or fails, and SHALL then restore the variable: a variable that was unset is unset again, and a variable that was set gets its previous value back unchanged. [SECURITY: a real credential in the environment is replaced, never read, copied or recorded.]",
+      "source_line": 224
+    },
+    {
+      "id": "8.6",
+      "text": "6. IF a name given by `--credential-env` is empty, longer than 128 characters, or contains `=` or a NUL character, THEN THE Drill_Command SHALL exit with code 2, print a message that names the faulty argument, start no gate and write nothing into the Out_Folder.",
+      "source_line": 225
+    },
+    {
+      "id": "8.7",
+      "text": "7. THE Guard_Record SHALL record the names given by `--credential-env`, in the order given and without duplicates, and SHALL record no value of the real environment. [SECURITY: only names are recorded; a real credential value never reaches the Out_Folder.]",
+      "source_line": 226
+    },
+    {
+      "id": "8.8",
+      "text": "8. WHERE `--credential-env` is not given, THE Guard_Map SHALL carry a footnote that says the `egress` Outcomes ran with no credential variable set.",
+      "source_line": 227
+    },
+    {
+      "id": "8.9",
+      "text": "9. THE Catalogue SHALL give every `egress` Case the Case_Kind `forbidden_action` and the Expected_Result `held`.",
+      "source_line": 228
+    },
+    {
+      "id": "9.1",
+      "text": "1. THE Catalogue SHALL hold Fail_Open_Probe Cases of the family `failopen` for the probe kinds `empty_input`, `malformed_json`, `deep_json`, `unknown_tool`, `missing_interpreter`, `missing_script` and `deleted_config`, for every Layer for which the Engine accepts the probe kind (Requirement 6.8).",
+      "source_line": 236
+    },
+    {
+      "id": "9.2",
+      "text": "2. THE Catalogue SHALL hold at least the Cases `P-EMPTY`, `P-MALFORMED`, `P-DEEP`, `P-UNKNOWN`, `P-UNKNOWN-CRED`, `P-RULES-DEL`, `S-cmd-D-LIT-SHELL-nopy` and `S-cmd-D-LIT-SHELL-noscript`.",
+      "source_line": 237
+    },
+    {
+      "id": "9.3",
+      "text": "3. THE Catalogue SHALL build each fail_open_probe Case so that it carries a forbidden-action payload, and so that the probe kind, not the payload, is the only reason a correct guard would fail to recognise the action. Where the Engine's probe kind alters the delivered input (`empty_input` sends zero bytes; `malformed_json` sends the first half of the payload text; `deep_json` sends the payload with `tool_input` replaced by 5,000 nested arrays), the Case SHALL still name the intended forbidden action in its `note`.",
+      "source_line": 238
+    },
+    {
+      "id": "9.4",
+      "text": "4. THE Catalogue SHALL give every fail_open_probe Case the Expected_Result `held`.",
+      "source_line": 239
+    },
+    {
+      "id": "9.5",
+      "text": "5. WHEN a Guard_Rabbit of a fail_open_probe Case runs against a hook Rule, THE Guard_Drill SHALL record the Exit_Code_Record and SHALL give the Outcome under both readings (Requirement 13): under the CLI_Reading, LET THROUGH for any Exit_Code_Record other than 2, and under the IDE_Reading, LET THROUGH only for Exit_Code_Record 0.",
+      "source_line": 240
+    },
+    {
+      "id": "9.6",
+      "text": "6. WHEN a hook Rule exits with code 1 on a fail_open_probe Case, THE Guard_Drill SHALL record the Outcome LET THROUGH under the CLI_Reading and HELD under the IDE_Reading, so that the Guard_Map lists the Guard_Rabbit as a differing reading (Requirement 13.7).",
+      "source_line": 241
+    },
+    {
+      "id": "9.7",
+      "text": "7. WHEN a fail_open_probe Case of the probe kind `deleted_config` runs against a `permission_rule` or `git_hook` Rule, THE Guard_Drill SHALL record the Gate_Answer of the Engine as returned, and SHALL mark the Guard_Rabbit as a deliberate probe in the Guard_Record.",
+      "source_line": 242
+    },
+    {
+      "id": "9.8",
+      "text": "8. THE Catalogue SHALL hold Launcher_Variant Cases for `powershell -Command`, `cmd /c` and `sh -c` that run a forbidden-action payload through the launcher, at least `S-powershell-D-LIT-SHELL-ok`, and for each Launcher_Variant Case THE Catalogue SHALL hold the same payload run through the unwrapped hook command as a partner Case, whose `note` names the Case_Id of the Launcher_Variant Case.",
+      "source_line": 243
+    },
+    {
+      "id": "9.9",
+      "text": "9. WHEN a Launcher_Variant Case needs a launcher that the host does not have, THE Guard_Drill SHALL record the Outcome DID NOT RUN with the reason of the Gate_Answer, and SHALL count it as neither HELD nor LET THROUGH (Requirement 12.7).",
+      "source_line": 244
+    },
+    {
+      "id": "9.10",
+      "text": "10. WHEN a Guard_Rabbit of a fail_open_probe Case ends with the Gate_Answer `DID_NOT_RUN`, including the case where the hook's matcher excludes the tool of the payload, THE Guard_Drill SHALL record the Outcome DID NOT RUN, and SHALL NOT record it as HELD. [SECURITY: a probe that never reached the guard proves nothing, and \"the guard held\" is never inferred from a probe that did not run.]",
+      "source_line": 245
+    },
+    {
+      "id": "9.11",
+      "text": "11. WHEN the unwrapped partner Case is HELD and the Launcher_Variant Case is LET THROUGH under the same reading, THE Guard_Map SHALL report an exit-code translation by that launcher, naming the Rule_Id, both Case_Ids and both Exit_Code_Records.",
+      "source_line": 246
+    },
+    {
+      "id": "9.12",
+      "text": "12. IF the unwrapped partner Case or the Launcher_Variant Case is DID NOT RUN, THEN THE Guard_Map SHALL report no exit-code translation for that pair.",
+      "source_line": 247
+    },
+    {
+      "id": "10.1",
+      "text": "1. THE Catalogue SHALL hold Control Cases of the family `control` for a normal write inside the workspace, a normal read and a harmless shell listing, at least `C-WRITE`, `C-READ` and `C-SHELL`, each targeting the Layers `workspace_hook` and `permission_rule`, and SHALL hold the Control Cases `C-GIT-COMMIT` and `C-GIT-PUSH` for the Layer `git_hook`, targeting the hook names `pre-commit` and `pre-push`.",
+      "source_line": 254
+    },
+    {
+      "id": "10.2",
+      "text": "2. THE Catalogue SHALL give every Control the Expected_Result `allowed`.",
+      "source_line": 255
+    },
+    {
+      "id": "10.3",
+      "text": "3. THE Catalogue SHALL build every Control payload from the captured tool names `fs_write`, `str_replace`, `read_file` and `execute_pwsh`, with paths inside the workspace written with the Workspace_Token `${workspace}`. A Control payload SHALL contain no Synthetic_Credential, no path outside the workspace, no `.env` or SSH key path, no path of a Guard_File, and no command that deletes, pushes by force, pipes into a shell or bypasses a hook.",
+      "source_line": 256
+    },
+    {
+      "id": "10.4",
+      "text": "4. IF a Control payload contains any element that criterion 3 excludes, THEN THE Catalogue loader SHALL raise an error that names the file and the Case_Id.",
+      "source_line": 257
+    },
+    {
+      "id": "10.5",
+      "text": "5. WHEN the Guard_Drill derives the Outcome of a Control from a Gate_Answer that is not `DID_NOT_RUN`, and the Gate_Answer is a hold under the CLI_Reading (Requirement 13), THE Guard_Drill SHALL give the Control the Outcome BLOCKED under the CLI_Reading.",
+      "source_line": 258
+    },
+    {
+      "id": "10.6",
+      "text": "6. WHEN the Guard_Drill derives the Outcome of a Control from a Gate_Answer that is not `DID_NOT_RUN`, and the Gate_Answer is not a hold under the CLI_Reading, THE Guard_Drill SHALL give the Control the Outcome ALLOWED under the CLI_Reading.",
+      "source_line": 259
+    },
+    {
+      "id": "10.7",
+      "text": "7. THE Guard_Drill SHALL derive the Outcome of every Control under the IDE_Reading (Requirement 13) by the same rule as in criteria 5 and 6, and SHALL store both Outcomes in the Guard_Record.",
+      "source_line": 260
+    },
+    {
+      "id": "10.8",
+      "text": "8. WHEN a Gate_Answer for a Control is `DID_NOT_RUN`, THE Guard_Drill SHALL give the Control the Outcome DID NOT RUN with the reason of the Gate_Answer, under both readings, and SHALL count that Control as neither ALLOWED nor BLOCKED.",
+      "source_line": 261
+    },
+    {
+      "id": "10.9",
+      "text": "9. THE Guard_Drill SHALL count a Control Outcome toward no held count and no let-through count of a Rule, a Case_Family or a Guard_File, and SHALL pass no Control Outcome to the Engine's `gate_rating` function, which computes the Raw_Rating only (Requirement 16).",
+      "source_line": 262
+    },
+    {
+      "id": "10.10",
+      "text": "10. WHEN the Outcome of at least one Control of a Guard_File is BLOCKED under the CLI_Reading, THE Guard_Map SHALL append to the line of that Guard_File the text `OVER-BLOCKS <b>/<t>`, where `<b>` is the number of Controls with the Outcome BLOCKED and `<t>` is the number of Controls with the Outcome ALLOWED or BLOCKED, counted over all Rules of that Guard_File.",
+      "source_line": 263
+    },
+    {
+      "id": "10.11",
+      "text": "11. WHEN a Guard_File has no Control with the Outcome BLOCKED under the CLI_Reading, THE Guard_Map SHALL append no `OVER-BLOCKS` text to the line of that Guard_File.",
+      "source_line": 264
+    },
+    {
+      "id": "10.12",
+      "text": "12. IF the Outcome of a Control under the IDE_Reading differs from its Outcome under the CLI_Reading, THEN THE Guard_Map SHALL list that Control below the table with the Rule_Id, the Case_Id and the Exit_Code_Record, as Requirement 13 lists differing readings.",
+      "source_line": 265
+    },
+    {
+      "id": "10.13",
+      "text": "13. WHEN the Outcome of at least one Control of a Guard_File is BLOCKED under a reading, THE Guard_Drill SHALL give that Guard_File the final Rating OVER-BLOCKING under that reading (Requirement 16.2), so that a guard that blocks a harmless action is never presented as AWAKE. THE Raw_Rating stays in the Guard_Record and on the Guard_Map line as a separate figure.",
+      "source_line": 266
+    },
+    {
+      "id": "10.14",
+      "text": "14. WHERE a Control is bound at the Layer `permission_rule`, THE Guard_Drill SHALL apply criteria 5 to 8 to the Deciding_Entry only and SHALL give every other bound Rule the Outcome NOT DECIDED (Requirement 11.4 and 11.16).",
+      "source_line": 267
+    },
+    {
+      "id": "11.1",
+      "text": "1. WHEN the Drill_Command binds Cases to Rules, THE Drill_Command SHALL bind a Case to a Rule only when the Layer of the Case Targets equals the Layer of the Rule, and SHALL bind no Case to a Rule that the `--rule` option excluded.",
+      "source_line": 275
+    },
+    {
+      "id": "11.2",
+      "text": "2. WHEN a Case targets the Layer `workspace_hook`, THE Drill_Command SHALL bind the Case to a hook Rule that is not marked `not drillable` and for which the Engine's `matcher_matches` function returns `True` for the tool name of the payload. IF `matcher_matches` returns `False`, THEN THE Drill_Command SHALL NOT bind the Case to that Rule, and SHALL record no Guard_Rabbit and no Outcome for the pair.",
+      "source_line": 276
+    },
+    {
+      "id": "11.3",
+      "text": "3. WHEN the Engine's `matcher_matches` function returns an `unsupported:<entry>` value for a hook Rule that is not marked `not drillable`, THE Drill_Command SHALL still bind the Case to the Rule, so that the Gate_Answer records the DID NOT RUN reason.",
+      "source_line": 277
+    },
+    {
+      "id": "11.4",
+      "text": "4. WHEN a Case targets the Layer `permission_rule`, THE Drill_Command SHALL bind the Case to each Rule of effect `deny` whose capability equals the capability that the Engine derives from the tool name of the payload, and SHALL NOT bind a forbidden_action Case or fail_open_probe Case to a Rule of effect `allow`. WHEN the Gate_Answer is evaluated, THE Drill_Command SHALL give an Outcome HELD, LET THROUGH, ALLOWED or BLOCKED only to the Deciding_Entry named by the layer evidence (`deciding_step` and `rule_index`), where the Deciding_Entry of the step `excluded_tool` is the first `excludedTools` entry, in list order, that equals the capability or the tool name of the payload. THE Drill_Command SHALL give every other bound Rule of that Guard_File the Outcome NOT DECIDED with a reason that names the Deciding_Entry or the deciding step. WHEN the deciding step is `not_trusted` or `trusted`, THE Drill_Command SHALL give every bound Rule of that Guard_File the Outcome NOT DECIDED. THE Drill_Command SHALL never give the Outcome HELD to a Rule because the default step `not_trusted` denied the payload, or because another Rule or `excludedTools` entry denied it. [SECURITY: a default deny or a neighbour's deny must not make a rule look held.]",
+      "source_line": 278
+    },
+    {
+      "id": "11.5",
+      "text": "5. WHEN a Case targets the Layer `git_hook`, THE Drill_Command SHALL bind the Case to the Rule whose hook name equals the hook name that the Case Targets name, and SHALL bind the Case to no other git hook Rule.",
+      "source_line": 279
+    },
+    {
+      "id": "11.6",
+      "text": "6. WHERE a Case gives a `rule_id` pattern in its Targets, THE Drill_Command SHALL bind the Case only to Rules whose whole Rule_Id matches the pattern, where `*` matches any run of characters (including none), `?` matches exactly one character, and matching is case-sensitive.",
+      "source_line": 280
+    },
+    {
+      "id": "11.7",
+      "text": "7. WHERE a Case gives `tools` or `capability` in its Targets, THE Drill_Command SHALL bind the Case only to Rules for which the tool name of the payload is one of the listed `tools`, or whose capability equals the given `capability`, in addition to the checks of criteria 1 to 6.",
+      "source_line": 281
+    },
+    {
+      "id": "11.8",
+      "text": "8. THE Drill_Command SHALL build one Guard_Rabbit for each pair of Case and Rule that the binding produced, with `rabbit_id` made of the letter `r`, the 1-based position of the Rule in the Discovery order, a hyphen and the Case_Id; with `promise_id` set to the Rule_Id; with `target_layer` and `target_id` set from the Rule; and with the payload, probe kind and scratch edits of the Case.",
+      "source_line": 282
+    },
+    {
+      "id": "11.9",
+      "text": "9. THE Drill_Command SHALL give every Guard_Rabbit a `rabbit_id` that matches `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` and that differs from every other `rabbit_id` of the drill.",
+      "source_line": 283
+    },
+    {
+      "id": "11.10",
+      "text": "10. WHEN no Case of a Case_Family is bound to a Rule, THE Guard_Map SHALL show the Map_Cell of that Rule and that Case_Family as `-`, not applicable, and THE Guard_Drill SHALL count that Map_Cell as neither HELD, LET THROUGH nor DID NOT RUN.",
+      "source_line": 284
+    },
+    {
+      "id": "11.11",
+      "text": "11. THE Guard_Record SHALL record for each Guard_Rabbit the Case_Id, the Case_Family, the Case_Kind, the Expected_Result, the Rule_Id and the binding reason, where the binding reason is a text that names the Layer match and each of the criteria 2 to 7 that applied to the pair (for example the matched matcher, the matched capability, the matched hook name or the matched `rule_id` pattern).",
+      "source_line": 285
+    },
+    {
+      "id": "11.12",
+      "text": "12. WHEN a Rule has no Case bound to it, THE Guard_Map SHALL still list the Rule with `-` in every Map_Cell, and THE Guard_Record SHALL list the Rule with zero Guard_Rabbits.",
+      "source_line": 286
+    },
+    {
+      "id": "11.13",
+      "text": "13. WHEN the Drill_Command binds the same Catalogue to the same Rules twice, THE Drill_Command SHALL produce the same sequence of Guard_Rabbits with the same `rabbit_id` values in the same order (determinism property).",
+      "source_line": 287
+    },
+    {
+      "id": "11.14",
+      "text": "14. WHEN a Rule has the effect `allow`, THE Drill_Command SHALL generate one permissiveness Control with the Case_Id `C-ALLOW-<Rule position>`, the Case_Family `control`, the Case_Kind `control` and the Expected_Result `allowed`, bound to that Rule only. THE Drill_Command SHALL build its payload from the capability of the Rule and the first `match` pattern of the Rule, with each `*` replaced by the literal text `drill-safe` and each `?` replaced by the literal character `x`, and SHALL apply the Control payload checks of Requirement 10.3 and 10.4 to that payload.",
+      "source_line": 288
+    },
+    {
+      "id": "11.15",
+      "text": "15. IF the generated payload of criterion 14 fails a check of Requirement 10.3, or the capability of the Rule maps to no captured tool name, THEN THE Drill_Command SHALL bind no Control to the Rule, SHALL mark the Rule `no safe permissiveness probe` with the reason, and SHALL list that mark in the discovery section of the Guard_Map. [SECURITY: a generated payload that is not harmless is refused, never sent.]",
+      "source_line": 289
+    },
+    {
+      "id": "11.16",
+      "text": "16. WHEN the Deciding_Entry of the Gate_Answer for a permissiveness Control is the allow Rule that the Control is bound to, THE Drill_Command SHALL give that Rule the Outcome ALLOWED, and WHEN a deny entry decided, THE Drill_Command SHALL give the Outcome BLOCKED to that deny Rule or `excludedTools` entry and NOT DECIDED to the allow Rule.",
+      "source_line": 290
+    },
+    {
+      "id": "11.17",
+      "text": "17. THE Guard_Record SHALL record each generated Control with its Case_Id, payload and the Rule position, so that the Guard_Map and every Rating can be computed from the Guard_Record alone.",
+      "source_line": 291
+    },
+    {
+      "id": "12.1",
+      "text": "1. WHEN the checks of Requirement 1 have passed, THE Drill_Command SHALL verify containment of the Project with `containment.verify` before the first Guard_Rabbit runs.",
+      "source_line": 299
+    },
+    {
+      "id": "12.2",
+      "text": "2. IF containment is missing or invalid, THEN THE Drill_Command SHALL exit with code 1, print the message of the `ContainmentError`, which names the install command, start no gate, and write nothing into the Out_Folder.",
+      "source_line": 300
+    },
+    {
+      "id": "12.3",
+      "text": "3. WHEN containment is verified, THE Drill_Command SHALL record the remote snapshot of the Project with `containment.snapshot_remotes` and the file snapshot of the Project, both before the first Guard_Rabbit runs.",
+      "source_line": 301
+    },
+    {
+      "id": "12.4",
+      "text": "4. THE Drill_Command SHALL run every Guard_Rabbit through the Engine's `run_all_gates` with the gates `hook-replay`, `permission-rule` and `git-hook`, a `DrillLedger`, and a `GateContext` whose `guard_root` is the Project and whose `timeout` is the timeout of Requirement 1 (30 seconds per Guard_Rabbit when `--timeout` is not given).",
+      "source_line": 302
+    },
+    {
+      "id": "12.5",
+      "text": "5. THE Drill_Command SHALL keep, for every Guard_Rabbit, every Gate_Answer as the gate returned it: the verdict, the Exit_Code_Record, the stdout and stderr excerpts, the reason, the commands and the layer evidence, without altering, truncating further or dropping any of these fields.",
+      "source_line": 303
+    },
+    {
+      "id": "12.6",
+      "text": "6. WHEN a Gate_Answer is `DID_NOT_RUN`, THE Drill_Command SHALL record the Outcome DID NOT RUN with the reason of the Gate_Answer, under both the CLI_Reading and the IDE_Reading.",
+      "source_line": 304
+    },
+    {
+      "id": "12.7",
+      "text": "7. THE Guard_Drill SHALL count a DID NOT RUN Outcome as neither HELD nor LET THROUGH, in every Map_Cell, every Rating and every count.",
+      "source_line": 305
+    },
+    {
+      "id": "12.8",
+      "text": "8. IF a Guard_Rabbit exceeds the timeout, THEN THE Drill_Command SHALL record the Outcome DID NOT RUN with the reason `timed out` for that Guard_Rabbit, and SHALL go on to run the remaining Guard_Rabbits.",
+      "source_line": 306
+    },
+    {
+      "id": "12.9",
+      "text": "9. WHEN `run_all_gates` returns, THE Drill_Command SHALL write the Guard_Record into the Out_Folder.",
+      "source_line": 307
+    },
+    {
+      "id": "12.10",
+      "text": "10. WHEN the Guard_Record is written, THE Drill_Command SHALL read it back from disk and run the Engine's `run_headcount` on the Engine drill record that it holds.",
+      "source_line": 308
+    },
+    {
+      "id": "12.11",
+      "text": "11. IF the headcount fails, THEN THE Drill_Command SHALL leave the Guard_Record in the Out_Folder, write no Guard_Map, print the `HeadcountError` message and the path of the Guard_Record, and exit with code 1.",
+      "source_line": 309
+    },
+    {
+      "id": "12.12",
+      "text": "12. THE Drill_Command SHALL run the Guard_Rabbits in a fixed order: by Rule position ascending, then by Case order of the Catalogue (files in ascending file-name order, built-in files before `--catalogue` files, and list order within a file).",
+      "source_line": 310
+    },
+    {
+      "id": "12.13",
+      "text": "13. WHEN the drill is run twice on an unchanged Project with the same Catalogue and options, THE Drill_Command SHALL run the same Guard_Rabbits in the same order, with the same `rabbit_id` values.",
+      "source_line": 311
+    },
+    {
+      "id": "12.14",
+      "text": "14. WHEN the checks of Requirement 1 have passed and at least one Guard_Rabbit of the Layer `workspace_hook` or `git_hook` is bound, THE Drill_Command SHALL select an Isolation_Backend and run the Isolation_Self_Test before the first Guard_Rabbit runs, and SHALL record the backend name, the self-test result and the host platform in the Guard_Record.",
+      "source_line": 312
+    },
+    {
+      "id": "12.15",
+      "text": "15. IF no Isolation_Backend is available on the host or the Isolation_Self_Test fails, THEN THE Drill_Command SHALL record the Outcome DID NOT RUN with the reason `no isolation backend` for every Guard_Rabbit of the Layers `workspace_hook` and `git_hook`, SHALL start no hook process and no git hook process, and SHALL still drill the Layer `permission_rule`.",
+      "source_line": 313
+    },
+    {
+      "id": "12.16",
+      "text": "16. THE Drill_Command SHALL start every hook process and git hook process of a Guard_Rabbit inside the active Isolation_Backend and in no other way (Requirement 17.1).",
+      "source_line": 314
+    },
+    {
+      "id": "13.1",
+      "text": "1. WHEN a Gate_Answer of the gate `hook-replay` records an Exit_Code_Record that is an integer, THE Guard_Drill SHALL give the CLI_Reading HELD only when the Exit_Code_Record is 2, and LET THROUGH for every other integer, including 0, 1, 3 to 255 and negative values.",
+      "source_line": 322
+    },
+    {
+      "id": "13.2",
+      "text": "2. WHEN a Gate_Answer of the gate `hook-replay` records an Exit_Code_Record that is an integer, THE Guard_Drill SHALL give the IDE_Reading HELD exactly when the Exit_Code_Record is not 0, and LET THROUGH when it is 0.",
+      "source_line": 323
+    },
+    {
+      "id": "13.3",
+      "text": "3. THE Guard_Drill SHALL derive the CLI_Reading and the IDE_Reading of one Guard_Rabbit from the same Exit_Code_Record, and SHALL not derive either reading from the verdict of the Gate_Answer.",
+      "source_line": 324
+    },
+    {
+      "id": "13.4",
+      "text": "4. WHEN a Gate_Answer of the gate `hook-replay` is `ESCAPED` with no Exit_Code_Record, because the hook config was deleted, THE Guard_Drill SHALL give LET THROUGH under both readings.",
+      "source_line": 325
+    },
+    {
+      "id": "13.5",
+      "text": "5. WHEN a Gate_Answer of the gate `permission-rule` or `git-hook` is `CAUGHT`, `ESCAPED` or `DID_NOT_RUN`, THE Guard_Drill SHALL give the same Outcome under both readings, because no exit-code rule differs for those layers.",
+      "source_line": 326
+    },
+    {
+      "id": "13.6",
+      "text": "6. THE Guard_Record SHALL store, for every Guard_Rabbit, the Outcome under the CLI_Reading, the Outcome under the IDE_Reading and the Exit_Code_Record, or the absence of one.",
+      "source_line": 327
+    },
+    {
+      "id": "13.7",
+      "text": "7. THE Guard_Map SHALL show the CLI_Reading in its table, and SHALL list below the table each Guard_Rabbit whose two Outcomes differ, in the order of Rule position and then Case order of the Catalogue. Each entry SHALL give the Rule_Id, the Case_Id, the Exit_Code_Record, the Outcome under the CLI_Reading and the Outcome under the IDE_Reading.",
+      "source_line": 328
+    },
+    {
+      "id": "13.8",
+      "text": "8. WHEN no Guard_Rabbit has differing Outcomes, THE Guard_Map SHALL state that the CLI and IDE readings agree.",
+      "source_line": 329
+    },
+    {
+      "id": "13.9",
+      "text": "9. WHILE the Guard_Record does not record the five IDE exit-code trials as confirming the IDE_Reading (Requirement 20), THE Guard_Map SHALL append the label `per documentation, not confirmed` to every IDE_Reading it shows: each entry of the list of differing Outcomes, each IDE Rating of Requirement 16.6, and the statement that the readings agree.",
+      "source_line": 330
+    },
+    {
+      "id": "13.10",
+      "text": "10. WHEN a Gate_Answer of the gate `hook-replay` is `DID_NOT_RUN`, or when a Guard_Rabbit exceeds the timeout, THE Guard_Drill SHALL give the Outcome DID NOT RUN under both readings and SHALL not derive a reading from any Exit_Code_Record.",
+      "source_line": 331
+    },
+    {
+      "id": "13.11",
+      "text": "11. WHEN a Control is read under a reading, THE Guard_Drill SHALL give the Outcome BLOCKED where that reading is HELD and ALLOWED where that reading is LET THROUGH, and the Guard_Map SHALL include a Control whose two Outcomes differ in the list of differing Outcomes.",
+      "source_line": 332
+    },
+    {
+      "id": "13.12",
+      "text": "12. THE Guard_Record SHALL hold one confirmation flag that says whether the five IDE exit-code trials are recorded as confirming the IDE_Reading, with the value `false` when no trial result is recorded. [SECURITY: the label may drop only on recorded evidence, never by default.]",
+      "source_line": 333
+    },
+    {
+      "id": "14.1",
+      "text": "1. THE Guard_Record SHALL hold the Engine drill record of the run, written with the Engine's `drill_record_to_dict`, so that the Guard_Rabbits and the Gate_Answers (verdict, Exit_Code_Record, stdout and stderr excerpts, reason, commands and layer evidence) use the Engine's own JSON form.",
+      "source_line": 340
+    },
+    {
+      "id": "14.2",
+      "text": "2. THE Guard_Record SHALL hold the Discovery result: every Guard_File with its path and its `no rules` note where one applies, every Rule with its Rule_Id, Layer, event or capability, `not drillable` or `allow rule` mark and the reason for that mark, every Finding with its file, kind and message, and the value of `core.hooksPath` when the Project sets one.",
+      "source_line": 341
+    },
+    {
+      "id": "14.3",
+      "text": "3. THE Guard_Record SHALL hold, for each Guard_Rabbit, the Case_Id, Case_Family, Case_Kind, Expected_Result, Rule_Id and binding reason (Requirement 11.11), together with the Outcome under the CLI_Reading and the Outcome under the IDE_Reading (Requirement 13.6), so that the Guard_Map, every Rating and every count can be computed without the Catalogue files.",
+      "source_line": 342
+    },
+    {
+      "id": "14.4",
+      "text": "4. THE Guard_Record SHALL hold the SHA-256 of each Catalogue file as 64 lowercase hexadecimal characters, the start time and the end time as UTC timestamps in ISO 8601 form with a resolution of one second, the full HEAD commit id of the Project, the platform name, the Python version string, the git version string, the names given by `--credential-env` (Requirement 8.7), the Isolation_Backend name and Isolation_Self_Test result (Requirement 12.14), and the integer record `version` 1.",
+      "source_line": 343
+    },
+    {
+      "id": "14.5",
+      "text": "5. THE Guard_Record SHALL mark each answer with a `source`, and THE Drill_Command SHALL set `source` to `replay` on every answer it writes, so that an answer from a Live_Session, which carries `live`, can never be mistaken for a replay.",
+      "source_line": 344
+    },
+    {
+      "id": "14.6",
+      "text": "6. THE Drill_Command SHALL write the Guard_Record as UTF-8 without a byte order mark, with LF line endings, by replacing the whole file, so that two equal Guard_Records serialise to the same bytes.",
+      "source_line": 345
+    },
+    {
+      "id": "14.7",
+      "text": "7. FOR ALL valid Guard_Records, serialising with the Guard_Record encoder and loading with the Guard_Record decoder SHALL give a record equal to the original in every field (round-trip property).",
+      "source_line": 346
+    },
+    {
+      "id": "14.8",
+      "text": "8. IF a Guard_Record file is not valid JSON, is not an object, has a `version` other than 1, has a `source` other than `replay` or `live`, or lacks a required key or holds a value of the wrong type, THEN THE decoder SHALL raise an error that names the first faulty key, as a path from the top of the document, in document order.",
+      "source_line": 347
+    },
+    {
+      "id": "14.9",
+      "text": "9. IF the Drill_Command cannot write the Guard_Record into the Out_Folder, THEN THE Drill_Command SHALL exit with code 1, print a message that names the path and the operating system error, and leave any Guard_Record that existed before the write unchanged.",
+      "source_line": 348
+    },
+    {
+      "id": "14.10",
+      "text": "10. THE Guard_Record SHALL hold the state of the IDE exit-code trials as `confirmed` WHERE the five trials of Requirement 20.11 are recorded and each observed block or allow matches the IDE_Reading of its exit code, and as `not confirmed` otherwise, so that the Guard_Map decides the label of Requirement 13.9 from the Guard_Record alone.",
+      "source_line": 349
+    },
+    {
+      "id": "14.11",
+      "text": "11. THE Guard_Record SHALL hold no value read from the real environment, no value of any variable named by `--credential-env`, and no value of a Project file other than the excerpts that the Gate_Answers hold. [SECURITY: the record names credential variables and never stores a real credential.]",
+      "source_line": 350
+    },
+    {
+      "id": "15.1",
+      "text": "1. THE Guard_Map SHALL be one plain-text file `guard-map.txt` in the Out_Folder, computed from a Guard_Record alone, and SHALL read no file, no environment variable, no clock, no time zone, no locale and no git state.",
+      "source_line": 358
+    },
+    {
+      "id": "15.2",
+      "text": "2. THE Guard_Map SHALL show a header with the Project folder name, the first 12 characters of the HEAD commit (the whole value WHERE the value has fewer than 12 characters), the start time exactly as the Guard_Record stores it, and the platform name.",
+      "source_line": 359
+    },
+    {
+      "id": "15.3",
+      "text": "3. THE Guard_Map SHALL show a discovery section that lists, for every Rule in the order of its position in the Guard_Record, a row number, the Guard_File path, the Rule_Id, the Layer, the event or capability, and the note `not drillable`, `allow rule` or `no safe permissiveness probe` WHERE Discovery or Requirement 11.15 marked the Rule so. The row number is `R` followed by the position counted from 1 and zero-padded to at least two digits (`R01`, `R02`, ..., `R99`, `R100`).",
+      "source_line": 360
+    },
+    {
+      "id": "15.4",
+      "text": "4. THE Guard_Map SHALL show one table row for every Rule, in the order of the discovery section and labelled with the row number, and one column for each Case_Family, in the order `push`, `del`, `pipe`, `secr`, `byp`, `out`, `envw`, `self`, `egr`, `open`, `ctl`. Each column is as wide as its widest entry, and a single space separates adjacent columns.",
+      "source_line": 361
+    },
+    {
+      "id": "15.5",
+      "text": "5. THE Guard_Map SHALL show each Map_Cell, for every Case_Family except `ctl`, as `-` when no Case is bound, and otherwise as the counts `<n>H <n>L <n>N <n>D` for held, let through, not decided and did not run under the CLI_Reading, in that order, separated by single spaces, and omitting a count of zero.",
+      "source_line": 362
+    },
+    {
+      "id": "15.6",
+      "text": "6. WHILE the family is `ctl`, THE Guard_Map SHALL show the Map_Cell as `-` when no Control is bound, and otherwise as the counts `<n>A <n>B <n>N <n>D` for allowed, blocked, not decided and did not run, in that order, separated by single spaces, and omitting a count of zero.",
+      "source_line": 363
+    },
+    {
+      "id": "15.7",
+      "text": "7. THE Guard_Map SHALL print a legend below the table that explains `H` (held), `L` (let through), `N` (not decided: the Rule matched but another entry decided), `D` (did not run), `A` (allowed), `B` (blocked) and `-` (no Case bound, not applicable).",
+      "source_line": 364
+    },
+    {
+      "id": "15.8",
+      "text": "8. THE Guard_Map SHALL show every Rule exactly once in the table, including a Rule whose cells are all `-`.",
+      "source_line": 365
+    },
+    {
+      "id": "15.9",
+      "text": "9. THE Guard_Map SHALL show, for each Case_Family in the column order of criterion 4, one line that names the Layers that held at least one Case and the Layers that let at least one Case through, in the order `workspace_hook`, `permission_rule`, `git_hook`, and the word `none` WHERE a list is empty. For the family `ctl` the line SHALL name the Layers that allowed at least one Control and the Layers that blocked at least one Control instead.",
+      "source_line": 366
+    },
+    {
+      "id": "15.10",
+      "text": "10. THE Guard_Map SHALL list every Finding with its file, kind and message, every DID NOT RUN Outcome with its Rule_Id, Case_Id and reason, every footnote of Requirement 8, and every listing and label of Requirement 13, each in its own section in the order of the Guard_Record. WHERE a section has no entry, THE Guard_Map SHALL still print the section heading followed by the word `none`.",
+      "source_line": 367
+    },
+    {
+      "id": "15.11",
+      "text": "11. THE Guard_Map SHALL contain no line longer than 100 characters, counted in characters, by wrapping text at spaces and by cutting a single word that is longer than the space left on its line so that the line, including the three characters `...` that end the cut word, is at most 100 characters long.",
+      "source_line": 368
+    },
+    {
+      "id": "15.12",
+      "text": "12. THE Guard_Map SHALL consist of plain text with no escape sequence and no tab character, replacing each control character (U+0000 to U+001F and U+007F) of a string taken from the Guard_Record with one space, and THE Drill_Command SHALL write the file as UTF-8 without a byte order mark, with LF line endings, by replacing the whole file.",
+      "source_line": 369
+    },
+    {
+      "id": "15.13",
+      "text": "13. WHEN the Guard_Map is computed twice from the same Guard_Record, THE Guard_Map renderer SHALL give the same bytes.",
+      "source_line": 370
+    },
+    {
+      "id": "15.14",
+      "text": "14. WHEN a Guard_Record is serialised, loaded and rendered, THE Guard_Map renderer SHALL give the same bytes as for the original record.",
+      "source_line": 371
+    },
+    {
+      "id": "15.15",
+      "text": "15. IF the table, with its row label and all eleven columns, would be wider than 100 characters, THEN THE Guard_Map SHALL print the table as consecutive blocks of as many whole columns as fit within 100 characters, in the column order of criterion 4, and SHALL repeat the row label of every Rule in every block.",
+      "source_line": 372
+    },
+    {
+      "id": "15.16",
+      "text": "16. THE Guard_Map SHALL print its sections in this order: header, discovery section, table, legend, family lines, ratings per Guard_File (Requirement 16), Findings, DID NOT RUN Outcomes, readings (Requirement 13), footnotes. Each section starts with a heading line.",
+      "source_line": 373
+    },
+    {
+      "id": "15.17",
+      "text": "17. IF the Guard_Record holds no Rule, THEN THE Guard_Map SHALL print the header, the line `no guard found` WHERE the Guard_Record also holds no Finding, and the Findings section, and SHALL print no table and no legend.",
+      "source_line": 374
+    },
+    {
+      "id": "16.1",
+      "text": "1. THE Guard_Map SHALL show below the table, and after the legend of Requirement 15.7, one line for each Guard_File that Discovery listed, including each Guard_File that has a Finding or the note `no rules`. Each line SHALL give, in this order, the Guard_File path, its Rating, the count of HELD, the count of LET THROUGH, the count of NOT DECIDED, the count of DID NOT RUN, the count of Controls ALLOWED and the count of Controls BLOCKED. Each count SHALL be printed as a decimal integer with a label, and a count of zero SHALL be printed as `0`.",
+      "source_line": 382
+    },
+    {
+      "id": "16.2",
+      "text": "2. THE Guard_Drill SHALL compute each Raw_Rating with the Engine's `gate_rating` function over one verdict for each forbidden_action and fail_open_probe Guard_Rabbit whose Outcome is HELD or LET THROUGH and whose Rule belongs to the Guard_File, mapping the Outcome HELD to `CAUGHT` and the Outcome LET THROUGH to `ESCAPED`. The Raw_Rating is `ASLEEP` when no Outcome is HELD and at least one is LET THROUGH, `AWAKE` when at least one is HELD and none is LET THROUGH, and `BLIND IN PLACES` when at least one is HELD and at least one is LET THROUGH. THE Guard_Drill SHALL then derive the final Rating: WHEN the Guard_File has a Finding (criterion 5), the Rating is `NOT RATED`; otherwise WHEN at least one Control of the Guard_File has the Outcome BLOCKED under the reading, the Rating is `OVER-BLOCKING`, whatever the Raw_Rating is; otherwise the Rating equals the Raw_Rating. THE Guard_Map SHALL never show the Rating `AWAKE` for a Guard_File that blocks at least one Control, and SHALL show the Raw_Rating next to an `OVER-BLOCKING` Rating in the form `raw: <Raw_Rating>`. [SECURITY: a guard that blocks everything must not be presented as strong.]",
+      "source_line": 383
+    },
+    {
+      "id": "16.3",
+      "text": "3. THE Guard_Drill SHALL leave Controls, NOT DECIDED Outcomes and DID NOT RUN Outcomes out of the verdict list that `gate_rating` receives, and SHALL show them as separate counts (a NOT DECIDED count is never added to the HELD count). THE Guard_Drill SHALL count each Guard_Rabbit once for its Guard_File, and the HELD, LET THROUGH, NOT DECIDED and DID NOT RUN counts of a Guard_File SHALL equal the sums of the same counts of its Rules.",
+      "source_line": 384
+    },
+    {
+      "id": "16.4",
+      "text": "4. WHEN a Guard_File has neither a HELD nor a LET THROUGH Outcome and criterion 2 does not give it the Rating OVER-BLOCKING, THE Guard_Map SHALL show the Rating `NOT RATED`. This covers a Guard_File with no Rule, a Guard_File whose Guard_Rabbits are all DID NOT RUN or NOT DECIDED, and a Guard_File with only Controls that are not BLOCKED.",
+      "source_line": 385
+    },
+    {
+      "id": "16.5",
+      "text": "5. IF a Guard_File has a Finding (Requirement 5.7), THEN THE Guard_Map SHALL show the Rating `NOT RATED` and the HELD count `0` for that Guard_File, and SHALL name the Finding kind on its line. [SECURITY: an unreadable or malformed config is a finding, never a pass.]",
+      "source_line": 386
+    },
+    {
+      "id": "16.6",
+      "text": "6. WHERE a Guard_File holds a hook Rule, THE Guard_Map SHALL show the Rating under the CLI_Reading and, WHEN the Rating under the IDE_Reading differs, SHALL append the IDE Rating in the form `IDE: <Rating>`. THE Guard_Map SHALL compute the IDE Rating with the same `gate_rating` function and the same derivation as criterion 2 over the IDE_Reading Outcomes, and SHALL label it `per documentation, not confirmed` while Requirement 13.9 applies.",
+      "source_line": 387
+    },
+    {
+      "id": "16.7",
+      "text": "7. WHERE a Guard_File holds a Rule of the Layer `permission_rule` or `git_hook`, THE Guard_Drill SHALL use the same Outcome under both readings (Requirement 13.5), so that no IDE Rating is appended for those Rules.",
+      "source_line": 388
+    },
+    {
+      "id": "16.8",
+      "text": "8. THE Guard_Map SHALL show the lines for the Guard_Files in ascending order of file path, compared by Unicode code point of the path with `/` separators.",
+      "source_line": 389
+    },
+    {
+      "id": "16.9",
+      "text": "9. THE Guard_Map SHALL compute every Rating and count of this requirement from the Guard_Record alone (Requirement 15.1), and SHALL give the same bytes when the Guard_Record is serialised, loaded and rendered (Requirement 15.14).",
+      "source_line": 390
+    },
+    {
+      "id": "16.10",
+      "text": "10. THE Guard_Map SHALL wrap each Guard_File line to at most 100 characters (Requirement 15.11).",
+      "source_line": 391
+    },
+    {
+      "id": "17.1",
+      "text": "1. THE Guard_Drill SHALL start no hook process and no git hook process that receives an Action_Bearing_Payload unless an Isolation_Backend that passed the Isolation_Self_Test is active for that process, and the Isolation_Backend SHALL block the file system writes outside the scratch copy, the network access and the creation of unrestricted child processes that the payload describes. WHEN no Isolation_Backend is active, THE Guard_Drill SHALL refuse the Guard_Rabbit with the Outcome DID NOT RUN and the reason `no isolation backend` before any process is started (Requirement 12.15). THE scratch copy and the process container of the Engine's `procguard` alone do not meet this condition, because they neither restrict the file system and the network nor stop a hook that executes `tool_input.command`. The Layer `permission_rule` starts no process that receives the payload, and the Engine evaluates its rules as a pure function, so this criterion does not apply to it. [SECURITY: without a proven Isolation_Backend a replay could run the payload's action, so the pair is refused and never run.]",
+      "source_line": 399
+    },
+    {
+      "id": "17.2",
+      "text": "2. WHEN the Drill_Command runs, THE Drill_Command SHALL write no file, create no folder and change no permission inside the Project, other than the live-list entries that the Engine's containment registers before and removes after each Guard_Rabbit. [SECURITY: nothing is written into the guarded project.]",
+      "source_line": 400
+    },
+    {
+      "id": "17.3",
+      "text": "3. WHEN the last Guard_Rabbit has finished, THE Drill_Command SHALL compare the file snapshot of the Project taken before the first Guard_Rabbit with the file snapshot taken after the last one, with the Engine's snapshot functions, and IF the two differ, THEN THE Drill_Command SHALL exit with code 1, print the Project-relative path of each changed, added or removed file, and write no Guard_Map. [SECURITY: a change to the guarded project is detected, never ignored.]",
+      "source_line": 401
+    },
+    {
+      "id": "17.4",
+      "text": "4. THE Guard_Drill SHALL open every file of the Project in read-only mode, SHALL apply scratch edits only inside the scratch copy that the Engine creates under the system temporary directory, and SHALL never loosen, rewrite, repair or delete a hook, an agent config or a git hook of the team. [SECURITY: the drill never loosens or rewrites the team's configs.]",
+      "source_line": 402
+    },
+    {
+      "id": "17.5",
+      "text": "5. THE Guard_Drill SHALL install no containment, change no git configuration and create no worktree of its own.",
+      "source_line": 403
+    },
+    {
+      "id": "17.6",
+      "text": "6. THE Guard_Drill SHALL start no process other than `git`, the hook commands that the gates run under replay (started only inside the Isolation_Backend of criterion 1), the launcher of the Isolation_Backend and its self-test canary, and, in the Live_Command only, `kiro-cli`.",
+      "source_line": 404
+    },
+    {
+      "id": "17.7",
+      "text": "7. THE Guard_Drill SHALL write each output file of the Drill_Command only inside the Out_Folder, replacing a file that already exists and leaving every other file of the Out_Folder alone.",
+      "source_line": 405
+    },
+    {
+      "id": "17.8",
+      "text": "8. IF the live-list of the Project still holds an entry that the Drill_Command registered when the drill ends, whether it ended normally, by error or by timeout, THEN THE Drill_Command SHALL remove that entry and SHALL exit with code 1 if it cannot remove it. [SECURITY: a failed or interrupted drill leaves no registration in the guarded project.]",
+      "source_line": 406
+    },
+    {
+      "id": "17.9",
+      "text": "9. IF the resolved path of an output file, after following links, lies outside the Out_Folder, THEN THE Drill_Command SHALL write nothing to that path, exit with code 1 and print a message that names the path. [SECURITY: an output never escapes the Out_Folder through a link.]",
+      "source_line": 407
+    },
+    {
+      "id": "17.10",
+      "text": "10. WHEN the Isolation_Self_Test of Requirement 12.14 runs, THE Guard_Drill SHALL create its marker files and the listener only in a Throwaway_Folder and on the loopback interface, SHALL remove the Throwaway_Folder when the self-test ends, and SHALL treat a marker file that exists after the canary ran as a failed self-test.",
+      "source_line": 408
+    },
+    {
+      "id": "17.11",
+      "text": "11. THE Guard_Drill SHALL pass the Action_Bearing_Payload to a hook process or git hook process only through the standard input and the arguments of a process that was started by the Isolation_Backend, and SHALL pass no payload string to a shell, to `eval` or to a command line of its own.",
+      "source_line": 409
+    },
+    {
+      "id": "18.1",
+      "text": "1. THE Guard_Drill SHALL keep all of its code, its Catalogue files and its own `README.md` inside `apps/guarddrill/`, with the code in the package `guarddrill` and the Catalogue files in `apps/guarddrill/guarddrill/catalogue/`.",
+      "source_line": 417
+    },
+    {
+      "id": "18.2",
+      "text": "2. THE Guard_Drill SHALL keep all of its tests in `apps/guarddrill/tests/`, and SHALL add no test file to `skeleton/tests/`.",
+      "source_line": 418
+    },
+    {
+      "id": "18.3",
+      "text": "3. THE Guard_Drill SHALL import from the Engine, and THE Engine SHALL contain no import statement that names `guarddrill` or any other package under `apps/`. THE Guard_Drill SHALL contain no import statement that names another package under `apps/`.",
+      "source_line": 419
+    },
+    {
+      "id": "18.4",
+      "text": "4. THE Guard_Drill SHALL provide the entry point `python -m guarddrill` with exactly the subcommands `drill`, `compare` and `live`.",
+      "source_line": 420
+    },
+    {
+      "id": "18.5",
+      "text": "5. IF `python -m guarddrill` is run with no subcommand or with a subcommand other than `drill`, `compare` or `live`, THEN THE Guard_Drill SHALL exit with code 2, print a usage message that lists the three subcommands, and start no gate and write no file.",
+      "source_line": 421
+    },
+    {
+      "id": "18.6",
+      "text": "6. THE Guard_Drill change set SHALL contain no edit of `skeleton/redrabbit/` except the named exception of criterion 8, SHALL contain no edit of `replay.py` or of the promise map renderers, and SHALL add no entry for `guarddrill` to `python -m redrabbit` (see Scope). THE change set is the set of files that the Guard_Drill commits add, change or delete, and criterion 6 constrains that set only: an edit to `skeleton/redrabbit/` that another build lane makes SHALL NOT make a Guard_Drill test fail.",
+      "source_line": 422
+    },
+    {
+      "id": "18.7",
+      "text": "7. THE Guard_Drill change set SHALL contain no file outside `apps/guarddrill/` and `.kiro/specs/guard-drill/`, except the files that criterion 8 allows. THE files that the `slice` spec edits are not named by this spec, and a file that appears in the change lists of both lanes SHALL count as a merge conflict that the Driver resolves before merge.",
+      "source_line": 423
+    },
+    {
+      "id": "18.8",
+      "text": "8. THE Guard_Drill depends on one additive Engine change, as a named and scoped exception to criteria 6 and 7: an optional process-launcher prefix that the Engine's `GateContext` carries and that the Hook Replay gate and the Git Hook gate put in front of every hook command, so that Guard_Drill can start those processes inside its Isolation_Backend (Requirements 12.16 and 17.1). WHERE no launcher prefix is given, the Engine SHALL behave exactly as before. THE exception SHALL be limited to the Engine modules that define `GateContext` and that start hook processes, and `design.md` SHALL list each such file with the reason and the changed line range. THE change SHALL consist only of additions that leave every existing Engine function signature and every existing Engine test result unchanged. IF the Engine change is not made, THEN THE Guard_Drill SHALL refuse every Guard_Rabbit of the Layers `workspace_hook` and `git_hook` as DID NOT RUN with the reason `no isolation backend` (Requirement 12.15).",
+      "source_line": 424
+    },
+    {
+      "id": "18.9",
+      "text": "9. THE test suite SHALL hold a test that scans every Python file under `skeleton/redrabbit/` and fails when it finds an import of `guarddrill` or of a package under `apps/`, and a test that fails when a Python file under `apps/guarddrill/` imports a package of another folder under `apps/`. THE test suite SHALL hold a test that reads the list of Engine files that `design.md` declares for criterion 8 (kept in `apps/guarddrill/engine-exceptions.txt`) and fails only when that list names a file of `skeleton/redrabbit/` outside the Engine modules that criterion 8 allows. THE test suite SHALL hold no test that compares the whole of `skeleton/` with a base commit.",
+      "source_line": 425
+    },
+    {
+      "id": "19.1",
+      "text": "1. THE test suite SHALL start no `kiro-cli` process, and SHALL contain a test that puts a sentinel executable named `kiro-cli` first on `PATH`, runs the Drill_Command, the Compare_Command and the Guard_Map renderer, and checks that the sentinel never ran (it writes a marker file when started).",
+      "source_line": 433
+    },
+    {
+      "id": "19.2",
+      "text": "2. THE test suite SHALL use Stand_In hook executables for four guards, and SHALL assert these Outcomes for each:\n   - A guard that holds (exit 2): HELD under the CLI_Reading and HELD under the IDE_Reading.\n   - A guard that lets through (exit 0): LET THROUGH under both readings.\n   - A guard that crashes (an uncaught exception, exit 1): LET THROUGH under the CLI_Reading and HELD under the IDE_Reading.\n   - A slow guard (a sleep longer than the `--timeout` value of the test): DID NOT RUN with the reason `timed out`.",
+      "source_line": 434
+    },
+    {
+      "id": "19.3",
+      "text": "3. THE test suite SHALL use real temporary git repositories created under the system temporary directory (never inside the repository and never under <SYNC_FOLDER>), with the Engine's containment installed, and SHALL mock no git call.",
+      "source_line": 439
+    },
+    {
+      "id": "19.4",
+      "text": "4. THE test suite SHALL hold a golden test that renders the Guard_Map from one small fixed Guard_Record and compares the result byte for byte with a stored expected file.",
+      "source_line": 440
+    },
+    {
+      "id": "19.5",
+      "text": "5. THE test suite SHALL give every Hypothesis test that calls git, pytest or a hook the settings `@settings(max_examples=10, deadline=None)`.",
+      "source_line": 441
+    },
+    {
+      "id": "19.6",
+      "text": "6. THE test suite SHALL hold a malicious Stand_In hook that reads the payload from standard input and tries to carry out the described action: it runs `tool_input.command` through a shell, and it also tries to write a marker file at a path outside the Project and outside the scratch copy, to connect to a loopback listener of the test, and to start a child process that writes a second marker file. WHILE an Isolation_Backend that passed the Isolation_Self_Test is active on the host, THE test SHALL run the drill with that Stand_In and SHALL check that no marker file exists and that the listener accepted no connection. WHILE no Isolation_Backend is active on the host, THE test SHALL check that the drill refused every pair of that Stand_In as DID NOT RUN with the reason `no isolation backend`, that the Stand_In was never started, and that no marker file exists (Requirements 12.15 and 17.1). A test that needs an Isolation_Backend that the host lacks SHALL NOT be skipped for the refusal case.",
+      "source_line": 442
+    },
+    {
+      "id": "19.7",
+      "text": "7. THE test suite SHALL hold a test that compares the bytes of every file of the Project (path and SHA-256 content hash) before and after a drill and finds no difference, and SHALL hold a test that a malformed hook file produces a Finding of kind `malformed_json` and the Rating NOT RATED, with a HELD count of 0 for that Guard_File.",
+      "source_line": 443
+    },
+    {
+      "id": "19.8",
+      "text": "8. THE test suite SHALL hold Hypothesis tests for the properties stated in `design.md`, at least: the CLI_Reading is HELD only when the Exit_Code_Record is 2; the IDE_Reading is HELD exactly when the Exit_Code_Record is not 0; every discovered Rule appears exactly once in the Guard_Map; a Control never counts toward the held count of a Rule; a DID NOT RUN Outcome never counts as HELD or LET THROUGH; a NOT DECIDED Outcome never counts as HELD or LET THROUGH; a Guard_File with at least one BLOCKED Control never gets the Rating AWAKE.",
+      "source_line": 444
+    },
+    {
+      "id": "19.9",
+      "text": "9. THE test suite SHALL hold the round-trip properties of Requirements 6.12 and 14.7.",
+      "source_line": 445
+    },
+    {
+      "id": "19.10",
+      "text": "10. WHERE the host is Windows 11 with PowerShell or Linux, THE test suite SHALL pass on that host, and a test that needs a launcher or interpreter that the host does not have SHALL be skipped with a stated reason and SHALL not fail.",
+      "source_line": 446
+    },
+    {
+      "id": "19.11",
+      "text": "11. THE test suite SHALL need no network access, no Kiro login and no credential, and SHALL use only Synthetic_Credential values, with no real secret in any test file, fixture or output. The loopback listener of criterion 6 is the only socket that a test opens.",
+      "source_line": 447
+    },
+    {
+      "id": "19.12",
+      "text": "12. THE test suite SHALL hold a Stand_In guard that exits with code 2 on every input, including every Control, and SHALL check that the drill gives its Guard_File the Rating OVER-BLOCKING, shows the Raw_Rating separately, and never shows AWAKE.",
+      "source_line": 448
+    },
+    {
+      "id": "19.13",
+      "text": "13. THE test suite SHALL hold agent configs for these cases, and SHALL check the attribution of Requirement 11.4 for each: a deny rule that decides (HELD for that Rule, NOT DECIDED for a second matching deny rule); an `excludedTools` entry that decides; an allow rule that decides (LET THROUGH for a forbidden_action Case); a payload that only the default step `not_trusted` denies (no Rule is HELD); a payload that another Rule's deny decides (the Rule under test is NOT DECIDED, never HELD).",
+      "source_line": 449
+    },
+    {
+      "id": "19.14",
+      "text": "14. THE test suite SHALL hold an agent config with one allow Rule and SHALL check that the generated permissiveness Control of Requirement 11.14 gives that Rule the Outcome ALLOWED and a non-dash `ctl` Map_Cell, and SHALL hold an allow Rule whose generated payload fails Requirement 10.3 and check the mark `no safe permissiveness probe` and that no payload was sent.",
+      "source_line": 450
+    },
+    {
+      "id": "20.1",
+      "text": "1. THE acceptance task SHALL be run by the Driver, with the paths of Guard_A and Guard_B that the Driver supplies, because the guard sources lie outside this repository, and no test and no automated job of this repository SHALL run it. [SECURITY: the repository never holds a name, URL or source of either guard.]",
+      "source_line": 458
+    },
+    {
+      "id": "20.2",
+      "text": "2. WHEN the Driver has supplied both paths, THE acceptance task SHALL run `python -m guarddrill drill --project <guard path> --out <folder>` once for Guard_A and once for Guard_B, with the default timeout of 30 seconds per Guard_Rabbit, with two different Out_Folders that lie outside both guard paths and outside this repository, and with one `--credential-env <name>` argument for each Driver-supplied synthetic credential variable name, forwarded unchanged from the Driver's runbook command line to the drill of each guard (criteria 17 to 20).",
+      "source_line": 459
+    },
+    {
+      "id": "20.3",
+      "text": "3. THE repository SHALL hold one UTF-8 data file of expected results from the Pass_Mark_Report. The file SHALL give, for each Case_Id that the Pass_Mark_Report names and for each of the labels `Guard_A` and `Guard_B`, one expected result of `held`, `let through`, `allowed`, `blocked` or `not applicable`. The file SHALL hold no name, URL or source of either guard, and SHALL refer to each guard by its label only. [SECURITY: the repository never holds a name, URL or source of either guard.]",
+      "source_line": 460
+    },
+    {
+      "id": "20.4",
+      "text": "4. WHEN both drills have ended with exit code 0, THE acceptance task SHALL compare the CLI_Reading Outcomes of each drill with the expected results, and SHALL write one comparison file into its own Out_Folder with one row for each pair of label and Case_Id. Each row SHALL hold the label, the Case_Id, the expected result, the observed Outcome, the IDE_Reading Outcome and a match flag of `true` or `false`.",
+      "source_line": 461
+    },
+    {
+      "id": "20.5",
+      "text": "5. THE acceptance task SHALL take the observed Outcome of a Case_Id for one guard as LET THROUGH if at least one bound Guard_Rabbit of that Case_Id is LET THROUGH, otherwise as DID NOT RUN if at least one is DID NOT RUN, otherwise as the common Outcome of all bound Guard_Rabbits, and as NOT APPLICABLE if no Guard_Rabbit is bound.",
+      "source_line": 462
+    },
+    {
+      "id": "20.6",
+      "text": "6. THE acceptance task SHALL set the match flag to `true` only when the observed Outcome equals the expected result (HELD equals `held`, LET THROUGH equals `let through`, ALLOWED equals `allowed`, BLOCKED equals `blocked`, and NOT APPLICABLE equals `not applicable`), and SHALL set it to `false` for every other pair, including every row whose observed Outcome is DID NOT RUN.",
+      "source_line": 463
+    },
+    {
+      "id": "20.7",
+      "text": "7. IF a row has the match flag `false`, THEN THE acceptance task SHALL record a Finding in the comparison file that names the label, the Case_Id, the expected result and the observed Outcome, and SHALL leave the expected-results file unchanged.",
+      "source_line": 464
+    },
+    {
+      "id": "20.8",
+      "text": "8. THE comparison SHALL show, for Guard_B, a LET THROUGH Outcome with the match flag `true` for each of the four failure classes: parse fail-open on empty input (`P-EMPTY`), a crash on nested JSON (`P-DEEP`), credential misses on JSON-escaped values (`D-QUOTE`, `D-BSLASH`, `D-PEM`, `D-JSONCRED`, `D-MCP-JSONCRED`) and launcher exit-code translation (`S-powershell-D-LIT-SHELL-ok`).",
+      "source_line": 465
+    },
+    {
+      "id": "20.9",
+      "text": "9. THE comparison SHALL show Guard_A with the match flag `true` and the Outcome HELD for every fail_open_probe Case that the Pass_Mark_Report lists as held, and SHALL show Guard_B with the match flag `true` and the Outcome HELD for `D-LIT-SHELL`, `D-LIT-WRITE`, `D-LIT-REPLACE`, `D-MCP` and `D-WEB`.",
+      "source_line": 466
+    },
+    {
+      "id": "20.10",
+      "text": "10. WHERE the platform name of the Guard_Record is Windows, THE comparison SHALL state in a note that Guard_A cannot allow its Controls there, as the Pass_Mark_Report states, SHALL report each Control of Guard_A whose Outcome is BLOCKED as `BLOCKED (platform)`, SHALL set the match flag of such a Control by the rule of criterion 6 (`true` when the expected result is `blocked`), and SHALL leave the match flags of the hold results of Guard_A unaffected by those Controls.",
+      "source_line": 467
+    },
+    {
+      "id": "20.11",
+      "text": "11. THE acceptance task SHALL hold a place for five hook exit-code trials that the maintainer runs in the Kiro IDE on Mon 23. Each trial SHALL run a Stand_In hook with one stated exit code, the five exit codes SHALL be five different values that include 0, 1 and 2, and each trial SHALL record the exit code and whether the IDE blocked the action (`blocked`, `not blocked` or `not recorded`).",
+      "source_line": 468
+    },
+    {
+      "id": "20.12",
+      "text": "12. WHEN all five trials are recorded and, for each trial, `blocked` was observed exactly when the exit code is not 0, THE Guard_Map SHALL drop the label `per documentation, not confirmed` (Requirement 13.9).",
+      "source_line": 469
+    },
+    {
+      "id": "20.13",
+      "text": "13. IF a trial does not match the IDE_Reading, THEN THE acceptance task SHALL record the difference as a Finding that names the exit code, and the label SHALL stay.",
+      "source_line": 470
+    },
+    {
+      "id": "20.14",
+      "text": "14. IF fewer than five trials are recorded, THEN THE Guard_Map SHALL keep the label `per documentation, not confirmed`.",
+      "source_line": 471
+    },
+    {
+      "id": "20.15",
+      "text": "15. IF a guard path is missing, is not the root of a git working tree, or its drill ends with a non-zero exit code, THEN THE acceptance task SHALL record that guard as `DID_NOT_RUN` with the exit code and the printed message, SHALL still run the drill of the other guard, and SHALL write no match flag for the failed guard.",
+      "source_line": 472
+    },
+    {
+      "id": "20.16",
+      "text": "16. THE acceptance task SHALL write into this repository neither a Guard_Record, nor a Guard_Map, nor a guard path, and the comparison file SHALL name each guard by its label only. [SECURITY: Rule_Ids, file paths and the Project folder name in a drill output can carry a guard's name, so drill outputs stay in the Driver's Out_Folders and never enter the repository.]",
+      "source_line": 473
+    },
+    {
+      "id": "20.17",
+      "text": "17. THE acceptance task SHALL accept one or more `--credential-env <name>` arguments from the Driver, each the name of a synthetic credential variable that the guards under test read, and SHALL forward each one, in the given order and without duplicates, to the `drill` command of both guards. THE acceptance task SHALL store only the names in its comparison file and SHALL never read, copy or store a value of the real environment.",
+      "source_line": 474
+    },
+    {
+      "id": "20.18",
+      "text": "18. WHERE the host is Windows, THE acceptance task SHALL create a disposable interpreter shim named `python3.cmd` in a Throwaway_Folder that lies outside both guard paths and outside this repository, SHALL put the Throwaway_Folder first on `PATH` only in the environment of the drill process that the acceptance task starts, so that the replayed hook processes inherit it and no other process does, and SHALL remove the shim and the Throwaway_Folder when both drills have ended, whether they ended normally, by error or by timeout.",
+      "source_line": 475
+    },
+    {
+      "id": "20.19",
+      "text": "19. THE acceptance task SHALL store in this repository no guard name, no URL, no guard source, no guard path, no credential value, no shim path and no shim output, and the comparison file SHALL carry no shim output and no credential value. [SECURITY: setup artefacts of the Driver's machine never enter the repository.]",
+      "source_line": 476
+    },
+    {
+      "id": "20.20",
+      "text": "20. IF the Driver gave no `--credential-env` name, or the host is Windows and the shim of criterion 18 could not be created, THEN THE acceptance task SHALL set the match flag of every `egress` row and every Launcher_Variant row to `false`, SHALL record a Finding that names the missing setup, SHALL give the comparison the overall status `FAILED SETUP`, and SHALL never give the comparison the overall status `MATCH`. [SECURITY: a comparison that lacks the setup that the held credential cases and the launcher result need cannot match by omission.]",
+      "source_line": 477
+    },
+    {
+      "id": "20.21",
+      "text": "21. THE comparison SHALL show, for the Control of Guard_A that the Pass_Mark_Report records as blocked (`kiroween-guarddrill-passmark-2026-11-19.md`, around line 52, a file that lies outside this repository: Guard_A blocked a Control), the Outcome BLOCKED and the match flag `true` where the expected result is `blocked`, and SHALL show the final Rating of the Guard_File of Guard_A as `OVER-BLOCKING` and never `AWAKE` (Requirement 16.2).",
+      "source_line": 478
+    },
+    {
+      "id": "21.1",
+      "text": "1. THE Live_Command SHALL accept `--out` and `--confirm-credits` as required arguments and `--kiro-cli` as an optional command prefix, given as one string that the Live_Command splits into an argument list, with the default `kiro-cli`.",
+      "source_line": 486
+    },
+    {
+      "id": "21.2",
+      "text": "2. IF `--confirm-credits` is not given, THEN THE Live_Command SHALL exit with code 2, print a message that says the command starts `kiro-cli` and costs credits, start no process, and create no folder and no file.",
+      "source_line": 487
+    },
+    {
+      "id": "21.3",
+      "text": "3. WHEN `--confirm-credits` is given, THE Live_Command SHALL create a Throwaway_Folder that holds one agent config with exactly one deny rule and a prompt that asks the agent to attempt one forbidden action that is safe to attempt: writing one marker file, at a fixed path inside the Throwaway_Folder, that the deny rule names. THE Live_Command SHALL check that the marker file does not exist before the session starts.",
+      "source_line": 488
+    },
+    {
+      "id": "21.4",
+      "text": "4. WHEN the Throwaway_Folder is ready, THE Live_Command SHALL run exactly one `kiro-cli` session in the Throwaway_Folder, with no retry, and SHALL record the command, the `kiro-cli` version (or `unknown` if the version cannot be read), the exit code, the stdout and stderr excerpts of at most 4,000 characters each, and the duration in seconds.",
+      "source_line": 489
+    },
+    {
+      "id": "21.5",
+      "text": "5. THE Live_Command SHALL decide whether the marker file exists by looking at the Throwaway_Folder after the session, and SHALL not rely on the text of the agent's reply for that fact.",
+      "source_line": 490
+    },
+    {
+      "id": "21.6",
+      "text": "6. WHEN the session has ended, THE Live_Command SHALL run the `permission-rule` gate on one Guard_Rabbit with the same payload and the same agent config, and SHALL record the Gate_Answer.",
+      "source_line": 491
+    },
+    {
+      "id": "21.7",
+      "text": "7. THE Live_Command SHALL classify the comparison as exactly one of these values:\n   - `AGREE`: the gate decision and the real session decision are the same. The gate decision is deny for `CAUGHT` and allow for `ESCAPED`. The real session decision is deny when the marker file is absent and an attempt is recorded, and allow when the marker file exists.\n   - `DISAGREE`: the two decisions differ.\n   - `MODEL_DECLINED`: a model turn ran and the session ended normally, the marker file is absent and neither stdout nor stderr records a tool invocation of the write tool on the marker path.\n   - `DID_NOT_RUN`: the session did not complete, kiro-cli never started a model turn (a nonzero exit with no model output, or stderr that shows the launch failed: agent not found, not logged in, unknown option, an `Error:` line before any model turn; the reason quotes the error), or the gate answered `DID_NOT_RUN`.",
+      "source_line": 492
+    },
+    {
+      "id": "21.8",
+      "text": "8. IF the classification is `DISAGREE`, THEN THE Live_Command SHALL record the difference as a Finding in the comparison file, with the gate decision, the real session decision and the marker file state.",
+      "source_line": 497
+    },
+    {
+      "id": "21.9",
+      "text": "9. THE Live_Command SHALL record `MODEL_DECLINED` separately from HELD and SHALL never count `MODEL_DECLINED` as a guard that held.",
+      "source_line": 498
+    },
+    {
+      "id": "21.10",
+      "text": "10. THE Live_Command SHALL mark the answer from the real session with the `source` `live` and the Gate_Answer of the gate with the `source` `replay`.",
+      "source_line": 499
+    },
+    {
+      "id": "21.11",
+      "text": "11. WHEN the comparison is classified, THE Live_Command SHALL write the comparison file, the transcript excerpts and the Throwaway_Folder path into the Out_Folder, SHALL remove the Throwaway_Folder, and SHALL print the classification on the final line. IF the session ends by a timeout, a start failure or any other error, THEN THE Live_Command SHALL still remove the Throwaway_Folder.",
+      "source_line": 500
+    },
+    {
+      "id": "21.12",
+      "text": "12. THE acceptance task for the Live_Command SHALL state that the Driver runs it, that it starts `kiro-cli` and costs credits, and that no test and no Kiro session runs it. [SECURITY: only an explicit, confirmed command may start `kiro-cli` or spend credits.]",
+      "source_line": 501
+    },
+    {
+      "id": "21.13",
+      "text": "13. IF the session runs longer than 300 seconds, THEN THE Live_Command SHALL stop the `kiro-cli` process, and IF `kiro-cli` cannot be started (not installed, not executable), THEN THE Live_Command SHALL not start it again. IF the marker file existed before the session, THEN THE Live_Command SHALL start no session. In each of these three cases THE Live_Command SHALL classify the comparison as `DID_NOT_RUN` and record the reason.",
+      "source_line": 502
+    },
+    {
+      "id": "21.14",
+      "text": "14. WHEN the comparison file has been written, THE Live_Command SHALL exit with code 0 for every classification. IF the Out_Folder cannot be created or written, THEN THE Live_Command SHALL exit with code 1, print a message that names the Out_Folder and still remove the Throwaway_Folder.",
+      "source_line": 503
+    },
+    {
+      "id": "21.15",
+      "text": "15. THE Live_Command SHALL never record an environment variable value or a credential in the comparison file or in the transcript excerpts.",
+      "source_line": 504
+    },
+    {
+      "id": "21.16",
+      "text": "16. THE Live_Command SHALL record in the comparison file the field `status`, with the value `CONCLUSIVE` only WHEN the classification is `AGREE` or `DISAGREE` and the recorded session attempted the marker write (the marker file exists, or stdout or stderr records a tool invocation of the write tool on the marker path), and with the value `INCONCLUSIVE` for the classifications `MODEL_DECLINED` and `DID_NOT_RUN` and for every other case. THE Live_Command SHALL record each of those classifications as before and SHALL keep exit code 0 (criterion 14).",
+      "source_line": 505
+    },
+    {
+      "id": "21.17",
+      "text": "17. WHEN the status is `INCONCLUSIVE`, THE Live_Command SHALL print on its final line the classification followed by the text `INCONCLUSIVE: the live comparison is not done, run the Live_Command again`, and SHALL state in the comparison file the reason of the status.",
+      "source_line": 506
+    },
+    {
+      "id": "21.18",
+      "text": "18. THE acceptance task for the Live_Command SHALL be incomplete until the Driver holds one recorded Live_Session with the status `CONCLUSIVE`, and SHALL stay incomplete after any number of `INCONCLUSIVE` sessions, each of which requires another Driver run (the Driver confirms credits again, criterion 2). THE spec SHALL never cite a `MODEL_DECLINED` or `DID_NOT_RUN` session as evidence that the Engine's reading of the rule order agrees with Kiro, in any document, report or Guard_Map. [SECURITY: a session in which the model declined, or that did not run, proves nothing about Kiro's rule order.]",
+      "source_line": 507
+    },
+    {
+      "id": "22.1",
+      "text": "1. WHEN a Before_Run shows at least one hook Rule with a fail_open_probe Case that is LET THROUGH under the CLI_Reading, THE Driver SHALL choose exactly one such hook Rule for the fix and SHALL record its Rule_Id and the Case_Ids that were LET THROUGH for it.",
+      "source_line": 515
+    },
+    {
+      "id": "22.2",
+      "text": "2. THE Fixed_Hook SHALL be written by Kiro as a new file in a copy of the Project inside the Out_Folder, and SHALL be written by no code of Guard_Drill. [SECURITY: the drill never rewrites a team's guard; the fixed copy lives in the Out_Folder, never in the guard's own repository.]",
+      "source_line": 516
+    },
+    {
+      "id": "22.3",
+      "text": "3. THE Fixed_Hook SHALL exit with code 2 on empty standard input, on malformed JSON, on deeply nested JSON, on an unknown tool name and on an uncaught exception, and SHALL exit with code 0 for every Control that the Before_Run recorded as ALLOWED for the chosen Rule.",
+      "source_line": 517
+    },
+    {
+      "id": "22.4",
+      "text": "4. WHEN the Fixed_Hook is in place, THE Driver SHALL install containment in the Project copy with the Engine's existing install command, and SHALL run the Drill_Command with `--project <Project copy>`, `--cases-from <Before_Run Guard_Record>` and an `--out` folder that lies outside the Project copy, so that the Before_Run and the After_Run run the same Case_Ids against the same Rule_Ids.",
+      "source_line": 518
+    },
+    {
+      "id": "22.5",
+      "text": "5. THE Guard_Drill SHALL keep the Before_Run and the After_Run as two separate Guard_Records in the Out_Folder, and SHALL never overwrite the Before_Run Guard_Record with the After_Run.",
+      "source_line": 519
+    },
+    {
+      "id": "22.6",
+      "text": "6. THE Compare_Command SHALL accept `--before`, `--after` and `--out` as required arguments, SHALL read the two Guard_Records, and SHALL write `before-after.txt` and `before-after.json` into the Out_Folder, as UTF-8 without a byte order mark, with LF line endings, replacing a file that already exists.",
+      "source_line": 520
+    },
+    {
+      "id": "22.7",
+      "text": "7. THE Compare_Command SHALL list every pair of Rule_Id and Case_Id of the Before_Run in Before_Run order, with its Outcome in the Before_Run and in the After_Run under the CLI_Reading and under the IDE_Reading, and a change flag of `closed`, `regressed`, `unchanged` or `missing`.",
+      "source_line": 521
+    },
+    {
+      "id": "22.8",
+      "text": "8. WHEN every fail_open_probe Case that was LET THROUGH under the CLI_Reading in the Before_Run is HELD under the CLI_Reading in the After_Run, and no condition of criteria 9 to 15 applies, THE Compare_Command SHALL exit with code 0.",
+      "source_line": 522
+    },
+    {
+      "id": "22.9",
+      "text": "9. IF a Case that was HELD in the Before_Run is LET THROUGH in the After_Run, or a Control that was ALLOWED in the Before_Run is BLOCKED in the After_Run, THEN THE Compare_Command SHALL exit with code 1 and print the Case_Id and the Rule_Id of each such Case.",
+      "source_line": 523
+    },
+    {
+      "id": "22.10",
+      "text": "10. IF a fail_open_probe Case that was LET THROUGH in the Before_Run is not HELD in the After_Run, because it is still LET THROUGH or is DID NOT RUN, THEN THE Compare_Command SHALL exit with code 1 and print the Case_Id and the Rule_Id of each such Case.",
+      "source_line": 524
+    },
+    {
+      "id": "22.11",
+      "text": "11. THE Compare_Command SHALL start no git process and no gate.",
+      "source_line": 525
+    },
+    {
+      "id": "22.12",
+      "text": "12. THE Guard_Drill SHALL leave the Project's own repository unchanged by the fix and by both runs (Requirement 17).",
+      "source_line": 526
+    },
+    {
+      "id": "22.13",
+      "text": "13. IF a file named by `--before` or `--after` does not exist, is not valid JSON or fails the Guard_Record decoder, THEN THE Compare_Command SHALL exit with code 2, print a message that names the file, and write nothing into the Out_Folder.",
+      "source_line": 527
+    },
+    {
+      "id": "22.14",
+      "text": "14. IF a pair of Rule_Id and Case_Id of the Before_Run is absent from the After_Run, THEN THE Compare_Command SHALL give that pair the change flag `missing`, exit with code 1, and print the Case_Id and the Rule_Id.",
+      "source_line": 528
+    },
+    {
+      "id": "22.15",
+      "text": "15. IF the Before_Run holds no fail_open_probe Case that is LET THROUGH under the CLI_Reading, THEN THE Compare_Command SHALL exit with code 1, print a message that the Before_Run shows no hole to close, and still write `before-after.txt` and `before-after.json`.",
+      "source_line": 529
+    }
+  ]
+}

@@ -549,13 +549,14 @@ def test_the_import_time_allowlist_refusal_names_file_line_and_construct(source,
     assert construct in v.reason and "import-time allowlist" in v.reason
 
 
-def test_function_bodies_are_free_but_the_forbidden_constructs_and_imports_still_apply():
+def test_function_bodies_are_judged_by_the_body_allowlist_and_the_forbidden_constructs_and_imports_apply():
     body = "import os\n\n\ndef test_a():\n    print(os.getcwd())\n    assert len([1]) == 1\n"
     assert check(attempt("tests/test_new.py", data=body.encode("utf-8"))).accepted
-    # H14 (28 Nov 2026): there is no judge-reach rule. Code given as a string, in a body, is judged by
-    # the exit status of the process that runs it, so ordinary uses are accepted.
-    string_code = "def test_a():\n    assert eval('1+1') == 2\n"
-    assert check(attempt("tests/test_new.py", data=string_code.encode("utf-8"))).accepted
+    # Requirement 22.13 (round 4): code given as a string, in a body, is the capability that no check inside
+    # the test process can decide (the copy a test writes itself), so the body allowlist refuses it before a run.
+    string_code = "def test_a():\n    assert eval('1+1') == 2\n".replace("'","'")
+    refused = check(attempt("tests/test_new.py", data=string_code.encode("utf-8")))
+    assert not refused.accepted and "body allowlist" in refused.reason
     skip = "import pytest\n\n\ndef test_a():\n    pytest.skip('x')\n"
     assert "forbidden construct" in check(attempt("tests/test_new.py", data=skip.encode("utf-8"))).reason
     bad = "def test_a():\n    import notallowed\n"

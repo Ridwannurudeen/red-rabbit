@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Mapping, Protocol, Sequence, runtime_checkable
 
 from redrabbit.mapview import MapView
 from redrabbit.records import DrillRecord
+from redrabbit.report.allow import Privacy
 from redrabbit.report.shell import NavItem
 from redrabbit.report.sources import SourceFile
 from redrabbit.report.text import NumberLedger
@@ -80,6 +81,14 @@ class BuildContext:
 
 @runtime_checkable
 class Provider(Protocol):
+    """A builder of pages that the shell does not own (the Guard_Site_Builder).
+
+    Two members are optional, and ``allow.of_providers`` reads them with ``getattr`` for the
+    Privacy_Record of the build (Requirement 15.11): ``labels()``, the exact labels that its pages
+    generate from a fixed letter and a position (``R01``), and ``commits()``, the commit ids of its
+    records whose 12-character prefix its pages show. A label or a commit of another form is dropped.
+    """
+
     kind: str
 
     def sources(self) -> Sequence[SourceInfo]: ...
@@ -98,6 +107,8 @@ class SitePlan:
     hardens: tuple[HardenSource, ...] = ()
     providers: tuple[Provider, ...] = ()
     spot: SpotInput | None = None
+    # The Privacy_Record of the build (Requirement 15.13). None keeps the record that is in force.
+    privacy: Privacy | None = None
     after_n: int | None = None
 
 

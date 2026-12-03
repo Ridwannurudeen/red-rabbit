@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from redrabbit.report.redact import redact
+
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 from _report_site import (
     CALC_PATCH,
     drill_source,
     golden_drill_dict,
+    plan_of,
     parsed,
     td_class,
     td_text,
@@ -30,7 +33,9 @@ from redrabbit.mapview import (
 from redrabbit.records import drill_record_from_dict
 from redrabbit.report import build, cells, scan
 from redrabbit.report.plan import SitePlan
-from redrabbit.report.redact import PATTERNS
+from redrabbit.report import scan
+from redrabbit.report import allow
+from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.text import NumberLedger, h
 
 
@@ -146,7 +151,8 @@ def test_an_unknown_verdict_word_is_shown_unchanged():
 @pytest.mark.parametrize("gate", ["/", "a /"])
 def test_an_answer_gate_cannot_fuse_with_its_template_semicolon(gate):
     html = cells.evidence(_rabbit(answers=[_answer(out="", err="")]), "clause", gate, "")
-    assert f"gate: {gate}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert f"gate: {redact(gate)}; seed: 0; verdict: CAUGHT" in parse_page(html).visible_text()
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
@@ -155,7 +161,8 @@ def test_a_pane_name_cannot_fuse_with_its_unique_suffix(rabbit_id):
     suffix = "cell 1-1, rabbit 1"
     html = cells.evidence(_rabbit(rabbit_id=rabbit_id, answers=[]), "clause", "examples", "", suffix=suffix)
     (pane,) = parse_page(html).tags("pre")
-    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {rabbit_id}")
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert pane.attrs["aria-label"].startswith(f"Diff, examples, {redact(rabbit_id)}")
     assert pane.attrs["aria-label"].endswith(suffix)
     assert f"<h3>{h(rabbit_id)}</h3>" in html
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
@@ -175,7 +182,8 @@ def _map_cell(cell, row=None, situations=None, gate="examples", r=1, c=1):
 def test_a_cell_criterion_cannot_fuse_with_its_template_comma(criterion_id):
     cell = _cell(label="NOT TESTED", note="no witness")
     html = _map_cell(cell, row=_row(cell, cid=criterion_id))
-    assert f"{criterion_id}, examples" in parse_page(html).visible_text()
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert f"{redact(criterion_id)}, examples" in parse_page(html).visible_text()
     assert scan.violations({"map-1.html": html.encode("utf-8")}) == []
 
 
@@ -257,7 +265,26 @@ def test_redaction_cannot_consume_the_renderer_generated_unique_pane_suffix():
     )
     labels = [pane.attrs["aria-label"] for pane in parse_page(_map_page_html(d)).tags("pre")]
     assert len(labels) == 2 and len(set(labels)) == 2
-    assert all("<credits>" in label for label in labels)
+    assert labels == [f"Diff, <redacted> , cell 1-{column}, rabbit 1" for column in (1, 2)]
+
+
+def test_credit_context_keeps_distinct_stream_names_and_generated_suffixes():
+    gates = ("Credits (1 of 2)", "remainingCredits")
+    d = make_drill_dict(
+        rabbits=[code_rabbit_dict()],
+        answers=[answer_entry("r1", gate, 0, answer_dict(
+            "CAUGHT", gate, 0, stdout_excerpt="output", stderr_excerpt="error"
+        )) for gate in gates],
+    )
+    plan = plan_of(d)
+    files = build.build_site(plan).files
+    assert scan.violations(files, privacy=build.site_privacy(plan)) == []
+    labels = [pane.attrs["aria-label"] for pane in parse_page(files["map-1.html"].decode("utf-8")).tags("pre")]
+    assert len(labels) == len(set(labels)) == 6
+    assert labels == [
+        f"{stream}, <redacted> , cell 1-{column}, rabbit 1" + (", answer 1" if stream != "Diff" else "")
+        for column in (1, 2) for stream in ("Diff", "stdout", "stderr")
+    ]
 
 
 @pytest.mark.parametrize("lines, focusable", [(1, False), (10, False), (11, True), (25, True)])
@@ -267,6 +294,10 @@ def test_only_panes_guaranteed_to_overflow_have_a_tab_stop(lines, focusable, new
     html = cells.evidence(_rabbit(patch=excerpt, answers=[_answer(out=excerpt, err=excerpt)]), "clause", "examples", "")
     panes = parse_page(html).tags("pre")
     assert len(panes) == 3
+    if newline == "\r":
+        # A lone CR is no line break under the allowlist (Requirement 15.1): it is a character of
+        # the chunk it touches, which becomes <redacted>, so the excerpt is one line.
+        focusable = False
     for pane in panes:
         assert (pane.attrs.get("tabindex") == "0") is focusable
         assert ("rr-pre--scroll" in pane.attrs["class"].split()) is focusable
@@ -531,6 +562,9 @@ def _criterion_html(text: str) -> str:
         ("delay `base * 2**(k-1)` capped", "delay <code>base * 2**(k-1)</code> capped"),
         ("``a `b` c``", "<code>a `b` c</code>"),
         ("`` `x` ``", "<code>`x`</code>"),
+        ("``  x  ``", "<code> x </code>"),
+        ("``   ``", "<code>   </code>"),
+        ("``a\r\nb``", "<code>a b</code>"),
         (
             "1. **[AC-1] Success path** \u2014 When `fn` returns a value, `retry_call` returns it.",
             "1. <strong>[AC-1] Success path</strong> \u2014 When <code>fn</code> returns a value, "
@@ -562,10 +596,16 @@ def test_raw_html_a_link_an_image_and_a_script_in_a_criterion_stay_text():
     assert html.endswith("<strong>y</strong>")
 
 
+def _strict_html(text: str) -> str:
+    """``_criterion_html`` under a strict Privacy_Record: only the wordlist and the Python words pass."""
+    with allow.using(Privacy()):
+        return _criterion_html(text)
+
+
 def test_the_whole_criterion_is_redacted_before_its_spans_are_read():
-    assert _criterion_html("open `C:\\Users\\alice\\x` now") == "open <code>&lt;path&gt;</code> now"
-    assert _criterion_html("open `/home/alice/x y` now") == "open <code>&lt;path&gt;</code> now"
-    assert _criterion_html("mail **alice@example.com**") == "mail <strong>&lt;email&gt;</strong>"
+    assert _strict_html("open `C:\\Users\\alice\\x` now") == "open <code>&lt;path&gt;</code> now"
+    assert _strict_html("open `/home/alice/x` now") == "open <code>&lt;path&gt;</code> now"
+    assert _strict_html("mail **alice@example.com**") == "mail <strong>&lt;email&gt;</strong>"
 
 
 @pytest.mark.parametrize(
@@ -574,40 +614,60 @@ def test_the_whole_criterion_is_redacted_before_its_spans_are_read():
         ("**C:**\\Users\\alice\\x", "alice"),
         ("`C:`\\Users\\alice", "alice"),
         ("a**@**example.com", "example.com"),
-        ("**/opt/alice**", "alice"),
         ("~`/`alice", "alice"),
         ("https:**//**x.example", "https://"),  # a URL is defused (Requirement 15.10), not removed
     ],
 )
 def test_a_delimiter_cannot_split_private_text_out_of_redaction(text, hidden):
-    html = _criterion_html(text)
+    html = _strict_html(text)
     visible = parse_page(html).visible_text()
     assert hidden not in visible and hidden not in html
     assert "<strong>" not in html and "<code>" not in html
     assert "https://" not in visible
 
 
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        (
-            "**open \u201c/home/Jane Person/private.txt\u201d now**",
-            "<strong>open \u201c&lt;path&gt;\u201d now</strong>",
-        ),
-        (
-            "see `\u2018C:\\Users\\Jane Person\\private.txt\u2019` here",
-            "see <code>\u2018&lt;path&gt;\u2019</code> here",
-        ),
-        (
-            "\u201c`/home/Jane Person/private.txt`\u201d and **\u00ab~/Jane Person/x\u00bb**",
-            "\u201c<code>&lt;path&gt;</code>\u201d and <strong>\u00ab&lt;path&gt;\u00bb</strong>",
-        ),
-    ],
-)
-def test_a_typographic_quoted_path_in_a_criterion_span_is_one_token(text, expected):
-    html = _criterion_html(text)
-    assert html == expected
-    assert "Person" not in html and "private" not in html
+def test_a_chunk_that_a_strong_span_holds_whole_is_redacted_inside_the_markup():
+    assert _strict_html("**/opt/alice**") == "<strong>&lt;path&gt;</strong>"
+
+
+@pytest.mark.parametrize("text", [
+    "/home/`zqx`/notes.txt",
+    "C:\\Users\\`zqx`\\notes.txt",
+    "~/`zqx`",
+    "/srv/`zqx`",
+    "/home/`Alice Person`/private.txt",
+    "C:\\Users\\`Alice Person`\\private.txt",
+    "/home/`Alice Person`/`Other Person`/private.txt",
+    '"`/home/Alice` zqx/private.json"',
+    "\u201c`C:\\Users\\Alice` zqx\\private.json\u201d",
+])
+def test_code_inside_a_path_cannot_hide_a_part_of_it(text):
+    """The spans are read from the raw text, and the whole visible text is redacted as well: when the two
+    disagree the result is the plain redacted text, and a part of a path is never shown."""
+    html = _strict_html(text)
+    visible = parse_page(html).visible_text()
+    for word in ("zqx", "Alice", "Person", "Other", "private", "notes", "srv", "Users", "home"):
+        assert word not in visible and word not in html, (text, html)
+    assert not any(ch in visible for ch in "/\\~")
+
+
+@pytest.mark.parametrize("connector", ["and", "or", "to", "THEN"])
+def test_a_path_with_spaces_is_cut_at_each_space_and_the_connector_stays(connector):
+    html = _strict_html("`` /home/Alice Person/x " + connector + " /home/Other Person/y ``")
+    assert html == "<code>&lt;path&gt; &lt;path&gt; " + connector + " &lt;path&gt; &lt;path&gt;</code>"
+
+
+@pytest.mark.parametrize("mark", ["\u0600", "\u200b", "\u2800", "\U00013430", "\u0890", "\ufeff"])
+def test_a_chunk_with_an_invisible_or_format_character_is_redacted_whole(mark):
+    """No table of invisible characters is kept: a character that is not on the list redacts its chunk."""
+    html = _strict_html("see zqx" + mark + "secret now")
+    assert html == "see &lt;redacted&gt; now"
+
+
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_a_web_address_in_a_criterion_is_a_path_and_never_a_link(scheme):
+    html = _strict_html("**open** " + scheme + "://x.example/y now")
+    assert html == "<strong>open</strong> &lt;path&gt; now"
 
 
 def test_the_evidence_clause_renders_the_criterion_spans():
@@ -634,18 +694,22 @@ def test_a_criterion_on_the_map_page_keeps_its_ids_counts_and_evidence():
 @given(text=st.one_of(hostile_text(max_size=120), st.lists(st.sampled_from(
     ["**", "`", "``", " ", "a", "C:", "\\Users\\x", "/opt/x", "@", "b.co", "<b>", "~", "/", "https:", "//"]),
     max_size=12).map("".join)))
+@example(text="/\x0c")  # the input that failed this property on the trunk
 def test_property_a_criterion_holds_only_strong_and_code_and_no_private_text(text):
     """**Validates: Requirements 6.10, 13.1, 13.3, 13.4, 15.5**"""
-    html = _criterion_html(text)
+    # The property is about the allowlist itself, so it runs under the strict record, not the
+    # open record of conftest (which lets every relative path and atom through).
+    with allow.using(Privacy()):
+        html = _criterion_html(text)
+        expected = h(text)
     page = parse_page(html)
     assert {e.tag for e in page.elements} <= {"strong", "code"}
     assert all(e.attrs == {} for e in page.elements)
     visible = page.visible_text()
     for node in [visible, *page.text_nodes]:
-        for pattern in PATTERNS:
-            if pattern.name not in ("url", "js"):
-                assert pattern.regex.search(node) is None, (pattern.name, text, html)
+        assert not any(ch in node for ch in "/\\~"), (text, html)  # a chunk with a path character is <path>
+        assert not scan._unlisted(node, EMPTY), (text, html)  # nothing outside the allowlist is shown
         assert "https://" not in node.lower() and "http://" not in node.lower()
         assert "javascript:" not in node.lower()
     if "*" not in text and "`" not in text:
-        assert html == h(text)
+        assert html == expected
