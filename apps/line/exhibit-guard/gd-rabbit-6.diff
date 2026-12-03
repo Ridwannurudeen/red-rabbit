@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py
+index 5a0ec0a..a0631a4 100644
+--- a/apps/guarddrill/guarddrill/cli.py
++++ b/apps/guarddrill/guarddrill/cli.py
+@@ -85,7 +85,7 @@ def _parse_timeout(raw: str | None) -> float:
+         value = float(raw)
+     except ValueError:
+         value = math.nan
+-    if not math.isfinite(value) or not (0 < value <= MAX_TIMEOUT):
++    if not math.isfinite(value) or not (0 < value < MAX_TIMEOUT):
+         raise UsageError(
+             f"--timeout must be a finite number of seconds greater than 0 and at most 3600, got {raw!r}"
+         )

@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py
+index 5a0ec0a..4b29ce2 100644
+--- a/apps/guarddrill/guarddrill/cli.py
++++ b/apps/guarddrill/guarddrill/cli.py
+@@ -113,7 +113,7 @@ def _check_drill_args(args: argparse.Namespace) -> DrillOptions:
+     project = Path(args.project)
+     if not project.is_dir():
+         raise UsageError(f"--project {args.project!r} does not exist or is not a directory")
+-    if not (project / ".git").exists():
++    if not project.exists():
+         raise UsageError(f"--project {args.project!r} is not the root of a git working tree")
+     # Check 7
+     try:
