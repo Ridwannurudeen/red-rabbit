@@ -116,3 +116,6 @@ Rules for every task:
 
 - [x] 8.8 Include the Python 3.12 type parameters in the signature key (item 6)
   - _Requirements: 2.6_
+
+- [x] 8.9 Remove the band beneath the stats on drill.html and rebuild `docs/` (item 7)
+  - _Requirements: 11.8, 12.3, 12.4_

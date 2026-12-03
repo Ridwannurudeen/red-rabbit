@@ -295,7 +295,7 @@ def build(exhibit: Exhibit, live: LiveInput, ledger: NumberLedger, next_page: tu
         ("Stored", h("nothing")),
     )
     head = "\n".join([
-        '<header class="rr-dossier-head">',
+        '<header class="rr-dossier-head rr-drill-head">',
         '<p class="rr-eyebrow">' + h("Live drill") + DOT + h("Plant your own rabbit") + "</p>",
         "<h1>" + h("Drill it: plant a bug of your own") + "</h1>",
         '<p class="rr-sub">' + h(SUB_1) + " " + h(number_word(count).lower()) + " " + h(SUB_2) + "</p>",
@@ -307,7 +307,7 @@ def build(exhibit: Exhibit, live: LiveInput, ledger: NumberLedger, next_page: tu
         + h(NOJS_3) + ' <a href="' + link("", DRILL_NAME, "codespaces") + '">' + h(NOJS_4) + "</a>.</p>"
     )
     how = "\n".join([
-        '<section class="rr-section" id="how" aria-labelledby="how-h">',
+        '<section class="rr-section rr-drill-first" id="how" aria-labelledby="how-h">',
         '<h2 id="how-h">' + h("How it works") + "</h2>",
         '<ol class="rr-steps">' + steps + "</ol>",
         '<p class="rr-muted">' + h(SANDBOX) + "</p>",

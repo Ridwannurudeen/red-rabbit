@@ -248,6 +248,21 @@ def test_the_javascript_off_text_links_to_the_records_and_codespaces():
     css = layout2.stylesheet()
     assert re.search(r"(?m)^\.rr-jsonly \{\n  display: none;\n\}", css)
     assert re.search(r"(?m)^\.rr-js \.rr-nojs \{\n  display: none;\n\}", css)
+
+
+def test_no_band_beneath_the_stats_on_drill_html():
+    # Fix round R1, item 7: the header keeps no bottom margin and the first section has no second
+    # rule and a small top padding, at both widths; the fallback and the steps stay in place.
+    page = _page("drill.html")
+    head = page.index('<header class="rr-dossier-head rr-drill-head">')
+    first = page.index('<section class="rr-section rr-drill-first" id="how"')
+    assert head < page.index('id="nojs"') < first
+    css = layout2.stylesheet()
+    assert re.search(r"(?m)^\.rr-dossier-head\.rr-drill-head \{\n  margin-bottom: 0;\n\}", css)
+    assert re.search(r"(?m)^\.rr-section\.rr-drill-first \{\n  padding-top: var\(--rr-s4\);\n  border-top: 0;\n\}", css)
+    small = css[css.index("@media (max-width: 640px)"):]
+    assert ".rr-section.rr-drill-first {\n    padding-top: var(--rr-s4);\n  }" in small
+    assert page.count("rr-drill-first") == 1 and all("rr-drill-" not in _page(n) for n in ("index.html", "how.html"))
     assert 'd.documentElement.classList.add("rr-js")' in DRILL_SCRIPT
 
 

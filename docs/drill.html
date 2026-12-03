@@ -23,14 +23,14 @@
 </nav>
 </div></header>
 <main id="main" class="rr-wrap">
-<header class="rr-dossier-head">
+<header class="rr-dossier-head rr-drill-head">
 <p class="rr-eyebrow">Live drill · Plant your own rabbit</p>
 <h1>Drill it: plant a bug of your own</h1>
 <p class="rr-sub">Pick one of the six promises of the self-drill, edit the real parser function that guards it to plant a bug of your own, and press Run. Both live test gates answer in seconds: CAUGHT when a test fails on your change, ESCAPED when every test still passes.</p>
 <dl class="rr-meta-strip" aria-label="The live drill"><div><dt>Pinned file</dt><dd><code>skeleton/redrabbit/parser.py</code></dd></div><div><dt>Pin</dt><dd><code>51296d916ca6</code></dd></div><div><dt>Live gates</dt><dd>2 of 3</dd></div><div><dt>Stored</dt><dd>nothing</dd></div></dl>
 </header>
 <p class="rr-nojs rr-note-plain" id="nojs">The live drill needs JavaScript. Without it you can still read the <a href="line.html">recorded results</a> and try the whole tool in <a href="drill.html#codespaces">Codespaces</a>.</p>
-<section class="rr-section" id="how" aria-labelledby="how-h">
+<section class="rr-section rr-drill-first" id="how" aria-labelledby="how-h">
 <h2 id="how-h">How it works</h2>
 <ol class="rr-steps"><li><b>Pick a promise</b> Each one is an acceptance criterion of the Red Rabbit spec, with its text from the spec.</li><li><b>Edit the function</b> The editor holds the pinned function that the promise covers, the same one the recorded rabbit touched.</li><li><b>Press Run</b> A fresh container with no network runs the project&#x27;s own tests on your file, then is removed.</li><li><b>Read the answer</b> One row for each gate, with the failing tests and the first assertion error.</li></ol>
 <p class="rr-muted">Your function is the only thing you send. The server puts it into the pinned file in place of the original, runs both test suites in a fresh container that has no network, a read-only disk, no capabilities and strict limits, and removes the container. Nothing you send is stored or logged.</p>

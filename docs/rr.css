@@ -1132,6 +1132,16 @@ blockquote {
   border-bottom: 1px solid var(--rr-rule);
 }
 
+/* drill.html: the first section follows the header directly, with no second rule and no band. */
+.rr-dossier-head.rr-drill-head {
+  margin-bottom: 0;
+}
+
+.rr-section.rr-drill-first {
+  padding-top: var(--rr-s4);
+  border-top: 0;
+}
+
 .rr-dossier-head .rr-sub {
   max-width: 64ch;
 }
@@ -2672,6 +2682,10 @@ a.rr-pin:hover {
 @media (max-width: 640px) {
   .rr-section {
     padding-top: var(--rr-section-small);
+  }
+
+  .rr-section.rr-drill-first {
+    padding-top: var(--rr-s4);
   }
 
   .rr-protocol {

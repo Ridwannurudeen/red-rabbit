@@ -11,9 +11,9 @@
       "sha256": "c989307fc227440258fac4f8dc74cda96137e0a8c4666ac7d7624d98dcb0b35d"
     },
     {
-      "bytes": 54224,
+      "bytes": 54253,
       "name": "drill.html",
-      "sha256": "f480f041f4e7616db8caa876b3589b4b6e936232009254707de929e8815f0db0"
+      "sha256": "e96bd4bc258d340e668fafdb87cc1714f906cde8efc2ac79c71d02d727979b13"
     },
     {
       "bytes": 31656,
@@ -23,7 +23,7 @@
     {
       "bytes": 29116,
       "name": "how.html",
-      "sha256": "1fba32797e5927d7f5314af0986d6a36bdc2aadda7984185d71a120051b1d22b"
+      "sha256": "670bc831e85a5094184cb88c895afda8b4fc9cc605d136292328af1d44fec76e"
     },
     {
       "bytes": 41237,
@@ -36,9 +36,9 @@
       "sha256": "45aeced118b0142b5f1fca7e37df43a7292723688955fc927bf29d9f63e52a2f"
     },
     {
-      "bytes": 62195,
+      "bytes": 62494,
       "name": "rr.css",
-      "sha256": "9241526bd5c81b1aa64eb8a8faeb1d620de66377299b3ce9d1fe39fca6c80730"
+      "sha256": "32764d47e0b468d2ee723c308951541861d2b3f763ee79b5e97d7922df30570d"
     }
   ],
   "format": "rr-site/1",
