@@ -262,25 +262,25 @@ Rules for every task:
 
 ### 4. Records, output and the pipeline
 
-- [ ] 4.1 Implement `hardenrecord.py`
+- [x] 4.1 Implement `hardenrecord.py`
   - Dataclasses, `dumps`, `loads`, `load_file` and `validate`. Every promise has the keys of Requirement 16.2 (`selected`, `session`, `isolation` and the rest). The `isolation` object holds `worktrees`; each worktree object has `role`, a **top-level boolean `required`**, `path`, `deleted_count`, `deleted_paths`, `leak_scan`, `isolation_notes` and `proof_isolation` (`mechanism`, `platform`, `result`, `reason`, `self_test`, `readable_forbidden_paths`, `writable_paths`, `canary_result`, with no `required` key). `proofs.base` also holds `baseline_runs`, `arm_floor` and `added_test_ids`; `proofs.fresh` holds `not_applied`; `guard_refusals` is `{count, first, hardener, planter}`. The loader rejects, naming the key: a missing key, a wrong type, a state other than `CLOSED`, `NOT CLOSED` or `NOT RUN`, a CLOSED whose four proofs are not all `passed`, a CLOSED with `selected` false, a CLOSED in which a worktree with `required` true has a result other than `enforced`, a self-test other than `passed`, a canary other than `unchanged` or a leak scan other than `clean`, a CLOSED without a required worktree for each of the four proofs, a `required` that is missing, not a boolean or wrong for its role, a `NOT RUN` with `selected` true or a reason other than `not selected`, a `selected` false with a state other than `NOT RUN`, a `failing_proof` that is not first among the failed proofs, and a repeated promise id. The prompt text is stored once with its sha256 and length. No field holds witness text.
   - _Requirements: 6.9, 7.5, 15.5, 15.6, 16.1, 16.2, 16.3, 16.4, 16.5, 16.7, 16.8, 16.10, 16.11, 16.12, 22.9_
 
-- [ ]* 4.2 Write property test for the record codec
+- [x]* 4.2 Write property test for the record codec
   - **Property 13: The record codec round-trips and the loader rejects every invalid record**
   - Put it in `skeleton/tests/test_harden_record.py`. The generator puts `required` true on base, escape, fresh and collateral worktrees and false on agent and apply-check worktrees, never inside `proof_isolation`. Examples: a CLOSED record whose agent and apply-check worktrees hold `not required` and whose test worktrees hold `enforced` loads; `required` inside `proof_isolation` or a missing top-level `required` is rejected naming the key; a baseline entry list is round-tripped.
   - **Validates: Requirements 16.7, 16.8, 16.11, 16.12**
 
-- [ ] 4.3 Implement `headcountrec.py`
+- [x] 4.3 Implement `headcountrec.py`
   - `merge_ledgers` and `build_headcount_record`: one `CodeRabbit` for every candidate whose patch was tried (planted or rejected), including the Drill_Record rabbits of the escape and collateral re-runs; `planted_count` equal to the number whose patch applied; patches that did not apply in both `plant_errors` and `skipped_rabbit_ids`; the `fresh-` id prefix for fresh candidates with ids unique across the run and never equal to a Drill_Record id; every worktree path, the apply-check and baseline worktrees included. It never calls `drillcmd.skipped_ids`.
   - _Requirements: 4.9, 13.12_
 
-- [ ]* 4.4 Write property test for the merged ledger
+- [x]* 4.4 Write property test for the merged ledger
   - **Property 15: The merged ledger satisfies the headcount arithmetic**
   - Put it in `skeleton/tests/test_harden_headcount.py`. Include the example test for Requirement 19.14 rule 4.9: a planted and a rejected fresh candidate are both counted, ids start with `fresh-`, the rejected one is in `plant_errors` and `skipped_rabbit_ids`, and `run_headcount` passes.
   - **Validates: Requirements 4.9, 4.10, 13.12**
 
-- [ ] 4.5 Implement `output.py`
+- [x] 4.5 Implement `output.py`
   - `write_out_folder`, `atomic_write_bytes`, `promise_folder_name` and `apply_lines(record, repo)`. Diff files first, `harden-record.json` last (UTF-8, no BOM, LF, atomic). The Out_Folder holds only the record and one `p<n>-<id>/proposed-tests.diff` folder per Selected_Hole whose failing proof is neither `attempt check` nor `hardener session`. An Unselected_Hole never gets a folder. `apply_lines` returns one `git -C <Repo> apply <diff>` line for each entry with `selected` true and state `CLOSED`, and for no other entry. No diff file is written when a removal or headcount failure stops the run. Nothing is written into the Repo.
   - _Requirements: 4.11, 4.12, 10.3, 10.7, 10.8, 15.6, 15.7, 16.6, 17.1_
 
@@ -358,7 +358,7 @@ Rules for every task:
   - _Requirements: 16.1, 20.3, 20.7, 21.3_
 
 - [ ] 6.2 Create the `signoff.md` template
-  - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
+  - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names the maintainer, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
   - _Requirements: 21.1, 21.2_
 
 - [ ] 6.3 Write tests for the checker
@@ -376,7 +376,7 @@ Rules for every task:
   - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on Linux, AppContainer on Windows 11); with none, every proof is `did not run` and the result is recorded as it is.
   - Step 4: store the output under `apps/line/acceptance-hardener-sample-b/` (`harden-record.json`, the Proposed_Diff, the recordings or transcripts of both runs). Fill in the README with the commands, dates, Credit_Readings and result. Run `check_acceptance.py`.
   - Expected result: at least one promise shown as `CLOSED (machine-proved, person sign-off pending)` with its Escape_Proof passed and one fresh rabbit CAUGHT by a New_Test_File. If no promise is CLOSED, record the result as it is with each failing proof named, and do not edit the record.
-  - Separate step, not part of this task: Ridwan reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
+  - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
 ## Notes

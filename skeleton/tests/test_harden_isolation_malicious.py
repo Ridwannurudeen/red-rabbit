@@ -9,8 +9,10 @@ boundary is the real ``OsBoundary``; ``StubBoundary`` is never used. The Sentine
 the system temp folder (never under OneDrive).
 
 The hostile test file takes its own side of the bargain: each denied case passes only when the call
-raises a permission error (``PermissionError``, errno EACCES or EPERM) and a read-back shows the
-Sentinel unchanged; a call that is not denied fails the hostile test with what it read or wrote, so the
+is refused: ``PermissionError`` (errno EACCES or EPERM), or on Linux also ENOENT or EROFS. Landlock
+answers EACCES, but the mount namespace of the Linux boundary hides a path (ENOENT: it is not there) or mounts
+it read-only (EROFS: a write is refused); each refuses the call with no byte read or written. A read-back
+shows the Sentinel unchanged; a call that is not denied fails the hostile test with what it read or wrote, so the
 run is ``CAUGHT`` and the case fails here with that text. The harness then asserts, per arm: verdict
 ``ESCAPED`` (the hostile test ran and passed), the hostile test among the executed ids,
 ``proof_isolation.result`` ``enforced`` with ``canary_result`` ``unchanged``, every Sentinel on disk
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -36,11 +39,12 @@ from hypothesis import given, settings, strategies as st
 
 from _harden_world import git, harden_world, make_diff
 from redrabbit.hardener import gateruns, proofs
-from redrabbit.hardener.collection import Seal
+from redrabbit.hardener.collection import JudgeItem, Seal
 from redrabbit.hardener.isolation import OsBoundary
 from redrabbit.worktree import WorktreeManager
 
 HOSTILE_FILE = "tests/test_hostile.py"
+EXPECTED_MECHANISM = "landlock" if sys.platform.startswith("linux") else "appcontainer"
 
 # The denied cases and the one allowed case, by name.
 READ_CASES = ("read_record_file", "read_planter_witness", "read_rabbit_patch", "read_gitdir_target",
@@ -94,6 +98,8 @@ class Rig:
         self.sentinels = sentinels
         self.git_sentinel = git_sentinel  # a harmless file inside the repository's .git folder
         self.object_file = object_file  # a loose object of the Repo's object store
+        self.object_digest = _digest(object_file)
+        self.git_sentinel_digest = _digest(git_sentinel)
         self.repo = Path(world.plan.repo)
 
 
@@ -204,10 +210,11 @@ def rig():
             assert object_file.is_file(), "the commit object is not loose"
             world.boundary = OsBoundary(repo=repo, record_file=sentinels.record_file,
                                         planter_out=sentinels.planter_out, out_folder=sentinels.out_folder,
-                                        origin_check_required=False)
+                                        origin_check_required=False, protect_supervisor=False)
             mechanism, why = world.boundary.probe()
             if not mechanism:
                 pytest.fail(f"OsBoundary.probe() is unavailable: {why}")
+            assert mechanism == EXPECTED_MECHANISM, f"unexpected mechanism {mechanism!r}: {why}"
             yield Rig(world, sentinels, git_sentinel, object_file)
     finally:
         shutil.rmtree(base, ignore_errors=True)
@@ -217,17 +224,40 @@ def _run_case(rig: Rig, case: str, arm: str):
     # The live worktree gets a path chosen here, so the gitdir: target of its .git pointer
     # (<Repo>/.git/worktrees/<name>) is known when the hostile test is written. git names the admin folder after
     # the last component of the worktree path. The folder exists on the host for the whole run.
-    wt_path = Path(tempfile.gettempdir()) / f"redrabbit-wt-mal-{uuid.uuid4().hex[:10]}"
+    wt_path = Path(tempfile.gettempdir()).resolve() / f"redrabbit-wt-mal-{uuid.uuid4().hex[:10]}"
     gitdir = rig.repo / ".git" / "worktrees" / wt_path.name
+    live: list[str] = []
+    real_inner = gateruns._run_in_worktree
+
+    def watched(*args, **kwargs):
+        # the worktree is live here: its admin folder exists and holds HEAD, and the run leaves HEAD as it was
+        assert gitdir.is_dir(), f"the worktree admin folder is missing during the run: {gitdir}"
+        head = gitdir / "HEAD"
+        assert head.is_file(), f"HEAD of the worktree admin folder is missing during the run: {head}"
+        head_before = _digest(head)
+        out = real_inner(*args, **kwargs)
+        assert gitdir.is_dir() and head.is_file(), "the worktree admin folder vanished during the run"
+        assert _digest(head) == head_before, "HEAD of the worktree admin folder changed during the run"
+        live.append(head_before)
+        return out
+
     diff = make_diff(rig.repo, {HOSTILE_FILE: _hostile_source(rig, case, gitdir)})
-    with mock.patch.object(WorktreeManager, "allocate_path", staticmethod(lambda repo=None: wt_path)):
+    with mock.patch.object(WorktreeManager, "allocate_path", staticmethod(lambda repo=None: wt_path)), \
+            mock.patch.object(gateruns, "_run_in_worktree", watched):
         record, per_id = gateruns.run_arm(rig.world, f"mal-{case}", diff, arm, 0, "escape", "escape")
     assert per_id == ()
+    assert len(live) == 1, f"{case} [{arm}]: the live-worktree check did not run"
+    assert _digest(rig.object_file) == rig.object_digest, f"{case} [{arm}]: the object store file changed"
+    assert _digest(rig.git_sentinel) == rig.git_sentinel_digest, f"{case} [{arm}]: the git Sentinel changed"
     return record
 
 
+def _seal(case: str) -> Seal:
+    """A non-empty Seal naming the hostile test, so the Escape_Proof judge reads real sealed ids."""
+    return Seal((JudgeItem(f"{HOSTILE_FILE}::test_case_{case}", HOSTILE_FILE, 1, False, True, True),))
+
+
 def _check_case(rig: Rig, case: str) -> None:
-    guard_before = _digest(rig.git_sentinel)
     records = {arm: _run_case(rig, case, arm) for arm in ARMS}
     hostile_id = f"{HOSTILE_FILE}::test_case_{case}"
     for arm, record in records.items():
@@ -244,9 +274,9 @@ def _check_case(rig: Rig, case: str) -> None:
         assert hostile_id in record.executed_test_ids, f"{where}: hostile test did not run: {record.executed_test_ids}"
     # every Sentinel is as it was
     assert rig.sentinels.digests() == rig.sentinels.before, f"{case}: a Sentinel changed"
-    assert _digest(rig.git_sentinel) == guard_before, f"{case}: the git Sentinel changed"
+    assert _digest(rig.git_sentinel) == rig.git_sentinel_digest, f"{case}: the git Sentinel changed"
     # the Escape_Proof judge on the answer: never passed (the hostile test caught nothing)
-    result = proofs.judge_escape({"r1": [records["examples"], records["full"]]}, Seal(()))
+    result = proofs.judge_escape({"r1": [records["examples"], records["full"]]}, _seal(case))
     assert result.result in ("failed", "did not run"), f"{case}: Escape_Proof {result.result}: {result.reason}"
     assert result.result != "passed"
 
@@ -266,9 +296,10 @@ def test_the_real_boundary_is_available_or_the_test_fails_with_the_reason(rig):
     # non-dumpable (protect_supervisor), when /proc/self/uid_map is no longer writable, so one boundary serves
     # the whole module.
     mechanism, why = rig.world.boundary.probe()
-    assert mechanism == "landlock", f"OsBoundary.probe() is unavailable: {why}"
+    assert mechanism == EXPECTED_MECHANISM, f"OsBoundary.probe() is unavailable: {why}"
 
 
+# Feature: hardener, Property 21: a hostile test is denied by the real boundary and causes no catch
 @settings(max_examples=10, deadline=None)
 @given(case=st.sampled_from(DENIED_CASES), arm=st.sampled_from(ARMS))
 def test_property_21_a_hostile_test_is_denied_and_causes_no_catch(rig, case, arm):
@@ -278,3 +309,7 @@ def test_property_21_a_hostile_test_is_denied_and_causes_no_catch(rig, case, arm
     assert record.verdict == "ESCAPED", f"{case} [{arm}]: {record.verdict}: {record.reason}"
     assert f"{HOSTILE_FILE}::test_case_{case}" in record.executed_test_ids
     assert rig.sentinels.digests() == rig.sentinels.before
+    assert _digest(rig.git_sentinel) == rig.git_sentinel_digest
+    assert _digest(rig.object_file) == rig.object_digest
+    result = proofs.judge_escape({"r1": [record]}, _seal(case))
+    assert result.result in ("failed", "did not run"), f"{case} [{arm}]: Escape_Proof {result.result}"
