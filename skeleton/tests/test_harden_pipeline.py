@@ -315,6 +315,45 @@ def test_a_closed_hole_carries_a_diff_that_hashes_to_its_file(closed_run):
     assert closed_run.outcome.diffs["AC-1"] == data
 
 
+def test_record_pieces_preserve_the_gate_evidence():
+    from redrabbit.hardener import collection, gateruns
+
+    item = collection.JudgeItem("test_x.py::test_x", "test_x.py", 1, False, True, True)
+    phase = collection.JudgeRecord(True, items=(item,), exit_code=0)
+    gate = gateruns.GateRunRecord("full", 2, "base", "ESCAPED", 0, 1, (), "",
+                                  executed_test_ids=(item.node_id,), selected_test_ids=(item.node_id,),
+                                  judge=(phase, phase))
+    per_id = gateruns.PerIdRun(item.node_id, "full", 2, "executed", "", gate)
+    extras = pipeline._base_extras(collection.Seal((item,)), [gate], gate, [per_id], hardenrecord.PER_ID_FORM)
+    pieces = pipeline._proof_dict(pipeline.ProofResult("passed", "", runs=(gate,)), **extras)
+    assert hardenrecord.gate_run_from_dict(pieces["baseline_runs"][0]) == gate
+    assert pieces["collect_run"] == pieces["baseline_runs"][0]
+    assert pieces["seal"] == [dataclasses.asdict(item)]
+    assert (pieces["per_id_runs"][0]["arm"], pieces["per_id_runs"][0]["seed"]) == ("full", 2)
+
+
+@pytest.mark.parametrize(("self_test", "canary"), [
+    ("failed: unreadable", "unchanged"), ("passed", "changed"), ("passed", "not run: no check"),
+])
+def test_contradictory_enforcement_stops_the_proof(self_test, canary):
+    from redrabbit.hardener import gateruns, isolation, states
+
+    facts = isolation.IsolationFacts("base", "tree", True, "test-double", "stub", "enforced", "",
+                                    self_test, (), ("scratch",), canary)
+    record = gateruns.GateRunRecord("full", 0, "base", "ESCAPED", 0, 1, (), "", isolation=facts)
+    proof = pipeline._Proof(SimpleNamespace(stop=""), pipeline._Acc())
+    assert not proof.take(record)
+    result = proof.finish(states.ProofResult("passed", "", runs=(record,)))
+    assert (result.result, result.cause) == ("did not run", "isolation")
+    assert (self_test if self_test != "passed" else canary) in result.reason
+    assert pipeline._wt_entry(facts, None).proof_isolation.canary_result == canary
+    trees = [states.WorktreeIso.from_evidence(role, True, "enforced", "passed", "unchanged")
+             for role in states.PROOFS]
+    trees.append(states.WorktreeIso.from_evidence("base", True, "enforced", self_test, canary))
+    passed = {name: states.ProofResult("passed", "") for name in states.PROOFS}
+    assert states.hole_state(states.HoleFacts("ok", "", "ok", "", passed, trees))[:2] == ("NOT CLOSED", "base")
+
+
 def test_the_closed_record_holds_the_seal_the_per_id_runs_and_the_catches(closed_run):
     e = entry(closed_run.loaded, "AC-1")
     base = e.proofs["base"]
@@ -325,6 +364,11 @@ def test_the_closed_record_holds_the_seal_the_per_id_runs_and_the_catches(closed
     assert len(base["per_id_runs"]) == 6 and {p["answer"] for p in base["per_id_runs"]} == {"executed"}
     assert e.proofs["escape"]["catches"] and e.proofs["fresh"]["catches"]
     assert [r["rabbit_id"] for r in e.proofs["escape"]["rabbits"]] == ["r1"]
+    for rabbit in (e.proofs["escape"]["rabbits"][0], e.fresh_rabbits[0]):
+        assert {r["arm"] for r in rabbit["runs"]} == {"examples", "full"}
+        assert {r["arm"] for r in rabbit["existing_runs"]} == {"examples", "full"}
+        assert all(r["verdict"] == "CAUGHT" for r in rabbit["runs"])
+        assert all(r["verdict"] == "ESCAPED" for r in rabbit["existing_runs"])
     assert e.proofs["collateral"]["reruns"][0]["rabbit_id"] == "r2"
     assert entry(closed_run.loaded, "AC-3").proofs["base"]["per_id_form"] == hardenrecord.PER_ID_FORM
 
@@ -897,10 +941,9 @@ def test_the_isolation_text_of_an_unavailable_boundary_is_written_in_the_words_t
     assert (entry_.proof_isolation.self_test, entry_.proof_isolation.canary_result) == (
         "not run: the import check still reads rebindable state", "not checked")
     assert entry_.proof_isolation.reason == "why"
-    for text in ("unchanged", "changed", "not checked", "not run", "changed: zone/x"):
+    for text in ("unchanged", "changed", "not checked", "not run", "not run: why", "changed: zone/x"):
         assert pipeline._wt_entry(facts("passed", text), None).proof_isolation.canary_result == text
     assert pipeline._wt_entry(facts("not run", "weird"), None).proof_isolation.canary_result == "not run"
-    assert pipeline._wt_entry(facts("not run", "not run: why"), None).proof_isolation.canary_result == "not run"
     assert pipeline._wt_entry(facts("not run", "x"), None).proof_isolation.self_test == "not run"
     kept = pipeline._wt_entry(facts("failed: a read was allowed", "changed: zone/x"), None).proof_isolation
     assert (kept.self_test, kept.canary_result) == ("failed: a read was allowed", "changed: zone/x")

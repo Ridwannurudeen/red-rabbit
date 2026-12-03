@@ -238,6 +238,30 @@ def test_empty_promise_list_is_valid() -> None:
     assert loads(text_of(record([]))).promises == []
 
 
+@pytest.mark.parametrize("count", [None, 0, 2, 4])
+def test_passed_headcount_requires_every_planted_rabbit(count) -> None:
+    data = record([])
+    data["headcount"]["counted_back_count"] = count
+    reject(data, "headcount.counted_back_count")
+
+
+def test_unchecked_canary_keeps_its_reason() -> None:
+    data = record([not_closed_promise()])
+    p = data["promises"][0]
+    w = next(w for w in p["isolation"]["worktrees"] if w["role"] == "escape")
+    w["proof_isolation"]["canary_result"] = "not run: no mechanism"
+    saved = loads(text_of(data)).promises[0].isolation.worktrees
+    assert next(w for w in saved if w.role == "escape").proof_isolation.canary_result == "not run: no mechanism"
+
+
+def test_an_enforced_worktree_with_changed_canary_can_explain_not_closed() -> None:
+    p = closed_promise()
+    p.update(state="NOT CLOSED", failing_proof="base", reason="canary changed")
+    base = next(w for w in p["isolation"]["worktrees"] if w["role"] == "base")
+    base["proof_isolation"]["canary_result"] = "changed"
+    assert validate(record([p])).promises[0].failing_proof == "base"
+
+
 def test_closed_with_agent_and_apply_check_not_required_loads() -> None:
     p = closed_promise()
     by_role = {w["role"]: w for w in p["isolation"]["worktrees"]}
@@ -786,7 +810,7 @@ def test_property_state_and_isolation_mutations_are_rejected(data: dict, draw) -
             ("required", lambda: wts[2].__setitem__("required", False)),
             ("required", lambda: wts[2].pop("required")),
             ("required", lambda: wts[2]["proof_isolation"].__setitem__("required", True)),
-            ("worktrees", lambda: wts.__delitem__(slice(2, 3))),
+            ("worktrees", lambda: p["isolation"].update(worktrees=[w for w in wts if w["role"] != "base"])),
             ("seal", lambda: p["proofs"]["base"].__setitem__("seal", [])),
             ("per_id_form", lambda: p["proofs"]["base"].__setitem__("per_id_form", "")),
         ]

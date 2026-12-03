@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -439,6 +440,64 @@ def test_a_collateral_rerun_that_escaped_is_not_a_pass(tmp_path: Path,
     assert_not_pass(write(tmp_path, data), capsys, "collateral")
 
 
+@pytest.mark.parametrize("case,reason", [
+    ("passed", "cross-check"), ("missing", "collection record not available"),
+    ("empty", "no collateral reruns"), ("fault", "integrity fault"),
+])
+def test_collateral_requires_observed_catch(case, reason, tmp_path, capsys):
+    data = record()
+    proof = data["promises"][0]["proofs"]["collateral"]
+    if case == "empty":
+        proof.update(runs=[], reruns=[])
+    elif case == "missing":
+        proof["runs"][0]["judge"] = None
+    elif case == "fault":
+        proof["runs"][0]["judge"]["run"]["fault"] = "integrity fault"
+    else:
+        proof["runs"][0] = run(verdict="CAUGHT", exit_code=0)
+    assert_not_pass(write(tmp_path, data), capsys, "collateral", reason)
+
+
+def many_failures(count):
+    data = record()
+    fresh = data["promises"][0]["fresh_rabbits"][0]
+    items = [{**EXISTING, "node_id": f"tests/test_old.py::test_{i}"} for i in range(count)]
+    ids = [item["node_id"] for item in items]
+    for gate in fresh["runs"] + fresh["existing_runs"]:
+        failed = gate["verdict"] == "CAUGHT"
+        for phase in gate["judge"].values():
+            phase["items"].extend(items)
+        observed = gate["judge"]["run"]
+        observed["started"] = observed["started"] + ids
+        observed["outcomes"].extend([[node, "failed" if failed else "passed"] for node in ids])
+        gate["tests_executed"] += count
+        gate["executed_test_ids"] = gate["executed_test_ids"] + ids
+        gate["selected_test_ids"] = gate["selected_test_ids"] + ids
+        if failed:
+            gate["failing_test_ids"].extend(ids)
+    return data
+
+
+def test_many_shared_failures_check_in_seconds(tmp_path, capsys, monkeypatch):
+    empty = len(json.dumps(many_failures(0)))
+    per_item = (len(json.dumps(many_failures(100))) - empty) // 100
+    path = write(tmp_path, many_failures((1_600_000 - empty) // per_item + 1))
+    assert 1_600_000 <= path.stat().st_size < 1_700_000
+    calls = {}
+    run_fault = check.proofs._run_fault
+
+    def counted(gate):
+        if len(gate.failing_test_ids) > 100:
+            calls[gate.arm] = calls.get(gate.arm, 0) + 1
+        return run_fault(gate)
+
+    monkeypatch.setattr(check.proofs, "_run_fault", counted)
+    start = time.perf_counter()
+    assert verdict(path, capsys) == (0, "VERDICT: PASS")
+    assert time.perf_counter() - start < 3
+    assert calls == {"full": 1, "examples": 1}
+
+
 # ---- round-2 fixes: hostile text must neither crash nor forge a verdict -----------------------
 
 
@@ -610,7 +669,16 @@ def test_reviewed_proof_contradiction(case, tmp_path, capsys):
     p["proofs"]["fresh"]["runs"] = [
         gate for rabbit in p["fresh_rabbits"] for gate in rabbit["runs"] + rabbit["existing_runs"]
     ]
-    assert_not_pass(write(tmp_path, record([p])), capsys)
+    defects = {
+        "rabbit-exit": "run record does not close with the exit status",
+        "before-exit": "run record does not close with the exit status",
+        "after-exit": "run record does not close with the exit status",
+        "before-zero-tests": "1 executed calls and 0 executed tests",
+        "after-zero-tests": "1 executed calls and 0 executed tests",
+        "arm": "the per-id run is examples seed 0, not full seed 0",
+        "seed": "the per-id run is full seed 1, not full seed 0",
+    }
+    assert_not_pass(write(tmp_path, record([p])), capsys, defects.get(case, ""))
 
 
 def test_duplicate_fresh_candidate_cannot_reuse_one_catch(tmp_path, capsys):

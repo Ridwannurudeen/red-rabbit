@@ -4,7 +4,7 @@ The folder holds ``harden-record.json`` and, for each Selected_Hole whose failin
 ``attempt check`` nor ``hardener session``, one ``p<n>-<id>/proposed-tests.diff``. An
 Unselected_Hole never gets a folder. Diff files are written first and the record last, each by an
 atomic replace. Nothing is ever written into the Repo, and no diff file is written when the run
-stopped (any non-null ``stopped``) or the headcount failed.
+stopped (any non-null ``stopped``), the headcount did not pass, or escapes were recorded.
 
 Containment: nothing is written outside the Out_Folder. The write is refused, before any file is
 created, when the Out_Folder, a promise folder or a target file is a symlink, a Windows junction or
@@ -14,8 +14,9 @@ Privacy: display text that the report site can read is scrubbed with the site's 
 ``redrabbit.report.redact`` (local paths, e-mail addresses, credit figures), after the home path of
 the running process is replaced, and the user name of the running process is replaced by a token.
 ``PRIVATE_KEYS`` are the keys that ``report/hardenread.py`` never reads; they stay as written.
-A diff file is applied byte for byte, so it is not redacted: a diff that holds the home path or
-user name is refused instead.
+Promise ids, proof identifiers and generated diff names are kept exact; private identifiers
+are refused. A private judge file is represented by its digest so two different files remain
+different. A diff file is applied byte for byte, so a diff with the home path or user name is refused.
 
 ``record`` is a ``HardenRecord`` (``redrabbit.hardener.hardenrecord``) or the plain mapping that
 ``hardenrecord.dumps`` writes. The final JSON is revalidated by ``hardenrecord.loads`` before writing.
@@ -27,6 +28,7 @@ time (Requirement 18.1 forbids a copy).
 from __future__ import annotations
 
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -186,8 +188,11 @@ def _user_pattern(user: str) -> re.Pattern[str]:
 
 def scrub_text(text: str) -> str:
     """``text`` with the home path replaced, then ``report.redact`` applied, then the user name replaced."""
-    from redrabbit.report.redact import PATH_TOKEN, redact
+    from redrabbit.report.allow import current, fold
+    from redrabbit.report.redact import PATH_TOKEN, REDACTED_TOKEN, redact
 
+    if current().private_matcher.any_in(fold(text)):
+        return REDACTED_TOKEN
     homes, users = _identity()
     for home in homes:
         text = re.sub(re.escape(home), PATH_TOKEN, text, flags=re.IGNORECASE)
@@ -205,40 +210,87 @@ def _holds_identity(data: bytes) -> bool:
 
 
 def _scrub_tree(node: Any, context: str = "record") -> Any:
-    display = {
-        "record": ("spec_folder",),
-        "promise": ("promise_id", "reason", "diff_path"),
-        "proof": ("reason",),
-        "fresh_proof": ("reason",),
-        "fresh_reference": ("rabbit_id",),
-        "fresh": ("rabbit_id", "bug_shape", "quote", "diff"),
-        "run": ("reason",),
-    }
-    children = {
-        ("record", "promises"): "promise", ("promise", "proofs"): "proofs",
-        ("promise", "fresh_rabbits"): "fresh", ("fresh", "runs"): "run",
-        ("fresh", "existing_runs"): "run", ("fresh_proof", "runs"): "run",
-        ("fresh_proof", "catches"): "fresh_reference", ("fresh_proof", "not_applied"): "fresh_reference",
-    }
-    if isinstance(node, list):
-        return [_scrub_tree(item, context) for item in node]
-    if isinstance(node, dict):
-        scrubbed = dict(node)
-        for key, value in node.items():
-            if key in display.get(context, ()) and isinstance(value, str):
-                scrubbed[key] = scrub_text(value)
-            elif context == "proofs":
-                scrubbed[key] = _scrub_tree(value, "fresh_proof" if key == "fresh" else "proof")
-            elif (context, key) in children:
-                scrubbed[key] = _scrub_tree(value, children[context, key])
-        return scrubbed
-    return node
+    from redrabbit.report.allow import current, fold, has_address
+
+    privacy = current()
+    homes, users = _identity()
+    identity = tuple(part.casefold() for part in (*homes, *users))
+    masked_files: dict[str, str] = {}
+
+    def private(text: str) -> bool:
+        folded = text.casefold()
+        return (any(part in folded for part in identity) or privacy.has_login(text)
+                or privacy.private_matcher.any_in(fold(text)))
+
+    def outside(text: str) -> bool:
+        path = text.replace("\\", "/")
+        return (path.startswith(("~", "/")) or bool(re.match(r"^[a-zA-Z]:", path))
+                or bool(re.search(r"""[\s\[("'=:;,](?:[A-Za-z]:/|/|~/|\.\./)""", path))
+                or ".." in path.split("/"))
+
+    def check_id(text: str) -> None:
+        if private(text) or outside(text) or has_address(text):
+            raise ValueError("a proof identifier holds a private path or name")
+
+    def visit(value: Any, scope: str) -> Any:
+        if isinstance(value, list):
+            return [visit(item, scope) for item in value]
+        if not isinstance(value, dict):
+            return value
+        result = dict(value)
+        if scope == "record":
+            if "spec_folder" in value:
+                result["spec_folder"] = scrub_text(value["spec_folder"])
+            if "promises" in value:
+                result["promises"] = visit(value["promises"], "promise")
+        elif scope == "promise":
+            pid = value.get("promise_id")
+            if isinstance(pid, str) and (private(pid) or outside(pid) or has_address(pid)):
+                raise ValueError("promise_id holds a private path, address or name")
+            rel = value.get("diff_path")
+            if rel is not None and (rel != _diff_rel(value) or private(rel)):
+                raise ValueError("diff_path must be the generated, public Out_Folder-relative name")
+            for key in ("proofs", "fresh_rabbits"):
+                if key in value:
+                    result[key] = visit(value[key], "evidence")
+            if isinstance(value.get("reason"), str):
+                result["reason"] = scrub_text(value["reason"])
+        else:
+            for key, field in value.items():
+                if key == "file" and isinstance(field, str):
+                    if private(field) or outside(field) or has_address(field):
+                        # Item equality across phases is evidence. Distinct files must stay distinct.
+                        result["file"] = "<private>:" + hashlib.sha256(field.encode("utf-8")).hexdigest()
+                    if result["file"].startswith("<private>:"):
+                        if masked_files.setdefault(result["file"], field) != field:
+                            raise ValueError("private judge file mask collision")
+                elif key in ("reason", "detail", "bug_shape", "quote", "diff", "fault") and isinstance(field, str):
+                    result[key] = scrub_text(field) if field else field
+                elif key == "errors" and isinstance(field, list):
+                    result[key] = [scrub_text(error) for error in field]
+                elif key in ("node_id", "rabbit_id", "planter_rabbit_id", "label") and isinstance(field, str):
+                    check_id(field)
+                elif key in ("added_test_ids", "selected_test_ids", "executed_test_ids", "failing_test_ids", "started"):
+                    for item in field:
+                        check_id(item)
+                elif key == "outcomes":
+                    for item, _ in field:
+                        check_id(item)
+                elif key == "phase_errors":
+                    for _, item in field:
+                        check_id(item)
+                elif isinstance(field, (list, dict)):
+                    result[key] = visit(field, "evidence")
+        return result
+
+    return visit(node, context)
 
 
 def _record_text(record: Any) -> str:
     from redrabbit.hardener import hardenrecord
 
     parsed = hardenrecord.to_dict(dict(record) if isinstance(record, Mapping) else record)
+    hardenrecord.validate(parsed)
     scrubbed = _scrub_tree(parsed)
     text = json.dumps(scrubbed, indent=2) + "\n"
     hardenrecord.loads(text)
@@ -249,7 +301,7 @@ def _run_stopped_for_diffs(record: Any) -> bool:
     if _get(record, "stopped") is not None:
         return True
     headcount = _get(record, "headcount")
-    return _get(headcount, "result") == "failed" if headcount is not None else False
+    return _get(headcount, "result") != "passed" or bool(_get(record, "escapes"))
 
 
 def _diff_rel(entry: Any) -> str:
@@ -267,7 +319,7 @@ def write_out_folder(out: Path, record: Any, diffs: Mapping[str, bytes]) -> list
     not have a file (unselected, ``attempt check``, ``hardener session``, or an unknown id) is a
     bug and raises ``ValueError`` before anything is written, and so is a diff that holds the home
     path or user name of the running process. A stopped run (any non-null ``stopped``, or a
-    failed headcount) writes the record only. Nothing is written when ``out``, a promise folder or
+    headcount that did not pass, or a recorded escape) writes the record only. Nothing is written when ``out``, a promise folder or
     a target file is a link, or resolves outside ``out``.
     """
     out = Path(out)
@@ -320,7 +372,7 @@ def apply_lines(record: Any, repo: Path, out: Path | None = None) -> list[str]:
     """``POSIX_NOTE``, then one ``git -C <repo> apply <diff>`` line per selected CLOSED entry.
 
     The lines are POSIX shell commands (``shlex`` quoting); the first line is a comment that says so.
-    Nothing is returned for a stopped run (non-null ``stopped``, or a failed headcount) and when
+    Nothing is returned for a stopped run (non-null ``stopped``, headcount not passed, or escapes) and when
     no entry is selected and CLOSED. The diff path is the entry's ``diff_path``, made absolute
     under ``out`` when ``out`` is given.
     """

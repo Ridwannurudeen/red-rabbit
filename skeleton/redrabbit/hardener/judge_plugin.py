@@ -107,6 +107,7 @@ code away from the supervisor).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import unittest
@@ -277,10 +278,12 @@ class _Judge:
             real = os.path.realpath(filename)
             root = os.path.realpath(self.root)
             if os.path.normcase(os.path.commonpath([real, root])) == os.path.normcase(root):
-                return _posix(os.path.relpath(real, root))
+                rel = _posix(os.path.relpath(real, root))
+                return "./" + rel if rel.startswith("<external>:") else rel
         except (ValueError, OSError):
             pass
-        return _posix(filename)
+        # Keep different external code locations distinct in the two judge phases.
+        return "<external>:" + hashlib.sha256(os.fsencode(filename)).hexdigest()
 
     def fields(self, item) -> dict:
         code = _unwrapped_code(getattr(item, "obj", None))
@@ -291,13 +294,14 @@ class _Judge:
             file = self.relative(code.co_filename)
             line = code.co_firstlineno
         else:
-            file = loc_file
+            file = self.relative(os.path.join(self.root, loc_file)) if loc_file else ""
             line = loc_line if loc_line is not None else 0
         return {
             "nodeid": item.nodeid,
             "file": file,
             "line": line,
-            "location_agrees": bool(code is not None and file == loc_file and line == loc_line),
+            "location_agrees": bool(code is not None and not file.startswith("<external>:")
+                                    and file == loc_file and line == loc_line),
             "given": item.get_closest_marker("hypothesis") is not None,
             "pos": self.position(item),
         }

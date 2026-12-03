@@ -467,9 +467,9 @@ def _check_worktree(w: dict[str, Any], path: str) -> None:
     if st not in ("passed", "not run") and not st.startswith(("failed: ", "not run: ")):
         _fail(_join(ipath, "self_test"), "must be passed, not run, 'not run: <why>' or 'failed: <what>'")
     cr = iso["canary_result"]
-    if cr not in ("unchanged", "not run", "not checked", "changed") and not cr.startswith("changed: "):
+    if cr not in ("unchanged", "not run", "not checked", "changed") and not cr.startswith(("changed: ", "not run: ")):
         _fail(_join(ipath, "canary_result"),
-              "must be unchanged, not run, not checked, changed or 'changed: <path>'")
+              "must be unchanged, not run, 'not run: <why>', not checked, changed or 'changed: <path>'")
 
 
 def _arm_floor(seal: list[dict[str, Any]]) -> dict[str, str]:
@@ -552,6 +552,13 @@ def _check_closed(p: dict[str, Any], path: str) -> None:
                           f"exit code {r['exit_code']}, tests executed {r['tests_executed']}")
 
 
+def _isolation_failed(worktree: dict[str, Any]) -> bool:
+    iso = worktree["proof_isolation"]
+    return worktree["required"] and (
+        iso["result"] != "enforced" or iso["self_test"] != "passed" or iso["canary_result"] != "unchanged"
+    )
+
+
 def _first_evident(p: dict[str, Any]) -> int | None:
     found: list[int] = []
     if p["session"]["ran"] is not True:
@@ -566,7 +573,7 @@ def _first_evident(p: dict[str, Any]) -> int | None:
         if name not in have and p["proofs"][name]["result"] == "passed":
             found.append(2 + i)  # states.hole_state: a passed proof with no required worktree is not closed
     for w in p["isolation"]["worktrees"]:
-        if w["required"] and w["proof_isolation"]["result"] != "enforced":
+        if _isolation_failed(w):
             found.append(_ROLE_TO_FAILING[w["role"]])
     return min(found) if found else None
 
@@ -576,8 +583,7 @@ def _shown_passed(p: dict[str, Any]) -> set[str]:
     shown: set[str] = set()
     if p["attempt"]["accepted"]:
         shown.add("attempt check")
-    bad_roles = {w["role"] for w in p["isolation"]["worktrees"]
-                 if w["required"] and w["proof_isolation"]["result"] != "enforced"}
+    bad_roles = {w["role"] for w in p["isolation"]["worktrees"] if _isolation_failed(w)}
     have = {w["role"] for w in p["isolation"]["worktrees"] if w["required"]}
     bad_roles |= {name for name in PROOFS if name not in have}
     for name in PROOFS:
@@ -678,6 +684,9 @@ def _check_record(r: dict[str, Any]) -> None:
     s = r["sessions_started"]
     if s["total"] != s["hardener"] + s["planter"]:
         _fail("sessions_started.total", "is not the sum of hardener and planter")
+    headcount = r["headcount"]
+    if headcount["result"] == "passed" and headcount["counted_back_count"] != headcount["planted_count"]:
+        _fail("headcount.counted_back_count", "must match planted_count for a passed headcount")
     veto: str | None = None
     if r["stopped"] is not None:
         veto = f"the run was stopped ({r['stopped']!r})"

@@ -471,12 +471,8 @@ def failed_node_ids(run: JudgeRecord) -> tuple[str, ...]:
     """The node ids that failed by the judge's own record of a run phase, in first-seen order: a call
     whose word is ``failed``, ``error`` or ``not run``, and a setup or teardown that raised (BLOCKER-2).
     """
-    out: list[str] = []
-    events = [node for node, word in run.outcomes if word in FAILURE_WORDS]
-    events += [node for _when, node in run.phase_errors]
-    for node in events:
-        if node not in out:
-            out.append(node)
+    out = dict.fromkeys(node for node, word in run.outcomes if word in FAILURE_WORDS)
+    out.update(dict.fromkeys(node for _when, node in run.phase_errors))
     return tuple(out)
 
 
@@ -507,19 +503,20 @@ def run_fault(collect: JudgeRecord, run: JudgeRecord, executed: int, exit_code: 
         if tuple(run.items) != tuple(collect.items):
             return "result cross-check failed: the run phase collected differently from the collect phase"
         selected = {item.node_id for item in collect.items if item.selected}
-        if len(set(run.started)) != len(run.started) or not set(run.started) <= selected:
+        started = set(run.started)
+        if len(started) != len(run.started) or not started <= selected:
             return "result cross-check failed: a start marker is repeated or names no selected item"
         if [node for node, _ in run.outcomes] != list(run.started):
             return "result cross-check failed: the outcome lines do not match the start markers"
         if not {node for _when, node in run.phase_errors} <= selected:
             return "result cross-check failed: a setup or teardown line names no selected item"
         ran = sum(1 for _, word in run.outcomes if word != "skipped")
-        ran += sum(1 for when, node in run.phase_errors if when == "setup" and node not in run.started)
+        ran += sum(1 for when, node in run.phase_errors if when == "setup" and node not in started)
         if not _is_int(executed) or ran != executed:
             return f"result cross-check failed: {ran} executed calls and {executed} executed tests"
         if not _is_int(exit_code) or tuple(run.ended) != (exit_code,):
             return "result cross-check failed: the run record does not close with the exit status"
-        failed = bool(failed_node_ids(run))
+        failed = bool(run.phase_errors) or any(word in FAILURE_WORDS for _, word in run.outcomes)
         if (exit_code == 0 and failed) or (exit_code == 1 and not failed):
             return (f"result cross-check failed: exit status {exit_code} and "
                     f"{'failed' if failed else 'no failed'} calls in the judge record")

@@ -587,7 +587,7 @@ def test_major_6_probe_7_2_a_failing_test_with_a_double_colon_id_is_a_new_catch(
     assert answer.verdict == "CAUGHT", answer
     seal = C.Seal(tuple(i for i in collect.items if C.node_file(i.node_id) == NEW))
     rec = record(answer, collect, run)
-    assert P._catch_origin(rec, seal) == ("new", "")
+    assert P._catch_origin(rec, seal) == ("new", "", {seal.items[0].node_id})
 
 
 # --- MINOR-2: annotations evaluated at import -----------------------------------------------------

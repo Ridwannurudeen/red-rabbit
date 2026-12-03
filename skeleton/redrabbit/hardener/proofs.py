@@ -46,6 +46,7 @@ ran to its end.
 from __future__ import annotations
 
 import dataclasses
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -55,7 +56,7 @@ from redrabbit.hardener.collection import (
 )
 from redrabbit.hardener.gateruns import ARMS, CatchRuns, GateRunRecord, PerIdRun
 from redrabbit.hardener.isolation import IsolationFacts
-from redrabbit.hardener.states import ProofResult
+from redrabbit.hardener.states import ProofResult, WorktreeIso
 
 __all__ = [
     "BASE_SEEDS", "RABBIT_SEED", "FreshOutcome", "Rerun", "accept_fresh", "is_per_id_catch",
@@ -134,7 +135,15 @@ def _run_fault(run: GateRunRecord) -> str:
     judge = run.judge
     if judge is None or len(judge) != 2:
         return "collection record not available"
-    return run_fault(judge[0], judge[1], run.tests_executed, run.exit_code)
+    fault = run_fault(judge[0], judge[1], run.tests_executed, run.exit_code)
+    if fault:
+        return fault
+    if judge[1].exit_code != run.exit_code:
+        return "result cross-check failed: the judge exit status differs from the gate exit status"
+    if (run.verdict == _CAUGHT and run.exit_code != 1 or
+            run.verdict == _ESCAPED and run.exit_code != 0):
+        return f"result cross-check failed: {run.verdict} at exit status {run.exit_code}"
+    return ""
 
 
 def _record_fault(run: GateRunRecord) -> str:
@@ -524,43 +533,24 @@ def _pair_fault(rs: Sequence[GateRunRecord]) -> str:
     return f"expected one examples run and one full run at seed {RABBIT_SEED}, got {seen}"
 
 
-def _catch_origin(r: GateRunRecord, seal: Seal) -> tuple[str, str]:
-    """``("new" | "existing" | "unknown", first unknown id)`` for one ``CAUGHT`` shared answer.
+def _catch_origin(r: GateRunRecord, seal: Seal) -> tuple[str, str, set[str]]:
+    """Origin, first unknown id and sealed failures of a cross-checked CAUGHT run.
 
-    ``new``: some failing id names a sealed item (``shared_run_veto``). ``existing``: there are failing
-    ids and every one names an item of the run's collect record that is neither in the seal nor in a
-    new file (Requirement 12.5). ``unknown``: anything else, including a catch with no failing id
-    recorded and a failing id that no collected item has.
+    The judge's own failure lines already name exact collected node ids. Only a unique
+    selected item counts. A new item additionally needs a matching seal for this arm.
     """
-    record = _collect_record(r)
+    collect = r.judge[0]  # type: ignore[index]  # _judge_pair checked both records
     sealed = {s.node_id for s in seal.items}
     files = {node_file(s.node_id) for s in seal.items}
-    places: list[tuple[str, str]] = []
-    for i in _failures(r):
-        if shared_run_veto(i, seal, r):
-            places.append(("new", i))
-            continue
-        item = _resolve_item(i, record) if record is not None else None
-        if item is not None and item.node_id not in sealed and node_file(item.node_id) not in files:
-            places.append(("existing", i))
-        else:
-            places.append(("unknown", i))
-    if any(p == "new" for p, _i in places):
-        return "new", ""
-    if places and all(p == "existing" for p, _i in places):
-        return "existing", ""
-    return "unknown", next((i for p, i in places if p == "unknown"), "")
-
-
-def _named_sealed(r: GateRunRecord, seal: Seal) -> set[str]:
-    """The sealed ids that a ``CAUGHT`` shared run names as failing (a claim, used only to veto)."""
-    record = _collect_record(r)
-    out: set[str] = set()
-    for i in _failures(r):
-        item = _sealed_item(i, seal, r) if record is not None else None
-        if item is not None:
-            out.add(item.node_id)
-    return out
+    selected = Counter(item.node_id for item in collect.items if item.selected)
+    failures = _failures(r)
+    named = {node for node in failures if node in sealed and selected[node] == 1}
+    if named and not seal_fault(seal, r.arm, collect):
+        return "new", "", named
+    for node in failures:
+        if selected[node] != 1 or node_file(node) in files:
+            return "unknown", node, set()
+    return ("existing" if failures else "unknown"), "", set()
 
 
 def _catch_reason(c: CatchRuns | None, node_id: str, seal: Seal) -> tuple[str, str]:
@@ -615,20 +605,20 @@ def _judge_pair(rabbit_id: str, rs: Sequence[GateRunRecord], seal: Seal,
             result = _cross_check_dnr(r, fault, ())
             return "did not run", f"{rabbit_id}: {result.reason}", result.cause
     caught = [(r, *_catch_origin(r, seal)) for r in rs if r.verdict == _CAUGHT]
-    if any(origin == "existing" for _r, origin, _i in caught):
+    if any(origin == "existing" for _r, origin, _i, _named in caught):
         return "failed", f"{rabbit_id}: caught by an existing test, not by a new one", ""
     for r in rs:
         fault = _record_fault(r)
         if fault:
             result = _cross_check_dnr(r, fault, ())
             return "did not run", f"{rabbit_id}: {result.reason}", result.cause
-    for r, origin, first in caught:
+    for r, origin, first, _named in caught:
         if origin == "unknown":
             what = (f"caught by a test of unknown provenance: {first}" if first
                     else "caught with no failing test id recorded, so its provenance is unknown")
             return "did not run", f"{rabbit_id}: {r.arm} {what}", "error"
     mine = [c for c in catches if c.rabbit_id == rabbit_id]
-    named = {(r.arm, node) for r, _origin, _i in caught for node in _named_sealed(r, seal)}
+    named = {(r.arm, node) for r, _origin, _i, nodes in caught for node in nodes}
     good = [c for c in mine if is_per_id_catch(c, seal)]
     if any((c.arm, c.node_id) in named for c in good):
         return judged  # the grant stands only next to existing-test runs that stand and caught nothing
@@ -636,10 +626,9 @@ def _judge_pair(rabbit_id: str, rs: Sequence[GateRunRecord], seal: Seal,
         return ("did not run",
                 f"{rabbit_id}: shared runs contradict the per-id catch: {good[0].node_id}", "error")
     if named:
-        parts = []
-        for arm, node in sorted(named):
-            match = next((c for c in mine if c.arm == arm and c.node_id == node), None)
-            parts.append(_catch_reason(match, node, seal))
+        parts = [_catch_reason(c, c.node_id, seal) for c in mine if (c.arm, c.node_id) in named]
+        if not parts:
+            parts.append(_catch_reason(None, min(named)[1], seal))
         for state, reason in parts:
             if state == "failed":
                 return "failed", f"{rabbit_id}: {reason}", ""
@@ -730,6 +719,8 @@ def judge_collateral(reruns: Sequence[Rerun]) -> ProofResult:
     proof and is never a failure. The stored runs are the runs as given.
     """
     runs = [r.run for r in reruns]
+    if not reruns:
+        return _dnr("no collateral reruns", runs)
     same = [r for r in reruns if (r.run.arm, r.run.seed) == (r.arm, r.seed)]
     lost = [f"{r.rabbit_id} {r.arm} seed {r.seed}: {r.old_verdict} -> {r.run.verdict}"
             for r in same if r.run.verdict != _CAUGHT]
@@ -739,6 +730,10 @@ def judge_collateral(reruns: Sequence[Rerun]) -> ProofResult:
            for r in reruns if (r.run.arm, r.run.seed) != (r.arm, r.seed)]
     if odd:
         return _dnr("re-run does not repeat the recorded arm and seed: " + "; ".join(odd), runs)
+    for entry in reruns:
+        fault = _run_fault(entry.run) or _record_fault(entry.run)
+        if fault:
+            return _cross_check_dnr(entry.run, fault, runs)
     better = [f"{r.rabbit_id} {r.arm} seed {r.seed}: {r.old_verdict} -> CAUGHT"
               for r in reruns if r.old_verdict != _CAUGHT]
     return _result("passed", ("improved: " + "; ".join(better)) if better else "", runs)
@@ -749,6 +744,13 @@ def judge_collateral(reruns: Sequence[Rerun]) -> ProofResult:
 # ---------------------------------------------------------------------------
 
 
+def isolation_fault(f: IsolationFacts) -> str:
+    effective = WorktreeIso.from_evidence(f.role, f.required, f.result, f.self_test, f.canary_result)
+    if not effective.required or effective.result == "enforced":
+        return ""
+    return f"proof isolation {effective.result}" + (f": {f.reason}" if f.reason else "")
+
+
 def with_isolation(result: ProofResult, facts: Sequence[IsolationFacts]) -> ProofResult:
     """Requirement 22.5: a required worktree whose isolation is not ``enforced`` voids the proof.
 
@@ -757,10 +759,9 @@ def with_isolation(result: ProofResult, facts: Sequence[IsolationFacts]) -> Proo
     ``DID_NOT_RUN`` with no failing ids (no ``CAUGHT`` is kept). A worktree with ``required``
     false never does this. With every required worktree enforced the result is returned as is.
     """
-    bad = next((f for f in facts if f.required and f.result != "enforced"), None)
-    if bad is None:
+    reason = next((why for f in facts if (why := isolation_fault(f))), "")
+    if not reason:
         return result
-    reason = f"proof isolation {bad.result}: {bad.reason}"
     voided = tuple(
         dataclasses.replace(
             r, verdict=_DNR, exit_code=None, tests_executed=0, failing_test_ids=(),
