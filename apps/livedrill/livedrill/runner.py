@@ -1,23 +1,33 @@
-"""The container Runner (requirement 4): one ``docker run`` per request, then gone.
+"""The Runner (requirement 4): for each gate, a candidate container and a trusted grader process.
 
 The docker argument list is a tuple of constants plus one random container name. Nothing that a
 visitor sent reaches any argument or environment variable: the new ``parser.py`` goes to the
-container's standard input only. The service user is in the ``docker`` group, which is
+container's standard input only, as one frame.
+
+A gate runs sequentially: ``docker run`` starts the candidate worker, and the trusted grader
+(``grader.py``, outside the container) runs the pinned suite against it. The supervisor relays bytes
+between the two with separate pipes and moves nothing else. Only the grader has the verdict pipe
+(its standard error); the candidate's output never reaches it. The service user is in the ``docker`` group, which is
 root-equivalent on the host, so this module is the one place that builds a docker command and it
 takes no request-derived string at all.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from livedrill import config
+from pathlib import Path
+
+from livedrill import config, wire
 
 _ID = re.compile(r"[0-9a-f]{12,64}")
 _ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
@@ -63,19 +73,60 @@ class Outcome:
     reason: str = ""
 
 
+GRADER = Path(__file__).resolve().with_name("grader.py")
+_GRADER_KEYS = ("PATH", "SYSTEMROOT", "LANG")
+_VERDICT_LIMIT = 65536
+
+
+class _Relay:
+    """Bytes from one pipe to another, counted against one shared cap."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit, self.used, self.lock, self.over = limit, 0, threading.Lock(), False
+
+    def add(self, count: int) -> bool:
+        with self.lock:
+            self.used += count
+            if self.used > self.limit:
+                self.over = True
+            return not self.over
+
+    def pump(self, src, dst) -> None:
+        try:
+            while True:
+                block = src.read1(65536) if hasattr(src, "read1") else src.read(65536)
+                if not block or not self.add(len(block)):
+                    break
+                dst.write(block)
+                dst.flush()
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                dst.close()
+            except (OSError, ValueError):
+                pass
+
+
 class DockerRunner:
-    """Starts one container for one run. ``popen`` and ``run`` are injected by the tests."""
+    """Runs both gates of one request. ``popen`` and ``run`` are injected by the tests."""
 
     def __init__(self, image: str = config.DEFAULT_IMAGE, docker: str = "docker", *,
+                 context: str | Path | None = None, grader_python: str | None = None,
+                 scratch: str | None = None,
                  popen: Callable[..., subprocess.Popen] = subprocess.Popen,
                  run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
                  token: Callable[[int], str] = secrets.token_hex,
                  timeout: float = config.RUN_TIMEOUT_SECONDS,
+                 gate_timeout: float = config.GATE_TIMEOUT_SECONDS,
                  max_output: int = config.MAX_OUTPUT_BYTES) -> None:
         docker_argv(container_name(token), image, docker)  # refuse a bad image at start-up
         self.image, self.docker = image, docker
+        self.context = str(context) if context is not None else ""
+        self.grader_python = grader_python or sys.executable
+        self.scratch = scratch
         self._popen, self._run, self._token = popen, run, token
-        self.timeout, self.max_output = timeout, max_output
+        self.timeout, self.gate_timeout, self.max_output = timeout, gate_timeout, max_output
 
     def _remove(self, name: str) -> None:
         try:
@@ -84,76 +135,117 @@ class DockerRunner:
         except (OSError, subprocess.SubprocessError):
             pass
 
-    def run(self, parser_bytes: bytes) -> Outcome:
-        """Run one container with ``parser_bytes`` on its standard input."""
-        name = container_name(self._token)
-        argv = docker_argv(name, self.image, self.docker)
+    def _grader_env(self) -> dict[str, str]:
+        env = {k: os.environ[k] for k in _GRADER_KEYS if k in os.environ}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if self.scratch:
+            env.update(TMPDIR=self.scratch, TEMP=self.scratch, TMP=self.scratch)
+        return env
+
+    @staticmethod
+    def _dnr(gid: str, name: str, reason: str) -> dict:
+        return {"id": gid, "name": name, "verdict": "DID_NOT_RUN", "reason": reason, "failing": [],
+                "first_error": "", "selected": 0, "executed": 0, "exit_code": None, "seconds": 0.0,
+                "layers": {"landlock": "", "seccomp": ""}}
+
+    def _gate(self, gid: str, name: str, source: str, budget: float) -> dict:
+        """One gate: a fresh candidate container and a fresh grader. Always returns a gate answer."""
+        container = container_name(self._token)
+        argv = docker_argv(container, self.image, self.docker)
+        grader_argv = [self.grader_python, str(GRADER), "--ctx", self.context, "--gate", gid]
+        procs: list[subprocess.Popen] = []
         try:
-            proc = self._popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            cand = self._popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, env=dict(_ENV))
+            procs.append(cand)
+            grader = self._popen(grader_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, env=self._grader_env())
+            procs.append(grader)
         except OSError:
-            return Outcome(reason=config.REASONS["failed"])
-        chunks: list[bytes] = []
-        state = {"size": 0, "over": False}
+            for proc in procs:
+                self._kill(proc)
+            self._remove(container)
+            return self._dnr(gid, name, config.REASONS["failed"])
+        relay = _Relay(wire.MAX_TOTAL + (1 << 20))
+        verdict: list[bytes] = []
 
         def feed() -> None:
             try:
-                proc.stdin.write(parser_bytes)
-                proc.stdin.close()
-            except (OSError, ValueError):
-                pass
-
-        def drain() -> None:
-            try:
-                while True:
-                    block = proc.stdout.read(8192)
-                    if not block:
-                        return
-                    state["size"] += len(block)
-                    if state["size"] > self.max_output:
-                        state["over"] = True
-                        return
-                    chunks.append(block)
-            except (OSError, ValueError):
+                wire.write_frame(cand.stdin, {"source": source})
+            except wire.WireError:
                 return
+            relay.pump(grader.stdout, cand.stdin)
 
-        writer = threading.Thread(target=feed, daemon=True)
-        reader = threading.Thread(target=drain, daemon=True)
-        writer.start()
-        reader.start()
-        deadline = time.monotonic() + self.timeout
-        reason = ""
-        while reader.is_alive():
-            reader.join(timeout=0.05)
-            if time.monotonic() >= deadline:
-                reason = config.REASONS["timeout"]
-                break
-        if state["over"]:
-            reason = config.REASONS["output"]
-        code: int | None = None
-        if not reason:
-            try:  # the output is complete: the process must end within what is left of the deadline
-                code = proc.wait(timeout=max(0.1, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                reason = config.REASONS["timeout"]
-        if reason:
+        def collect() -> None:
             try:
-                proc.kill()
-            except OSError:
-                pass
-            self._remove(name)
+                verdict.append(grader.stderr.read(_VERDICT_LIMIT + 1))
+            except (OSError, ValueError):
+                verdict.append(b"")
+
+        threads = [threading.Thread(target=feed, daemon=True),
+                   threading.Thread(target=relay.pump, args=(cand.stdout, grader.stdin), daemon=True),
+                   threading.Thread(target=collect, daemon=True)]
+        for thread in threads:
+            thread.start()
+        reason, code = "", None
+        try:
+            code = grader.wait(timeout=budget)
+        except subprocess.TimeoutExpired:
+            reason = config.REASONS["timeout"]
+        for proc in procs:
+            self._kill(proc)
+        self._remove(container)
+        for thread in threads:
+            thread.join(timeout=2.0)
+        for proc in procs:
             try:
                 proc.wait(timeout=config.RM_TIMEOUT_SECONDS)
             except subprocess.TimeoutExpired:
                 pass
-        writer.join(timeout=1.0)
         if reason:
-            return Outcome(reason=reason)
-        if code != 0 or not chunks:
-            self._remove(name)  # --rm removes it; this is for a run that died half-way
-            return Outcome(reason=config.REASONS["failed"])
-        return Outcome(data=b"".join(chunks))
+            return self._dnr(gid, name, reason)
+        raw = verdict[0] if verdict else b""
+        try:
+            lines = raw.decode("utf-8").splitlines()
+            data = json.loads(lines[0], object_pairs_hook=wire._no_duplicates)
+            if code != 0 or len(lines) != 1 or len(raw) > _VERDICT_LIMIT or data["ok"] is not True or data["gate"]["id"] != gid:
+                raise ValueError
+            return data["gate"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            return self._dnr(gid, name, config.REASONS["noreport"])
 
+    @staticmethod
+    def _kill(proc: subprocess.Popen) -> None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    def run(self, parser_bytes: bytes) -> Outcome:
+        """Both gates, one after the other, inside the run deadline."""
+        try:
+            source = parser_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return Outcome(reason=config.REASONS["failed"])
+        deadline = time.monotonic() + self.timeout
+        gates = []
+        for gid, name in config.GATES:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                gates.append(self._dnr(gid, name, config.REASONS["timeout"]))
+            else:
+                gates.append(self._gate(gid, name, source, min(self.gate_timeout, left)))
+        if all(g["reason"] == config.REASONS["failed"] for g in gates):
+            return Outcome(reason=config.REASONS["failed"])
+        layers = next((g["layers"] for g in gates if g.get("layers", {}).get("landlock") or g.get("layers", {}).get("seccomp")),
+                      {"landlock": "", "seccomp": ""})
+        try:
+            line = json.dumps({"ok": True, "layers": layers,
+                               "gates": [{k: v for k, v in g.items() if k != "layers"} for g in gates]},
+                              separators=(",", ":")) + "\n"
+        except (TypeError, ValueError):
+            return Outcome(reason=config.REASONS["failed"])
+        return Outcome(data=line.encode("utf-8"))
     def sweep(self) -> int:
         """Remove every container that carries the label. Returns how many were listed."""
         try:

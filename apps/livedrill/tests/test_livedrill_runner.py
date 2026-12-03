@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 import subprocess
 import threading
@@ -12,7 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from livedrill import config
+from livedrill import config, wire
 from livedrill.runner import DockerRunner, Outcome, container_name, docker_argv
 
 NAME = "rrdrill-" + "0123456789abcdef" * 2
@@ -98,7 +99,7 @@ def test_nothing_but_the_name_varies_between_runs() -> None:
     assert [x for x, y in zip(a, b) if x != y] != [] and sum(x != y for x, y in zip(a, b)) == 1
 
 
-# --- a fake process ---------------------------------------------------------------------------
+# --- fake processes ---------------------------------------------------------------------------
 
 class FakeStdin:
     def __init__(self) -> None:
@@ -108,14 +109,17 @@ class FakeStdin:
     def write(self, data: bytes) -> None:
         self.data += data
 
+    def flush(self) -> None:
+        pass
+
     def close(self) -> None:
         self.closed = True
 
 
 class FakeProc:
-    """A ``Popen`` stand-in. ``output`` is what the container prints; ``hang`` keeps stdout open."""
+    """A ``Popen`` stand-in. ``stderr`` is the grader's verdict pipe; ``hang`` keeps it from ending."""
 
-    def __init__(self, output: bytes = b"", code: int = 0, hang: bool = False) -> None:
+    def __init__(self, stderr: bytes = b"", code: int = 0, hang: bool = False) -> None:
         self.stdin = FakeStdin()
         self._release = threading.Event()
         self.killed = False
@@ -124,21 +128,22 @@ class FakeProc:
         proc = self
 
         class Out:
-            def __init__(self) -> None:
-                self.buf = io.BytesIO(output)
+            def __init__(self, data: bytes) -> None:
+                self.buf = io.BytesIO(data)
 
-            def read(self, n: int) -> bytes:
+            def read(self, n: int = -1) -> bytes:
                 if proc._hang:
                     proc._release.wait(30)
                     return b""
                 return self.buf.read(n)
 
-        self.stdout = Out()
+        self.stdout = Out(b"")
+        self.stderr = Out(stderr)
 
     def wait(self, timeout: float | None = None) -> int:
         if self._hang and not self.killed:
             if not self._release.wait(timeout):
-                raise subprocess.TimeoutExpired("docker", timeout or 0)
+                raise subprocess.TimeoutExpired("x", timeout or 0)
         return -9 if self.killed else self.code
 
     def kill(self) -> None:
@@ -146,10 +151,21 @@ class FakeProc:
         self._release.set()
 
 
+def verdict_line(gate: str, verdict: str = "ESCAPED") -> bytes:
+    name = dict(config.GATES)[gate]
+    count = config.PINNED_TEST_COUNTS[gate]
+    return (json.dumps({"ok": True, "gate": {"id": gate, "name": name, "verdict": verdict, "reason": "", "failing": [],
+                                             "first_error": "", "selected": count, "executed": count, "exit_code": 0,
+                                             "seconds": 1.0, "layers": {"landlock": "a", "seccomp": "b"}}}) + "\n").encode()
+
+
 class Recorder:
-    def __init__(self, proc: FakeProc | None = None, *, fail_start: bool = False) -> None:
-        self.proc = proc or FakeProc()
+    """Records every start. ``grader`` gives the fake grader of each gate."""
+
+    def __init__(self, grader=None, *, fail_start: bool = False) -> None:
+        self.grader = grader or (lambda gate: FakeProc(verdict_line(gate)))
         self.popens: list[tuple[list[str], dict]] = []
+        self.procs: list[FakeProc] = []
         self.runs: list[list[str]] = []
         self.fail_start = fail_start
         self.ps_output = ""
@@ -158,93 +174,104 @@ class Recorder:
         self.popens.append((list(argv), kwargs))
         if self.fail_start:
             raise OSError("no docker")
-        return self.proc
+        proc = FakeProc() if argv[0] == "docker" else self.grader(argv[argv.index("--gate") + 1])
+        self.procs.append(proc)
+        return proc
 
     def run(self, argv, **kwargs):
         self.runs.append(list(argv))
         out = self.ps_output if argv[1:2] == ["ps"] else ""
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
 
+    def docker(self):
+        return [(a, k) for a, k in self.popens if a[0] == "docker"]
+
 
 def runner(rec: Recorder, **kwargs) -> DockerRunner:
-    return DockerRunner(popen=rec.popen, run=rec.run, **kwargs)
+    return DockerRunner(context="/ctx", popen=rec.popen, run=rec.run, **kwargs)
 
 
-def test_a_run_passes_the_new_file_on_stdin_only() -> None:
-    rec = Recorder(FakeProc(b'{"ok":true}\n'))
+def test_a_run_passes_the_new_file_to_each_container_as_one_frame() -> None:
+    rec = Recorder()
     outcome = runner(rec).run(b"print('hello')\n")
-    assert outcome == Outcome(data=b'{"ok":true}\n')
-    assert rec.proc.stdin.data == b"print('hello')\n" and rec.proc.stdin.closed
-    argv, kwargs = rec.popens[0]
-    assert tuple(argv)[:3] == ("docker", "run", "--rm") and argv[-1] == "rr-livedrill:1"
-    assert re.fullmatch(r"rrdrill-[0-9a-f]{32}", argv[argv.index("--name") + 1])
-    assert tuple(argv) == docker_argv(argv[argv.index("--name") + 1])
-    assert kwargs["stdin"] == subprocess.PIPE and kwargs["stdout"] == subprocess.PIPE
-    assert kwargs["env"]["HOME"] == "/tmp" and set(kwargs["env"]) == {"PATH", "HOME", "LANG"}
-    assert rec.runs == []  # a clean run needs no docker rm: --rm removed the container
+    data = json.loads(outcome.data)
+    assert [g["verdict"] for g in data["gates"]] == ["ESCAPED", "ESCAPED"]
+    docker = rec.docker()
+    assert len(docker) == 2
+    for (argv, kwargs), proc in zip(docker, [p for p, (a, _) in zip(rec.procs, rec.popens) if a[0] == "docker"]):
+        assert proc.stdin.data == wire.encode({"source": "print('hello')\n"}) and proc.stdin.closed
+        assert tuple(argv) == docker_argv(argv[argv.index("--name") + 1])
+        assert kwargs["stdin"] == subprocess.PIPE and kwargs["stdout"] == subprocess.PIPE
+        assert kwargs["stderr"] == subprocess.DEVNULL
+        assert kwargs["env"]["HOME"] == "/tmp" and set(kwargs["env"]) == {"PATH", "HOME", "LANG"}
+    graders = [a for a, _ in rec.popens if a[0] != "docker"]
+    assert [a[a.index("--gate") + 1] for a in graders] == ["before", "after"]
 
 
 @settings(max_examples=40, deadline=None)
 @given(st.binary(max_size=2000), st.text(max_size=100))
 def test_no_user_string_reaches_argv(payload: bytes, hostile: str) -> None:
-    """Whatever the new file holds, the argument list and the environment are the constants."""
-    rec = Recorder(FakeProc(b'{"ok":true}\n'))
-    marker = hostile.encode("utf-8", "replace") + payload
+    """Whatever the new file holds, the argument lists and the environments are the constants."""
+    rec = Recorder()
+    marker = (hostile + payload.decode("utf-8", "replace")).encode("utf-8")
     runner(rec).run(marker)
-    argv, kwargs = rec.popens[0]
-    name = argv[argv.index("--name") + 1]
-    assert tuple(argv) == docker_argv(name)
-    assert all(isinstance(part, str) for part in argv)
     fixed = set(docker_argv(NAME)) - {NAME}
-    assert set(argv) - {name} == fixed
-    assert rec.proc.stdin.data == marker
+    for argv, kwargs in rec.popens:
+        if argv[0] == "docker":
+            name = argv[argv.index("--name") + 1]
+            assert set(argv) - {name} == fixed
+        else:
+            assert argv[2:] in (["--ctx", "/ctx", "--gate", "before"], ["--ctx", "/ctx", "--gate", "after"])
+        assert all(isinstance(part, str) for part in argv)
+        if hostile.strip():
+            assert not any(hostile in part for part in argv if len(hostile) > 3)
 
 
 @pytest.mark.parametrize("hostile", ["--privileged", "-v /:/host", "$(id)", "`id`", "; rm -rf /", "../../etc",
                                      "rrdrill-x\n--cap-add ALL", "\x00", "--network host"])
 def test_hostile_text_in_the_file_is_never_an_argument(hostile: str) -> None:
-    rec = Recorder(FakeProc(b'{"ok":true}\n'))
+    rec = Recorder()
     runner(rec).run(("def f():\n    # " + hostile + "\n").encode("utf-8"))
-    argv, kwargs = rec.popens[0]
-    assert not any(hostile in part for part in argv)
-    assert not any(hostile in value for value in kwargs["env"].values())
+    for argv, kwargs in rec.popens:
+        assert not any(hostile in part for part in argv)
+        assert not any(hostile in value for value in kwargs["env"].values())
 
 
-def test_a_timeout_kills_the_process_and_removes_the_container() -> None:
-    rec = Recorder(FakeProc(hang=True))
+def test_a_timeout_kills_both_processes_and_removes_the_container() -> None:
+    rec = Recorder(lambda gate: FakeProc(hang=True))
     started = time.monotonic()
-    outcome = runner(rec, timeout=0.3).run(b"x")
-    assert outcome == Outcome(reason="timeout")
-    assert time.monotonic() - started < 5
-    assert rec.proc.killed
-    name = rec.popens[0][0][rec.popens[0][0].index("--name") + 1]
-    assert ["docker", "rm", "-f", name] in rec.runs
+    outcome = runner(rec, gate_timeout=0.3).run(b"x")
+    data = json.loads(outcome.data)
+    assert [(g["verdict"], g["reason"]) for g in data["gates"]] == [("DID_NOT_RUN", "timeout")] * 2
+    assert time.monotonic() - started < 10
+    assert all(p.killed for p in rec.procs)
+    for argv, _ in rec.docker():
+        assert ["docker", "rm", "-f", argv[argv.index("--name") + 1]] in rec.runs
 
 
-def test_output_over_the_cap_kills_the_run() -> None:
-    rec = Recorder(FakeProc(b"x" * 5000))
-    outcome = runner(rec, max_output=1000).run(b"x")
-    assert outcome == Outcome(reason="output too large")
-    assert rec.proc.killed and any(r[1:3] == ["rm", "-f"] for r in rec.runs)
+def test_the_run_deadline_bounds_both_gates() -> None:
+    rec = Recorder(lambda gate: FakeProc(hang=True))
+    outcome = runner(rec, timeout=0.4, gate_timeout=25).run(b"x")
+    assert all(g["reason"] == "timeout" for g in json.loads(outcome.data)["gates"])
 
 
-def test_the_default_cap_is_262144_bytes() -> None:
-    assert config.MAX_OUTPUT_BYTES == 262144 and config.RUN_TIMEOUT_SECONDS == 60
-    rec = Recorder(FakeProc(b"x" * 262144))
-    assert runner(rec).run(b"x").reason == ""  # exactly the cap is fine
-    rec = Recorder(FakeProc(b"x" * 262145))
-    assert runner(rec).run(b"x").reason == "output too large"
+@pytest.mark.parametrize("stderr,code", [(b"", 0), (verdict_line("before"), 1), (b"not json\n", 0),
+                                         (verdict_line("before") * 2, 0), (b"x" * 70000, 0)])
+def test_a_grader_without_one_valid_verdict_did_not_report(stderr: bytes, code: int) -> None:
+    rec = Recorder(lambda gate: FakeProc(stderr if gate == "before" else verdict_line(gate), code=code if gate == "before" else 0))
+    data = json.loads(runner(rec).run(b"x").data)
+    assert (data["gates"][0]["verdict"], data["gates"][0]["reason"]) == ("DID_NOT_RUN", "the run did not report")
+    assert data["gates"][1]["verdict"] == "ESCAPED"
 
 
-def test_a_failed_exit_or_empty_output_is_a_fixed_reason() -> None:
-    for proc in (FakeProc(b"", code=0), FakeProc(b'{"ok":true}\n', code=125), FakeProc(b"", code=1)):
-        rec = Recorder(proc)
-        assert runner(rec).run(b"x") == Outcome(reason="the container did not report")
+def test_a_verdict_for_the_other_gate_is_refused() -> None:
+    rec = Recorder(lambda gate: FakeProc(verdict_line("after")))
+    data = json.loads(runner(rec).run(b"x").data)
+    assert data["gates"][0]["verdict"] == "DID_NOT_RUN"
 
 
 def test_docker_missing_is_a_fixed_reason() -> None:
     assert runner(Recorder(fail_start=True)).run(b"x") == Outcome(reason="the container did not report")
-
 
 def test_the_startup_sweep_removes_only_containers_with_the_label() -> None:
     rec = Recorder()

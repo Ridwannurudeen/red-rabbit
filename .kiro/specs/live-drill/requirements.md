@@ -94,13 +94,13 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 #### Acceptance Criteria
 
-1. THE Entry_Script SHALL read the new `parser.py` from standard input (at most 65536 bytes), write it with the pinned tree into a fresh folder of the tmpfs, and never write outside the tmpfs.
-2. THE Entry_Script SHALL run each Live_Gate as `python -P _gate_boot.py --rootdir=<tree> --confcutdir=<tree> --hypothesis-seed=0 --junitxml=<file> <tree>` in a tree that holds `pytest.ini` of the exhibit setup, with its own timeout of 25 seconds.
-3. THE tree of `Tests before` SHALL hold the pinned `test_parser.py`, and the tree of `Tests after` SHALL hold the hardened `test_parser.py`; every other file SHALL be the pinned one.
-4. THE Entry_Script SHALL map the pytest exit code and the executed count to a verdict by the rule of `gate.verdict_for`, and SHALL report DID_NOT_RUN with a fixed reason when the gate times out, the junit file is missing or unreadable, or no test ran.
-5. THE Entry_Script SHALL print exactly one JSON line with, for each gate, the verdict, the reason, the failing test ids, at most 2048 characters of the first assertion error, the number of selected and executed tests, the exit code and the seconds.
+1. THE Candidate_Worker (`entry.py`) SHALL apply the second layer, send one status frame, then read the new `parser.py` once from standard input as one frame (at most 65536 bytes) and serve one `parse_requirements` call at a time over length-prefixed UTF-8 JSON. THE worker SHALL hold no test, no pytest and no verdict.
+2. THE trusted Grader SHALL run outside the container, once for each gate, as a fresh process with `pytest==9.2.0` and `hypothesis==6.150.0` and the exhibit's `pytest.ini`, in the full arm with seed zero, and SHALL install a shim as `redrabbit.parser.parse_requirements` that sends the text to the worker and rebuilds plain pinned record objects from the checked reply.
+3. THE tree of `Tests before` SHALL hold the pinned `test_parser.py`, and the tree of `Tests after` SHALL hold the hardened `test_parser.py`; every other file SHALL be a pinned file. THE Grader SHALL read both from the verified Context_Dir.
+4. THE Grader SHALL keep the collected test ids and the setup, call and teardown outcome of each in memory. A gate is complete only with the pinned number of distinct ids (28 or 42), one completed call for each, successful setup and teardown, no skip and no transport fault: all calls passing is ESCAPED, a failing call is CAUGHT, and everything else is DID_NOT_RUN. A frame over 1 MiB, more than 16 MiB of traffic in a gate, a duplicate key, an extra field or a wrong type SHALL be a transport fault.
+5. THE verdict SHALL travel on a pipe that only the Grader holds. THE Runner SHALL start a fresh candidate container for each gate, run the gates one after the other, and relay only parser requests and replies between the container and the Grader. A candidate that exits, prints or writes files SHALL NOT change a verdict.
 6. FOR each of the six recorded rabbits, THE live verdict of each Live_Gate SHALL equal the recorded verdict of that gate's `full` arm and the failing test ids SHALL equal the recorded ones.
-7. THE Entry_Script SHALL run with `PYTHONDONTWRITEBYTECODE=1`, a minimal environment and the tmpfs as home and as Hypothesis storage.
+7. THE Grader SHALL run with `PYTHONDONTWRITEBYTECODE=1`, a minimal environment and a memory-backed scratch folder for pytest, Hypothesis and temporary files.
 
 ### Requirement 6: The second layer
 
@@ -133,7 +133,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 #### Acceptance Criteria
 
 1. THE image SHALL be built from `python:3.12-slim` with a base reference that the Driver can pin by digest with a build argument.
-2. THE image SHALL install exactly `pytest==9.2.0` and `hypothesis==6.150.0`, SHALL copy the Context_Dir at build time only, and SHALL run as user 65534 with no network at run time.
+2. THE image SHALL hold neither pytest nor Hypothesis (the Grader holds them), SHALL copy the Context_Dir at build time only, and SHALL run as user 65534 with no network at run time.
 
 ### Requirement 10: The deploy files
 

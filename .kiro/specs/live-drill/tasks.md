@@ -84,3 +84,17 @@ Rules for every task:
 
 - [x] 7.1 Run every test file, one process each, and write `REPORT.md`
   - _Requirements: 14.1 to 14.3_
+
+### 8. Fix round R1 (FIX-PLAN-R1)
+
+- [x] 8.1 Replace the candidate pytest with a parser worker and the length-prefixed wire format (item 1a)
+  - `entry.py`, `wire.py`, `test_livedrill_wire.py`.
+  - _Requirements: 5.1, 5.4_
+
+- [x] 8.2 Add the trusted grader (item 1b)
+  - `grader.py`, `test_livedrill_grader.py`.
+  - _Requirements: 5.2 to 5.4_
+
+- [x] 8.3 Connect the production path: a candidate container and a grader for each gate (item 1c)
+  - `runner.py`, `__main__.py`, the Dockerfile and runbook; six rabbits match both records, 28/28 and 42/42.
+  - _Requirements: 5.5 to 5.7, 9.2, 14.2_

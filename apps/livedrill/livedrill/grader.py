@@ -93,8 +93,8 @@ class Observer:
         self.ids: list[str] = []
         self.phases: dict[str, dict[str, str]] = {}
 
-    def pytest_collection_modifyitems(self, items) -> None:
-        self.ids = [item.nodeid for item in items]
+    def pytest_collection_finish(self, session) -> None:
+        self.ids = [item.nodeid for item in session.items]  # after -k deselection
 
     def pytest_runtest_logreport(self, report) -> None:
         phase = self.phases.setdefault(report.nodeid, {})
@@ -150,6 +150,11 @@ def grade(ctx: str, gate: str, work: str, inp, out) -> dict:
     sys.modules["rr_grader_transport"] = transport  # type: ignore[assignment]
     os.environ["HYPOTHESIS_STORAGE_DIRECTORY"] = os.path.join(work, "hypothesis")
     os.environ["PYTHONHASHSEED"] = "0"
+    home = os.path.join(work, "home")
+    os.makedirs(home, exist_ok=True)
+    for key in ("TMPDIR", "TEMP", "TMP", "HOME", "USERPROFILE"):
+        os.environ[key] = home  # pytest, Hypothesis and tempfile write only inside the scratch
+    tempfile.tempdir = home
     sys.path.insert(0, os.path.join(tree, "skeleton"))
     os.chdir(tree)
     import pytest

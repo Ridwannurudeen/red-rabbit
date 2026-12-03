@@ -21,12 +21,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--context", required=True, help="the Context_Dir built by livedrill.context")
     parser.add_argument("--image", default=config.DEFAULT_IMAGE, help="the image tag (default %(default)s)")
     parser.add_argument("--port", type=int, default=config.PORT)
+    parser.add_argument("--grader-python", default=None, help="the Python 3.12 with pytest and hypothesis for the trusted grader (default: this one)")
+    parser.add_argument("--scratch", default=None, help="a memory-backed folder for the grader's temporary files")
     args = parser.parse_args(argv)
     logging.Formatter.converter = time.gmtime
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
     try:
         pin = load_pin(args.context)
-        runner = DockerRunner(image=args.image)
+        runner = DockerRunner(image=args.image, context=args.context, grader_python=args.grader_python, scratch=args.scratch)
     except (PinError, ValueError) as exc:
         print(f"livedrill: {exc}", file=sys.stderr)
         return 2

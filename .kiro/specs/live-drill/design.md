@@ -96,15 +96,29 @@ docker run --rm -i --pull never --name rrdrill-<32 hex> --label rrdrill=1
 
 No `--security-opt seccomp=...` is given, so Docker's default seccomp profile applies. No mount of a host path, no `--init` (it bind-mounts a host binary), no published port, no Docker socket.
 
-### The Entry_Script
+### The candidate worker and the trusted grader (fix round R1, item 1)
 
-1. Read at most 65536 bytes of stdin.
-2. Create `/tmp/w` and a tree per gate by copying `/opt/rr/pin` (pinned files), `pytest.ini`, and for `after` the hardened `test_parser.py`; write the new `parser.py` into both.
-3. Try the second layer: `no_new_privs`, Landlock (read and execute on `/usr`, `/lib`, `/lib64`, `/bin`, `/etc`, `/opt/rr`, `/proc`, `/dev` devices; write on `/tmp`), seccomp. Record each outcome.
-4. Run each gate with `subprocess.run([...], timeout=25, env=minimal)` and parse the junit file for the failing ids and the first error text.
-5. Print one JSON line.
+The candidate container runs no pytest. `entry.py` is a parser worker:
 
-The verdict follows `gate.verdict_for`: 0 and executed greater than 0 is ESCAPED, 1 is CAUGHT, any other is DID_NOT_RUN with a fixed reason. A run that exits 0 without a readable junit file, or whose selected count is not the pinned count (28 before, 42 after), is DID_NOT_RUN with the reason "the run did not report".
+1. Apply the second layer (`no_new_privs`, Landlock, seccomp) and send one status frame, before any source arrives.
+2. Read the validated `parser.py` once as one frame, load it as `redrabbit.parser` next to the pinned package.
+3. Serve one `parse_requirements(text)` call at a time. A reply holds only promises (`id`, `text`, `source_line`) and warnings (`message`, `lines`); a parser exception is the one tag `parser_exception`.
+
+Frames (`wire.py`) are a 4-byte big-endian length and strict UTF-8 JSON: at most 1 MiB, checked before allocation; at most 16 MiB in a gate; no duplicate key, no extra field, no wrong type, bounded collections; one request outstanding, the reply echoes its number.
+
+`grader.py` runs outside the container, one fresh process for each gate, with the pinned pytest and Hypothesis, the exhibit's `pytest.ini`, the full arm and seed zero. It replaces `redrabbit/parser.py` in its tree by a shim that sends the text to the worker and rebuilds plain pinned record objects. An in-memory plugin keeps the collected ids (after `-k`) and each setup, call and teardown outcome. A gate is complete only with the pinned count of distinct ids, one completed call each, successful setup and teardown, no skip and no transport fault. All passing is ESCAPED, a failing call is CAUGHT, everything else (EOF, protocol error, timeout, a missing observation, an exit code that disagrees) is DID_NOT_RUN, even if pytest caught the transport exception. A transport fault is sticky.
+
+The Runner starts, for each gate in turn, a fresh candidate container and a fresh grader with separate pipes, relays only frames between them, and reads the verdict from the grader's standard error, which the candidate never holds. The 25-second gate and 60-second run deadlines stay. No writable mount is shared. The grader's temporary files go to its own scratch folder (`--scratch`, memory-backed in production).
+
+Residual channel: a submission can recognise the public test inputs and return the expected answers. That is a genuine pass on those observations. It can also stop answering, which is DID_NOT_RUN.
+
+
+
+
+
+
+
+
 
 ### The page
 
@@ -133,7 +147,7 @@ The script (one inline body) does: fill the editor on pick, number the lines, co
 | T15 | Host paths in output. | No host path is mounted. The Service also replaces known prefixes with tokens. | scrub tests |
 | T16 | Storing or logging visitors' code or addresses. | Nothing is stored. The log line has the time, promise, verdicts, duration and byte count. | log test |
 | T17 | The docker group is root-equivalent, so a bug in the Service is a host compromise. | The Service is small, stdlib only, takes no user input into any docker argument, runs as `rrdrill` with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, and listens on loopback. | argv tests, unit file test |
-| T18 | The visitor's code forges its own verdict (for example `os._exit(0)` or a rewritten junit file). | A run that leaves no readable junit file, or a selected count that differs from the pinned count, is DID NOT RUN. A run that forges a complete junit file only misleads its own visitor: the result is not stored, is never a record, and is labelled "Live run, not a committed record". This is an accepted, stated limit. | entry tests |
+| T18 | The visitor's code forges its own verdict (for example `os._exit(0)`, status-shaped output or a written junit file). | The verdict comes only from the trusted grader's in-memory observations, on a pipe the candidate never holds. A missing call, an early exit or a protocol error is DID NOT RUN. The residual channel is a test-aware parser that answers the public inputs correctly, which is a genuine pass on those observations. | entry, grader, wire tests |
 | T19 | A stale or foreign image. | `--pull never` and the image tag named by the Service configuration. | argv test |
 | T20 | Leftover containers after a crash. | `--rm`, `docker rm -f` on timeout and a startup sweep of the label. | runner test |
 

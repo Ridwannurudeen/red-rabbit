@@ -81,10 +81,9 @@ def test_the_dockerfile() -> None:
     assert re.search(r"^ARG BASE=python:3\.12-slim$", text, re.M) and "FROM ${BASE}" in text
     assert re.search(r"^USER 65534:65534$", text, re.M)
     assert 'ENTRYPOINT ["python", "-I", "/opt/rr/entry.py"]' in text
-    assert "requirements-image.txt" in text
-    for copied in ("tree", "after", "setup", "setup-after"):
-        assert f"COPY {copied} /opt/rr/{copied}" in text
-    assert "pytest.__version__, hypothesis.__version__) == ('9.2.0', '6.150.0')" in text
+    assert "COPY tree /opt/rr/tree" in text and "wire.py" in text
+    for absent in ("COPY after", "COPY setup", "pip install", "_gate_boot.py", "requirements-image.txt"):
+        assert absent not in text, absent  # the image holds the worker only; pytest is the grader's
     assert "ADD " not in text and "curl" not in text and "http://" not in text.replace("# ", "")
 
 

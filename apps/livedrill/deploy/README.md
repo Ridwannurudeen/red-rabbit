@@ -45,19 +45,22 @@ BASE=$(docker image inspect --format '{{index .RepoDigests 0}}' python:3.12-slim
 sudo docker build -f apps/livedrill/Dockerfile --build-arg BASE="$BASE" -t rr-livedrill:1 /opt/rrdrill/ctx
 ```
 
-Check the image before you start the service. It must report both gates and the second layer:
+Check the image before you start the service. The container holds only the candidate worker, which
+sends its second-layer status before it takes any source. The whole path (candidate container, trusted
+grader, both gates) is the acceptance test `apps/livedrill/tests/test_livedrill_acceptance.py`; the quick
+check is the worker alone:
 
 ```sh
 docker run --rm -i --pull never --network none --read-only \
   --tmpfs /tmp:rw,size=64m,noexec,nosuid,nodev --memory 512m --memory-swap 512m --cpus 1 \
   --pids-limit 128 --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-  rr-livedrill:1 < /opt/rrdrill/ctx/tree/skeleton/redrabbit/parser.py
+  rr-livedrill:1 < /dev/null | head -c 200
 ```
 
-The answer is one JSON line. For the pinned file, both gates are `ESCAPED` (28 and 42 tests). The
-`layers` field says whether Landlock and seccomp were applied inside the container. If the host's
-docker profile does not allow the Landlock calls, it says `unavailable: ...`; the container flags
-are the same either way and must never be loosened to change that.
+The first frame holds the `landlock` and `seccomp` fields. If the host's docker profile does not allow
+the Landlock calls, they say `unavailable: ...`; the container flags are the same either way and must
+never be loosened to change that. The grader (pytest and Hypothesis, outside the container) gives both
+gates `ESCAPED` (28 and 42 tests) for the pinned file.
 
 ## 3. The service
 
