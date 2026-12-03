@@ -136,4 +136,4 @@ Rules for every task:
 
 - [x] 9.5 Prove the two nginx limits independently (R2 item 5)
 
-- [ ] 9.6 Keep the forgery test inside pytest scratch (R2 note)
+- [x] 9.6 Keep the forgery test inside pytest scratch (R2 note)

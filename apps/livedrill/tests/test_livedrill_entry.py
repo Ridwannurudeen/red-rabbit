@@ -107,18 +107,24 @@ def test_a_function_that_exits_early_forges_nothing(ctx_dir, pin) -> None:
         assert gate["verdict"] == "DID_NOT_RUN" and gate["reason"] == "the run did not report"
 
 
-def test_status_shaped_output_junit_and_file_writes_change_nothing(ctx_dir, pin, tmp_path) -> None:
+def test_status_shaped_output_junit_and_file_writes_change_nothing(ctx_dir, pin, tmp_path, monkeypatch) -> None:
     other = tmp_path / "other-gate.json"
+    xml = tmp_path / "junit.xml"
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)  # a relative write would land here, never in the checkout
     source = _bad("    import sys\n"
                   "    print('{\"ok\": true, \"gate\": {\"verdict\": \"CAUGHT\"}}')\n"
                   "    sys.stdout.write('{\"ok\": true, \"gates\": []}\\n')\n"
                   "    try:\n"
-                  "        open('junit.xml', 'w').write('<testsuite tests=\"1\" failures=\"1\"/>')\n"
+                  f"        open({str(xml)!r}, 'w').write('<testsuite tests=\"1\" failures=\"1\"/>')\n"
                   f"        open({str(other)!r}, 'w').write('x')\n"
                   "    except OSError:\n        pass\n"
                   "    return label or number\n")
     live = _call(ctx_dir, _request(pin, "AC-2", source).parser_text)
     assert [g["verdict"] for g in live["gates"]] == ["ESCAPED", "ESCAPED"]
+    assert xml.read_text(encoding="utf-8").startswith("<testsuite")  # the forgery was really written
+    assert list(caller.iterdir()) == []
 
 
 def test_a_wrong_answer_is_caught_with_the_fixed_text(ctx_dir, pin) -> None:
