@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from redrabbit import containment, guardscratch, outfiles
+from redrabbit import tracked
 from redrabbit.drill import DrillLedger, run_all_gates
 from redrabbit.gate import PYTEST_GATES
 from redrabbit.gateapi import GateContext
@@ -311,6 +312,7 @@ def execute(plan: DrillPlan) -> int:
     plan.out.mkdir(parents=True, exist_ok=True)
     record_path = plan.out / RECORD_NAME
     outfiles.write_record(record_path, record)
+    tracked.sidecar_after_drill(record_path, plan.repo)
     with open(record_path, encoding="utf-8") as fh:
         stored = drill_record_from_dict(json.load(fh))
 

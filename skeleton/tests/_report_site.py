@@ -24,6 +24,8 @@ from _report_support import (
 )
 from redrabbit.mapview import build_map_view
 from redrabbit.records import drill_record_from_dict
+from redrabbit.report import privacyfile
+from redrabbit.report.allow import EMPTY, Privacy, split_atoms
 from redrabbit.report.plan import BuildContext, Card, DrillSource, SiteFiles, SitePlan, SourceInfo
 from redrabbit.report.shell import NavItem, Page, render
 from redrabbit.report.sources import OUTSIDE, SourceFile
@@ -138,17 +140,73 @@ def drill_source(d: dict, n: int = 1, location: str = GOLDEN_LOCATION,
     )
 
 
+_PRIVATE_KEYS = frozenset({"worktree_paths", "commands", "reviewer_settings", "remote_snapshot"})
+_LEADING = "\"'`([{<"
+_TRAILING = "\"'`)]}>,;:.!?"
+
+
+def _strings(value, skip_private: bool = True):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if skip_private and key in _PRIVATE_KEYS:
+                continue
+            yield from _strings(item, skip_private)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item, skip_private)
+
+
+def _relative_path_like(chunk: str) -> str | None:
+    core = chunk.lstrip(_LEADING).rstrip(_TRAILING)
+    for cut in ("::", ":"):
+        position = core.find(cut)
+        if position > 0 and (cut == "::" or core[position + 1:position + 2].isdigit()):
+            core = core[:position]
+    if "/" in core and not core.startswith(("/", "~", "./")) and not any(c in core for c in "\\@:"):
+        return core
+    return None
+
+
+def fixture_privacy(*drills: dict, locations: Sequence[str] = (), extra: Privacy = EMPTY) -> Privacy:
+    """The Privacy_Record that a test fixture stands for: the sidecar of a fixture repository.
+
+    Every word of the ordinary text of the fixture records is an identifier of the "drilled
+    repository", every relative path of the text is tracked, and each Login_Name and Known_
+    Private_Value comes from ``worktree_paths`` and ``commands`` as in the command. Absolute paths,
+    e-mail addresses and credit figures are still private: nothing here lists them.
+    """
+    identifiers: set[str] = set()
+    tracked: set[str] = set(locations)
+    for d in drills:
+        for text in _strings(d):
+            identifiers.update(split_atoms(text))
+            for chunk in text.split():
+                path = _relative_path_like(chunk)
+                if path:
+                    tracked.add(path)
+    privacy = Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers))
+    for d in drills:
+        record = drill_record_from_dict(json.loads(drill_record_bytes(d).decode("utf-8")))
+        privacy = privacy.merged(privacyfile.privacy_of_record(record))
+    return privacy.merged(extra)
+
+
 def plan_of(*drills: dict, title: str = "Red Rabbit report", base_url: str = "",
             repo_url: str | None = None, providers: Sequence[Any] = ()) -> SitePlan:
     sources = tuple(
         drill_source(d, n, f"records/drill-{n}.json", f"drill-{n}.json") for n, d in enumerate(drills, start=1)
     )
+    privacy = fixture_privacy(*drills, locations=[f"records/drill-{n}.json" for n in range(1, len(drills) + 1)])
     return SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=sources,
-                    providers=tuple(providers))
+                    providers=tuple(providers), privacy=privacy)
 
 
 def golden_plan() -> SitePlan:
-    return SitePlan(title="Red Rabbit report", drills=(drill_source(golden_drill_dict()),))
+    d = golden_drill_dict()
+    return SitePlan(title="Red Rabbit report", drills=(drill_source(d),),
+                    privacy=fixture_privacy(d, locations=[GOLDEN_LOCATION]))
 
 
 class StubProvider:
@@ -295,5 +353,5 @@ class CardsAndPagesProvider(StubProvider):
 __all__ = [
     "BASE_COMMIT", "CALC_PATCH", "GOLDEN_LOCATION", "SENTINEL_AGENT", "SENTINEL_COMMAND", "StubProvider",
     "CardsAndPagesProvider", "Placeholder", "drill_source", "golden_drill_dict", "golden_plan", "parsed",
-    "plan_of", "powershell_words", "shown_commands", "site_text", "source_file", "td_class", "td_text", "NavItem",
+    "fixture_privacy", "plan_of", "powershell_words", "shown_commands", "site_text", "source_file", "td_class", "td_text", "NavItem",
 ]

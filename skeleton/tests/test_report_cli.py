@@ -239,7 +239,9 @@ def test_a_good_run_with_a_harden_record_writes_the_hardener_page_and_the_links(
     assert stdout.splitlines()[-1] == "Pages: 4"
     page = (out / "harden-1.html").read_text(encoding="utf-8")
     assert "the diff file does not match the record" in page  # AC-2: its diff file is not beside the record
-    assert "+def test_two():" in page  # AC-1: the diff beside the record matches its sha256
+    # AC-1: the diff beside the record matches its sha256, so it is shown; this run has no sidecar of the
+    # drilled repository, and a name that only the diff holds (diff text never adds one) is redacted
+    assert "+def " in page and "test_two" not in page and "&lt;redacted&gt;" in page
     assert "the drill record of this run was not given" not in page
     assert '<a href="map-1.html#row-1">' in page
     assert "harden-record.json" not in page and str(tmp) not in page
@@ -573,11 +575,18 @@ def test_the_shown_check_command_reproduces_the_current_bytes(tmp, capsys, optio
     (root / ".git").mkdir(parents=True)
     (root / "records").mkdir()
     (root / "records" / "drill-record.json").write_bytes(drill_record_bytes(golden_drill_dict()))
-    (root / "records" / "second one.json").write_bytes(drill_record_bytes(make_drill_dict()))
+    # A name without a space: under the allowlist a path is cut at a space (Requirement 15.15), so a
+    # spaced record name is shown as a placeholder, not as an exact command.
+    (root / "records" / "second-one.json").write_bytes(drill_record_bytes(make_drill_dict()))
     code, _o, err = run(capsys, "--out", root / "docs", "--drill", root / "records" / "drill-record.json",
-                        "--drill", root / "records" / "second one.json", *options)
+                        "--drill", root / "records" / "second-one.json", *options)
     assert code == 0, err
     words = _shown_check_words(root / "docs" / "how.html")
+    if "--base-url" in options:
+        # A bare "/" is a path chunk under the allowlist (Requirement 15.2), so the shown command
+        # holds the placeholder <base-url>; the reader fills in the value given here.
+        assert "<base-url>" in words
+        words = ["/" if w == "<base-url>" else w for w in words]
     assert not any(isinstance(w, Placeholder) for w in words)  # the ordinary case is an exact command
     code, stdout, err = _run_in(capsys, root, words)
     assert (code, stdout, err) == (0, "", "")
