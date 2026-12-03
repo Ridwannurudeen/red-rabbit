@@ -64,6 +64,30 @@ def docker_argv(name: str, image: str = config.DEFAULT_IMAGE, docker: str = "doc
     )
 
 
+class CleanupUncertain(Exception):
+    """A container of a slot may still exist: the slot must not be reused (fix round R1, item 3)."""
+
+
+def load_slots(path: str | Path, token: Callable[[int], str] = secrets.token_hex) -> tuple[str, str]:
+    """The two installation-owned container names, one for each slot, kept in ``path`` across restarts.
+
+    Docker refuses a second container with a name that exists, so a delayed ``docker run`` of an old
+    request can never run beside the new one of the same slot."""
+    target = Path(path)
+    if target.exists():
+        with open(target, encoding="utf-8") as handle:
+            names = json.load(handle).get("slots")
+    else:
+        names = [container_name(token) for _ in range(config.MAX_RUNNING)]
+        with open(target, "x", encoding="utf-8", newline="\n") as handle:
+            json.dump({"slots": names}, handle)
+            handle.write("\n")
+    if not isinstance(names, list) or len(names) != config.MAX_RUNNING or len(set(names)) != len(names) \
+            or not all(isinstance(n, str) and config.NAME_RE.fullmatch(n) for n in names):
+        raise ValueError("the slot file does not hold two distinct rrdrill- names")
+    return tuple(names)  # type: ignore[return-value]
+
+
 @dataclass(frozen=True)
 class Outcome:
     """What one run gave back: the container's output (one line, to be parsed by the caller) or a
@@ -113,7 +137,7 @@ class DockerRunner:
 
     def __init__(self, image: str = config.DEFAULT_IMAGE, docker: str = "docker", *,
                  context: str | Path | None = None, grader_python: str | None = None,
-                 scratch: str | None = None,
+                 scratch: str | None = None, slots: tuple[str, ...] | None = None,
                  popen: Callable[..., subprocess.Popen] = subprocess.Popen,
                  run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
                  token: Callable[[int], str] = secrets.token_hex,
@@ -126,6 +150,11 @@ class DockerRunner:
         self.grader_python = grader_python or sys.executable
         self.scratch = scratch
         self._popen, self._run, self._token = popen, run, token
+        names = tuple(slots) if slots is not None else tuple(container_name(token) for _ in range(config.MAX_RUNNING))
+        for name in names:
+            docker_argv(name, image, docker)
+        self._free = list(names)
+        self._slots_lock = threading.Lock()
         self.timeout, self.gate_timeout, self.max_output = timeout, gate_timeout, max_output
 
     def _remove(self, name: str) -> None:
@@ -134,6 +163,28 @@ class DockerRunner:
                       env=_ENV, check=False)
         except (OSError, subprocess.SubprocessError):
             pass
+
+    def _listing(self, filt: str) -> str | None:
+        """The output of ``docker ps -aq --filter <filt>``, or None if the listing did not succeed."""
+        try:
+            done = self._run([self.docker, "ps", "-aq", "--no-trunc", "--filter", filt], capture_output=True,
+                             timeout=config.RM_TIMEOUT_SECONDS, env=_ENV, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if done.returncode != 0:
+            return None
+        out = done.stdout
+        return out if isinstance(out, str) else (out or b"").decode("ascii", "replace")
+
+    def absent(self, name: str) -> bool:
+        """True only after a successful exact-name listing with empty output."""
+        listed = self._listing("name=^/?" + name + "$")
+        return listed is not None and listed.strip() == ""
+
+    def release(self, name: str) -> bool:
+        """Force-remove the slot's container (any result) and confirm it is gone."""
+        self._remove(name)
+        return self.absent(name)
 
     def _grader_env(self) -> dict[str, str]:
         env = {k: os.environ[k] for k in _GRADER_KEYS if k in os.environ}
@@ -148,9 +199,8 @@ class DockerRunner:
                 "first_error": "", "selected": 0, "executed": 0, "exit_code": None, "seconds": 0.0,
                 "layers": {"landlock": "", "seccomp": ""}}
 
-    def _gate(self, gid: str, name: str, source: str, budget: float) -> dict:
-        """One gate: a fresh candidate container and a fresh grader. Always returns a gate answer."""
-        container = container_name(self._token)
+    def _gate(self, gid: str, name: str, source: str, budget: float, container: str) -> dict:
+        """One gate: a fresh candidate container named ``container`` and a fresh grader."""
         argv = docker_argv(container, self.image, self.docker)
         grader_argv = [self.grader_python, str(GRADER), "--ctx", self.context, "--gate", gid]
         procs: list[subprocess.Popen] = []
@@ -164,7 +214,6 @@ class DockerRunner:
         except OSError:
             for proc in procs:
                 self._kill(proc)
-            self._remove(container)
             return self._dnr(gid, name, config.REASONS["failed"])
         relay = _Relay(wire.MAX_TOTAL + (1 << 20))
         verdict: list[bytes] = []
@@ -194,7 +243,6 @@ class DockerRunner:
             reason = config.REASONS["timeout"]
         for proc in procs:
             self._kill(proc)
-        self._remove(container)
         for thread in threads:
             thread.join(timeout=2.0)
         for proc in procs:
@@ -227,14 +275,22 @@ class DockerRunner:
             source = parser_bytes.decode("utf-8")
         except UnicodeDecodeError:
             return Outcome(reason=config.REASONS["failed"])
+        with self._slots_lock:
+            if not self._free:
+                raise CleanupUncertain("no free slot")
+            slot = self._free.pop(0)
         deadline = time.monotonic() + self.timeout
         gates = []
         for gid, name in config.GATES:
             left = deadline - time.monotonic()
             if left <= 0:
                 gates.append(self._dnr(gid, name, config.REASONS["timeout"]))
-            else:
-                gates.append(self._gate(gid, name, source, min(self.gate_timeout, left)))
+                continue
+            gates.append(self._gate(gid, name, source, min(self.gate_timeout, left), slot))
+            if not self.release(slot):  # the slot is held; neither the next gate nor another run may use it
+                raise CleanupUncertain("the container of a slot may still exist")
+        with self._slots_lock:
+            self._free.append(slot)
         if all(g["reason"] == config.REASONS["failed"] for g in gates):
             return Outcome(reason=config.REASONS["failed"])
         layers = next((g["layers"] for g in gates if g.get("layers", {}).get("landlock") or g.get("layers", {}).get("seccomp")),
@@ -246,6 +302,14 @@ class DockerRunner:
         except (TypeError, ValueError):
             return Outcome(reason=config.REASONS["failed"])
         return Outcome(data=line.encode("utf-8"))
+    def recover(self) -> bool:
+        """The start-up sweep, then a successful relist with empty output. False: do not bind."""
+        if self._listing("label=" + config.LABEL) is None:
+            return False
+        self.sweep()
+        listed = self._listing("label=" + config.LABEL)
+        return listed is not None and listed.strip() == ""
+
     def sweep(self) -> int:
         """Remove every container that carries the label. Returns how many were listed."""
         try:

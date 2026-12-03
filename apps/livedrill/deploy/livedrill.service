@@ -19,7 +19,10 @@ SupplementaryGroups=docker
 WorkingDirectory=/opt/rrdrill/app/apps/livedrill
 Environment=PYTHONPATH=/opt/rrdrill/app/skeleton:/opt/rrdrill/app/apps/livedrill
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -m livedrill --context /opt/rrdrill/ctx --image rr-livedrill:1
+# The two slot names live in the state folder and survive restarts; the grader's scratch is /run (tmpfs).
+StateDirectory=rrdrill
+RuntimeDirectory=rrdrill
+ExecStart=/usr/bin/python3 -m livedrill --context /opt/rrdrill/ctx --image rr-livedrill:1 --slots /var/lib/rrdrill/slots.json --scratch /run/rrdrill
 Restart=on-failure
 RestartSec=3
 

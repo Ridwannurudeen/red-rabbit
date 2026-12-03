@@ -168,3 +168,4 @@ Every rejection and every internal failure answers with a fixed message from `li
 ## Fix round R1, items 2 to 8
 
 - Item 2, privacy: the response has no `diff`; the page renders the diff from the pinned function and the captured `sent` text. Diagnostics are fixed reasons and the one text "The test failed on this submission.". nginx logs nothing for the two API locations, keeps bodies in memory (32k buffer, memory-backed temp path) and neither buffers nor caches responses.
+- Item 3, cleanup: two slot names in `/var/lib/rrdrill/slots.json`; Docker's name uniqueness fences a delayed create. A slot is released only after `docker rm -f` and an exact-name `docker ps -aq` that succeeds with empty output. An uncertain cleanup holds the slot, closes admission and exits 3; `Restart=on-failure` restarts through `recover()` (label sweep and an empty relist before binding).

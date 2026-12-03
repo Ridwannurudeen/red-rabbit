@@ -158,5 +158,6 @@ def test_each_gate_has_its_own_container_and_grader(ctx_dir, pin) -> None:
     assert outcome.reason == ""
     docker = [a for a in seen if a[0] == "docker"]
     graders = [a for a in seen if a[0] != "docker"]
-    assert len(docker) == 2 and docker[0][docker[0].index("--name") + 1] != docker[1][docker[1].index("--name") + 1]
+    # two fresh containers, one after the other, under the slot's name once its absence was confirmed
+    assert len(docker) == 2 and docker[0][docker[0].index("--name") + 1] == docker[1][docker[1].index("--name") + 1]
     assert [a[a.index("--gate") + 1] for a in graders] == [g for g, _ in config.GATES]

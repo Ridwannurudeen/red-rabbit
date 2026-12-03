@@ -12,7 +12,7 @@ import time
 
 from livedrill import config
 from livedrill.pin import PinError, load_pin
-from livedrill.runner import DockerRunner
+from livedrill.runner import DockerRunner, load_slots
 from livedrill.service import Service, serve
 
 
@@ -22,17 +22,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--image", default=config.DEFAULT_IMAGE, help="the image tag (default %(default)s)")
     parser.add_argument("--port", type=int, default=config.PORT)
     parser.add_argument("--grader-python", default=None, help="the Python 3.12 with pytest and hypothesis for the trusted grader (default: this one)")
+    parser.add_argument("--slots", required=True, help="the file of the two installation-owned container names (created if missing)")
     parser.add_argument("--scratch", default=None, help="a memory-backed folder for the grader's temporary files")
     args = parser.parse_args(argv)
     logging.Formatter.converter = time.gmtime
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(message)s", datefmt="%Y-%m-%dT%H:%M:%SZ")
     try:
         pin = load_pin(args.context)
-        runner = DockerRunner(image=args.image, context=args.context, grader_python=args.grader_python, scratch=args.scratch)
-    except (PinError, ValueError) as exc:
+        runner = DockerRunner(image=args.image, context=args.context, grader_python=args.grader_python, scratch=args.scratch,
+                              slots=load_slots(args.slots))
+    except (PinError, ValueError, OSError) as exc:
         print(f"livedrill: {exc}", file=sys.stderr)
         return 2
-    runner.sweep()
+    if not runner.recover():  # the label sweep and an empty relist must both succeed before binding
+        print("livedrill: the start-up sweep could not confirm that no container is left", file=sys.stderr)
+        return 3
     serve(Service(pin, runner), args.port)
     return 0
 

@@ -468,3 +468,34 @@ def test_no_canary_in_any_response_or_log(start, pin, caplog, case: str) -> None
     assert CANARY.encode() not in raw
     assert b"/home/" not in raw and b"rrdrill-dddd" not in raw and b"127.0.0.1" not in raw
     assert CANARY not in caplog.text and "127.0.0.1" not in caplog.text
+
+# --- an uncertain cleanup (fix round R1, item 3) ----------------------------------------------
+
+def test_an_uncertain_cleanup_closes_admission_and_ends_the_service(start, pin) -> None:
+    from livedrill.runner import CleanupUncertain
+
+    class Uncertain(FakeRunner):
+        def run(self, parser_bytes: bytes) -> Outcome:
+            super().run(parser_bytes)
+            raise CleanupUncertain("x")
+
+    ended: list[bool] = []
+    runner = Uncertain()
+    gate = Gate()
+    service = Service(pin, runner, gate, fatal=lambda: ended.append(True))
+    status, answer, _ = service.drill(drill_body(pin))
+    assert status == 503 and ended == [True] and service.closed.is_set()
+    assert gate.counts() == (1, 0)  # the slot stays taken
+    for _ in range(3):
+        assert service.drill(drill_body(pin))[0] == 503
+    assert len(runner.calls) == 1  # no other worker starts
+
+
+def test_main_refuses_to_bind_when_recovery_is_not_confirmed(monkeypatch, tmp_path, ctx_dir) -> None:
+    from livedrill import __main__ as entry
+    from livedrill import runner as runner_module
+
+    monkeypatch.setattr(runner_module.DockerRunner, "recover", lambda self: False)
+    monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("must not bind"))
+    code = entry.main(["--context", str(ctx_dir), "--slots", str(tmp_path / "slots.json")])
+    assert code == 3

@@ -14,7 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from livedrill import config, wire
-from livedrill.runner import DockerRunner, Outcome, container_name, docker_argv
+from livedrill.runner import CleanupUncertain, DockerRunner, Outcome, container_name, docker_argv, load_slots
 
 NAME = "rrdrill-" + "0123456789abcdef" * 2
 
@@ -286,3 +286,86 @@ def test_the_sweep_survives_a_missing_docker() -> None:
         raise OSError("no docker")
 
     assert DockerRunner(run=broken).sweep() == 0
+
+
+# --- confirmed cleanup (fix round R1, item 3) -------------------------------------------------
+
+class Docker:
+    """A fake docker CLI: ``rm`` and ``ps`` answers chosen by the test, every call recorded."""
+
+    def __init__(self, rm="ok", ps=("",), label_ps=("",)) -> None:
+        self.rm, self.ps, self.label_ps = rm, list(ps), list(label_ps)
+        self.calls: list[list[str]] = []
+
+    def run(self, argv, **kwargs):
+        self.calls.append(list(argv))
+        if argv[1] == "rm":
+            if self.rm == "timeout":
+                raise subprocess.TimeoutExpired(argv, 20)
+            return subprocess.CompletedProcess(argv, 0 if self.rm == "ok" else 1, stdout="", stderr="")
+        queue = self.label_ps if any(a.startswith("label=") for a in argv) else self.ps
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if answer == "fail":
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="")
+        if answer == "raise":
+            raise subprocess.TimeoutExpired(argv, 20)
+        return subprocess.CompletedProcess(argv, 0, stdout=answer, stderr="")
+
+
+SLOTS = ("rrdrill-" + "1" * 32, "rrdrill-" + "2" * 32)
+
+
+def slot_runner(fake: Docker, rec: Recorder | None = None) -> tuple[DockerRunner, Recorder]:
+    rec = rec or Recorder()
+    return DockerRunner(context="/ctx", popen=rec.popen, run=fake.run, slots=SLOTS), rec
+
+
+@pytest.mark.parametrize("rm", ["ok", "nonzero", "timeout"])
+def test_any_removal_result_followed_by_confirmed_absence_frees_the_slot(rm: str) -> None:
+    fake = Docker(rm=rm)
+    run, rec = slot_runner(fake)
+    run.run(b"x")
+    names = [a[a.index("--name") + 1] for a, _ in rec.docker()]
+    assert names == [SLOTS[0], SLOTS[0]]  # the after gate reuses the slot only after it was confirmed empty
+    assert ["docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/?" + SLOTS[0] + "$"] in fake.calls
+    run.run(b"x")
+    assert [a[a.index("--name") + 1] for a, _ in rec.docker()][2:] == [SLOTS[1], SLOTS[1]]
+
+
+@pytest.mark.parametrize("ps", ["fail", "raise", "0123456789ab\n"])
+def test_a_failed_or_nonempty_listing_holds_the_slot_and_starts_no_after_gate(ps: str) -> None:
+    run, rec = slot_runner(Docker(ps=(ps,)))
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    assert len(rec.docker()) == 1  # the after gate never started
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    with pytest.raises(CleanupUncertain):  # both slots are now held: no third worker starts
+        run.run(b"x")
+    assert len(rec.docker()) == 2
+
+
+def test_a_delayed_creation_is_fenced_by_the_slot_name() -> None:
+    # The listing first sees the container that a delayed docker run created, then sees it gone.
+    run, rec = slot_runner(Docker(ps=("0123456789ab\n", "")))
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    names = {a[a.index("--name") + 1] for a, _ in rec.docker()}
+    assert names == {SLOTS[0]}
+
+
+def test_the_slots_survive_a_restart(tmp_path) -> None:
+    path = tmp_path / "slots.json"
+    first = load_slots(path)
+    assert load_slots(path) == first and len(set(first)) == 2
+    assert all(re.fullmatch(r"rrdrill-[0-9a-f]{32}", n) for n in first)
+    path.write_text('{"slots": ["x", "y"]}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_slots(path)
+
+
+@pytest.mark.parametrize("label_ps,ok", [(("", ""), True), (("fail",), False), (("abcdef012345\n", "abcdef012345\n"), False),
+                                         (("abcdef012345\n", ""), True), (("", "fail"), False)])
+def test_recovery_needs_a_sweep_and_an_empty_relist(label_ps, ok: bool) -> None:
+    fake = Docker(label_ps=label_ps)
+    assert DockerRunner(run=fake.run).recover() is ok

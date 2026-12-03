@@ -102,3 +102,7 @@ Rules for every task:
 - [x] 8.4 Keep visitor content out of storage, logs and HTTP responses (item 2)
   - No `diff` in the response, the page builds it from `sent`; fixed diagnostics; nginx `access_log off`, `error_log /dev/null crit`, in-memory bodies; canary tests; `docs/` rebuilt.
   - _Requirements: 3.4, 7.4, 8.1, 10.2_
+
+- [x] 8.5 Hold capacity until container absence is established (item 3)
+  - Two persistent slot names, confirmed release, closed admission and exit 3 on uncertainty, confirmed start-up recovery.
+  - _Requirements: 4.3, 4.7_

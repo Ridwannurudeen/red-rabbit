@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socketserver
 import threading
 import time
@@ -23,7 +24,7 @@ from typing import Protocol
 
 from livedrill import config
 from livedrill.pin import Pin
-from livedrill.runner import Outcome
+from livedrill.runner import CleanupUncertain, Outcome
 from livedrill.scrub import BadResult, shape_result, timeout_result
 from livedrill.validator import Rejected, Request, validate
 
@@ -86,8 +87,11 @@ class Service:
     """What the handler needs: the pin, the runner, the gate and a clock. Holds no request."""
 
     def __init__(self, pin: Pin, runner: Runner, gate: Gate | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 fatal: Callable[[], None] | None = None) -> None:
         self.pin, self.runner, self.gate, self.clock = pin, runner, gate or Gate(), clock
+        self.fatal = fatal or _exit_nonzero
+        self.closed = threading.Event()  # set when a cleanup is uncertain: no request is admitted again
 
     def drill(self, body: bytes) -> tuple[int, dict, dict[str, str]]:
         """(status, JSON answer, extra headers) for one POST body."""
@@ -95,17 +99,25 @@ class Service:
             request = validate(body, self.pin)
         except Rejected as exc:
             return exc.status, {"ok": False, "error": exc.message}, {}
-        if not self.gate.enter():
+        if self.closed.is_set() or not self.gate.enter():
             LOG.info("%s", self._line(request.promise, "busy", 0.0, request.source_bytes))
             return 503, {"ok": False, "error": config.MESSAGES["busy"]}, {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
         started = self.clock()
-        try:
-            try:
-                outcome = self.runner.run(request.parser_text.encode("utf-8"))
-            except Exception:  # the runner failed; nothing of the failure is shown
-                outcome = Outcome(reason=config.REASONS["failed"])
-        finally:
+        if self.closed.is_set():  # closed while this request waited in the queue
             self.gate.leave()
+            return 503, {"ok": False, "error": config.MESSAGES["busy"]}, {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
+        try:
+            outcome = self.runner.run(request.parser_text.encode("utf-8"))
+        except CleanupUncertain:
+            # A container may still exist: its slot stays taken, admission closes now, and the
+            # service ends nonzero so that systemd restarts it through the start-up recovery.
+            self.closed.set()
+            LOG.info("%s", self._line(request.promise, "cleanup-uncertain", 0.0, request.source_bytes))
+            self.fatal()
+            return 503, {"ok": False, "error": config.MESSAGES["failed"]}, {}
+        except Exception:  # the runner failed; nothing of the failure is shown
+            outcome = Outcome(reason=config.REASONS["failed"])
+        self.gate.leave()  # the runner confirmed that the slot is empty
         seconds = round(self.clock() - started, 1)
         try:
             if outcome.reason:
@@ -135,6 +147,10 @@ class Service:
             "layers": shaped["layers"],
             "gates": shaped["gates"],
         }
+
+
+def _exit_nonzero() -> None:
+    os._exit(3)
 
 
 def _content_type_is_json(value: str | None) -> bool:

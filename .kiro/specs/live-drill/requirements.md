@@ -82,11 +82,11 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 1. THE Runner SHALL start each run with `docker run` and exactly these flags: `--rm`, `-i`, `--pull never`, `--network none`, `--read-only`, `--tmpfs /tmp:rw,size=64m,noexec,nosuid,nodev`, `--memory 512m`, `--memory-swap 512m`, `--cpus 1`, `--pids-limit 128`, `--user 65534:65534`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--ulimit nofile=256:256`, `--ulimit core=0`, a `--label`, a `--name` and the image reference.
 2. THE Runner SHALL NOT pass `--privileged`, `--cap-add`, `--security-opt` other than `no-new-privileges`, `--volume`, `--mount`, `-v`, a device, a published port, `--pid host`, `--net host`, a Docker socket, or any host path.
-3. THE container name SHALL be `rrdrill-` and 32 lower-case hexadecimal characters from `secrets.token_hex`, and no other part of the argument list SHALL vary between runs.
+3. THE container name SHALL be one of two installation-owned slot names, each `rrdrill-` and 32 lower-case hexadecimal characters from `secrets.token_hex`, kept in a slot file across restarts, and no other part of the argument list SHALL vary between runs.
 4. THE Runner SHALL pass the new `parser.py` only on the container's standard input, and the Runner SHALL NOT place any request-derived string in any argument, environment variable or file name.
 5. WHEN a run exceeds 60 seconds, THE Runner SHALL kill the `docker run` process, run `docker rm -f <name>`, and report DID_NOT_RUN with the reason "timeout".
 6. THE Runner SHALL read at most 262144 bytes of the container's output, and WHEN the output is longer, it SHALL kill the run and report DID_NOT_RUN with the reason "output too large".
-7. WHEN the Service starts, THE Runner SHALL remove every container that carries its label.
+7. WHEN the Service starts, THE Runner SHALL remove every container that carries its label and SHALL bind only after a successful relist with empty output. AFTER each gate, THE Runner SHALL force-remove the slot's container and SHALL reuse the slot (for the next gate or another run) only after a successful exact-name listing with empty output; IF that is not confirmed, THEN THE Service SHALL keep the slot taken, close admission and end with a nonzero status.
 
 ### Requirement 5: The gates inside the container
 
