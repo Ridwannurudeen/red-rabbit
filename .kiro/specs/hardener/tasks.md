@@ -406,15 +406,15 @@ Rules for every task:
   - A test runs `apps/line/acceptance-hardener-cachetools/check_acceptance.py` on the record of the pipeline run of 7.2 (stub boundary, a sealed test with an unsafe parameter) and expects `VERDICT: PASS`.
   - _Requirements: 23.7, 20.7_
 
-- [ ] 7.5 Catch an absolute path wherever it starts, in the scrub and in a final guard
+- [x] 7.5 Catch an absolute path wherever it starts, in the scrub and in a final guard
   - In `output.py`, add `_ABS_START` (a separator after any character that is not a path-name character, an option word that runs into a separator, `~/`, `/mnt/<drive>/Users/` anywhere, and the URL-encoded separators), use it in `outside` and `unsafe_text`, let `scrub_text` replace such chunks before `report.redact`, and add the final guard over every value and key of the serialised record. Tests first in `skeleton/tests/test_harden_prelive_paths.py`, each failing on the branch before the fix: every probe value of the review (`` `/mnt/c/Users/bob/proj` ``, `` `/srv/data/secret.txt` ``, `-C/srv/repo`, `@/srv/args.txt`, `-C/srv/kiro`, `` `/opt/bob/notes` ``, `` x`/srv/wt ``, `` `/etc/shadow` ``) and one per separator and encoded form, in `prompt_text`, `launch_args`, `kiro_cli_prefix`, `isolation_notes`, worktree `path`, `escapes`, `headcount.message`, `session.reason` and the other free-text fields; the guard refusing a record when the scrub is disabled, with no file written and `cli._report` exiting 1.
   - _Requirements: 23.8, 23.9, 23.10_
 
-- [ ] 7.6 Make the identifier swap near linear
+- [x] 7.6 Make the identifier swap near linear
   - Replace the identifiers x texts loop of `_Ids.swap` by a compressed trie with one left-to-right pass (`_Prefixes`). Tests first: 100 000 unsafe ids over 20 000 texts through `_Ids` within 20 s, a record with 100 000 unsafe ids and 20 000 judge errors written within 60 s, and the longest id replaced at each place.
   - _Requirements: 23.11_
 
-- [ ] 7.7 Run the record tests on the merged tree
+- [x] 7.7 Run the record tests on the merged tree
   - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
   - _Requirements: 23.8, 23.9, 23.10, 23.11, 19.8_
 ## Notes
