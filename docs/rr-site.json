@@ -8,7 +8,7 @@
     {
       "bytes": 10716,
       "name": "how.html",
-      "sha256": "5fe6792c8a2186e5948f97d4d4dd66170ec37cf9ac7d1b8be20c0e85497e787f"
+      "sha256": "d3740c6271d1006498dd187d869b5d5418dc12209fc6c5c5f6b6ceab5b558728"
     },
     {
       "bytes": 8206,
@@ -16,19 +16,19 @@
       "sha256": "02e531e801967c4d158b6a675a086f5fe84dc510c903397e004f78b51cd6203e"
     },
     {
-      "bytes": 72802,
+      "bytes": 72838,
       "name": "map-1.html",
-      "sha256": "2ab0915f8c0d7c4bca0d3728676bfdcdfdd169c45ac9c9df24abda0ec3e321f4"
+      "sha256": "c4bc7b0fdf098e7057dbcae3cf904361d675ed59baab8f4e8a91cf10d840b966"
     },
     {
-      "bytes": 59619,
+      "bytes": 60941,
       "name": "map-2.html",
-      "sha256": "1d9e544d480c939d770ca96e131d2bb2d871e0e9dd4c5462259fbd8b628761b2"
+      "sha256": "cd811292d2c834b1516c272c944f860fb1a5f077ace4cb144e7d3b7c982edfe8"
     },
     {
-      "bytes": 76639,
+      "bytes": 76675,
       "name": "map-3.html",
-      "sha256": "0ddd2d0179a37d02f0ac36d2dc83728ba976c610e25bad896d8f210ba7db7634"
+      "sha256": "0990cf3b7feff6a7f04ec12368f390a518178aac87eafb03bbf5c43783c7a66b"
     },
     {
       "bytes": 22089,
@@ -36,9 +36,9 @@
       "sha256": "a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae"
     },
     {
-      "bytes": 19784,
+      "bytes": 19793,
       "name": "spot.html",
-      "sha256": "b7d6b7b16872fc36da1624208f2517006a83baff03464b4db9086852bbedf554"
+      "sha256": "a1affb6ef57b8b42598009a67bc44114d11702ceb362c9b07a8539802ec4d74d"
     }
   ],
   "format": "rr-site/1",

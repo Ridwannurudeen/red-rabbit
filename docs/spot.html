@@ -83,7 +83,7 @@
    WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..acd50cf 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
