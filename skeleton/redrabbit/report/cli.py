@@ -95,6 +95,7 @@ def build_parser(guard: bool = False) -> argparse.ArgumentParser:
     parser.add_argument("--after", metavar="FILE", help="the exact after self-drill record for the before/after comparison")
     parser.add_argument("--rabbits", metavar="FOLDER", help="the Rabbit_Folder of --spot")
     parser.add_argument("--repo", metavar="FOLDER", help="the git working tree of --spot")
+    parser.add_argument("--spot-ref", metavar="COMMIT", help="the full commit whose files --spot reads (default: the base commit of the --spot record)")
     parser.add_argument("--title", metavar="TEXT", help=f"the title of the index page (default: {DEFAULT_TITLE})")
     parser.add_argument("--base-url", metavar="PATH", help="a path prefix for every link, such as /red-rabbit/")
     parser.add_argument("--repo-url", metavar="URL", help="https://github.com/<owner>/<repository>")
@@ -214,7 +215,7 @@ def _read_text(path: Path, argument: str) -> str:
         raise InputError(f"{argument} {path.name}: cannot read as UTF-8: {exc}") from exc
 
 
-def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]) -> SpotInput:
+def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource], spot_ref: str | None = None) -> SpotInput:
     """The rounds of ``--spot``: the record is one of the drills, the Rabbit_Folder agrees with it."""
     spot_path = Path(spot)
     try:
@@ -264,7 +265,9 @@ def _load_spot(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource]
         if _read_text(folder / entry.diff, "--rabbits") != by_id[rabbit_id].patch:
             raise InputError(f"--rabbits: the diff of rabbit {rabbit_id!r} differs from the --spot record")
 
-    read_blob = gitblob.BlobReader(repo_path, record.base_commit)
+    read_blob = gitblob.BlobReader(repo_path, spot_ref if spot_ref is not None else record.base_commit)
+    if spot_ref is not None and read_blob.commit is None:
+        raise InputError("--spot-ref: the commit is not in --repo (a full commit id that the repository holds is needed)")
 
     rounds: list[Round] = []
     reasons: list[str] = []
@@ -304,8 +307,10 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse("--out is empty")
     if not args.drill and not args.harden and providers is None:
         return _refuse("at least one record is needed: give --drill, --harden or --guard")
-    if args.spot is None and (args.rabbits is not None or args.repo is not None):
-        return _refuse("--rabbits and --repo need --spot")
+    if args.spot is None and (args.rabbits is not None or args.repo is not None or args.spot_ref is not None):
+        return _refuse("--rabbits, --repo and --spot-ref need --spot")
+    if args.spot_ref is not None and not gitblob.is_commit_id(args.spot_ref):
+        return _refuse("--spot-ref is not a full lower-case commit id")
     if args.after is not None and args.spot is None:
         return _refuse("--after needs --spot with the exact before self-drill record")
     if args.spot is not None:
@@ -363,7 +368,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             privacy = privacy.merged(after_privacy)
         hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
-        spot = _load_spot(args.spot, args.rabbits, args.repo, drills) if args.spot is not None else None
+        spot = _load_spot(args.spot, args.rabbits, args.repo, drills, args.spot_ref) if args.spot is not None else None
         for harden in hardens:
             privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
         if spot is not None:

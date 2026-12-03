@@ -22,6 +22,11 @@ MAX_METADATA_BYTES = 131_072
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
+def is_commit_id(value: str) -> bool:
+    """Whether ``value`` is a full lower-case commit object id (40 or 64 hexadecimal characters)."""
+    return _COMMIT.fullmatch(value) is not None
+
+
 def plain_relative_path(path: str) -> bool:
     """Whether ``path`` is a plain repository-relative path.
 
