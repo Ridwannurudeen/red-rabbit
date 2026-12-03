@@ -332,19 +332,53 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
     return record, runs
 
 
+def _close_after_error(iso: Any, answer: Any, prep: PrepFacts, arm: str, *, finish_tried: bool) -> None:
+    """After an exception between ``boundary.start`` and the end of ``finish`` (Requirement 23.13).
+
+    The isolation is still finished (with a ``DID_NOT_RUN`` answer when the gate itself raised), unless ``finish``
+    is what raised, and its grants are still released (``release_grants`` of the OS boundary; a test double has
+    none). What they return is not used: the run stays ``compromised``. Nothing to do when ``start`` raised.
+    """
+    if iso is None:
+        return
+    if not finish_tried:
+        from redrabbit.records import GateAnswer
+
+        stand_in = answer if answer is not None else GateAnswer(verdict="DID_NOT_RUN", gate=arm,
+                                                                reason="the gate raised")
+        try:
+            iso.finish(stand_in, prep)
+        except Exception:  # noqa: BLE001 - the run is compromised already
+            pass
+    release = getattr(iso, "release_grants", None)
+    if callable(release):
+        try:
+            release()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, seed: int, role: str,
                proof: str, seal: Seal | None, per_id: tuple[str, ...], hole: Any
                ) -> tuple[GateRunRecord, tuple[PerIdRun, ...]]:
     from redrabbit.gate import SeededPytestGate
 
     path = str(area.tree)
+    iso = answer = None
+    stage = "start"
     try:
         iso = world.boundary.start(proof, area, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(area.tree, arm, seed, GATE_TIMEOUT_SECONDS)
+        stage = "finish"
         facts = iso.finish(answer, prep)
+        stage = "done"
     except Exception as exc:  # noqa: BLE001 - a mechanism exception during the run is compromised
         facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
         return _discard(label, arm, seed, facts), ()
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return _discard(label, arm, seed, facts), ()
     record = _record_of(label, arm, seed, answer, facts, iso.judge)
@@ -382,15 +416,23 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
     item = next((i for i in seal.items if i.node_id == node_id), None)
     if item is None:
         return no_evidence(f"{node_id} is not a sealed id", None)
+    iso = answer = None
+    stage = "start"
     try:
         sub = area.new_scratch()
         iso = world.boundary.start(proof, sub, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(sub.tree, arm, seed, GATE_TIMEOUT_SECONDS,
                                                      node_ids=(node_id,))
+        stage = "finish"
         facts = iso.finish(answer, prep)
+        stage = "done"
     except Exception as exc:  # noqa: BLE001
         facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
         return no_evidence(f"proof isolation compromised: {type(exc).__name__}: {exc}", facts)
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return no_evidence(f"proof isolation {facts.result}: {facts.reason}", facts,
                            _discard(run_label, arm, seed, facts))
@@ -505,14 +547,22 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
 
 def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Sequence[object],
                   new_files: tuple[str, ...], hole: Any, gate_cls: Any, compare: Any) -> CollectRunRecord:
+    iso = answer = None
+    stage = "start"
     try:
         iso = world.boundary.start("base", area, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = gate_cls(isolation=iso).collect(area.tree, "full", 0, GATE_TIMEOUT_SECONDS)
+        stage = "finish"
         facts = iso.finish(answer, prep)
+        stage = "done"
     except Exception as exc:  # noqa: BLE001
         facts = _failed_facts("base", str(area.tree), "compromised", f"{type(exc).__name__}: {exc}")
         return CollectRunRecord("isolation", f"proof isolation compromised: {type(exc).__name__}: {exc}",
                                 None, _discard(label, "full", 0, facts), facts, prep)
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, "full", finish_tried=stage == "finish")
     if facts.result != "enforced":
         discarded = _discard(label, "full", 0, facts)
         return CollectRunRecord("isolation", discarded.reason, None, discarded, facts, prep)

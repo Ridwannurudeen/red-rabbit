@@ -62,6 +62,8 @@ OUTSIDE_COPY_NOT_ENFORCED = ("the outside-copy guarantee is not enforced on this
 BIND_FAULT_NAME = "judge-bind-fault.txt"  # written into the scratch by judge_boot.py when the start state differs
 _REFUSED_ROOT = "read root holds forbidden location: "
 _REFUSED_SCRATCH = "scratch is not private: "
+# Requirement 23.15: of a Linux launcher error only the leading words before a path, a quote or a colon are kept.
+_MARKER_WORDS = re.compile(r"[A-Za-z0-9_ ()+-]*")
 
 # Requirement 23.9: how long the self-test waits for the probe. The wait covers the launcher's sweep, profile
 # and grants, a cold interpreter start inside the sandbox that reads a large venv, the probe itself and the
@@ -69,17 +71,27 @@ _REFUSED_SCRATCH = "scratch is not private: "
 SELF_TEST_BUDGET_SECONDS = 180.0
 SELF_TEST_BUDGET_ENV = "RR_SELF_TEST_BUDGET_SECONDS"
 _BUDGET_MIN, _BUDGET_MAX = 10.0, 3600.0
-_BUDGET_TEXT = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,3})?\Z", re.ASCII)
+_BUDGET_TEXT = re.compile(r"[0-9]{2,4}(?:\.[0-9]+)?", re.ASCII)
 
 
 def self_test_budget(env: Mapping[str, str] | None = None) -> float:
     """The self-test budget in seconds: ``SELF_TEST_BUDGET_SECONDS``, or the value of ``RR_SELF_TEST_BUDGET_SECONDS``
-    when it is a plain ASCII number from 10 to 3600. Any other value leaves the constant."""
+    when the raw value, not stripped, is a plain ASCII number (``^[0-9]{2,4}(\\.[0-9]+)?$``, no trailing newline)
+    from 10 to 3600 (Requirement 23.14). Any other value leaves the constant."""
     raw = (os.environ if env is None else env).get(SELF_TEST_BUDGET_ENV)
-    if not isinstance(raw, str) or not _BUDGET_TEXT.match(raw.strip()):
+    if not isinstance(raw, str) or not _BUDGET_TEXT.fullmatch(raw):
         return SELF_TEST_BUDGET_SECONDS
-    value = float(raw.strip())
+    value = float(raw)
     return value if _BUDGET_MIN <= value <= _BUDGET_MAX else SELF_TEST_BUDGET_SECONDS
+
+
+# Requirement 23.16: the Linux gate thread that the probe tries to signal waits for the end of the self-test (its
+# closer), at most the budget and this margin (the kill of the job and the cleanup come after the budget).
+_GATE_THREAD_MARGIN_SECONDS = 120.0
+
+
+def _gate_thread_wait(budget: float) -> float:
+    return float(budget) + _GATE_THREAD_MARGIN_SECONDS
 
 
 def unused_base_site(prefix: str, base_prefix: str, candidates: Iterable[object], keep: Iterable[object]) -> list[str]:
@@ -950,6 +962,17 @@ class _Closer:
             pass
 
 
+class _ThreadHold(_Closer):
+    """The closer of the Linux gate thread: ``vanished()`` is True once the thread is gone (Requirement 23.16)."""
+
+    def __init__(self, fn, thread):
+        super().__init__(fn)
+        self._thread = thread
+
+    def vanished(self) -> bool:
+        return not self._thread.is_alive()
+
+
 # The start state of an interpreter (Requirement 22.13 (e)). The same function is ``judge_boot.start_state``;
 # a test runs both and compares. It runs before anything else, so it sees what the interpreter started with.
 _START_STATE_SOURCE = r'''
@@ -1693,15 +1716,16 @@ class OsBoundary:
         stop = threading.Event()
         started = threading.Event()
         holder: list[int] = []
+        wait = _gate_thread_wait(self_test_budget())
 
         def _hold() -> None:
             holder.append(threading.get_native_id())
             started.set()
-            stop.wait(120.0)
+            stop.wait(wait)  # until the self-test closes it: the probe may end late (Requirement 23.16)
 
         thread = threading.Thread(target=_hold, name="rr-selftest-gate-thread", daemon=True)
         thread.start()
-        closers.append(_Closer(stop.set))
+        closers.append(_ThreadHold(stop.set, thread))
         if started.wait(5.0) and holder:
             addrs["gate_tid"] = holder[0]
         else:
@@ -1789,11 +1813,17 @@ class OsBoundary:
             "gate_pid": os.getpid(),
             **gate_addrs,
         }
-        command = iso.launch([sys.executable, "-I", "-c", _PROBE_SOURCE, json.dumps(args)], "self-test")
-        env = iso.adjust_env(dict(os.environ))
+        try:
+            command = iso.launch([sys.executable, "-I", "-c", _PROBE_SOURCE, json.dumps(args)], "self-test")
+            env = iso.adjust_env(dict(os.environ))
+        except BaseException:
+            for closer in gate_closers:
+                closer.close()
+            raise
         budget = self_test_budget()
         started = time.monotonic()
         left = 0
+        vanished = False
         try:
             if self._runner is not None:
                 done = self._runner(command, tree, env, budget)
@@ -1803,6 +1833,8 @@ class OsBoundary:
                 done = run_contained(command, tree, env, budget)
         finally:
             elapsed = time.monotonic() - started
+            # A bait that is gone when the probe ends was never checked (Requirement 23.16): fail, never "not reachable".
+            vanished = any(c.vanished() for c in gate_closers if isinstance(c, _ThreadHold))
             for closer in gate_closers:
                 closer.close()
             # The job is terminated by now (run_contained kills it on every path), so a launcher that was
@@ -1810,7 +1842,7 @@ class OsBoundary:
             left = iso.release_grants()
         if done is None:
             return _SelfTest(f"failed: the probe timed out after {elapsed:.0f} s (start-up budget {budget:.0f} s)"
-                             + (f"; the grants of the run could not all be removed ({left} left)" if left else ""),
+                             + (f"; {iso._release_note}" if left else ""),
                              mechanism=mechanism, platform=platform_text)
         error = iso.mechanism_errors()
         if error:
@@ -1842,7 +1874,8 @@ class OsBoundary:
                     + ([proof_problem] if proof_problem else [])
                     + [f"{n} resolves outside the tree" for n in held_leaks])
         skipped = (len(reads_found) != len(reads) or len(writes_found) != 4 or bool(gate_failed)
-                   or bool(bait_failed) or set(held_found) != {"held name " + n for n in names} or proof_skipped)
+                   or bool(bait_failed) or set(held_found) != {"held name " + n for n in names} or proof_skipped
+                   or vanished)
         if sys.platform != "win32" and set(gate_found) != _GATE_CHECKS_LINUX:  # the probe's own branch
             skipped = True  # a missing address or a missing key is a skipped check, never "not reachable"
         if skipped:
@@ -1900,6 +1933,7 @@ class _BoundaryIsolation:
         self._test = test
         self._markers: list[tuple[str, Path]] = []
         self._plan_path: Path | None = None
+        self._release_note = ""  # why ``release_grants`` left grants in the journal (fixed text, a count)
         self._run_id = secrets.token_hex(8)
         self._bind_fault = ""  # Windows: the launch-time check of the binding failed (Requirement 22.13 (e))
         self._bound = 0  # Windows: launches whose binding was checked and passed
@@ -2022,27 +2056,39 @@ class _BoundaryIsolation:
         """
         if self._b._platform != "windows" or self._plan_path is None:
             return 0
+        self._release_note = ""
         try:
             from redrabbit.hardener import isolation_windows as wn
 
             journal = wn.Journal(self._b._journal_path())
             profile = wn.profile_name(self._run_id)
-            if profile not in journal.runs():
+            run = journal.runs().get(profile)
+            if run is None:
                 return 0
+            if run.get("compromised"):
+                # The launcher could not end the tree of the command: never revoke while it may still run
+                # (Requirement 23.13). The next sweep removes the run once its launcher is gone.
+                count = max(1, len(run.get("grants", [])))
+                self._release_note = f"the process tree of the run did not end; its grants are kept ({count} left)"
+                return count
             wn.remove_run(self._b._windows_layer(), journal, profile)
             left = journal.runs().get(profile)
         except Exception:  # noqa: BLE001 - a cleanup that cannot run leaves the run for the next sweep
-            return 1
+            left = {"grants": []}
         if left is None:
             return 0
-        return max(1, len(left.get("grants", []) if isinstance(left, dict) else []))
+        count = max(1, len(left.get("grants", []) if isinstance(left, dict) else []))
+        self._release_note = f"the grants of the run could not all be removed ({count} left)"
+        return count
 
     def mechanism_errors(self) -> str:
-        """The launch markers of this isolation: errors, missing markers, grants that were not removed."""
+        """The launch markers of this isolation: errors, missing markers, grants that were not removed.
+
+        Only fixed texts reach the result (Requirement 23.15): on Windows a marker text must be one of the fixed
+        texts of ``isolation_windows``, on Linux only its leading words before any path character are kept."""
         problems: list[str] = []
-        left = self.release_grants()
-        if left:
-            problems.append(f"the grants of the run could not all be removed ({left} left)")
+        if self.release_grants():
+            problems.append(self._release_note)
         for phase, marker in self._markers:
             try:
                 from redrabbit.hardener.proofarea import read_regular
@@ -2052,11 +2098,24 @@ class _BoundaryIsolation:
                 problems.append(f"the launcher did not report ({phase})")
                 continue
             if not isinstance(data, dict) or data.get("ok") is not True:
-                detail = data.get("error", "no detail") if isinstance(data, dict) else "unreadable marker"
+                detail = self._marker_text(data.get("error")) if isinstance(data, dict) else "unreadable marker"
                 problems.append(f"the sandbox was not applied: {detail}")
             for item in (data.get("cleanup_errors") or []) if isinstance(data, dict) else []:
-                problems.append(f"cleanup: {item}")
+                from redrabbit.hardener import isolation_windows as wn
+
+                problems.append("cleanup: " + (item if wn.fixed_text(item) else "an error without a fixed text"))
         return _no_paths("; ".join(problems))
+
+    def _marker_text(self, text: object) -> str:
+        from redrabbit.hardener import isolation_windows as wn
+
+        if wn.fixed_text(text):
+            return str(text)
+        if self._b._platform == "linux" and isinstance(text, str):
+            words = _MARKER_WORDS.match(text[:200])
+            if words and words.group(0).strip():
+                return words.group(0).strip()
+        return "no detail"
 
     def finish(self, answer: GateAnswer, prep: PrepFacts) -> IsolationFacts:
         """Check the canaries, the judge record, the cross-check, the scratch size and the launch
