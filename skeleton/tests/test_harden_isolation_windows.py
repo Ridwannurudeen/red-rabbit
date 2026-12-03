@@ -35,7 +35,8 @@ class FakeLayer:
     """Records every effect; never touches the host."""
 
     def __init__(self, *, alive=(), readable=(), fail_grant_at=None, fail_revoke=(), fail_profile=False,
-                 fail_process=False, fail_delete=False, code=0):
+                 fail_process=False, fail_delete=False, code=0, folders=None, sticky=(), fail_list=(),
+                 fail_kill=False):
         self.calls: list[tuple] = []
         self.grants: dict[str, set[str]] = {}  # path -> sids that hold a grant right now
         self.profiles: set[str] = set()
@@ -44,6 +45,10 @@ class FakeLayer:
         self.fail_grant_at = fail_grant_at
         self.fail_revoke = set(fail_revoke)
         self.fail_profile, self.fail_process, self.fail_delete, self.code = fail_profile, fail_process, fail_delete, code
+        self.folders = dict(folders or {})  # path -> [(name, is_dir)], for list_dir
+        self.sticky = set(sticky)  # paths whose grant still shows after a revoke
+        self.fail_list = set(fail_list)
+        self.fail_kill = fail_kill
         self.n = 0
 
     def app_packages_can_read(self, path):
@@ -51,6 +56,12 @@ class FakeLayer:
 
     def pid_alive(self, pid):
         return pid in self.alive
+
+    def list_dir(self, path):
+        self.calls.append(("list_dir", path))
+        if path in self.fail_list:
+            raise PermissionError("access denied")
+        return list(self.folders.get(path, []))
 
     def create_profile(self, name):
         self.calls.append(("create_profile", name))
@@ -76,13 +87,23 @@ class FakeLayer:
         self.calls.append(("revoke", path, sid))
         if path in self.fail_revoke:
             raise OSError("access denied")
-        self.grants.get(path, set()).discard(sid)
+        if path not in self.sticky:
+            self.grants.get(path, set()).discard(sid)
+
+    def grant_present(self, path, sid):
+        self.calls.append(("grant_present", path, sid))
+        return sid in self.grants.get(path, set())
 
     def create_process(self, command, cwd, sid):
         self.calls.append(("create_process", list(command), cwd, sid))
         if self.fail_process:
             raise OSError("CreateProcessW failed")
         return self.code
+
+    def kill_tree(self):
+        self.calls.append(("kill_tree",))
+        if self.fail_kill:
+            raise OSError("the tree did not end")
 
 
 def live_grants(layer):
@@ -150,7 +171,7 @@ def test_every_grant_is_in_the_journal_before_icacls_runs(tmp_path):
             super().grant(path, sid, rights)
 
     wn.run_sandboxed(plan_for(tmp_path), ["x"], Spy(), journal)
-    assert [len(s) for s in seen] == [1, 2, 3, 4, 5]  # the grant being made is already written
+    assert [len(s) for s in seen] == [1, 2, 3, 4]  # the grant being made is already written (py\Lib is inside py)
     assert seen[-1][-1] == str(tmp_path / "scratch")
 
 
@@ -243,6 +264,184 @@ def test_property_no_grant_outlives_a_run(roots, fail_at, fail_process):
         except (OSError, wn.Unavailable):
             pass
         assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
+
+
+# --- the tree is killed first, every removal is checked (Requirement 23.7, 23.8) ---------------------
+
+@pytest.mark.parametrize("fail", [None, "process", "grant"])
+def test_the_process_tree_is_killed_before_the_first_revoke(tmp_path, fail):
+    layer = FakeLayer(fail_process=fail == "process", fail_grant_at=2 if fail == "grant" else None)
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    try:
+        wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    except (OSError, wn.Unavailable):
+        assert fail is not None
+    names = [c[0] for c in layer.calls]
+    assert names.count("kill_tree") == 1
+    assert names.index("kill_tree") < names.index("revoke")
+    assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
+
+
+def test_a_tree_that_does_not_end_is_a_cleanup_error_and_the_grants_are_still_removed(tmp_path):
+    layer = FakeLayer(fail_kill=True)
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    assert errors == ["the process tree of the command did not end: OSError"]
+    assert live_grants(layer) == {} and layer.profiles == set()
+
+
+def test_every_removed_path_is_checked_after_the_profile_is_deleted(tmp_path):
+    layer = FakeLayer()
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    names = [c[0] for c in layer.calls]
+    revoked = [c[1] for c in layer.calls if c[0] == "revoke"]
+    checked = [c[1] for c in layer.calls if c[0] == "grant_present"]
+    assert checked == revoked and names.index("delete_profile") < names.index("grant_present")
+
+
+def test_a_path_that_still_names_the_sid_stays_in_the_journal_and_is_an_error(tmp_path):
+    path = str(tmp_path / "grants.json")
+    layer = FakeLayer(sticky={str(tmp_path / "judge")})
+    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
+    assert errors == ["the grant on judge still names the package SID"]
+    assert wn.Journal(path).runs()["redrabbit-proof-abc123"]["grants"] == [str(tmp_path / "judge")]
+    layer.sticky = set()
+    assert wn.sweep(layer, wn.Journal(path)) == [] and wn.Journal(path).runs() == {}
+
+
+def test_the_acl_text_names_a_package_sid_only_as_a_whole_sid():
+    sid = "S-1-15-2-11-22-33"
+    text = ("D:\\x " + sid + ":(OI)(CI)(RX)\n    BUILTIN\\Users:(I)(RX)\n\n"
+            "Successfully processed 1 files; Failed processing 0 files\n")
+    assert wn.grant_present_text(text, sid) is True
+    assert wn.grant_present_text(text.lower(), sid) is True
+    assert wn.grant_present_text(text.replace(sid, sid + "4"), sid) is False  # another SID that starts the same
+    assert wn.grant_present_text(text, "S-1-15-2-11-22") is False
+    assert wn.grant_present_text("", sid) is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows Job Object")
+def test_the_tree_job_kills_the_command_and_what_it_started():
+    # A real Job Object around a plain child process: no AppContainer profile, no ACL change, no icacls.
+    script = ("import subprocess, sys, time\nsys.stdin.readline()\n"
+              "p = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(60)'])\n"
+              "print(p.pid, flush=True)\ntime.sleep(60)\n")
+    proc = subprocess.Popen([sys.executable, "-I", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            encoding="utf-8", errors="replace")
+    job = wn.TreeJob()
+    try:
+        job.assign(int(proc._handle))
+        proc.stdin.write("go\n")
+        proc.stdin.flush()
+        assert int(proc.stdout.readline()) > 0
+        assert job.active() == 2
+        assert job.terminate() is True  # waits until no process of the job is left
+        assert job.active() == 0
+        assert proc.wait(timeout=10) == 1
+    finally:
+        job.close()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+# --- the grants do not walk trees the interpreter does not use (Requirement 23.10) -------------------
+
+BASE = "D:\\py\\Python312"
+BASE_LIB = BASE + "\\Lib"
+BASE_SITE = BASE_LIB + "\\site-packages"
+VENV = "D:\\proj\\.venv"
+VENV_SITE = VENV + "\\Lib\\site-packages"
+BASE_FOLDERS = {
+    BASE: [("DLLs", True), ("Lib", True), ("python.exe", False), ("python312.dll", False), ("tcl", True)],
+    BASE_LIB: [("encodings", True), ("os.py", False), ("site-packages", True), ("test", True)],
+}
+
+
+def venv_plan(tmp_path, **over):
+    return plan_for(tmp_path, interpreter_roots=[BASE, BASE_LIB, VENV, VENV + "\\Lib", VENV_SITE], **over)
+
+
+def test_a_root_inside_another_root_gets_no_grant_of_its_own(tmp_path):
+    grants = wn.grant_list(venv_plan(tmp_path), FakeLayer())
+    assert grants == [(BASE, wn.RIGHTS_READ), (VENV, wn.RIGHTS_READ), (str(tmp_path / "tree"), wn.RIGHTS_READ),
+                      (str(tmp_path / "judge"), wn.RIGHTS_READ), (str(tmp_path / "scratch"), wn.RIGHTS_MODIFY)]
+
+
+def test_the_base_site_packages_of_a_venv_is_left_out_and_its_parents_are_granted_on_themselves(tmp_path):
+    layer = FakeLayer(folders=BASE_FOLDERS)
+    grants = wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
+    assert grants[:10] == [
+        (BASE, wn.RIGHTS_SELF),
+        (BASE + "\\DLLs", wn.RIGHTS_READ),
+        (BASE_LIB, wn.RIGHTS_SELF),
+        (BASE_LIB + "\\encodings", wn.RIGHTS_READ),
+        (BASE_LIB + "\\os.py", wn.RIGHTS_SELF),
+        (BASE_LIB + "\\test", wn.RIGHTS_READ),
+        (BASE + "\\python.exe", wn.RIGHTS_SELF),
+        (BASE + "\\python312.dll", wn.RIGHTS_SELF),
+        (BASE + "\\tcl", wn.RIGHTS_READ),
+        (VENV, wn.RIGHTS_READ),
+    ]
+    assert not [p for p, _ in grants if p == BASE_SITE or p.startswith(BASE_SITE + "\\")]
+    assert wn.RIGHTS_SELF == "(RX)" and "(OI)" not in wn.RIGHTS_SELF and "(CI)" not in wn.RIGHTS_SELF
+    assert [c[1] for c in layer.calls if c[0] == "list_dir"] == [BASE, BASE_LIB]  # one listing per folder above
+
+
+def test_a_left_out_folder_that_holds_a_root_or_is_one_is_not_left_out(tmp_path):
+    for root in (BASE_SITE, BASE_SITE + "\\pkg"):
+        plan = plan_for(tmp_path, interpreter_roots=[BASE, root], interpreter_skip=[BASE_SITE])
+        grants = wn.grant_list(plan, FakeLayer(folders=BASE_FOLDERS))
+        assert grants[0] == (BASE, wn.RIGHTS_READ)
+
+
+def test_a_left_out_folder_under_a_root_that_all_packages_can_read_changes_nothing(tmp_path):
+    layer = FakeLayer(folders=BASE_FOLDERS, readable={BASE, BASE_LIB})
+    grants = wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
+    assert grants[0] == (VENV, wn.RIGHTS_READ) and not [c for c in layer.calls if c[0] == "list_dir"]
+
+
+def test_a_folder_that_cannot_be_listed_is_unavailable_and_nothing_stays(tmp_path):
+    layer = FakeLayer(folders=BASE_FOLDERS, fail_list={BASE_LIB})
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    with pytest.raises(wn.Unavailable, match="cannot list a folder of the interpreter: PermissionError"):
+        wn.run_sandboxed(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), ["x"], layer, journal)
+    assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
+
+
+def test_more_grants_than_the_cap_is_unavailable(tmp_path):
+    many = {BASE: [("Lib", True)], BASE_LIB: [("site-packages", True)]
+            + [(f"m{i}.py", False) for i in range(wn.MAX_GRANTS)]}
+    with pytest.raises(wn.Unavailable, match="more than 4096 grants"):
+        wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), FakeLayer(folders=many))
+
+
+_NAMES = st.sampled_from(["a", "b", "c", "site-packages", "x.py", "y.dll"])
+
+
+@settings(max_examples=10, deadline=None)
+@given(layout=st.dictionaries(st.sampled_from(["", "a", "a\\b", "c"]), st.lists(st.tuples(_NAMES, st.booleans()),
+                                                                                    max_size=5, unique_by=lambda e: e[0]),
+                              max_size=4),
+       skip=st.sampled_from(["a\\site-packages", "a\\b\\site-packages", "site-packages", "c\\b"]))
+def test_property_nothing_at_or_below_a_left_out_folder_is_granted_and_every_root_is_covered(layout, skip):
+    root = "D:\\r"
+    folders = {(root + "\\" + k) if k else root: v for k, v in layout.items()}
+    skip_path = root + "\\" + skip
+    with tempfile.TemporaryDirectory() as d:
+        plan = plan_for(Path(d), interpreter_roots=[root], interpreter_skip=[skip_path])
+        grants = wn.grant_list(plan, FakeLayer(folders=folders))
+    paths = [p for p, _ in grants]
+    assert len(paths) == len({p.lower() for p in paths})
+    assert not [p for p in paths if p.lower() == skip_path.lower() or p.lower().startswith(skip_path.lower() + "\\")]
+    assert [p for p, r in grants if p == root] == [root]
+    for path, rights in grants:
+        if path.startswith(root):
+            assert rights in (wn.RIGHTS_READ, wn.RIGHTS_SELF)
+            # a grant with inheritance never holds the left-out folder
+            if rights == wn.RIGHTS_READ:
+                assert not skip_path.lower().startswith(path.lower() + "\\")
 
 
 # --- the launcher on Windows, with the layer injected ----------------------------------------------

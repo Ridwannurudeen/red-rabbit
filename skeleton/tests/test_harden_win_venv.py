@@ -214,13 +214,13 @@ def test_the_native_layer_grants_a_root_whose_only_entry_is_a_look_alike_or_a_de
     layer = _CannedLayer(acls)
     assert layer.app_packages_can_read(BASE) is False and layer.app_packages_can_read(BASE_LIB) is False
     granted = [path for path, _ in wn.grant_list(_plan(tmp_path), layer)]
-    assert granted[:4] == [VENV, SITE, BASE, BASE_LIB]
+    assert granted[:2] == [VENV, BASE]  # SITE and BASE_LIB lie inside a granted root (Requirement 23.10)
 
-def test_the_venv_and_its_site_packages_are_granted_read_and_nothing_wider(tmp_path):
+def test_the_venv_is_granted_read_once_and_nothing_wider(tmp_path):
     layer = _CannedLayer(_acls())
     plan = _plan(tmp_path)
     grants = wn.grant_list(plan, layer)
-    assert grants == [(VENV, wn.RIGHTS_READ), (SITE, wn.RIGHTS_READ),
+    assert grants == [(VENV, wn.RIGHTS_READ),
                       (str(tmp_path / "tree"), wn.RIGHTS_READ), (str(tmp_path / "judge"), wn.RIGHTS_READ),
                       (str(tmp_path / "scratch"), wn.RIGHTS_MODIFY)]
     roots = {*plan["interpreter_roots"], *plan["read_roots"], plan["scratch"]}
@@ -240,8 +240,8 @@ def test_every_venv_grant_is_journalled_and_removed(tmp_path):
 
     layer.grant = grant
     code, errors, facts = wn.run_sandboxed(_plan(tmp_path), ["python", "-c", "pass"], layer, journal)
-    assert (code, errors, facts["grants"]) == (0, [], 5)
-    assert [s[-1] for s in seen][:2] == [VENV, SITE]  # written before the grant is made
+    assert (code, errors, facts["grants"]) == (0, [], 4)
+    assert [s[-1] for s in seen][:1] == [VENV]  # written before the grant is made
     assert layer.live == {} and journal.runs() == {}
     assert sorted(c[1] for c in layer.calls if c[0] == "grant") == sorted(c[1] for c in layer.calls
                                                                          if c[0] == "revoke")
@@ -558,3 +558,233 @@ def test_the_real_boundary_pipeline_test_carries_the_gate():
              and node.name == "test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test"]
     assert len(found) == 1
     assert any(_is_gate(d, "needs_native_windows") for d in found[0].decorator_list)
+
+
+# --- a killed launch leaves no grant and no profile (Requirement 23.7) --------------------------------
+#
+# The runner plays a launcher that made its profile and its grants and was then killed with its job: no
+# ``finally`` of the launcher ran and no marker was written. The gate must remove what the journal holds.
+
+class _GateLayer:
+    """A fake OS layer for the gate's own cleanup; records every effect, touches nothing."""
+
+    def __init__(self, *, fail_revoke=(), sticky=()):
+        self.calls: list[tuple] = []
+        self.live: dict[str, str] = {}
+        self.profiles: set[str] = set()
+        self.fail_revoke = set(fail_revoke)
+        self.sticky = set(sticky)
+
+    def app_packages_can_read(self, path):
+        return False
+
+    def list_dir(self, path):
+        return []
+
+    def pid_alive(self, pid):
+        return True
+
+    def create_profile(self, name):
+        self.profiles.add(name)
+        return "S-1-15-2-4242"
+
+    def delete_profile(self, name):
+        self.calls.append(("delete_profile", name))
+        self.profiles.discard(name)
+
+    def grant(self, path, sid, rights):
+        self.live[path] = sid
+
+    def revoke(self, path, sid):
+        self.calls.append(("revoke", path))
+        if os.path.basename(path) in self.fail_revoke:
+            raise OSError("access denied")
+        if os.path.basename(path) not in self.sticky:
+            self.live.pop(path, None)
+
+    def grant_present(self, path, sid):
+        self.calls.append(("grant_present", path))
+        return path in self.live
+
+    def kill_tree(self):
+        self.calls.append(("kill_tree",))
+
+
+class _NoLayer:
+    def __getattr__(self, name):
+        raise AssertionError("the OS layer must not be used: " + name)
+
+
+def _killed_launcher(layer, outcome):
+    seen: dict = {}
+
+    def run(cmd, cwd, env, limit):
+        seen["limit"] = limit
+        plan = json.loads(Path(cmd[cmd.index("--plan") + 1]).read_text(encoding="utf-8"))
+        seen["plan"] = plan
+        journal = wn.Journal(plan["journal"])
+        profile = wn.profile_name(plan["run_id"])
+        journal.open_run(profile)
+        sid = layer.create_profile(profile)
+        journal.set_sid(profile, sid)
+        for path, rights in wn.grant_list(plan, layer):
+            journal.record_grant(profile, path)  # journalled before the grant, as the launcher does
+            layer.grant(path, sid, rights)
+        seen["journalled"] = journal.outstanding(profile)
+        seen["calls_at_kill"] = len(layer.calls)
+        if outcome == "timeout":
+            return None  # run_contained killed the job: the launcher's finally never ran
+        if outcome == "raise":
+            raise RuntimeError("the wait ran out")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")  # killed, no marker
+    return run, seen
+
+
+def _gate_boundary(runner, layer, tmp_path, **over):
+    return isolation.OsBoundary(origin_check_required=False, protect_supervisor=False,
+                                platform_probe=lambda: ("appcontainer", "", "win32 test"), runner=runner,
+                                platform_name="windows", windows_layer=layer,
+                                grant_journal=str(tmp_path / "grants.json"), **over)
+
+
+def _self_test(boundary, area):
+    iso = boundary.start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
+    return iso, iso.finish(_answer(), SimpleNamespace(fault=""))
+
+
+TIMED_OUT = r"failed: the probe timed out after \d+ s \(start-up budget {} s\)"
+
+
+@pytest.mark.parametrize("outcome, reason", [
+    ("timeout", TIMED_OUT.format(180) + r"\Z"),
+    ("raise", r"failed: the probe could not run \(RuntimeError\)\Z"),
+    ("no marker", r"failed: the launcher did not report \(self-test\)\Z"),
+])
+def test_a_killed_self_test_launch_leaves_no_grant_and_no_profile(area, tmp_path, monkeypatch, outcome, reason):
+    import re
+
+    monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, outcome)
+    iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert seen["journalled"] and set(seen["plan"]["read_roots"]) <= set(seen["journalled"])
+    assert facts.result == "unavailable" and re.fullmatch(reason, facts.self_test), facts.self_test
+    after = layer.calls[seen["calls_at_kill"]:]
+    revoked = sorted(c[1] for c in after if c[0] == "revoke")
+    assert revoked == sorted(seen["journalled"])  # every journalled grant, after the kill
+    assert ("delete_profile", wn.profile_name(seen["plan"]["run_id"])) in after
+    assert sorted(c[1] for c in after if c[0] == "grant_present") == revoked  # checked after
+    assert layer.live == {} and layer.profiles == set()
+    assert wn.Journal(str(tmp_path / "grants.json")).runs() == {}
+    with pytest.raises(RuntimeError):
+        iso.wrap_command(["python", "-m", "pytest"], "run")  # still fail closed
+
+
+@pytest.mark.parametrize("layer_args", [{"fail_revoke": {"judge"}}, {"sticky": {"judge"}}])
+def test_a_grant_the_gate_cannot_remove_stays_in_the_journal_and_the_reason_has_no_path(area, tmp_path, layer_args):
+    layer = _GateLayer(**layer_args)
+    run, seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert facts.result == "unavailable"
+    assert facts.self_test.endswith("; the grants of the run could not all be removed (1 left)")
+    assert "\\" not in facts.self_test and "/" not in facts.self_test and "judge" not in facts.self_test
+    left = wn.Journal(str(tmp_path / "grants.json")).runs()
+    assert [os.path.basename(p) for p in left[wn.profile_name(seen["plan"]["run_id"])]["grants"]] == ["judge"]
+
+
+def test_the_gate_removes_the_grants_of_a_killed_gate_run_launch(area, tmp_path):
+    layer = _GateLayer()
+    boundary = _gate_boundary(None, layer, tmp_path)
+    dirs = isolation._Dirs(run_root=Path(area.run_root), label=area.label, tree=Path(area.tree),
+                           scratch=Path(area.scratch), private=Path(area.private), judge=Path(area.judge))
+    plan, interp = boundary._make_plan(dirs)
+    iso = isolation._BoundaryIsolation(boundary, "self-test", None, dirs, plan, interp, "appcontainer",
+                                       "win32 test", "", None)
+    command = iso.launch(["python", "-c", "pass"], "run")
+    run, seen = _killed_launcher(layer, "timeout")
+    assert run(command, area.tree, {}, 1.0) is None and layer.live
+    errors = iso.mechanism_errors()
+    assert "the launcher did not report (run)" in errors
+    assert layer.live == {} and layer.profiles == set() and wn.Journal(str(tmp_path / "grants.json")).runs() == {}
+    assert iso.mechanism_errors() == "the launcher did not report (run)"  # the second call removes nothing more
+
+
+def test_a_run_that_the_journal_does_not_name_never_uses_the_os_layer(area, tmp_path):
+    _iso, facts = _self_test(_gate_boundary(_runner(3, ""), _NoLayer(), tmp_path), area)
+    assert facts.self_test.endswith("the probe did not report (exit status 3)")
+
+
+# --- the start-up budget (Requirement 23.9) ------------------------------------------------------------
+
+def test_the_budget_is_a_named_constant_with_an_override_for_the_driver():
+    assert isolation.SELF_TEST_BUDGET_SECONDS == 180.0
+    assert isolation.SELF_TEST_BUDGET_ENV == "RR_SELF_TEST_BUDGET_SECONDS"
+    assert isolation.self_test_budget({}) == 180.0
+    for text, value in (("45", 45.0), ("10", 10.0), ("3600", 3600.0), (" 600 ", 600.0), ("90.5", 90.5)):
+        assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == value
+
+
+@pytest.mark.parametrize("text", ["", " ", "abc", "nan", "inf", "-inf", "-5", "0", "9.9", "3601", "1e9", "0x10",
+                                  "45s", "4\u0665"])
+def test_any_other_override_leaves_the_constant(text):
+    assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == 180.0
+
+
+@pytest.mark.parametrize("override, budget", [(None, 180), ("45", 45), ("junk", 180)])
+def test_the_runner_waits_the_budget_and_the_reason_says_it(area, tmp_path, monkeypatch, override, budget):
+    import re
+
+    if override is None:
+        monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    else:
+        monkeypatch.setenv(isolation.SELF_TEST_BUDGET_ENV, override)
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert seen["limit"] == float(budget)
+    assert re.fullmatch(TIMED_OUT.format(budget), facts.self_test), facts.self_test
+
+
+def test_the_timed_out_reason_holds_no_stderr_text(area, tmp_path, fake_identity):
+    layer = _GateLayer()
+    run, _seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert "stderr" not in facts.self_test and FAKE_USER not in facts.self_test
+
+
+# --- the base site-packages that a venv does not read (Requirement 23.10) -------------------------------
+
+def test_the_unused_base_site_packages_is_left_out_only_when_nothing_needs_it(tmp_path):
+    base, venv = tmp_path / "base", tmp_path / "venv"
+    site = base / "Lib" / "site-packages"
+    unused = isolation.unused_base_site
+    assert unused(str(venv), str(base), [str(site)], keep=[str(venv), str(base / "Lib")]) == [str(site)]
+    assert unused(str(base), str(base), [str(site)], keep=[]) == []  # not a venv
+    assert unused(str(venv), str(base), [str(site)], keep=[str(site)]) == []  # a root or on sys.path
+    assert unused(str(venv), str(base), [str(site)], keep=[str(site / "pkg")]) == []  # holds a root
+    assert unused(str(venv), str(base), [str(site), str(site)], keep=[]) == [str(site)]
+    assert unused(str(venv), str(base), ["", None], keep=[]) == []
+
+
+def test_the_plan_carries_the_left_out_folders_on_windows_only(area, tmp_path):
+    skip = str(tmp_path / "base" / "Lib" / "site-packages")
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, "timeout")
+    _self_test(_gate_boundary(run, layer, tmp_path, interpreter_skip=[skip]), area)
+    assert seen["plan"]["interpreter_skip"] == [skip]
+    assert isolation.OsBoundary(platform_name="linux", interpreter_skip=[skip])._interpreter_skip_list([]) == []
+
+
+@pytest.mark.parametrize("budget", [None, "30"])
+def test_a_grant_the_gate_cannot_remove_after_a_timeout_keeps_the_numbers(area, tmp_path, monkeypatch, budget):
+    import re
+
+    if budget is None:
+        monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    else:
+        monkeypatch.setenv(isolation.SELF_TEST_BUDGET_ENV, budget)
+    layer = _GateLayer(fail_revoke={"judge"})
+    run, _seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    expected = TIMED_OUT.format(budget or 180) + re.escape("; the grants of the run could not all be removed (1 left)")
+    assert re.fullmatch(expected, facts.self_test), facts.self_test
