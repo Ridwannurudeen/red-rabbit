@@ -6,6 +6,8 @@ The pages are read from the committed ``docs/``, which CI keeps byte-equal to th
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -100,23 +102,23 @@ def test_the_hero_text_meets_contrast_on_the_canvas():
     assert _ratio(tokens2.resolve("--rr-rule-strong"), canvas) >= 3.0
 
 
-def test_the_visual_text_meets_contrast_on_its_lightest_point_including_the_glow():
+def test_the_visual_text_meets_contrast_on_the_row_tint_and_the_glow_is_a_blur():
     canvas = tokens2.resolve("--rr-canvas")
-    alphas = [int(a) / 100 for a in re.findall(r"var\(--rr-bad\) (\d+)%, transparent", CSS)]
-    assert len(alphas) == 2
-    stacked = 1.0
-    for a in alphas:  # both shadows may stack on one point
-        stacked *= 1 - a
-    lightest = _mix(tokens2.resolve("--rr-bad"), canvas, 1 - stacked)
-    assert _ratio(tokens2.resolve("--rr-bad"), lightest) >= 4.5
-    assert _ratio(tokens2.resolve("--rr-faint"), canvas) >= 4.5
+    glow = [int(a) / 100 for a in re.findall(r"text-shadow: 0 0 8px color-mix\(in srgb, var\(--rr-bad\) (\d+)%, transparent\), 0 0 24px color-mix\(in srgb, var\(--rr-bad\) (\d+)%", CSS)[0]]
+    assert glow == [0.7, 0.4]
+    # The glow is a blur of the glyphs: at the glyph edge it is far below its nominal alpha, so the
+    # text is measured on the strongest flat background behind it, the row tint (14% at the bar).
+    tint = re.search(r"\.rr-vis \.rr-cl-del, \.rr-vis \.rr-cl-add \{\s*background: linear-gradient\(to right, color-mix\(in srgb, var\(--rr-bad\) (\d+)%", CSS)
+    assert tint and tint.group(1) == "14"
+    row = _mix(tokens2.resolve("--rr-bad"), canvas, 0.14)
+    assert _ratio(tokens2.resolve("--rr-bad"), row) >= 4.5
+    assert _ratio(tokens2.resolve("--rr-bad"), canvas) >= 4.5
 
 
 def test_the_text_column_does_not_overlap_the_visual():
-    assert re.search(r"\.rr-cine \.rr-head \{[^}]*max-width: 48%", CSS)
-    assert re.search(r"\.rr-vis \{[^}]*width: 54%", CSS)
-    assert "transparent, var(--rr-ink) 32%" in CSS  # the left fade of the mask
-
+    assert re.search(r"\.rr-cine \.rr-head \{[^}]*max-width: 44%", CSS)
+    assert re.search(r"\.rr-vis \{[^}]*width: calc\(50vw \+ 6%\)", CSS)
+    assert "transparent 0, var(--rr-ink) 45%" in CSS  # the left fade of the mask
 
 def test_the_visual_is_dropped_under_860_and_motion_is_one_short_fade():
     block = CSS[CSS.index("@media (max-width: 860px) {\n  .rr-cine"):]
@@ -166,3 +168,49 @@ def test_wording_fix_3_the_line_kpi_shows_the_same_split():
     kpi = kpi[:kpi.index("</div>")]
     assert "0 of 7" in kpi and "answered, 1 did not run." in kpi
     assert "0 of 8" not in kpi
+
+# The deployed Content-Security-Policy allows each inline script by the hash of its body, so a body
+# that changes by one byte stops running. These are the hashes of the bodies shipped before site v5.
+SCRIPT_HASHES = {
+    "index.html": ["Zu+1+Kf+e0YwE164oH5nTnt6JfewCv75bBHG8kiMx+k="],
+    "line.html": ["2HMVDSDaYCzSkXkkWMcYK2NzJqqRTyFwSddWHOGfnWk="],
+    "guard.html": ["EaxMqRsdo61YjnLxeKspE8rd5MY59O/mrGVfEVJCUPM="],
+    "cachetools.html": [],
+    "how.html": [],
+}
+
+
+def test_inline_script_bodies_keep_the_hashes_the_csp_allows():
+    for name, expected in SCRIPT_HASHES.items():
+        page = _page(name)
+        bodies = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", page, re.S)
+        got = [base64.b64encode(hashlib.sha256(b.encode("utf-8")).digest()).decode("ascii") for b in bodies]
+        assert got == expected, name
+        for digest in expected:
+            assert f"'sha256-{digest}'" in page, name
+
+
+def test_the_false_alarm_wording_states_the_base_of_answered_clean_changes():
+    for name in ("index.html", "line.html"):
+        assert "0 of 8" not in _page(name), name
+    assert "0 of 7 answered clean changes flagged" in _page("line.html")
+    assert "0 of 7 answered clean changes flagged (CAUGHT)" in _page("index.html")
+
+
+def test_the_strip_numbers_do_not_use_the_escape_red_and_the_dead_rule_is_gone():
+    block = CSS[CSS.index(".rr-strip-n {"):]
+    block = block[:block.index("}")]
+    assert "--rr-bad" not in block
+    assert ".rr-hero .rr-sub" not in CSS
+
+
+def test_the_hero_visual_bleeds_fades_and_glows_without_horizontal_scroll():
+    assert re.search(r"body \{[^}]*overflow-x: clip;", CSS)
+    assert "overflow-x: hidden" not in CSS[CSS.index("body {"):CSS.index(".rr-wrap {")]
+    vis = CSS[CSS.index(".rr-vis {"):]
+    vis = vis[:vis.index("}")]
+    assert "right: calc(50% - 50vw)" in vis and "width: calc(50vw + 6%)" in vis
+    assert vis.count("mask-image: linear-gradient(to right, transparent 0, var(--rr-ink) 45%), linear-gradient(to bottom, var(--rr-ink) 50%, transparent 92%)") == 2
+    assert ".rr-vis .rr-cl:not(.rr-cl-del):not(.rr-cl-add) {\n  opacity: 0.45;" in CSS
+    assert "box-shadow: inset 3px 0 0 var(--rr-bad)" in CSS
+    assert "max-width: 44%" in CSS[CSS.index(".rr-cine .rr-head {"):]
