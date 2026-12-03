@@ -763,64 +763,34 @@ def _no_paths(text: str) -> str:
     return _PATH_TEXT.sub("<path>", text)
 
 
-_TAIL_LIMIT = 160
 _TAIL_WINDOW = 4000
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
-_HOME_REST = re.compile(r"<path>[^\s;,\"'()]*")  # the rest of a path whose home part was replaced
-_SEPARATED = re.compile(r"[^\s;,\"'()]*[\\/][^\s;,\"'()]*")  # a relative path or the rest of a cut one
-# A quoted string on one line. When it holds a path separator it is one path, spaces included. An
-# apostrophe inside a word (``can't``) does not open a quote.
-_QUOTED = re.compile(r"\"[^\"\r\n]*\"|(?<!\w)'[^'\r\n]*'")
-# A path word is complete only when the line ends after it (closing punctuation allowed). Anything else
-# (a space, a quote, a bracket) may cut a path whose next part would then be shown as plain words.
-_PATH_END = re.compile(r"[;,)]*(?:[\r\n]|\Z)")
-# Plain words between two path parts that no quote or line end separates.
-_BETWEEN = re.compile(r"<path>[ \t]+(?:\S+[ \t]+)+?<path>")
-
-
-def _quoted_path(match: re.Match[str]) -> str:
-    body = match.group(0)
-    return body[0] + "<path>" + body[0] if re.search(r"[\\/]", body[1:-1]) else body
+# Known interpreter start-up messages (Requirement 23.3). The hint of a failed self-test is one of these
+# phrases as written here, never text copied from standard error: free text may hold paths and names.
+_STDERR_HINTS = (
+    "No pyvenv.cfg file",
+    "Fatal Python error: init_fs_encoding",
+    "ModuleNotFoundError: No module named 'encodings'",
+    "Access is denied",
+    "The system cannot find the path specified",
+)
 
 
 def _stderr_tail(stderr: object) -> str:
-    """``"; stderr: <tail>"`` for a self-test reason, or ``""`` (Requirement 23.3).
+    """``"; stderr: <phrase>"`` for a self-test reason, or ``""`` (Requirement 23.3).
 
-    The last bytes of the probe's standard error on one line, at most 160 characters. A quoted string
-    that holds a path separator is replaced as one path, spaces included. Then every home path form and
-    user name is replaced (``output.scrub_identity``: the identity half of ``output.scrub_text``, whose
-    report redaction would also hide plain words such as ``pyvenv``), then every absolute path
-    (``_no_paths``, the record path scrub) and every other word that holds a path separator. When the
-    window cuts a line, that line is dropped. The whole tail is left out when an unquoted path word does
-    not end its line (a space or other mark may have cut a path with spaces), when the scrubbed text
-    still holds plain words between two path parts, when it still holds a home path, a user name or a
-    private term of the allow list, or when it cannot be scrubbed.
+    ``<phrase>`` is the phrase of ``_STDERR_HINTS`` whose occurrence ends last in the last 4000
+    characters of the probe's standard error. When no phrase occurs the hint is left out. No character
+    of standard error is copied into the hint.
     """
-    if not isinstance(stderr, str) or not stderr.strip():
+    if not isinstance(stderr, str):
         return ""
-    text = stderr[-_TAIL_WINDOW:]
-    if len(stderr) > _TAIL_WINDOW:
-        cut = re.search(r"[\r\n]", text)
-        text = text[cut.end():] if cut else ""
-    try:
-        from redrabbit.hardener.output import holds_private, scrub_identity
-
-        text = scrub_identity(_QUOTED.sub(_quoted_path, text))
-        if any(not _PATH_END.match(text, word.end()) for word in _SEPARATED.finditer(text)):
-            return ""
-        text = _SEPARATED.sub("<path>", _HOME_REST.sub("<path>", _no_paths(text)))
-        if _BETWEEN.search(text):
-            return ""
-        text = " ".join(_CONTROL.sub(" ", text).split())
-        if len(text) > _TAIL_LIMIT:
-            text = text[-_TAIL_LIMIT:]
-            space = text.find(" ")
-            text = text[space + 1:] if 0 <= space < len(text) - 1 else text
-        if not text or holds_private(text):
-            return ""
-    except Exception:  # noqa: BLE001 - an unscrubbed tail is never shown
-        return ""
-    return "; stderr: " + text
+    window = stderr[-_TAIL_WINDOW:]
+    best, best_end = "", -1
+    for phrase in _STDERR_HINTS:
+        at = window.rfind(phrase)
+        if at >= 0 and at + len(phrase) > best_end:
+            best, best_end = phrase, at + len(phrase)
+    return "; stderr: " + best if best else ""
 
 
 def _drop_name(name: str) -> bool:
