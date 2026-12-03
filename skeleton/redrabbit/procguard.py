@@ -26,6 +26,20 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   available or the user namespace cannot be created, :func:`run_contained` raises
   :class:`ContainError` with the reason ``pid namespace unavailable`` and the gate
   answers ``DID_NOT_RUN``; there is no fallback to the poll alone.
+* Linux, inside an outer sandbox: where the engine itself runs under a seccomp filter that
+  denies the calls ``bwrap`` needs for a PID namespace (``isolate.py --backend bwrap``), the
+  command starts through ``pidns_init.py`` instead. That script makes the namespace with
+  ``unshare(CLONE_NEWUSER | CLONE_NEWPID)``, the one namespace call the outer filter allows,
+  and runs the command as process 2 of it, under its own seccomp filter that denies every
+  namespace call, ``mount``, ``chroot`` and ``clone3``, with no capability. Process 1 of the
+  namespace is a small init: the command, its descendants and anything made with
+  ``CLONE_PARENT`` or a double fork stay inside, nothing outside has a process id the command
+  can use (the engine and the guest shim cannot be signalled), and a process still alive when
+  the command exits is killed with the namespace and reported as an escape. This mode is used
+  only when ``bwrap`` cannot make the namespace, and only when the engine is already in a
+  sandbox with ``no_new_privs``, a seccomp filter and a network namespace of its own; any
+  other host answers ``pid namespace unavailable`` as before. There is no mode in which the
+  command shares the engine's PID namespace.
 * Windows, second layer: a process snapshot (``CreateToolhelp32Snapshot``) is taken
   before and after the run. A process that is new, belongs to the current user and
   is still alive afterwards is an escape only when it can be attributed to the run:
@@ -362,6 +376,7 @@ def _run_contained(
             watch.abandon()
             if container is not None:
                 container.kill()
+                container.escape_messages()  # closes the report descriptor
             if isinstance(exc, live_list.LiveListError):
                 raise ContainError(f"the run cannot be recorded in the live list: {exc}") from exc
             raise
@@ -374,10 +389,13 @@ def _run_contained(
                 timed_out = True
         except BaseException:
             watch.abandon()  # stop the poll thread; the container is killed below
+            container.kill()
+            container.escape_messages()  # closes the report descriptor
             raise
         finally:
             container.kill()
         escaped, unattributed = watch.finish(container)
+        escaped = escaped + container.escape_messages()
         if escaped:
             message = "a process escaped the container: " + "; ".join(escaped)
             _record_escape(message)
@@ -389,6 +407,13 @@ def _run_contained(
             raise ContainError("; ".join(unattributed))
         if timed_out:
             return None
+        if getattr(container, "report_missing", False):
+            # The namespace init never said "ok": it was stopped, killed or failed to start (a
+            # signal to the launcher, an unshare that failed at run time). The command's status
+            # is not the command's own, so the run is refused instead of answered.
+            raise ContainError(
+                "the PID namespace init gave no report (exit status "
+                f"{container.proc.returncode}); the run is refused")
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(
@@ -447,14 +472,133 @@ def _pidns_available() -> bool:
 
 
 def _reset_pidns_probe() -> None:
-    """Forget the cached probe result (tests only)."""
-    global _pidns_probe
+    """Forget the cached probe results (tests only)."""
+    global _pidns_probe, _init_probe
     _pidns_probe = None
+    _init_probe = None
 
+
+# The second way to a PID namespace, for an engine that runs inside an outer sandbox whose
+# seccomp filter denies what ``bwrap`` needs (AC-49 of .kiro/specs/containment). ``pidns_init.py`` starts the
+# command as process 2 of a namespace made with ``unshare(CLONE_NEWUSER | CLONE_NEWPID)``,
+# the one namespace call that filter allows.
+_PIDNS_INIT = Path(__file__).with_name("pidns_init.py")
+_init_probe: bool | None = None
+_PROBE_COMMAND = (
+    "import ctypes, os, sys\n"
+    "libc = ctypes.CDLL(None, use_errno=True)\n"
+    "caps = [l for l in open('/proc/self/status') if l.startswith('CapEff')][0].split()[1]\n"
+    "both = libc.unshare(0x30000000)\n"
+    "user = libc.unshare(0x10000000)\n"
+    "ok = (os.getpid() == 2 and os.getppid() == 1 and int(caps, 16) == 0\n"
+    "      and both == -1 and user == -1)\n"
+    "sys.exit(0 if ok else 3)\n"
+)
+
+
+def _read_proc(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def _outer_sandbox_problems() -> list[str]:
+    """Why this engine is not inside an outer sandbox that already isolates network and IPC.
+
+    ``pidns_init.py`` gives the command a PID namespace and nothing else, so these facts must
+    hold already: ``no_new_privs``, a seccomp filter (the one that denies the rest of the
+    namespace calls to the engine) and a network namespace with no interface but loopback.
+    """
+    problems: list[str] = []
+    try:
+        status = dict(
+            line.split(":", 1) for line in _read_proc("/proc/self/status").splitlines() if ":" in line)
+        if status.get("NoNewPrivs", "").strip() != "1":
+            problems.append("NoNewPrivs is not 1")
+        if status.get("Seccomp", "").strip() != "2":
+            problems.append("no seccomp filter")
+    except OSError as exc:
+        problems.append(f"/proc/self/status unreadable: {exc}")
+    try:
+        names = [line.split(":", 1)[0].strip()
+                 for line in _read_proc("/proc/net/dev").splitlines()[2:] if ":" in line]
+        if names != ["lo"]:
+            problems.append("a network interface other than lo exists")
+    except OSError as exc:
+        problems.append(f"/proc/net/dev unreadable: {exc}")
+    return problems
+
+def _init_argv(report_fd: int, cmd) -> list[str]:
+    return [sys.executable, "-I", "-B", str(_PIDNS_INIT), str(report_fd), "--", *list(cmd)]
+
+
+def _init_available() -> bool:
+    """True when the outer sandbox facts hold and ``pidns_init.py`` makes a namespace here."""
+    global _init_probe
+    if _init_probe is None:
+        _init_probe = False
+        if sys.platform.startswith("linux") and not _outer_sandbox_problems():
+            try:
+                read, write = os.pipe()
+                try:
+                    done = subprocess.run(
+                        _init_argv(write, [sys.executable, "-c", _PROBE_COMMAND]),
+                        pass_fds=(write,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=30, check=False)
+                finally:
+                    os.close(write)
+                    os.close(read)
+                _init_probe = done.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _init_probe = False
+    return _init_probe
+
+
+def containment_mode() -> str | None:
+    """``"bwrap"``, ``"pidns-init"`` or ``None`` (the run is refused). ``bwrap`` is preferred."""
+    if _pidns_available():
+        return "bwrap"
+    return "pidns-init" if _init_available() else None
 
 class _PosixContainer:
-    def __init__(self, proc: subprocess.Popen) -> None:
+    def __init__(self, proc: subprocess.Popen, report_fd: int | None = None) -> None:
         self.proc = proc
+        self.report_fd = report_fd
+        self.report_missing = False
+
+    def escape_messages(self) -> list[str]:
+        """What the namespace init reported: a process was still alive when the command ended.
+
+        On a ``pidns_init`` run a report that is not ``ok`` or ``escape`` sets ``report_missing``.
+        """
+        fd, self.report_fd = self.report_fd, None
+        if fd is None:
+            return []
+        data = b""
+        try:
+            os.set_blocking(fd, False)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                try:
+                    chunk = os.read(fd, 256)
+                except BlockingIOError:
+                    time.sleep(0.01)
+                    continue
+                if not chunk:
+                    break
+                data += chunk
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+        first = data.split()[:1]
+        self.report_missing = first not in ([b"ok"], [b"escape"])
+        if first != [b"escape"]:
+            return []
+        return [
+            "a process was still alive in the PID namespace when the command ended (it was "
+            "re-parented to the namespace init, or its parent exited); the namespace ended "
+            "and killed it"
+        ]
 
     def kill(self) -> None:
         try:
@@ -465,24 +609,41 @@ class _PosixContainer:
 
 
 def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
-    if not _pidns_available():
+    mode = containment_mode()
+    if mode is None:
         raise ContainError("pid namespace unavailable")
     guarded = {k: v for k, v in env.items() if k not in _HIDDEN_SOCKET_ENV}
-    namespaced = _pidns_argv(cmd, cwd)
+    report_read = report_write = None
+    if mode == "bwrap":
+        namespaced = _pidns_argv(cmd, cwd)
+    else:
+        report_read, report_write = os.pipe()
+        namespaced = _init_argv(report_write, cmd)
     # live_list.launch adds the run marker and, with a delegated cgroup, the stop-exec
     # wrapper around the whole bwrap command, so the namespace starts inside the run cgroup.
-    launched, run_env, cgroup = live_list.launch(namespaced, guarded)
-    proc = subprocess.Popen(
-        launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
-        stdout=out, stderr=err, start_new_session=True,
-    )
+    try:
+        launched, run_env, cgroup = live_list.launch(namespaced, guarded)
+        proc = subprocess.Popen(
+            launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
+            stdout=out, stderr=err, start_new_session=True,
+            pass_fds=() if report_write is None else (report_write,),
+        )
+    except BaseException:
+        if report_read is not None:
+            os.close(report_read)
+        raise
+    finally:
+        if report_write is not None:
+            os.close(report_write)
     if cgroup is not None:
         try:
             live_list.join_cgroup(proc.pid, cgroup)
         except live_list.LiveListError:
             proc.wait()  # join_cgroup killed it
+            if report_read is not None:
+                os.close(report_read)
             raise
-    return _PosixContainer(proc)
+    return _PosixContainer(proc, report_read)
 
 
 # ---------------------------------------------------------------- Linux watch
@@ -837,6 +998,9 @@ if sys.platform == "win32":
             self.proc = proc
             self.job = job
             self.drained = False  # True once the job had no active process
+
+        def escape_messages(self) -> list[str]:
+            return []  # the Job Object has no namespace init to report
 
         def _active(self) -> int:
             info = _BasicAccounting()

@@ -141,6 +141,53 @@ def home_folder():
         remove_tree(folder)
 
 
+def sandbox_location_problem(work: Path | str, *, interpreter: bool = True) -> str | None:
+    """Why the real census sandbox would refuse to bind here, or ``None`` when it would not.
+
+    The census sandbox keeps ``/tmp`` as its private tmpfs and protects every home folder and
+    every ancestor of the Work_Folder (``sandbox.check_argv``). So a test that really binds
+    ``work`` (and, with ``interpreter``, the interpreter's venv ``sys.prefix``) is refused when
+    that path is inside ``/tmp``, overlaps a home folder, or (the venv only) overlaps an
+    ancestor of ``work``. The answer comes from the sandbox's own role split, not a guess.
+    It is ``None`` on a host that is not Linux, where these tests do not use bwrap.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    from guarddrill.census import sandbox
+
+    work_real = sandbox._real(work)
+    # synthetic out and repo paths: only the home folders matter here, the work ancestors
+    # come back separately
+    hard, ancestors, _ = sandbox._role_split(
+        Path(work_real), Path("/rr-no-such-private"), Path("/rr-no-such-checkout"),
+        os.environ, None)
+    homes = [h for h in hard if h not in ("/rr-no-such-private", "/rr-no-such-checkout")]
+    checks = [("the work folder", work_real, homes)]
+    if interpreter:
+        checks.append(("the interpreter's venv", sandbox._real(sys.prefix), homes + ancestors))
+    for what, path, roots in checks:
+        if sandbox._inside(path, "/tmp"):
+            return "%s %s is inside /tmp, which the census sandbox keeps as its private tmpfs" % (what, path)
+        for root in roots:
+            if sandbox._overlaps(path, root):
+                return "%s %s overlaps %s, a location the census sandbox protects" % (what, path, root)
+    return None
+
+
+def require_sandbox_location(work: Path | str, *, interpreter: bool = True) -> None:
+    """Skip the calling test when the census sandbox would refuse ``work`` or the venv.
+
+    Skips for that precondition only; any other failure still fails the test.
+    """
+    import pytest
+
+    problem = sandbox_location_problem(work, interpreter=interpreter)
+    if problem is not None:
+        pytest.skip(
+            problem + ". Run these tests with the venv and TMPDIR outside /tmp, the home folder "
+            "and any parent of the work folder (README, Tests).")
+
+
 class TempRoot:
     """Context manager for a throwaway folder (use with Hypothesis, where ``tmp_path`` repeats)."""
 

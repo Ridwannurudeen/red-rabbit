@@ -252,6 +252,8 @@ def test_bpf_program_matches_a_model(arch: str, nr: int, flags: int, x32: bool) 
     name = by_number.get(number)
     if arch == "x86_64" and number >= seccomp.X32_SYSCALL_BIT:
         want = EPERM
+    elif name == "unshare":
+        want = ALLOW if flags == seccomp.UNSHARE_PID_USER else EPERM
     elif name in seccomp.DENIED:
         want = EPERM
     elif name == "clone3":

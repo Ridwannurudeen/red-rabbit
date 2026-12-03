@@ -25,7 +25,7 @@ The spec adds new modules only. It reuses `mapview.build_map_view` as the single
 
 In scope: the Report_Command and the Guard_Report_Command; the shared site shell (layout, index, styles) in the skeleton; the pages for a drill, a hardener run, a Guard_Record, "spot the rabbit" and "How this was made"; the privacy rule; the output folder rule; the tokens; offline tests; the Driver's build of the site from the real sample B and pass-mark records.
 
-Out of scope: any change to a file of another lane; a new verdict, rating or state; a second escaping, contrast or counting rule; a script that is needed to read the site; any request to another host; enabling GitHub Pages (Ridwan's separate step on Mon 30); the final visual design pass (Sat 28), which changes tokens and layout only; a change to the root `README.md` or to any README that another lane edits.
+Out of scope: any change to a file of another lane; a new verdict, rating or state; a second escaping, contrast or counting rule; a script that is needed to read the site; any request to another host; enabling GitHub Pages (the maintainer's separate step on Mon 30); the final visual design pass (Sat 28), which changes tokens and layout only; a change to the root `README.md` or to any README that another lane edits.
 
 ## Glossary
 
@@ -58,7 +58,7 @@ Out of scope: any change to a file of another lane; a new verdict, rating or sta
 - **Escaping**: the function `maphtml.esc`. It is the only function that turns record text into HTML text.
 - **Token**: a CSS custom property that holds one colour, one spacing step or one type size. All Tokens are defined in one module (Requirement 19).
 - **Output_Scan**: the pure check that reads the generated files and reports a forbidden construct (Requirement 14.5).
-- **Driver**: the person who runs the last task by hand. **Ridwan**: the person who enables GitHub Pages.
+- **Driver**: the person who runs the last task by hand. **the maintainer**: the person who enables GitHub Pages.
 - **Sample_B**: the repository `red-rabbit-sample-b` with the spec `retry-backoff`. Its acceptance output lives in `apps/line/acceptance-*-sample-b/`.
 - **Off_Limits_Files**: every file that the planter, the wiring or the hardener spec creates or changes (the design lists them).
 
@@ -420,4 +420,4 @@ Out of scope: any change to a file of another lane; a new verdict, rating or sta
 4. THE Driver SHALL commit the Site_Folder on the branch and SHALL not push, merge or enable GitHub Pages.
 5. THE Driver SHALL not commit a Guard_Record file unless a person has read it and confirmed that it names no guard; WHEN not confirmed, THE how Page SHALL show the words `held outside the repository` for it.
 6. IF a real record does not exist yet, THEN THE Driver SHALL report which record is missing and SHALL not build a Site from a different record.
-7. Enabling GitHub Pages for the Site_Folder SHALL be a separate step, done by Ridwan on Mon 30, and no task, test or command of this spec SHALL do it.
+7. Enabling GitHub Pages for the Site_Folder SHALL be a separate step, done by the maintainer on Mon 30, and no task, test or command of this spec SHALL do it.

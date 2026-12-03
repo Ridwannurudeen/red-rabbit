@@ -390,7 +390,7 @@ Driver-only steps (group 6) are not run by a Kiro session or by the test suite. 
   - _Requirements: 8.7, 14.19, 15.10, 15.13, 15.16, 15.17_
 
 - [ ] 6.8 Run trials T8 and T9 (install paths)
-  - **Driver runs this.** T9: install each Power in CLI V3 by local path and check that the tools are listed. T8 (Ridwan, after the repository is public on Mon 30): import each Power from the GitHub URL in the IDE (Add Custom Power, Import power from GitHub), check that the keywords wake the Power and the tools are listed.
+  - **Driver runs this.** T9: install each Power in CLI V3 by local path and check that the tools are listed. T8 (the maintainer, after the repository is public on Mon 30): import each Power from the GitHub URL in the IDE (Add Custom Power, Import power from GitHub), check that the keywords wake the Power and the tools are listed.
   - Record both in the two `TRIALS.md` files and the two READMEs. A trial not run is written as `not run`.
   - _Requirements: 15.10, 15.11, 15.12, 15.13_
 
