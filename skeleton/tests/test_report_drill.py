@@ -132,6 +132,15 @@ def test_the_script_limits_and_label_equal_the_service_config():
     assert wait > float(value("RUN_TIMEOUT_SECONDS")) * 1000
 
 
+def test_the_diff_that_ran_is_built_from_the_text_that_was_sent():
+    # The service returns no diff (fix round R1, item 2); the page renders the captured ``sent``
+    # string, so a later edit in the editor cannot change what is shown for that run.
+    assert "ans.diff" not in DRILL_SCRIPT
+    assert "body.appendChild(diffBlock(p,sent));" in DRILL_SCRIPT
+    assert "show(o,p,sent)" in DRILL_SCRIPT and "var p=pick.value,sent=ed.value" in DRILL_SCRIPT
+    assert "First assertion error" not in DRILL_SCRIPT and "\"Diagnostic\"" in DRILL_SCRIPT
+
+
 def test_the_script_writes_service_text_only_with_text_content():
     # Each element is made by ``el``, which sets ``textContent``; class names come from fixed strings.
     assert "textContent=" in DRILL_SCRIPT

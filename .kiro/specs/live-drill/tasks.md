@@ -98,3 +98,7 @@ Rules for every task:
 - [x] 8.3 Connect the production path: a candidate container and a grader for each gate (item 1c)
   - `runner.py`, `__main__.py`, the Dockerfile and runbook; six rabbits match both records, 28/28 and 42/42.
   - _Requirements: 5.5 to 5.7, 9.2, 14.2_
+
+- [x] 8.4 Keep visitor content out of storage, logs and HTTP responses (item 2)
+  - No `diff` in the response, the page builds it from `sent`; fixed diagnostics; nginx `access_log off`, `error_log /dev/null crit`, in-memory bodies; canary tests; `docs/` rebuilt.
+  - _Requirements: 3.4, 7.4, 8.1, 10.2_

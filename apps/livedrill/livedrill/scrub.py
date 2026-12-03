@@ -2,7 +2,9 @@
 
 The container's output is data from a process that ran a stranger's code. ``shape_result`` takes
 it as bytes and builds the answer from scratch: only known keys, only known types, every text
-cleaned and capped. Whatever else the output holds is dropped.
+cleaned and capped. Whatever else the output holds is dropped. A reason is one of the fixed reasons and
+the only diagnostic is the fixed text ``config.FAILED_TEST_TEXT``; no assertion text, exception message
+or worker string reaches an answer.
 """
 
 from __future__ import annotations
@@ -10,6 +12,9 @@ from __future__ import annotations
 import json
 
 from livedrill import config
+
+
+_FIXED_REASONS = ("", *config.REASONS.values())
 
 
 class BadResult(Exception):
@@ -60,10 +65,10 @@ def _gate(raw: object, expected_id: str, expected_name: str) -> dict:
         "id": expected_id,
         "name": expected_name,
         "verdict": verdict,
-        "reason": scrub_text(raw.get("reason"), 200),
+        "reason": raw.get("reason") if raw.get("reason") in _FIXED_REASONS else config.REASONS["noreport"],
         "failing": [scrub_text(i, config.MAX_TEST_ID_CHARS).replace("\n", " ")
                     for i in failing[:config.MAX_FAILING_TESTS]],
-        "first_error": scrub_text(raw.get("first_error")),
+        "first_error": config.FAILED_TEST_TEXT if failing and verdict == "CAUGHT" else "",
         "selected": _count(raw.get("selected")),
         "executed": _count(raw.get("executed")),
         "exit_code": exit_code,

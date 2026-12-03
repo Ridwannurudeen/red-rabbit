@@ -44,7 +44,7 @@ def test_the_pinned_function_is_accepted_and_changes_nothing(pin) -> None:
         request = validate(body(promise, good(pin, promise)), pin)
         assert request.function == name
         assert request.parser_text == pin.parser_text
-        assert request.diff == ""
+        assert not hasattr(request, "diff")  # the service builds no diff (fix round R1, item 2)
 
 
 def test_an_edit_changes_only_the_span(pin) -> None:
@@ -55,8 +55,6 @@ def test_an_edit_changes_only_the_span(pin) -> None:
     assert before[:span.start - 1] == after[:span.start - 1]
     assert before[span.end:] == after[span.end - (len(before) - len(after)):]
     assert request.parser_text.count("return number") == pin.parser_text.count("return number") + 1
-    assert "-    return label or number" in request.diff and "+    return number" in request.diff
-    assert request.diff.startswith("--- pinned\n+++ yours\n")
     assert request.source_bytes == len(source.encode("utf-8"))
 
 

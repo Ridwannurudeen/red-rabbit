@@ -1,7 +1,8 @@
 """The one inline script of the live drill page (``drill.html``).
 
 It holds no URL except the relative ``api/drill``, and no ``eval``, ``innerHTML``, storage or
-``document.write``. Every string that came from the service is written with ``textContent``, and a
+``document.write``. The diff that ran is built here from the pinned function and the exact text that was
+sent, so the service never returns any part of a submission. Every string that came from the service is written with ``textContent``, and a
 class name is chosen from a fixed table, never from the answer. The two limits below are the
 service's (``apps/livedrill/livedrill/config.py``); a test compares them. Without the script the page
 is complete: it says that the live drill needs JavaScript and shows the recorded results.
@@ -99,7 +100,7 @@ card.appendChild(make("p","rr-gate-sub","Failing tests"));
 var ul=make("ul","rr-gate-fails");
 g.failing.slice(0,40).forEach(function(x){ul.appendChild(make("li","",String(x)))});
 card.appendChild(ul)}
-if(g.first_error){card.appendChild(make("p","rr-gate-sub","First assertion error"));card.appendChild(make("pre","rr-pre",String(g.first_error)))}
+if(g.first_error){card.appendChild(make("p","rr-gate-sub","Diagnostic"));card.appendChild(make("pre","rr-pre",String(g.first_error)))}
 if(builtin&&stamps[k]){var recLine=make("p","rr-gate-rec");recLine.appendChild(make("span","rr-muted","Recorded for this rabbit: "));recLine.appendChild(stamps[k].cloneNode(true));card.appendChild(recLine)}
 return card}
 
@@ -114,11 +115,10 @@ var noRun=make("p","rr-gate-top");noRun.appendChild(make("span","rr-stamp","Not 
 card.appendChild(make("p","rr-gate-reason","Each reviewer run spends one-time Kiro credits, so it is not run on a change you wrote. Its recorded result exists only for the recorded rabbit."))}
 return card}
 
-function diffBlock(s){
-var pre=make("pre","rr-diffprev rr-diff-ran");
-String(s).split("\n").forEach(function(l){
-var lead=l.charAt(0),cls=lead==="+"&&l.indexOf("+++")!==0?"rr-dg-add":lead==="-"&&l.indexOf("---")!==0?"rr-dg-del":"rr-dg-ctx";
-pre.appendChild(make("span","rr-dg rr-dg-flat "+cls,l))});
+function diffBlock(p,sent){
+var pre=make("pre","rr-diffprev rr-diff-ran"),a=lines(text("rr-src-"+p)),b=lines(sent);
+if(a.length>400||b.length>400){pre.appendChild(make("span","rr-dg-note","The diff is limited to 400 lines."));return pre}
+diff(a,b).forEach(function(o){var r=row(o[0],o[1]);r.classList.add("rr-dg-flat");pre.appendChild(r)});
 return pre}
 
 function show(o,p,sent){
@@ -136,7 +136,7 @@ gates.forEach(function(g,k){cards.appendChild(gateCard(g||{},k,builtin,p))});
 cards.appendChild(reviewerCard(builtin,p));
 body.appendChild(cards);
 body.appendChild(make("h4","rr-gate-sub","The diff that ran"));
-body.appendChild(diffBlock(typeof ans.diff==="string"?ans.diff:""));
+body.appendChild(diffBlock(p,sent));
 res.hidden=false;state.textContent="Done.";
 res.focus();
 res.scrollIntoView({block:"nearest",behavior:still?"auto":"smooth"})}

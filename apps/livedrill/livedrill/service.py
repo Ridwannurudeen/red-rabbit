@@ -5,7 +5,8 @@
 
 The service validates before it queues, so a flood of invalid requests costs no container. It runs
 at most ``MAX_RUNNING`` runs at once and holds at most ``MAX_WAITING`` waiting requests; beyond that
-it answers 503. It stores nothing. It logs one line for each run: the time, the promise, the
+it answers 503. It stores nothing, and no response repeats any part of a submission: the page builds
+the diff from what it sent. It logs one line for each run: the time, the promise, the
 verdicts, the duration and the number of bytes of the source.
 """
 
@@ -131,7 +132,6 @@ class Service:
             "function": request.function,
             "label": config.LIVE_LABEL,
             "seconds": seconds,
-            "diff": request.diff,
             "layers": shaped["layers"],
             "gates": shaped["gates"],
         }

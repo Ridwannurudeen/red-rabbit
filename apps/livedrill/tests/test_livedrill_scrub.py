@@ -77,10 +77,25 @@ def test_every_text_is_cleaned_and_capped() -> None:
                  failing=["t\x1b" * 400] * 100, first_error="E" * 9000 + "/tmp/w/before/x")
     shaped = shape_result(line(gates=[noisy, gate("after", "Tests after", selected=42, executed=42)]))
     first = shaped["gates"][0]
-    assert len(first["reason"]) <= 200 and "\x00" not in first["reason"]
+    assert first["reason"] == "the run did not report"  # not a fixed reason: replaced
     assert len(first["failing"]) == config.MAX_FAILING_TESTS
     assert all(len(i) <= 300 and "\x1b" not in i for i in first["failing"])
-    assert len(first["first_error"]) == 2048
+    assert first["first_error"] == "The test failed on this submission."
+
+
+CANARIES = ("SRC-CANARY-7f3a", "/home/alice/x.py", "Traceback (most recent", "AssertionError: secret", "rrdrill-" + "c" * 32)
+
+
+@pytest.mark.parametrize("verdict,failing", [("CAUGHT", ["skeleton/tests/test_parser.py::test_x"]), ("ESCAPED", []),
+                                             ("DID_NOT_RUN", [])])
+def test_no_worker_string_or_assertion_text_reaches_the_answer(verdict: str, failing: list) -> None:
+    hostile = gate("before", "Tests before", verdict=verdict, exit_code=1 if failing else 0, failing=failing,
+                   reason=" ".join(CANARIES), first_error=" ".join(CANARIES))
+    shaped = shape_result(line(gates=[hostile, gate("after", "Tests after", selected=42, executed=42)]))
+    text = json.dumps(shaped)
+    for canary in CANARIES:
+        assert canary not in text, canary
+    assert shaped["gates"][0]["first_error"] == ("The test failed on this submission." if failing else "")
 
 
 @pytest.mark.parametrize("data", [

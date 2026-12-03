@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-t+lyKp110m/baWYFjTV0ynLaWhdNFOVPwSr3gq+3P2o='; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-Xxfx9kv9vylIv1KT1dCJiuds4TICdN2gimn/fwhf2bU='; connect-src 'self'">
 <title>Drill it</title>
 <link rel="stylesheet" href="rr.css">
 </head>
@@ -943,7 +943,7 @@ card.appendChild(make("p","rr-gate-sub","Failing tests"));
 var ul=make("ul","rr-gate-fails");
 g.failing.slice(0,40).forEach(function(x){ul.appendChild(make("li","",String(x)))});
 card.appendChild(ul)}
-if(g.first_error){card.appendChild(make("p","rr-gate-sub","First assertion error"));card.appendChild(make("pre","rr-pre",String(g.first_error)))}
+if(g.first_error){card.appendChild(make("p","rr-gate-sub","Diagnostic"));card.appendChild(make("pre","rr-pre",String(g.first_error)))}
 if(builtin&&stamps[k]){var recLine=make("p","rr-gate-rec");recLine.appendChild(make("span","rr-muted","Recorded for this rabbit: "));recLine.appendChild(stamps[k].cloneNode(true));card.appendChild(recLine)}
 return card}
 
@@ -958,11 +958,10 @@ var noRun=make("p","rr-gate-top");noRun.appendChild(make("span","rr-stamp","Not 
 card.appendChild(make("p","rr-gate-reason","Each reviewer run spends one-time Kiro credits, so it is not run on a change you wrote. Its recorded result exists only for the recorded rabbit."))}
 return card}
 
-function diffBlock(s){
-var pre=make("pre","rr-diffprev rr-diff-ran");
-String(s).split("\n").forEach(function(l){
-var lead=l.charAt(0),cls=lead==="+"&&l.indexOf("+++")!==0?"rr-dg-add":lead==="-"&&l.indexOf("---")!==0?"rr-dg-del":"rr-dg-ctx";
-pre.appendChild(make("span","rr-dg rr-dg-flat "+cls,l))});
+function diffBlock(p,sent){
+var pre=make("pre","rr-diffprev rr-diff-ran"),a=lines(text("rr-src-"+p)),b=lines(sent);
+if(a.length>400||b.length>400){pre.appendChild(make("span","rr-dg-note","The diff is limited to 400 lines."));return pre}
+diff(a,b).forEach(function(o){var r=row(o[0],o[1]);r.classList.add("rr-dg-flat");pre.appendChild(r)});
 return pre}
 
 function show(o,p,sent){
@@ -980,7 +979,7 @@ gates.forEach(function(g,k){cards.appendChild(gateCard(g||{},k,builtin,p))});
 cards.appendChild(reviewerCard(builtin,p));
 body.appendChild(cards);
 body.appendChild(make("h4","rr-gate-sub","The diff that ran"));
-body.appendChild(diffBlock(typeof ans.diff==="string"?ans.diff:""));
+body.appendChild(diffBlock(p,sent));
 res.hidden=false;state.textContent="Done.";
 res.focus();
 res.scrollIntoView({block:"nearest",behavior:still?"auto":"smooth"})}

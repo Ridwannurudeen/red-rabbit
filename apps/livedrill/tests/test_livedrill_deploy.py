@@ -61,6 +61,17 @@ def test_the_nginx_snippet_limits() -> None:
     assert "limit_req_zone $binary_remote_addr zone=rrdrill:10m rate=6r/m;" in zone
 
 
+def test_nginx_writes_no_submission_anywhere() -> None:
+    text = read(DEPLOY / "nginx-snippet.conf")
+    drill = text[text.index("location = /api/drill"):text.index("location = /api/health")]
+    health = text[text.index("location = /api/health"):]
+    for block in (drill, health):
+        assert "access_log off;" in block and "error_log /dev/null crit;" in block
+    for line in ("client_body_buffer_size 32k;", "client_body_in_file_only off;", "proxy_buffering off;",
+                 "proxy_cache off;", "proxy_request_buffering on;", "client_body_temp_path /run/rrdrill-nginx-body;"):
+        assert line in drill, line
+
+
 def test_nginx_proxies_nothing_else() -> None:
     text = read(DEPLOY / "nginx-snippet.conf")
     assert re.findall(r"^location (.*) \{$", text, re.M) == ["= /api/drill", "= /api/health"]

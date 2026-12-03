@@ -164,3 +164,7 @@ Every rejection and every internal failure answers with a fixed message from `li
 - Pure tests on Windows: `livespan`, the validator, the runner argument list, the service with a fake runner, the scrubber, the page and the builder.
 - Linux tests (WSL, Ubuntu 24.04, from a `git archive` copy): the Entry_Script for all six recorded rabbits against the records, with the second layer where the kernel allows it. A docker end-to-end test runs only where a daemon and the image exist and skips with a reason otherwise.
 - Site tests read the committed `docs/` and the builder output.
+
+## Fix round R1, items 2 to 8
+
+- Item 2, privacy: the response has no `diff`; the page renders the diff from the pinned function and the captured `sent` text. Diagnostics are fixed reasons and the one text "The test failed on this submission.". nginx logs nothing for the two API locations, keeps bodies in memory (32k buffer, memory-backed temp path) and neither buffers nor caches responses.

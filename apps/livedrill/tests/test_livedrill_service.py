@@ -207,10 +207,9 @@ def test_the_result_shape(start, pin) -> None:
     port, _ = start(runner)
     status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
     assert status == 200
-    assert set(data) == {"ok", "promise", "function", "label", "seconds", "diff", "layers", "gates"}
+    assert set(data) == {"ok", "promise", "function", "label", "seconds", "layers", "gates"}  # no diff: the page builds it
     assert data["ok"] is True and data["promise"] == "AC-2" and data["function"] == "_legacy_id"
     assert data["label"] == "Live run, not a committed record"
-    assert "+    return number" in data["diff"] and data["diff"].startswith("--- pinned\n+++ yours\n")
     assert data["layers"] == {"landlock": "applied, ABI 3, 12 rules", "seccomp": "applied, x86_64"}
     assert [g["id"] for g in data["gates"]] == ["before", "after"]
     assert [g["name"] for g in data["gates"]] == ["Tests before", "Tests after"]
@@ -218,7 +217,7 @@ def test_the_result_shape(start, pin) -> None:
     assert set(data["gates"][0]) == {"id", "name", "verdict", "reason", "failing", "first_error", "selected", "executed",
                                      "exit_code", "seconds"}
     assert data["gates"][1]["failing"] == ["skeleton/tests/test_parser.py::test_x"]
-    assert "<tree>" in data["gates"][1]["first_error"] and "/tmp/w" not in data["gates"][1]["first_error"]
+    assert data["gates"][1]["first_error"] == "The test failed on this submission."
     # the container got the whole new file, built by the server, on its standard input
     assert len(runner.calls) == 1 and b"return number" in runner.calls[0]
     assert runner.calls[0].decode("utf-8") == validate_text(pin)
@@ -426,3 +425,46 @@ def test_the_server_really_listens_on_loopback(start) -> None:
 
     conn = socket.create_connection(("127.0.0.1", port), timeout=5)
     conn.close()
+
+
+# --- no visitor content leaves (fix round R1, item 2) ------------------------------------------
+
+CANARY = "SRCCANARY9e41"
+
+
+def _canary_body(pin) -> bytes:
+    text = pin.function_texts["_legacy_id"].replace("return label or number", "return label or number  # " + CANARY)
+    return json.dumps({"promise": "AC-2", "source": text}).encode("utf-8")
+
+
+def _raw(port: int, method: str, path: str, body: bytes | None, headers: dict) -> bytes:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    conn.request(method, path, body=body, headers=headers)
+    response = conn.getresponse()
+    raw = "".join(f"{k}: {v}\n" for k, v in response.getheaders()).encode("utf-8") + response.read()
+    conn.close()
+    return raw
+
+
+@pytest.mark.parametrize("case", ["success", "rejection", "too_large", "busy", "upstream"])
+def test_no_canary_in_any_response_or_log(start, pin, caplog, case: str) -> None:
+    caplog.set_level(logging.DEBUG)
+    headers = {"Content-Type": "application/json", "X-Canary": "HDR" + CANARY, "User-Agent": "UA" + CANARY}
+    hostile_line = json.dumps({"ok": True, "layers": {"landlock": "a", "seccomp": "b"}, "gates": [
+        {"id": gid, "name": name, "verdict": "CAUGHT", "reason": CANARY + " /home/someone/p.py rrdrill-" + "d" * 32,
+         "failing": ["skeleton/tests/test_parser.py::test_x"], "first_error": "assert '" + CANARY + "'",
+         "selected": 28, "executed": 28, "exit_code": 1, "seconds": 1.0} for gid, name in config.GATES]}).encode() + b"\n"
+    runner = FakeRunner(Outcome(data=hostile_line))
+    gate = Gate(running=0, waiting=0) if case == "busy" else None
+    if case == "upstream":
+        runner = FakeRunner(boom=True)
+    port, _ = start(runner, gate)
+    body = _canary_body(pin)
+    if case == "rejection":
+        body = json.dumps({"promise": "AC-2", "source": "import os  # " + CANARY + "\n"}).encode()
+    if case == "too_large":
+        body = (CANARY * 2000).encode()
+    raw = _raw(port, "POST", "/api/drill?q=" + CANARY, body, headers)
+    assert CANARY.encode() not in raw
+    assert b"/home/" not in raw and b"rrdrill-dddd" not in raw and b"127.0.0.1" not in raw
+    assert CANARY not in caplog.text and "127.0.0.1" not in caplog.text

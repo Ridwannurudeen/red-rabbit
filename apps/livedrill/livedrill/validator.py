@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import ast
-import difflib
 import json
 from dataclasses import dataclass
 
@@ -35,7 +34,6 @@ class Request:
     source: str
     function: str
     parser_text: str  # the whole new file, built by the service
-    diff: str  # unified diff of the pinned function against the source, built by the service
     source_bytes: int
 
 
@@ -112,7 +110,4 @@ def validate(body: bytes, pin: Pin) -> Request:
         n.name for n in ast.parse(pin.parser_text).body if isinstance(n, ast.FunctionDef)
     ]:
         raise Rejected(400, "bad_file")
-    old = livespan.split_lines(pin.function_texts[name])
-    new = livespan.split_lines(livespan.top_level_function(new_file, name).text)
-    diff = "".join(difflib.unified_diff(old, new, fromfile="pinned", tofile="yours", n=3))
-    return Request(promise, source, name, new_file, diff, size)
+    return Request(promise, source, name, new_file, size)

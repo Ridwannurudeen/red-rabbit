@@ -72,7 +72,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 1. THE Service SHALL build the new `parser.py` by replacing the Span of the pinned function in the pinned file with the Source.
 2. THE new file SHALL differ from the pinned file only inside that Span, and every line before and after the Span SHALL be byte-identical.
 3. THE Service SHALL re-parse the new file with `ast.parse` before it runs, and IF it does not parse, THEN it SHALL reject the request as in Requirement 2.
-4. THE Service SHALL show in the result the unified diff between the pinned function and the Source, built by the Service.
+4. THE page SHALL show in the result the diff between the pinned function and the exact text it sent, built by the page from the captured submission, and THE Service SHALL NOT return a diff or any other part of a submission in a response.
 
 ### Requirement 4: The container
 
@@ -125,7 +125,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 #### Acceptance Criteria
 
-1. THE Service SHALL cap each error text at 2048 characters, replace every control character other than newline with a space, and replace the host's path prefixes and the container's tree prefix by fixed tokens.
+1. THE Service SHALL build public diagnostics only from fixed reasons, the pre-source layer status and the trusted collected test ids, SHALL show "The test failed on this submission." for a failing call, and SHALL drop assertion text, exception messages, worker strings and path fragments. Every remaining text SHALL be capped, with control characters other than newline replaced by a space.
 2. THE page SHALL write every result string with `textContent` and never with `innerHTML`.
 
 ### Requirement 9: The image
@@ -140,7 +140,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 #### Acceptance Criteria
 
 1. `apps/livedrill/deploy/livedrill.service` SHALL be a systemd unit for the dedicated user `rrdrill` with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes` and `SupplementaryGroups=docker`.
-2. `apps/livedrill/deploy/nginx-snippet.conf` SHALL proxy `location = /api/drill` to `127.0.0.1:8787`, allow `POST` only, set `client_max_body_size 16k`, and rate-limit at 6 requests per minute per address with a burst of 3; `/api/health` SHALL allow `GET` only.
+2. `apps/livedrill/deploy/nginx-snippet.conf` SHALL proxy `location = /api/drill` to `127.0.0.1:8787`, allow `POST` only, set `client_max_body_size 16k`, `client_body_buffer_size 32k`, `client_body_in_file_only off`, a memory-backed `client_body_temp_path`, `proxy_buffering off` and `proxy_cache off`, and rate-limit at 6 requests per minute per address with a burst of 3; `/api/health` SHALL allow `GET` only; both locations SHALL set `access_log off` and `error_log /dev/null crit`.
 3. `apps/livedrill/deploy/README.md` SHALL give the exact commands for the Driver and the CSP change.
 4. THE deploy README SHALL state that the `docker` group is root-equivalent.
 

@@ -74,3 +74,6 @@ REASONS = {
     "failed": "the container did not report",
     "noreport": "the run did not report",
 }
+# The only diagnostic of a failing call (fix round R1, item 2). No assertion text, exception
+# message, worker string or path fragment is ever shown.
+FAILED_TEST_TEXT = "The test failed on this submission."
