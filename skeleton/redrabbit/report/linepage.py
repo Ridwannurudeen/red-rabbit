@@ -17,13 +17,16 @@ from redrabbit.report.facts import Facts, ledger_n, number_word
 from redrabbit.report.index import card_date
 from redrabbit.report.plan import Card, DrillSource
 from redrabbit.report.rounds import promise_parts
-from redrabbit.report.shell import HOW_NAME, LINE_NAME, Page, link
+from redrabbit.report.shell import GUARD_NAME, HOW_NAME, LINE_NAME, Page, link
 from redrabbit.report.text import NumberLedger, criterion, h
 from redrabbit.report.ui import (
     DOT, DOWN, cell, chart, chart_row, gap, kpi, kpis, meta_strip, method_box, next_link, patch_card, percent, pin, ratio,
-    stamp, table, time_range, width,
+    stamp, table, tile, tile_row, tile_rows, time_range, width,
 )
 
+GUARD_NOTE_1 = "The guard hook is drilled on the"
+GUARD_NOTE_2 = "Guard Drill page"
+GUARD_NOTE_3 = "with attack probes, so it has no tile for each planted change."
 ARROW = " \u2192 "
 CONTROL_PREFIX = "control clean (verified): "
 INTRO_1 = "Red Rabbit drilled its own parser."
@@ -355,6 +358,29 @@ def _drawers(exhibit: Exhibit, source: DrillSource, label: str, fragment: str, l
     return "\n".join(out)
 
 
+def _tiles(exhibit: Exhibit, ledger: NumberLedger) -> str:
+    """One row per planted change with a verdict tile per gate (Requirement 25.8)."""
+    before, after, reviewer = exhibit.before, exhibit.after, exhibit.reviewer
+    rows = []
+    for k, rabbit in enumerate(before.record.rabbits, start=1):
+        title, _clause = _title(before, rabbit.promise_id)
+        rid = rabbit.rabbit_id
+        position = ledger.count(k, "position of a planted change")
+        tiles = (
+            tile("Tests before", _verdict(before, rid, "full")),
+            tile("Tests after", _verdict(after, rid, "full")),
+            tile("Kiro reviewer", _verdict(reviewer, rid, "reviewer")),
+        )
+        rows.append(tile_row("<b>" + h(rabbit.promise_id) + "</b> " + h(title), h("Planted change") + " " + position, tiles))
+    return "\n".join([
+        '<section class="rr-section" id="rabbits" aria-labelledby="rabbits-h">',
+        '<h2 id="rabbits-h">' + h("Every planted change") + "</h2>",
+        tile_rows(rows, "Every planted change, every gate"),
+        '<p class="rr-muted">' + h(GUARD_NOTE_1) + " <a href=\"" + link("", GUARD_NAME) + "\">" + h(GUARD_NOTE_2) + "</a> " + h(GUARD_NOTE_3) + "</p>",
+        "</section>",
+    ])
+
+
 def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple[str, str] | None = None) -> Page:
     body = "\n".join([
         _head(exhibit, facts, ledger),
@@ -363,6 +389,7 @@ def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple
         _compare(facts, ledger),
         _chart(exhibit, facts, ledger),
         "</section>",
+        _tiles(exhibit, ledger),
         _compare_view(exhibit, ledger),
         '<section class="rr-section" aria-labelledby="rv-h">',
         '<h2 id="rv-h">' + h("The reviewer column") + "</h2>",

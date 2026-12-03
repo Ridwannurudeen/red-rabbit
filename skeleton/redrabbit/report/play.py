@@ -18,7 +18,7 @@ from redrabbit.report.playscript import PLAY_SCRIPT
 from redrabbit.report.rounds import BUG, Round2, lead_clause, promise_parts
 from redrabbit.report.shell import CACHETOOLS_NAME, GUARD_NAME, HOW_NAME, INDEX_NAME, LINE_NAME, Page, link
 from redrabbit.report.text import NumberLedger, criterion, h
-from redrabbit.report.ui import DOT, DOWN, code_card, percent, ratio, stamp
+from redrabbit.report.ui import DOT, DOWN, code_card, number_block, percent, ratio, stamp
 
 TIMER_SECONDS = 10
 CONTROL_PREFIX = "control clean (verified): "
@@ -267,11 +267,68 @@ def _protocol(ledger: NumberLedger) -> str:
          h(PROTOCOL_SEED_1) + " " + seed + " " + h(PROTOCOL_SEED_2) + " " + h(escaped) + " " + h(PROTOCOL_SEED_3) + " "
          + h(caught) + " " + h(PROTOCOL_SEED_4) + " " + h(clean) + " " + h(PROTOCOL_SEED_5)),
     )
-    items = "".join('<div class="rr-protocol-cell"><p class="rr-eyebrow">' + head + "</p><p>" + mark + "</p><p>" + text + "</p></div>"
-                    for head, mark, text in cells)
+    items = "".join(
+        '<article class="rr-protocol-cell"><p class="rr-card-n">' + f"{int(ledger.count(k, 'position of a method card')):02d}"
+        + "</p><h3>" + head + "</h3><p>" + mark + "</p><p>" + text + "</p></article>"
+        for k, (head, mark, text) in enumerate(cells, start=1)
+    )
     return ('<section class="rr-protocol" aria-label="' + h("How a round is graded") + '"><h2 class="rr-sr">'
             + h("How a round is graded") + "</h2>" + items + "</section>")
 
+
+NUMBERS_LABEL = "Line coverage of the parser"
+NUMBERS_BEFORE = "promises guarded before"
+NUMBERS_ESCAPED = "promises escaped before"
+NUMBERS_AFTER = "promises guarded after"
+NUMBERS_REVIEWER = "promises the Kiro reviewer caught"
+STAT_TESTS = "Tests passing"
+STAT_PLANTED = "Planted changes"
+STAT_CONTROLS = "Clean controls"
+STAT_ROUNDS = "Rounds"
+STAT_ALARMS = "Reviewer false alarms of answered"
+STAT_ALARMS_NOT_RUN = "did not run"
+FINAL_HEAD = "Reproduce it"
+FINAL_HOW = "How it's made"
+FINAL_CHECK = "Verify with --check"
+
+
+def _numbers(facts: Facts, total_rounds: int, ledger: NumberLedger) -> str:
+    """The headline-number block (Requirement 25.6): coverage, the promise fractions and five counts."""
+    hits, lines = facts.coverage
+    pct = percent(hits, lines, ledger, "coverage of the parser")
+    lines_text = ratio(hits, lines, ledger, "lines that ran")
+    escaped_before = facts.promises - facts.guarded_before
+    fracs = (
+        ("plain", ratio(facts.guarded_before, facts.promises, ledger, "promises guarded before"), h(NUMBERS_BEFORE),
+         stamp(facts.rating_before)),
+        ("bad", ratio(escaped_before, facts.promises, ledger, "promises escaped before"), h(NUMBERS_ESCAPED), ""),
+        ("good", ratio(facts.guarded_after, facts.promises, ledger, "promises guarded after"), h(NUMBERS_AFTER),
+         stamp(facts.rating_after)),
+        ("good", ratio(facts.reviewer_caught, facts.promises, ledger, "promises the reviewer caught"), h(NUMBERS_REVIEWER),
+         stamp(facts.rating_reviewer)),
+    )
+    answered = facts.controls_flagged + facts.controls_escaped
+    alarms_label = h(STAT_ALARMS)
+    if facts.controls_not_run:
+        alarms_label += ", " + ledger.count(len(facts.controls_not_run), "controls answered DID_NOT_RUN") + " " + h(STAT_ALARMS_NOT_RUN)
+    stats = (
+        ("plain", ledger.count(facts.tests_before, "tests executed before, full gate"), h(STAT_TESTS)),
+        ("plain", ledger.count(facts.rabbits, "planted changes of the before record"), h(STAT_PLANTED)),
+        ("plain", ledger.count(facts.controls_total, "clean controls"), h(STAT_CONTROLS)),
+        ("plain", ledger.count(total_rounds, "rounds"), h(STAT_ROUNDS)),
+        ("bad" if facts.controls_flagged else "plain",
+         ratio(facts.controls_flagged, answered, ledger, "controls flagged by the reviewer, of those answered"), alarms_label),
+    )
+    return ('<section class="rr-section rr-band" id="numbers" aria-labelledby="numbers-h"><h2 id="numbers-h">' + h(MORE_FINDING)
+            + "</h2>" + number_block(h(NUMBERS_LABEL), pct, lines_text + " " + h("lines ran, before and after."), fracs, stats)
+            + "</section>")
+
+
+def _final() -> str:
+    """The final band (Requirement 25.9). The one absolute Repo link of a page stays in the header."""
+    return ('<section class="rr-final" aria-labelledby="final-h"><h2 id="final-h">' + h(FINAL_HEAD) + '</h2><p class="rr-cta">'
+            + '<a class="rr-link-main" href="' + link("", HOW_NAME, "rebuild") + '">' + h(FINAL_CHECK) + "</a> "
+            + '<a class="rr-link-quiet" href="' + link("", HOW_NAME) + '">' + h(FINAL_HOW) + "</a></p></section>")
 
 def build(exhibit: Exhibit, facts: Facts, rounds: Sequence[Round2], ledger: NumberLedger,
           proofs: Sequence[tuple[Card, str]], records: int = 0) -> Page:
@@ -327,6 +384,7 @@ def build(exhibit: Exhibit, facts: Facts, rounds: Sequence[Round2], ledger: Numb
         _bars(facts, ledger),
         "</div>",
         _protocol(ledger),
+        _numbers(facts, total, ledger),
         results,
         '<section class="rr-section" aria-labelledby="proofs-h">',
         '<h2 id="proofs-h">' + h(number_word(ledger_n(ledger, len(proofs), "proof cards")) + " proofs") + "</h2>",
@@ -334,5 +392,6 @@ def build(exhibit: Exhibit, facts: Facts, rounds: Sequence[Round2], ledger: Numb
         cards,
         "</div>",
         "</section>",
+        _final(),
     ])
     return Page(name=INDEX_NAME, title=h("Red Rabbit"), body=body, script=PLAY_SCRIPT)

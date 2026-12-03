@@ -6,34 +6,34 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 25532,
+      "bytes": 25531,
       "name": "cachetools.html",
-      "sha256": "158c2dd469fe5973a848e29be415ab4ad0fbc622582e888e2335d02dad08ed75"
+      "sha256": "799a1da36cfe67ffa899d3033ccf00e4ed6dbf2e163796637beb5b2b54f909a6"
     },
     {
-      "bytes": 31623,
+      "bytes": 31622,
       "name": "guard.html",
-      "sha256": "58c96f53b442a2b6597d9faff8f8ddecbe2c0bebf70b5e6888693fd3537ff4d8"
+      "sha256": "49aec4d23d438eaee07f55e52e4923a46a99c0408946705bcfc1c6ababcce8bb"
     },
     {
-      "bytes": 27478,
+      "bytes": 27477,
       "name": "how.html",
-      "sha256": "f07010019165b883beda65bd4755e3ddcfeb418281e1c0108c3d878cef2d8b02"
+      "sha256": "f2b255c1d800e284e26aebb62b668d886b3fe7526430cfa8388d94440f87eab2"
     },
     {
-      "bytes": 37425,
+      "bytes": 39475,
       "name": "index.html",
-      "sha256": "1c5a22b04fb2a89e7afaa74c6a1924f8190ab6643901585cc48ffcd5df66063f"
+      "sha256": "b560196d906782eb8ba7a9cd53dba619a9188e52d6a81ef0757f1df741ff2912"
     },
     {
-      "bytes": 85010,
+      "bytes": 89858,
       "name": "line.html",
-      "sha256": "ca7fe576ded9b6594b9e01c9d5a1b40c98928c59eb5b0806b7b57070330f0f03"
+      "sha256": "fa595a171c880c1e9d790e5d75114b89bc5ce3c02b77b3d9b121cf069d2c73cb"
     },
     {
-      "bytes": 46580,
+      "bytes": 53423,
       "name": "rr.css",
-      "sha256": "fda9359f694b689f6c606b14776172cdeff0121cfcb581046f003a026295b5a1"
+      "sha256": "292d6a80e3423c7274cb0915f1b241361966f6e015bd247274585a63f020cfec"
     }
   ],
   "format": "rr-site/1",

@@ -291,13 +291,13 @@ def test_the_how_page_holds_the_trail_and_the_check_command(site):
     assert "--base-url" not in page
 
 
-def test_the_stylesheet_is_light_only(site):
+def test_the_stylesheet_is_dark_only(site):
     css = text(site, "rr.css")
-    assert "color-scheme: light;" in css
+    assert "color-scheme: dark;" in css
     assert "prefers-color-scheme" not in css
     assert "prefers-reduced-motion: reduce" in css
     assert "--rr-tilt: -1.5deg" in css and "--rr-settle: 160ms" in css
-    assert "--rr-max: 1120px" in css and "--rr-r-none: 0px" in css  # Requirement 24.2: square geometry
+    assert "--rr-max: 1200px" in css and "--rr-r-ctrl: 2px" in css  # Requirement 25.4: square geometry
 
 
 # -- the committed docs folder ------------------------------------------------------------------

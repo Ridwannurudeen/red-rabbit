@@ -154,7 +154,7 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: 
         '<html lang="en">',
         "<head>",
         '<meta charset="utf-8">',
-        '<meta name="color-scheme" content="light">',
+        '<meta name="color-scheme" content="dark">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script) + '">',
         "<title>" + page.title + "</title>",

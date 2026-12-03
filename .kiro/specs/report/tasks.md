@@ -400,6 +400,31 @@ Group 9 implements Requirement 24 and Design "Site v3". Nothing in groups 1 to 8
 - [x] 9.10 Rebuild `docs/`, check it and look at it
   - The CI `site` command without `--check` writes `docs/`; the `--check` form exits 0; headless Chrome screenshots of every page at 1440 and 390 px, and fixes for what looks wrong.
   - _Requirements: 24.1, 24.5, 24.18_
+
+### 10. Site v4 (visual pass)
+
+Group 10 implements Requirement 25 and Design "Site v4". The tasks run in order.
+
+- [x] 10.1 Amend the spec first
+  - Requirement 25, the design section and this group, committed before the build.
+  - _Requirements: 25.1_
+
+- [x] 10.2 Dark tokens, type scale and section rhythm
+  - `tokens2.py` and `layout2.py`: dark values, the scale, 1200 px container, 128 px sections, `PAIRS` for every surface.
+  - _Requirements: 25.1, 25.2, 25.3, 25.4_
+
+- [x] 10.3 Markup: hero chip, number block, numbered cards, verdict tile rows, final band
+  - `ui.py`, `play.py`, `linepage.py`, `ctpage.py`, `howpage2.py`, `site2.py` and `guardsite.py` only where the markup must change.
+  - _Requirements: 25.5, 25.6, 25.7, 25.8, 25.9, 25.10_
+
+- [x] 10.4 Tests
+  - Contrast on every surface, custom properties defined and used, no external request, escape tile size, state word on every tile; the v3 tests that pinned old values follow.
+  - _Requirements: 25.2, 25.12_
+
+- [x] 10.5 Rebuild `docs/`, check it and look at it
+  - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots of every page at 1440, 390 and 320 px; fixes; retake.
+  - _Requirements: 25.11_
+
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
