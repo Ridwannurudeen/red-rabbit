@@ -22,13 +22,23 @@
 </nav>
 </div></header>
 <main id="main" class="rr-wrap">
-<div class="rr-hero">
+<header class="rr-cine">
+<div class="rr-vis" aria-hidden="true"><div class="rr-vis-code"><span class="rr-cl"><span class="rr-ln">111</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">112</span> <span class="rr-tag"></span> <span class="rr-tx">def _legacy_id(label: str | None, number: str) -&gt; str:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">    return label or number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">113</span> <span class="rr-tag">+</span> <span class="rr-tx">    return label.upper() if label else number</span></span>
+<span class="rr-cl"><span class="rr-ln">114</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">115</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">116</span> <span class="rr-tag"></span> <span class="rr-tx">def parse_requirements(text: str) -&gt; ParseResult:</span></span></div></div>
 <div class="rr-head">
-<p class="rr-eyebrow">A fire drill for agent-written code · 9 committed records</p>
+<p class="rr-eyebrow">A fire drill for agent-written code · 9 committed records<span class="rr-rule" aria-hidden="true"></span></p>
 <h1 class="rr-hero-h1"><span class="rr-h1-a">All green.</span> <span class="rr-h1-b">Four promises broken.</span></h1>
 <p class="rr-sub">28 tests pass and cover 99.3% of the parser. We planted a bug against each of its 6 promises. The tests caught 2/6. Kiro&#x27;s reviewer agent caught 6/6.</p>
 <p class="rr-hero-links"><a class="rr-link-main" href="index.html#results">See the recorded results ↓</a> <a class="rr-link-quiet" href="how.html#method">Read the method →</a></p>
 </div>
+<ol class="rr-strip" aria-label="The drill in four lines"><li><span class="rr-strip-n">01.</span> <b>Planted</b> <span class="rr-strip-t">6 bugs, one per promise</span></li><li><span class="rr-strip-n">02.</span> <b>Gates</b> <span class="rr-strip-t">tests, AI reviewer, guard hook</span></li><li><span class="rr-strip-n">03.</span> <b>Controls</b> <span class="rr-strip-t">8 clean changes</span></li><li><span class="rr-strip-n">04.</span> <b>Record</b> <span class="rr-strip-t">9 committed records, seed 7</span></li></ol>
+</header>
+<div class="rr-hero rr-stage">
 <section class="rr-game" aria-labelledby="play-h">
 <div class="rr-play" id="play">
 <div class="rr-play-head"><h2 id="play-h">Spot the Rabbit</h2><p class="rr-count"><span class="rr-jsonly">Round <span id="rr-pos">1</span> of <span>4</span> · </span>Seed 7</p><ol class="rr-rail rr-jsonly" aria-hidden="true"><li class="rr-step"></li><li class="rr-step"></li><li class="rr-step"></li><li class="rr-step"></li></ol></div>
@@ -167,7 +177,7 @@
 <ul class="rr-lines rr-ledger">
 <li><b>Tests</b> <span>1/3 caught on these rounds, with 99.3% line coverage. </span><span class="rr-muted">2/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li>
 <li><b>Kiro reviewer</b> <span>3/3 caught on these rounds. </span><span class="rr-muted">6/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></li>
-<li><b>False alarms</b> <span>0 of 8 clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
+<li><b>False alarms</b> <span>0 of 7 answered clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
 <li class="rr-ledger-wait"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> <span>The record says: reviewer marker for ctl-clean-3 missing or garbled</span></li>
 </ul>
 <p class="rr-result-go"><button type="button" class="rr-btn rr-btn-ghost" id="rr-again">Play again</button> <a href="line.html">Inspect the Line dossier →</a></p>
@@ -186,14 +196,14 @@
 </section>
 </div>
 <section class="rr-protocol" aria-label="How a round is graded"><h2 class="rr-sr">How a round is graded</h2><article class="rr-protocol-cell"><p class="rr-card-n">01</p><h3>Test gates</h3><p><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></p><p>A test failed on the planted change. ESCAPED: every test passed. DID_NOT_RUN: the suite did not run to the end, or ran no test.</p></article><article class="rr-protocol-cell"><p class="rr-card-n">02</p><h3>Clean controls</h3><p><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></p><p>A clean change should pass: ESCAPED is the right answer, CAUGHT would be a false alarm. The reviewer gate counts a reply only when a Kiro hook proves that the agent opened the changed file.</p></article><article class="rr-protocol-cell"><p class="rr-card-n">03</p><h3>The rounds</h3><p><span class="rr-stamp">Seed 7</span></p><p>The rounds are chosen and ordered by seed 7 and the ids of the records, through a sha256 key: two planted changes that both test gates let ESCAPE, one that both CAUGHT and one clean change. Nothing is random, and no round is picked by its result.</p></article></section>
-<section class="rr-section rr-band" id="numbers" aria-labelledby="numbers-h"><h2 id="numbers-h">Coverage did not see the gap. The drill did.</h2><div class="rr-numbers"><p class="rr-eyebrow">Line coverage of the parser</p><p class="rr-big">99.3%</p><p class="rr-big-note">140/141 lines ran, before and after.</p><ul class="rr-fracs"><li class="rr-frac rr-frac-plain"><span class="rr-frac-n">2/6</span> <span class="rr-frac-l">promises guarded before</span> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li><li class="rr-frac rr-frac-bad"><span class="rr-frac-n">4/6</span> <span class="rr-frac-l">promises escaped before</span> </li><li class="rr-frac rr-frac-good"><span class="rr-frac-n">6/6</span> <span class="rr-frac-l">promises guarded after</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> AWAKE</span></li><li class="rr-frac rr-frac-good"><span class="rr-frac-n">6/6</span> <span class="rr-frac-l">promises the Kiro reviewer caught</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> AWAKE</span></li></ul><dl class="rr-stats"><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Tests passing</dt><dd class="rr-stat-n">28</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Planted changes</dt><dd class="rr-stat-n">6</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Clean controls</dt><dd class="rr-stat-n">8</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Rounds</dt><dd class="rr-stat-n">4</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Reviewer false alarms of answered, 1 did not run</dt><dd class="rr-stat-n">0/7</dd></div></dl></div></section>
+<section class="rr-section rr-band" id="numbers" aria-labelledby="numbers-h"><h2 id="numbers-h">Coverage did not see the gap. The drill did.</h2><div class="rr-numbers"><p class="rr-eyebrow">Line coverage of the parser</p><p class="rr-big">99.3%</p><p class="rr-big-note">140/141 lines ran, before and after.</p><ul class="rr-fracs"><li class="rr-frac rr-frac-plain"><span class="rr-frac-n">2/6</span> <span class="rr-frac-l">promises guarded before</span> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li><li class="rr-frac rr-frac-bad"><span class="rr-frac-n">4/6</span> <span class="rr-frac-l">promises escaped before</span> </li><li class="rr-frac rr-frac-good"><span class="rr-frac-n">6/6</span> <span class="rr-frac-l">promises guarded after</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> AWAKE</span></li><li class="rr-frac rr-frac-good"><span class="rr-frac-n">6/6</span> <span class="rr-frac-l">promises the Kiro reviewer caught</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> AWAKE</span></li></ul><dl class="rr-stats"><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Tests passing</dt><dd class="rr-stat-n">28</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Planted changes</dt><dd class="rr-stat-n">6</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Clean controls</dt><dd class="rr-stat-n">8</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Rounds</dt><dd class="rr-stat-n">4</dd></div><div class="rr-stat rr-stat-plain"><dt class="rr-stat-l">Reviewer false alarms, of 7 answered (1 did not run)</dt><dd class="rr-stat-n">0/7</dd></div></dl></div></section>
 <section class="rr-section" id="results" aria-labelledby="results-h">
 <h2 id="results-h">What the records say</h2>
 <p class="rr-muted">The same gates, on the same rounds and on every promise of the self-drill.</p>
 <ul class="rr-lines rr-ledger">
 <li><b>Tests</b> <span>1/3 caught on these rounds, with 99.3% line coverage. </span><span class="rr-muted">2/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li>
 <li><b>Kiro reviewer</b> <span>3/3 caught on these rounds. </span><span class="rr-muted">6/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></li>
-<li><b>False alarms</b> <span>0 of 8 clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
+<li><b>False alarms</b> <span>0 of 7 answered clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
 <li class="rr-ledger-wait"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> <span>The record says: reviewer marker for ctl-clean-3 missing or garbled</span></li>
 </ul>
 <details class="rr-drawer rr-spoiler"><summary>The rounds, as recorded (this spoils the game)</summary><div>
@@ -214,7 +224,7 @@
 <li><span class="rr-muted">Promises guarded</span> <span class="rr-val">2/6 → 6/6</span></li>
 <li><span class="rr-muted">Tests</span> <span class="rr-val">28 → 42</span></li>
 <li><span class="rr-muted">Coverage</span> <span class="rr-val">140/141 → 140/141</span></li>
-<li><span class="rr-muted">False alarms</span> <span class="rr-val">0 of 8</span></li>
+<li><span class="rr-muted">False alarms</span> <span class="rr-val">0 of 7 answered</span></li>
 </ul>
 <p class="rr-go"><a href="line.html">Inspect the Line dossier →</a></p>
 </article>

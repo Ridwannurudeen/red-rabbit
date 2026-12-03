@@ -102,6 +102,7 @@ SHARED: dict[str, str] = {
     "--rr-tilt": "-1.5deg",
     "--rr-settle": "160ms",
     "--rr-fast": "120ms",
+    "--rr-fade": "600ms",
     "--rr-hero-left": "42fr",
     "--rr-hero-right": "58fr",
     "--rr-font": '-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif',

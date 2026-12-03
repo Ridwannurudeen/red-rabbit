@@ -124,6 +124,17 @@ def code_card(card: Card, ledger: NumberLedger, label: str = "The candidate chan
     return _code(head, rows, label)
 
 
+def backdrop(card: Card, ledger: NumberLedger) -> str:
+    """The decorative hero visual (Requirement 26.2, 26.3): the lines of ``card`` again, hidden from
+    assistive technology, not focusable, and carrying no fact that the Play card does not."""
+    rows = []
+    for line in card.lines:
+        kind = {"+": " rr-cl-add", "-": " rr-cl-del"}.get(line.tag, "")
+        number = "" if line.number is None else ledger.count(line.number, "line number of a code card")
+        rows.append(_cl(kind, number, line.tag if line.tag != " " else "", line.text))
+    return '<div class="rr-vis" aria-hidden="true"><div class="rr-vis-code">' + "\n".join(rows) + "</div></div>"
+
+
 def _hunk_start(line: str) -> int | None:
     """The first new-side line number of a ``@@ -a,b +c,d @@`` line, or None."""
     if not line.startswith("@@"):

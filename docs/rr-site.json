@@ -18,22 +18,22 @@
     {
       "bytes": 27477,
       "name": "how.html",
-      "sha256": "f2b255c1d800e284e26aebb62b668d886b3fe7526430cfa8388d94440f87eab2"
+      "sha256": "a3a989245528959d4858b83e18ba0042b5feff7447f86cde057d1810d5b72acf"
     },
     {
-      "bytes": 39475,
+      "bytes": 41203,
       "name": "index.html",
-      "sha256": "b560196d906782eb8ba7a9cd53dba619a9188e52d6a81ef0757f1df741ff2912"
+      "sha256": "f4f68fede7fd60fca5a80c1df16656d0a894c97279858a75ca99985ca0933e87"
     },
     {
-      "bytes": 89858,
+      "bytes": 89868,
       "name": "line.html",
-      "sha256": "fa595a171c880c1e9d790e5d75114b89bc5ce3c02b77b3d9b121cf069d2c73cb"
+      "sha256": "fe46b63b2e9c3271bf88138427387cc4236f53bc8c93971ceb76d78dec8741fc"
     },
     {
-      "bytes": 53423,
+      "bytes": 57047,
       "name": "rr.css",
-      "sha256": "292d6a80e3423c7274cb0915f1b241361966f6e015bd247274585a63f020cfec"
+      "sha256": "34bbafb54c55fc1ab992ff6b26fa6a1ee669ba6d6530bfbd497d7218a83d2152"
     }
   ],
   "format": "rr-site/1",

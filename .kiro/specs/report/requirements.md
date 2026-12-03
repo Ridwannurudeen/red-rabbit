@@ -514,3 +514,23 @@ This requirement changes the visual layer and the hero and section framing of th
 10. THE same tokens, scale and rhythm SHALL apply to `line.html`, `guard.html`, `cachetools.html` and `how.html`, with their content unchanged.
 11. AT 1440, 390 and 320 px every page SHALL render with no horizontal scroll of the page, and keyboard order SHALL follow visual order. UNDER `prefers-reduced-motion: reduce` nothing SHALL move.
 12. TESTS SHALL cover every foreground and surface pair, that no custom property is used without a definition or defined without a use, that no page or Stylesheet makes an external request, that an escape tile is rendered at the same size as a catch tile, and that every verdict tile carries a state word.
+
+### Requirement 26: Site v5 hero
+
+**User Story:** As a judge who opens the site first, I want the first screen to be a full-height cinematic hero that shows the planted change itself, so that the finding is felt before it is read.
+
+This requirement changes the index hero and three wordings. It takes only general layout patterns (a full-height dark hero, one large visual on the right fading into the canvas, a tagline with a rule, one headline with a solid and an outlined button, a strip of four numbered items). No photo, logo, text or look of any template is used. The switch stays `--site-v2`. Every word and figure still comes from the records through the builder.
+
+#### Acceptance Criteria
+
+1. THE index hero SHALL fill the first screen (100vh, at least 640 px) on the canvas colour, full bleed.
+2. THE hero SHALL hold one visual on its right 50 to 55 percent: the recorded diff of round 1, the same diff the Play card shows, in the mono face at 18 to 22 px with a wide gutter, faded into the canvas on its left and bottom edges by a CSS mask. The escaped line pair SHALL carry a soft red glow (`text-shadow`) and the other code SHALL sit at low contrast.
+3. THE visual SHALL be `aria-hidden="true"` and decorative: no `<img>`, no external asset, no new script, and no fact carried only by it. Under 860 px it SHALL be a short faded band behind the headline or SHALL be dropped.
+4. THE eyebrow SHALL become the tagline in small light text followed by a 1 px horizontal rule that runs to the right (120 to 200 px), in place of the outlined chip.
+5. THE headline, its record-driven second line and the two buttons (solid primary, outlined secondary) SHALL stay. The text column SHALL sit on plain canvas.
+6. A strip of four unboxed numbered items SHALL run along the bottom of the hero: "01." in the accent with a short bold word and one muted line each: Planted ("6 bugs, one per promise"), Gates ("tests, AI reviewer, guard hook"), Controls ("8 clean changes"), Record ("9 committed records, seed 7"). The words are builder text and every figure comes from the ledger. The strip SHALL be 4 columns, then 2 under 860 px and 1 under 520 px.
+7. THE Play card and the number block SHALL come after the hero, unchanged. Keyboard order SHALL match the visual order.
+8. EVERY hero text SHALL meet WCAG AA against the darkest and the lightest point it can sit on, including over the faded code. The motion budget SHALL be none, or one fade-in of at most 600 ms for the visual and none under `prefers-reduced-motion`.
+9. THE wording SHALL change as follows: `line.html`, "The reviewer column": "promises caught" in place of "promises guarded"; the index false-alarm label: "Reviewer false alarms, of 7 answered (1 did not run)"; the `line.html` false-alarm KPI: the same split, "0 of 7 answered, 1 did not run". The counts come from the ledger.
+10. THE inline script count of every page SHALL stay the same, no page SHALL scroll horizontally at 1440, 390 and 320 px, and `--check` SHALL stay byte-exact. THE privacy allowlist, the redaction and the scan rules SHALL not be loosened.
+11. TESTS SHALL cover the aria-hidden visual built from the round-1 diff, no `<img>` or external asset, the script count, the strip figures against the records, the contrast of the hero text and the three wordings.

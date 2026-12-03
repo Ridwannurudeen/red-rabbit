@@ -75,7 +75,9 @@ def test_stylesheet_makes_no_external_request():
 def test_no_shadow_gradient_blob_or_scroll_reveal():
     assert "box-shadow: 0" not in CSS
     assert "radial-gradient" not in CSS
-    assert "IntersectionObserver" not in CSS and "opacity: 0;" not in CSS
+    assert "IntersectionObserver" not in CSS
+    # v5 (Requirement 26.8): the one fade-in of the hero visual is the only opacity change.
+    assert "opacity: 0;" not in CSS.replace("@keyframes rr-vis-in {\n  from {\n    opacity: 0;", "")
 
 
 def _body(selector: str) -> str:

@@ -223,7 +223,7 @@ def test_the_result_card_numbers_equal_the_records(site):
     card = visible(html[html.index('id="rr-result"'):html.index('id="rr-again"')])
     assert f"{guarded(before, 'full')}/{promises} promises guarded in all." in card
     assert f"{guarded(reviewer, 'reviewer')}/{promises} promises guarded in all." in card
-    assert f"{flagged} of {len(words)} clean changes flagged (CAUGHT). {escaped} answered ESCAPED" in card
+    assert f"{flagged} of {escaped + flagged} answered clean changes flagged (CAUGHT). {escaped} answered ESCAPED" in card
     assert f"{len(not_run)} answered DID_NOT_RUN" in card
     assert not_run[0]["reason"] in card
     assert re.search(r"Tests 1/3 caught on these rounds", card)
@@ -250,7 +250,7 @@ def test_the_line_page_holds_the_map_the_reviewer_the_controls_and_the_diffs(sit
     assert f"{full_tests(before)} {ARROW} {full_tests(after)}" in page
     assert f"2/6 {ARROW} 6/6" in page
     assert "140/141" in page
-    assert "0 of 8 clean changes flagged." in page
+    assert "0 of 7 answered clean changes flagged." in page
     html = text(site, "line.html")
     assert html.count('<details class="rr-drawer" id="') == len(before["rabbits"]) + len(controls["rabbits"])
 
