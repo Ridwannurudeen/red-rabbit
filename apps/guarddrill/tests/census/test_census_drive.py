@@ -61,6 +61,7 @@ from _census_support import (
     marker_command,
     marker_script,
     path_with_sentinel,
+    require_sandbox_location,
     scripted_cloner,
     sentinel_kiro_cli,
     valid_guard_files,
@@ -138,6 +139,7 @@ class RunnerSpy:
 
 
 def test_huge_guard_file_is_counted_and_not_read(tmp_path, monkeypatch):
+    require_sandbox_location(tmp_path)
     dirs = make_clone_dirs(tmp_path, create=True)
     big = dirs.clone / ".kiro" / "hooks" / "big.json"
     write_files(dirs.clone, fixture_hook_oversized())
@@ -189,6 +191,7 @@ def test_scan_timeout_is_recorded(tmp_path, monkeypatch):
 
 
 def test_user_git_hooks_keep_the_executable_bit_through_install(tmp_path):
+    require_sandbox_location(tmp_path)
     dirs = make_clone_dirs(tmp_path, create=True)
     for folder in (dirs.clone,):
         folder.rmdir()
@@ -243,6 +246,7 @@ def test_containment_install_refusal_is_recorded(tmp_path, monkeypatch):
 
 
 def test_precount_matches_the_drill(tmp_path):
+    require_sandbox_location(tmp_path)
     from guarddrill import discovery
 
     dirs = make_clone_dirs(tmp_path, create=True)
@@ -262,6 +266,7 @@ def test_precount_matches_the_drill(tmp_path):
 
 
 def test_precount_starts_no_guard_command(tmp_path):
+    require_sandbox_location(tmp_path)
     marker = Marker(tmp_path)
     script = marker_script(tmp_path, marker)
     dirs = make_clone_dirs(tmp_path, create=True)
@@ -460,6 +465,7 @@ def test_wall_clock_kills_the_process_tree(tmp_path):
 
 
 def test_nothing_of_a_clone_is_imported_or_run_outside_the_sandbox(tmp_path):
+    require_sandbox_location(tmp_path)
     marker = Marker(tmp_path)
     files = dict(import_trap_files(marker))
     files.update(valid_guard_files())
@@ -476,6 +482,7 @@ def test_nothing_of_a_clone_is_imported_or_run_outside_the_sandbox(tmp_path):
 
 
 def test_sentinel_kiro_cli_never_runs(tmp_path):
+    require_sandbox_location(tmp_path)
     marker = Marker(tmp_path, "kiro-marker.txt")
     folder = sentinel_kiro_cli(tmp_path, marker)
     dirs = make_clone_dirs(tmp_path, create=True)
