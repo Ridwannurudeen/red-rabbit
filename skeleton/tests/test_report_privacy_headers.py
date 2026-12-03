@@ -1,5 +1,7 @@
-"""A name inside a rejected path never becomes an identifier, in a hardener diff, a patch of a record
-or a sidecar; the privacy inputs and the output scan finish on hostile input.
+"""Diff and patch text never mints an identifier or a tracked path (Requirement 15.13): not from a
+hardener diff, a hardener diff_path, a patch of a record, the rabbit lines of a spot round or a sidecar.
+Only committed files at base_commit (and the decoy lines read from a committed blob) add names. The
+privacy inputs and the output scan finish on hostile input.
 
 Every name here is a synthetic one. The environment is patched where a test reads the user name, so
 the real user name of the machine that runs the tests is never read.
@@ -101,31 +103,93 @@ def _no_name(privacy: Privacy) -> None:
     assert not any(NAME.lower() in path.lower() for path in privacy.tracked)
 
 
-@pytest.mark.parametrize("form", sorted(HEADER_FORMS))
-def test_a_header_form_with_a_rejected_path_adds_no_name(tmp_path, form):
+
+
+
+# Each form is a line of a patch whose tail or body holds the name inside an absolute path.
+PATH_LINE_FORMS = {
+    "minus-tab-posix": f"--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
+    "plus-tab-drive-comment": f"+++ b/{GOOD}\tC:/{ROOT}/{NAME}/proj\t# by {NAME}",
+    "minus-tab-garbage": f"--- a/{GOOD}\tnot a time stamp {NAME}",
+    "plus-tab-stamp-then-name": f"+++ b/{GOOD}\t2020-01-01 00:00:00 +0000 {NAME}",
+    "context-drive": f" C:/{ROOT}/{NAME}/x.py",
+    "added-posix": f"+/{HOME}/{NAME}/x.py",
+    "hunk-trailer": f"@@ -1 +1 @@ /{HOME}/{NAME}",
+    "rename-old": f"rename old /{HOME}/{NAME}/x.py",
+    "stars": f"*** C:/{ROOT}/{NAME}/x.py",
+    "nbsp-header": f"\u00a0--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
+    "ideographic-space-header": f"\u3000+++ b/{GOOD}\tC:/{ROOT}/{NAME}/x.py",
+    "zero-width-header": f"\u200b--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
+}
+
+
+def _diff_with_line(line: str, echo: bool = False) -> str:
+    """``echo`` adds the name once more in a comment, which reads no NAME: the site shows it only
+    when an earlier line made it an identifier."""
+    tail = f"+# {NAME}\n" if echo else ""
+    return f"diff --git a/{GOOD} b/{GOOD}\n{line}\n--- a/{GOOD}\n+++ b/{GOOD}\n{BODY}{tail}"
+
+
+def _harden_with_diff(tmp_path: Path, diff: str):
+    """A harden record whose diff file matches its sha, so that the diff is really rendered."""
+    drill_file = tmp_path / "records" / "drill-record.json"
+    drill_file.parent.mkdir(exist_ok=True)
+    drill_file.write_bytes(drill_record_bytes(golden_drill_dict()))
+    drill = cli._load_drill(str(drill_file), 1)[0]
+    d = harden_dict(hashlib.sha256(drill_file.read_bytes()).hexdigest(), closed_diff=diff.encode("utf-8"))
+    folder = tmp_path / "hardener"
+    (folder / d["promises"][0]["diff_path"].split("/")[0]).mkdir(parents=True)
+    (folder / d["promises"][0]["diff_path"]).write_bytes(diff.encode("utf-8"))
+    (folder / "harden-record.json").write_bytes(harden_record_bytes(d))
+    harden = cli._load_harden(str(folder / "harden-record.json"), 1, (drill,))
+    assert harden.diff_text_by_promise["AC-1"] == diff  # the sha matched, so the diff is shown
+    return drill, harden
+
+
+# Probe forms that earlier rounds showed a denylist could miss. Each is one line of a patch.
+EXTRA_FORMS = {
+    "bare-relative-plus": f"+++ b/{NAME}/{GOOD}",
+    "bare-relative-minus": f"--- a/{NAME}/{GOOD}",
+    "bare-relative-name-only": f"+++ b/{NAME}.py",
+    "added-name-assignment": f"+{NAME} = 1",
+    "added-name-use": f"+x = {NAME}",
+    "dotdot-relative": f"+++ b/../{NAME}/a.py",
+    "users-relative": f"+++ b/{ROOT}/{NAME}/{GOOD}",
+    "tilde-name": f"+x = ~{NAME}/a.py",
+    "tilde-header": f"+++ ~{NAME}/{GOOD}",
+    "wrapped-absolute": f"+/{HOME}/\n+{NAME}",
+    "embedded-cr": f"+++ b/{GOOD}\r+{NAME} = 1",
+    "division-slash": f"+++ b/{GOOD}\t\u2215{HOME}\u2215{NAME}\u2215x.py",
+    "fullwidth-slash": f"+x = \uff0f{HOME}\uff0f{NAME}\uff0fx.py",
+    "fullwidth-backslash": f"+x = C:\uff3c{ROOT}\uff3c{NAME}",
+    "fraction-slash": f"+x = \u2044{HOME}\u2044{NAME}",
+    "no-break-space-before-slash": f"+x =\u00a0/{HOME}/{NAME}/x.py",
+    "ideographic-space-before-slash": f"+x =\u3000/{HOME}/{NAME}/x.py",
+    "zero-width-space-before-slash": f"+x =\u200b/{HOME}/{NAME}/x.py",
+    "division-in-code": f"+ratio = {NAME} /denominator",
+}
+
+ALL_FORMS = {**HEADER_FORMS, **PATH_LINE_FORMS, **EXTRA_FORMS}
+
+
+def _diff_with_form(form: str, echo: bool = False) -> str:
+    """A diff that holds the probe line, then a body whose names are ``value`` and ``other``."""
+    return _diff_with_line(ALL_FORMS[form], echo)
+
+
+def _mints_nothing(privacy: Privacy) -> None:
+    assert privacy.tracked == frozenset()
+    assert privacy.identifiers == frozenset()
+
+
+@pytest.mark.parametrize("form", sorted(ALL_FORMS))
+def test_a_hardener_diff_adds_no_path_and_no_name(tmp_path, form):
     _, harden = _harden(tmp_path)
-    diff = _diff_with(HEADER_FORMS[form])
-    added = privacyfile.privacy_of_harden(dataclasses.replace(harden, diff_text_by_promise={"AC-1": diff}))
-    _no_name(added)
-    # The control: what the same diff holds besides the rejected header still counts.
-    assert {"value", "other"} <= added.identifiers
-    assert GOOD in added.tracked
+    added = privacyfile.privacy_of_harden(dataclasses.replace(harden, diff_text_by_promise={"AC-1": _diff_with_form(form)}))
+    _mints_nothing(added)
 
 
-@pytest.mark.parametrize("form", sorted(HEADER_FORMS))
-def test_a_header_form_with_a_rejected_path_never_reaches_the_site(tmp_path, form):
-    drill, harden = _harden(tmp_path)
-    diff = _diff_with(HEADER_FORMS[form])
-    harden = dataclasses.replace(harden, diff_text_by_promise={"AC-1": diff})
-    plan = SitePlan(title="Report", drills=(drill,), hardens=(harden,),
-                    privacy=Privacy().merged(privacyfile.privacy_of_harden(harden)))
-    files = build.build_site(plan)
-    for file_name, data in files.files.items():
-        assert NAME.lower() not in html.unescape(data.decode("utf-8", "replace")).lower(), file_name
-    assert scan.violations(files.files, base_url=None, privacy=build.site_privacy(plan)) == []
-
-
-def test_the_admitted_header_forms_still_count(tmp_path):
+def test_a_hardener_diff_with_admitted_headers_adds_no_path_and_no_name(tmp_path):
     _, harden = _harden(tmp_path)
     diff = (
         "diff --git a/src/old.py b/src/new.py\nrename from src/old.py\nrename to src/new.py\n"
@@ -134,8 +198,20 @@ def test_the_admitted_header_forms_still_count(tmp_path):
         + "diff --git a/dev.py b/dev.py\n--- /dev/null\n+++ b/dev.py\n"
     )
     added = privacyfile.privacy_of_harden(dataclasses.replace(harden, diff_text_by_promise={"AC-1": diff}))
-    assert {"src/old.py", "src/new.py", "img/x.bin", "dev.py"} <= set(added.tracked)
-    assert {"value", "other", "old", "new"} <= added.identifiers
+    _mints_nothing(added)
+    assert added.digests, "the base_commit digests are still tracked"
+
+
+@pytest.mark.parametrize("form", sorted(ALL_FORMS))
+def test_a_probe_never_reaches_the_site_through_a_hardener_diff(tmp_path, form):
+    drill, harden = _harden_with_diff(tmp_path, _diff_with_form(form, echo=True))
+    plan = SitePlan(title="Report", drills=(drill,), hardens=(harden,),
+                    privacy=Privacy().merged(privacyfile.privacy_of_harden(harden)))
+    files = build.build_site(plan)
+    assert "harden-1.html" in files.files
+    for file_name, data in files.files.items():
+        assert NAME.lower() not in html.unescape(data.decode("utf-8", "replace")).lower(), file_name
+    assert scan.violations(files.files, base_url=None, privacy=build.site_privacy(plan)) == []
 
 
 @pytest.mark.parametrize("path", [
@@ -156,24 +232,23 @@ def test_a_diff_path_that_the_loader_did_not_accept_adds_no_name(tmp_path, path)
     drill, harden = _harden(tmp_path, mutate)
     assert all(text is None for text in harden.diff_text_by_promise.values())
     added = privacyfile.privacy_of_harden(harden)
-    _no_name(added)
+    _mints_nothing(added)
     plan = SitePlan(title="Report", drills=(drill,), hardens=(harden,), privacy=Privacy().merged(added))
     files = build.build_site(plan)
     for file_name, data in files.files.items():
         assert NAME.lower() not in html.unescape(data.decode("utf-8", "replace")).lower(), file_name
 
 
-def test_a_diff_path_the_loader_accepted_still_counts(tmp_path):
+def test_a_diff_path_the_loader_accepted_adds_no_path_and_no_name(tmp_path):
     def mutate(d):
         d["promises"][0]["diff_path"] = "proposal.diff"
 
     _, harden = _harden(tmp_path, mutate)
-    text = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n" + BODY
+    text = f"diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n+{NAME} = 1\n" + BODY
     holes = [h for h in harden.view.holes if h.diff_path == "proposal.diff"]
     assert holes
     accepted = dataclasses.replace(harden, diff_text_by_promise={holes[0].promise_id: text})
-    added = privacyfile.privacy_of_harden(accepted)
-    assert "proposal.diff" in added.tracked and "src/a.py" in added.tracked
+    _mints_nothing(privacyfile.privacy_of_harden(accepted))
 
 
 @pytest.mark.parametrize("path", [f"~{NAME}/new.py", f"{NAME}@host/new.py", f"my {NAME}/new.py", f"C:/{ROOT}/{NAME}/new.py"])
@@ -181,10 +256,20 @@ def test_a_spot_path_that_is_not_admitted_adds_no_name(path):
     spot = SimpleNamespace(rounds=[SimpleNamespace(path=path, rabbit_lines=("value = 1",), decoy_lines=("other = 2",))])
     added = privacyfile.privacy_of_spot(spot)
     _no_name(added)
-    assert {"value", "other"} <= added.identifiers
+    assert "other" in added.identifiers  # a decoy line is read from a committed blob
 
 
-# --- the sidecars hold only admitted identifiers and paths ---------------------------------------
+@pytest.mark.parametrize("form", sorted(ALL_FORMS))
+def test_a_spot_rabbit_line_adds_no_name(form):
+    lines = tuple(_diff_with_form(form).splitlines()) + (f"+{NAME} = 1", f"+++ b/{NAME}/{GOOD}")
+    spot = SimpleNamespace(rounds=[SimpleNamespace(path=GOOD, rabbit_lines=lines, decoy_lines=("decoyname = 2",))])
+    added = privacyfile.privacy_of_spot(spot)
+    _no_name(added)
+    assert "value" not in added.identifiers and "other" not in added.identifiers  # only in the rabbit lines
+    assert "decoyname" in added.identifiers and GOOD in added.tracked
+
+
+# --- the sidecars hold only names of committed files ---------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -214,21 +299,22 @@ def _quiet_user(monkeypatch, tmp_path):
     _set_user(monkeypatch, tmp_path, "unrelatedaccount")
 
 
-@pytest.mark.parametrize("form", sorted(HEADER_FORMS))
+@pytest.mark.parametrize("form", sorted(ALL_FORMS))
 @pytest.mark.parametrize("public", [False, True])
-def test_a_sidecar_holds_no_name_from_a_rejected_patch_header(tmp_path, monkeypatch, form, public):
+def test_a_sidecar_holds_nothing_from_a_patch(tmp_path, monkeypatch, form, public):
     _quiet_user(monkeypatch, tmp_path)
-    root, record = _repo_and_record(tmp_path, _diff_with(HEADER_FORMS[form]))
+    root, record = _repo_and_record(tmp_path, _diff_with_form(form))
     target = tracked.write_public_sidecar(record, root, "HEAD") if public else tracked.write_sidecar(record, root)
     text = target.read_text(encoding="utf-8")
     assert NAME.lower() not in text.lower()
-    assert "value" in json.loads(text)["identifiers"]  # the admitted part of the patch still counts
+    identifiers = json.loads(text)["identifiers"]
+    assert "other" not in identifiers  # a name that only the patch holds
+    assert "value" in identifiers  # a name of the committed source
 
 
-def test_the_site_built_from_a_sidecar_never_shows_a_name_from_a_rejected_patch_header(tmp_path, monkeypatch):
+def test_the_site_built_from_a_sidecar_never_shows_a_name_from_a_patch(tmp_path, monkeypatch):
     _quiet_user(monkeypatch, tmp_path)
-    patch = _diff_with(HEADER_FORMS["minus-bare-absolute"]) + _diff_with(HEADER_FORMS["git-absolute-bare"])
-    root, record = _repo_and_record(tmp_path, patch)
+    root, record = _repo_and_record(tmp_path, "".join(_diff_with_form(form) for form in sorted(ALL_FORMS)))
     tracked.write_public_sidecar(record, root, "HEAD")
     out = tmp_path / "site"
     assert cli.main(["--out", str(out), "--drill", str(record)]) == 0
@@ -240,7 +326,7 @@ def test_a_sidecar_lists_only_admitted_paths(tmp_path, monkeypatch):
     _quiet_user(monkeypatch, tmp_path)
     odd = {f"~{NAME}/a.py": "x = 1\n", f"{NAME}@host/b.py": "y = 1\n", "has space/c.py": "z = 1\n"}
     try:
-        root, record = _repo_and_record(tmp_path, _diff_with(HEADER_FORMS["minus-tilde"]), extra=odd)
+        root, record = _repo_and_record(tmp_path, _diff_with_form("minus-tilde"), extra=odd)
     except Exception as exc:  # a file system that cannot hold such a name
         pytest.skip(str(exc))
     for target in (tracked.write_sidecar(record, root), tracked.write_public_sidecar(record, root, "HEAD")):
@@ -379,103 +465,3 @@ def test_json_strings_keeps_the_document_order_and_every_duplicate():
     assert list(scan._json_strings(document)) == ["a", "x", "b", "y", "b", "z", "c", "w"]
     assert list(scan._json_strings(json.loads('"only"'))) == ["only"]
     assert list(scan._json_strings(json.loads("[1, null, true, []]"))) == []
-
-# --- a name inside an absolute path never becomes an identifier, whatever the line is ------------
-
-# Each form is a line of a patch whose tail or body holds the name inside an absolute path.
-PATH_LINE_FORMS = {
-    "minus-tab-posix": f"--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
-    "plus-tab-drive-comment": f"+++ b/{GOOD}\tC:/{ROOT}/{NAME}/proj\t# by {NAME}",
-    "minus-tab-garbage": f"--- a/{GOOD}\tnot a time stamp {NAME}",
-    "plus-tab-stamp-then-name": f"+++ b/{GOOD}\t2020-01-01 00:00:00 +0000 {NAME}",
-    "context-drive": f" C:/{ROOT}/{NAME}/x.py",
-    "added-posix": f"+/{HOME}/{NAME}/x.py",
-    "hunk-trailer": f"@@ -1 +1 @@ /{HOME}/{NAME}",
-    "rename-old": f"rename old /{HOME}/{NAME}/x.py",
-    "stars": f"*** C:/{ROOT}/{NAME}/x.py",
-    "nbsp-header": f"\u00a0--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
-    "ideographic-space-header": f"\u3000+++ b/{GOOD}\tC:/{ROOT}/{NAME}/x.py",
-    "zero-width-header": f"\u200b--- a/{GOOD}\t/{HOME}/{NAME}/x.py",
-}
-
-
-def _diff_with_line(line: str, echo: bool = False) -> str:
-    """``echo`` adds the name once more in a comment, which reads no NAME: the site shows it only
-    when an earlier line made it an identifier."""
-    tail = f"+# {NAME}\n" if echo else ""
-    return f"diff --git a/{GOOD} b/{GOOD}\n{line}\n--- a/{GOOD}\n+++ b/{GOOD}\n{BODY}{tail}"
-
-
-def _harden_with_diff(tmp_path: Path, diff: str):
-    """A harden record whose diff file matches its sha, so that the diff is really rendered."""
-    drill_file = tmp_path / "records" / "drill-record.json"
-    drill_file.parent.mkdir(exist_ok=True)
-    drill_file.write_bytes(drill_record_bytes(golden_drill_dict()))
-    drill = cli._load_drill(str(drill_file), 1)[0]
-    d = harden_dict(hashlib.sha256(drill_file.read_bytes()).hexdigest(), closed_diff=diff.encode("utf-8"))
-    folder = tmp_path / "hardener"
-    (folder / d["promises"][0]["diff_path"].split("/")[0]).mkdir(parents=True)
-    (folder / d["promises"][0]["diff_path"]).write_bytes(diff.encode("utf-8"))
-    (folder / "harden-record.json").write_bytes(harden_record_bytes(d))
-    harden = cli._load_harden(str(folder / "harden-record.json"), 1, (drill,))
-    assert harden.diff_text_by_promise["AC-1"] == diff  # the sha matched, so the diff is shown
-    return drill, harden
-
-
-def test_the_tab_tail_of_a_header_is_read_only_when_it_is_a_time_stamp():
-    for tail in ("2020-01-01", "2020-01-01 00:00:00", "2020-01-01 00:00:00.123456789 +0000"):
-        assert privacyfile.diff_names(f"--- a/{GOOD}\t{tail}\n") == {"a", "ok", "py"}
-    assert privacyfile.diff_names(f"--- a/{ROOT}/{GOOD}\n") == {"a", ROOT, "ok", "py"}
-
-
-@pytest.mark.parametrize("form", sorted(PATH_LINE_FORMS))
-def test_a_name_inside_an_absolute_path_of_a_patch_line_is_no_identifier(form):
-    assert NAME.lower() not in _lower(privacyfile.diff_names(_diff_with_line(PATH_LINE_FORMS[form])))
-    assert {"value", "other"} <= privacyfile.diff_names(_diff_with_line(PATH_LINE_FORMS[form]))
-
-
-def test_a_name_that_is_in_no_absolute_path_is_still_an_identifier():
-    assert "X" in privacyfile.diff_names("+X = 1\n")
-    assert {"a", "b"} <= privacyfile.diff_names("+c = a / b\n")
-
-
-@pytest.mark.parametrize("form", sorted(PATH_LINE_FORMS))
-def test_a_name_inside_an_absolute_path_of_a_harden_diff_adds_no_name(tmp_path, form):
-    _, harden = _harden_with_diff(tmp_path, _diff_with_line(PATH_LINE_FORMS[form]))
-    added = privacyfile.privacy_of_harden(harden)
-    _no_name(added)
-    assert {"value", "other"} <= added.identifiers
-
-
-@pytest.mark.parametrize("form", sorted(PATH_LINE_FORMS))
-def test_a_name_inside_an_absolute_path_of_a_harden_diff_never_reaches_the_site(tmp_path, form):
-    drill, harden = _harden_with_diff(tmp_path, _diff_with_line(PATH_LINE_FORMS[form], echo=True))
-    plan = SitePlan(title="Report", drills=(drill,), hardens=(harden,),
-                    privacy=Privacy().merged(privacyfile.privacy_of_harden(harden)))
-    files = build.build_site(plan)
-    page = html.unescape(files.files["harden-1.html"].decode("utf-8")).lower()
-    assert "other" in page  # the diff is rendered
-    for file_name, data in files.files.items():
-        assert NAME.lower() not in html.unescape(data.decode("utf-8", "replace")).lower(), file_name
-    assert scan.violations(files.files, base_url=None, privacy=build.site_privacy(plan)) == []
-
-
-@pytest.mark.parametrize("form", sorted(PATH_LINE_FORMS))
-@pytest.mark.parametrize("public", [False, True])
-def test_a_sidecar_holds_no_name_from_an_absolute_path_of_a_patch_line(tmp_path, monkeypatch, form, public):
-    _quiet_user(monkeypatch, tmp_path)
-    root, record = _repo_and_record(tmp_path, _diff_with_line(PATH_LINE_FORMS[form]))
-    target = tracked.write_public_sidecar(record, root, "HEAD") if public else tracked.write_sidecar(record, root)
-    text = target.read_text(encoding="utf-8")
-    assert NAME.lower() not in text.lower()
-    assert "value" in json.loads(text)["identifiers"]
-
-
-def test_the_site_built_from_a_sidecar_never_shows_a_name_from_an_absolute_path_of_a_patch_line(tmp_path, monkeypatch):
-    _quiet_user(monkeypatch, tmp_path)
-    root, record = _repo_and_record(tmp_path, "".join(_diff_with_line(line) for line in PATH_LINE_FORMS.values()))
-    tracked.write_public_sidecar(record, root, "HEAD")
-    out = tmp_path / "site"
-    assert cli.main(["--out", str(out), "--drill", str(record)]) == 0
-    for page in out.iterdir():
-        assert NAME.lower() not in html.unescape(page.read_text(encoding="utf-8")).lower(), page.name

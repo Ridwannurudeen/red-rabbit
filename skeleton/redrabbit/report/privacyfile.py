@@ -200,167 +200,30 @@ def admitted_path(path: object) -> bool:
     """Whether ``path`` is a path that the site can ever list: a plain relative path that the
     allowlist keeps (``allow.clean_tracked``: printable ASCII, no space, ``@``, ``~``, drive or backslash).
 
-    This is the one test for every path that a record, a diff header or a patch contributes. A path
-    that fails it is dropped before any identifier is built from it."""
+    This is the one test for every path that a record or a committed blob contributes."""
     return isinstance(path, str) and gitblob.plain_relative_path(path) and path in clean_tracked((path,))
 
 
-def _side(text: str, prefix: str) -> list[str] | None:
-    """The path of one side of a header (``a/x``, ``b/x``, ``/dev/null``), or None when it is none of those."""
-    if text == "/dev/null":
-        return []
-    if text.startswith(prefix) and admitted_path(text[len(prefix):]):
-        return [text[len(prefix):]]
-    return None
-
-
-def _header(line: str) -> tuple[bool, list[str] | None]:
-    """(is a header line, the admitted paths it names, or None when the header is rejected).
-
-    A header is rejected when it names any path that is not admitted, or is not in the exact shape
-    of its form. The forms are the ``diff --git``, ``diff --cc`` and ``diff --combined`` lines, the
-    ``---`` and ``+++`` lines (also when a tab and a time stamp follow the path), ``rename from``,
-    ``rename to``, ``copy from``, ``copy to``, ``Binary files A and B differ`` and ``Index:``.
-    Leading white space and a trailing carriage return do not hide a header.
-    """
-    line = line.lstrip(" \t\v\f").rstrip("\r")
-    if line.startswith("diff --git "):
-        parts = line[len("diff --git "):].split(" ")
-        if len(parts) == 2:
-            old, new = _side(parts[0], "a/"), _side(parts[1], "b/")
-            if old and new:
-                return True, old + new
-        return True, None
-    for head in ("diff --cc ", "diff --combined ", "rename from ", "rename to ", "copy from ", "copy to ", "Index: "):
-        if line.startswith(head):
-            path = line[len(head):]
-            return True, [path] if admitted_path(path) else None
-    for head, prefix in (("--- ", "a/"), ("+++ ", "b/")):
-        if line.startswith(head):
-            path, tab, tail = line[len(head):].partition("\t")
-            if tab and not _timestamp(tail):
-                return True, None  # anything but a time stamp after the tab can hold a name: fail closed
-            return True, _side(path, prefix)
-    if line.startswith("Binary files "):
-        body = line[len("Binary files "):]
-        if body.endswith(" differ") and body.count(" and ") == 1:
-            old_text, new_text = body[: -len(" differ")].split(" and ")
-            old, new = _side(old_text, "a/"), _side(new_text, "b/")
-            if old is not None and new is not None:
-                return True, old + new
-        return True, None
-    return False, []
-
-
-def _digits(text: str, shape: str) -> bool:
-    """Whether ``text`` has the shape ``shape``, where ``d`` stands for one ASCII digit."""
-    return len(text) == len(shape) and all(
-        (c in "0123456789" and c.isascii()) if s == "d" else c == s for c, s in zip(text, shape)
-    )
-
-
-def _timestamp(text: str) -> bool:
-    """Whether ``text`` is a well-formed time stamp after the tab of a ``---`` or ``+++`` header:
-    ``YYYY-MM-DD``, then optionally `` HH:MM:SS`` with an optional ``.fraction``, then optionally
-    `` +HHMM`` or `` -HHMM``."""
-    parts = text.split(" ")
-    if not 1 <= len(parts) <= 3 or not _digits(parts[0], "dddd-dd-dd"):
-        return False
-    if len(parts) >= 2:
-        seconds, dot, fraction = parts[1].partition(".")
-        if not _digits(seconds, "dd:dd:dd") or (dot and not (fraction.isascii() and fraction.isdigit())):
-            return False
-    if len(parts) == 3:
-        return parts[2][:1] in ("+", "-") and _digits(parts[2][1:], "dddd")
-    return True
-
-def _without_absolute_path(line: str) -> str:
-    """``line`` up to the first absolute path in it (a POSIX or UNC root, or a drive such as ``C:/``).
-
-    A root counts where it follows no letter, digit, underscore, dot or hyphen, so ``a/b`` and
-    ``b/ok.py`` are not roots, and where it is followed by a character that is not white space or
-    ``=``. The rest of the line is dropped, because a path may hold a space; no name inside it
-    reaches the identifiers."""
-    for index, ch in enumerate(line):
-        before = line[index - 1] if index else " "
-        if before.isalnum() or before in "_.-":
-            continue
-        after = line[index + 1:index + 2]
-        if ch in "/\\" and after and not after.isspace() and after != "=":
-            return line[:index]
-        if ch.isascii() and ch.isalpha() and line[index + 1:index + 2] == ":" and line[index + 2:index + 3] in ("/", "\\"):
-            return line[:index]
-    return line
-
-
-def screen_diff(text: str) -> tuple[str, list[str]]:
-    """(``text`` without the header lines that are rejected, the admitted paths of the headers that remain).
-
-    Lines are split the way ``str.splitlines`` splits them (a form feed, a vertical tab and the
-    Unicode line breaks end a line too), because the tokenizer and the line-by-line fallback of
-    ``names_in`` read a text that way: a header line that git would not see still never hides a path
-    from this screen."""
-    kept: list[str] = []
-    paths: list[str] = []
-    for line in text.splitlines():
-        is_header, named = _header(line)
-        if named is None:
-            continue
-        kept.append(_without_absolute_path(line))
-        paths.extend(named)
-    return "\n".join(kept), paths
-
-def _diff_paths(text: str) -> list[str]:
-    """The admitted relative paths of the headers of a unified diff (``screen_diff``)."""
-    return screen_diff(text)[1]
-
-
-def diff_names(text: str) -> set[str]:
-    """The NAMEs of a diff or patch, read after every header that names a path that is not admitted
-    has been dropped."""
-    return names_in(screen_diff(text)[0])
-
 
 def privacy_of_harden(harden) -> Privacy:
-    """What a Harden_Record adds (Requirement 15.13): the NAMEs of each Proposed_Diff and of its
-    paths, the relative paths that the diff names (a diff file and the files it changes), and its
-    ``base_commit`` with the 12-character prefix that the hardener Page shows.
+    """What a Harden_Record adds (Requirement 15.13): its ``base_commit`` with the 12-character
+    prefix that the hardener Page shows. Diff text, diff headers and ``diff_path`` values never add
+    a tracked path or an identifier; the Privacy_Sidecar of the drill supplies those."""
+    return Privacy(digests=commit_digests(getattr(harden.view, "base_commit", None)))
 
-    A path counts only when it is admitted (``admitted_path``), and a ``diff_path`` only when the
-    diff file beside the record was accepted (its text is not None). A path that fails these tests,
-    such as an absolute one, is neither tracked nor read for names, so no name inside it becomes an
-    identifier. Every header of a diff is screened before any name is read from the diff.
-    """
-    identifiers: set[str] = set()
-    tracked: list[str] = []
-    for hole in harden.view.holes:
-        accepted = harden.diff_text_by_promise.get(hole.promise_id) is not None
-        if accepted and admitted_path(hole.diff_path):
-            tracked.append(hole.diff_path)
-            identifiers |= names_in(hole.diff_path)
-    for text in harden.diff_text_by_promise.values():
-        if not text:
-            continue
-        kept, paths = screen_diff(text)
-        identifiers |= names_in(kept)
-        for path in paths:
-            tracked.append(path)
-            identifiers |= names_in(path)
-    return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers),
-                   digests=commit_digests(getattr(harden.view, "base_commit", None)))
 
 def privacy_of_spot(spot) -> Privacy:
     """What the spot inputs add: each rabbit file that the command read as a blob of the drill's
-    base_commit is a tracked path, and the NAMEs of the excerpts read from it are identifiers."""
+    base_commit is a tracked path, and the NAMEs of the decoy lines read from that committed blob
+    are identifiers. The rabbit lines come from a patch and add nothing."""
     identifiers: set[str] = set()
     tracked: list[str] = []
     for round_ in spot.rounds:
         if admitted_path(round_.path):
             tracked.append(round_.path)
             identifiers |= names_in(round_.path)
-        identifiers |= names_in("\n".join((*round_.rabbit_lines, *round_.decoy_lines)))
+        identifiers |= names_in("\n".join(round_.decoy_lines))
     return Privacy(tracked=frozenset(tracked), identifiers=frozenset(identifiers))
-
 
 def load_sidecar(record_path: Path, record_sha256: str, run_id: str, *, argument: str = "--drill") -> tuple[list[str], list[str]]:
     """(tracked paths, identifiers) from the sidecar of the record, or two empty lists when there is none.

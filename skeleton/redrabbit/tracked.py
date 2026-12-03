@@ -27,7 +27,7 @@ from pathlib import Path
 
 from redrabbit import _guard
 from redrabbit.report import privacyfile
-from redrabbit.report.privacyfile import SIDECAR_FORMAT, admitted_path, diff_names, names_in, sidecar_path
+from redrabbit.report.privacyfile import SIDECAR_FORMAT, admitted_path, names_in, sidecar_path
 
 GIT_TIMEOUT = 60
 MAX_SOURCE_FILES = 5000
@@ -79,7 +79,7 @@ def list_tracked(repo: Path, base_commit: str) -> list[str]:
     return sorted(path for path in output.split("\0") if admitted_path(path))
 
 
-def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches: Iterable[str]) -> list[str]:
+def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str]) -> list[str]:
     found: set[str] = set()
     sources = [path for path in tracked if path.endswith(".py")][:MAX_SOURCE_FILES]
     for path in sources:
@@ -89,8 +89,6 @@ def identifiers_of(repo: Path, base_commit: str, tracked: Iterable[str], patches
             text = None
         if text is not None:
             found |= names_in(text)
-    for patch in patches:
-        found |= diff_names(patch)  # no header that names a path that is not admitted is read
     return sorted(found)
 
 
@@ -114,8 +112,7 @@ def write_sidecar(record_path: Path, repo: Path) -> Path:
     record = drill_record_from_dict(json.loads(data.decode("utf-8")))
     repo = check_repo(Path(repo))
     tracked = list_tracked(repo, record.base_commit)
-    patches = [getattr(rabbit, "patch", "") or "" for rabbit in record.rabbits]
-    identifiers = identifiers_of(repo, record.base_commit, tracked, patches)
+    identifiers = identifiers_of(repo, record.base_commit, tracked)
     target = sidecar_path(record_path, digest[:12])
     target.write_text(sidecar_text(digest, tracked, identifiers), encoding="utf-8", newline="\n")
     return target
@@ -233,7 +230,7 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
 
     For a site that publishes the repository's own text: the Tracked_List is
     ``git ls-tree -r -z --name-only <rev>`` of the repository itself, and the Identifier_Set holds
-    the NAMEs of its tracked Python source, of the patches of the record, and the words of its
+    the NAMEs of its tracked Python source and the words of its
     tracked spec files (``spec_words``). The allowlist, scan and redaction rules of the report are
     unchanged. It fails with ``TrackedError``, and writes nothing, when a candidate identifier equals
     the current user name (Requirement 15.16).
@@ -247,15 +244,14 @@ def write_public_sidecar(record_path: Path, repo: Path, rev: str) -> Path:
     repo = check_repo(Path(repo))
     commit = _git(repo, "rev-parse", "--verify", rev + "^{commit}").strip()
     tracked = list_tracked(repo, commit)
-    patches = [getattr(rabbit, "patch", "") or "" for rabbit in record.rabbits]
-    identifiers = set(identifiers_of(repo, commit, tracked, patches))
+    identifiers = set(identifiers_of(repo, commit, tracked))
     words, logins = spec_candidates(repo, commit, tracked)
     identifiers |= words
     # the spec folder that the record itself names, when it is an admitted path
     tracked = sorted(set(tracked) | ({record.spec_file} if admitted_path(record.spec_file) else set()))
     try:  # the commit that the drill drilled, when this repository holds it (the exhibit does)
         base_tracked = list_tracked(repo, record.base_commit)
-        identifiers |= set(identifiers_of(repo, record.base_commit, base_tracked, ()))
+        identifiers |= set(identifiers_of(repo, record.base_commit, base_tracked))
         tracked = sorted(set(tracked) | set(base_tracked))
     except TrackedError:
         pass

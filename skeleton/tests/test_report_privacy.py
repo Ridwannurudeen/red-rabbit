@@ -139,7 +139,8 @@ def test_the_real_record_with_its_tracked_names_keeps_its_evidence(real_record):
     identifiers = set()
     for patch in patches:
         identifiers |= privacyfile.names_in(patch)
-    tracked = [p for patch in patches for p in privacyfile._diff_paths(patch)]
+    # the simulated sidecar of the target repository: the tracked paths that its patches change
+    tracked = sorted({line[len("+++ b/"):] for patch in patches for line in patch.splitlines() if line.startswith("+++ b/")})
     privacy = privacyfile.privacy_of_record(record, tracked, identifiers)
     built = _build(real_record, privacy)
     _assert_no_trace(built, privacy, sorted(privacyfile.login_names(privacyfile.record_strings(record))))

@@ -129,11 +129,13 @@ def g3_privacy(plan):
     """The Privacy_Record that the g3 fixture stands for, built as the command builds it: the words
     of the fixture records are the identifiers of the "drilled repository" (the sidecar), and the
     hardener and spot inputs add their own (Requirement 15.13)."""
-    words: set[str] = set()
+    words: set[str] = {"test_two"}
     for source in (*(d.source for d in plan.drills), *(h.source for h in plan.hardens)):
         words.update(split_atoms(source.data.decode("utf-8")))
     # The tracked files of the fixture repository: the source file, the spec folder's file.
-    tracked = {"src/ops.py", ".kiro/specs/retry-backoff/requirements.md"}
+    # The hardener diff never adds a path or a name (Requirement 15.13), so the test file that CLOSED_DIFF
+    # shows is listed here as the sidecar of the drilled repository would list it.
+    tracked = {"src/ops.py", "tests/test_ops.py", ".kiro/specs/retry-backoff/requirements.md"}
     tracked.update(d.source.location for d in plan.drills)
     privacy = Privacy(identifiers=frozenset(words), tracked=frozenset(tracked))
     for drill in plan.drills:
@@ -155,6 +157,18 @@ def built_g3():
 @pytest.mark.parametrize("name", G3_ITEMS)
 def test_the_hardener_and_spot_pages_are_byte_identical_to_their_goldens(built_g3, name):
     assert built_g3.files[name] == (GOLDEN / name).read_bytes(), f"{name} differs from golden_report/{name}"
+
+
+def test_a_name_that_only_the_hardener_diff_holds_is_redacted(built_g3):
+    plan = g3_plan()
+    privacy = g3_privacy(plan)
+    bare = Privacy(identifiers=frozenset(i for i in privacy.identifiers if i != "test_two"),
+                   tracked=frozenset(p for p in privacy.tracked if p != "tests/test_ops.py"))
+    bare = bare.merged(privacyfile.privacy_of_harden(plan.hardens[0]))
+    page = build.build_site(dataclasses.replace(plan, privacy=bare)).files["harden-1.html"].decode("utf-8")
+    assert "test_two" not in page and "tests/test_ops.py" not in page
+    assert "&lt;redacted&gt;" in page and "&lt;path&gt;" in page
+    assert "test_two" in built_g3.files["harden-1.html"].decode("utf-8")
 
 
 @pytest.mark.parametrize("name", G3_ITEMS)

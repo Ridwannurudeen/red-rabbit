@@ -84,9 +84,9 @@ def test_the_sidecar_holds_the_tracked_list_and_the_identifier_set(repo, tmp_pat
     assert document["format"] == "rr-privacy/1" and document["record_sha256"] == digest
     assert document["tracked_paths"] == ["README.md", "src/retry.py", "tests/test_retry.py"]
     identifiers = set(document["identifiers"])
-    # NAMEs of the tracked source at base_commit and of the patch; nothing of an untracked file.
+    # NAMEs of the tracked source at base_commit only; nothing of an untracked file or of a patch.
     assert {"retry_with_backoff", "max_attempts", "base_delay", "total_wait", "test_jitter_window"} <= identifiers
-    assert "planted_offset" in identifiers
+    assert "planted_offset" not in identifiers  # a name that only a patch holds stays out
     assert "secret_helper_name" not in identifiers
     # The report reads it back for the same record.
     assert privacyfile.load_sidecar(record, digest, digest[:12]) == (document["tracked_paths"], document["identifiers"])
