@@ -41,7 +41,7 @@ from typing import Any
 
 __all__ = [
     "DIFF_NAME", "NO_DIFF_PROOFS", "POSIX_NOTE", "PRIVATE_KEYS", "RECORD_NAME", "apply_lines",
-    "atomic_write_bytes", "promise_folder_name", "scrub_text", "write_out_folder",
+    "atomic_write_bytes", "holds_private", "promise_folder_name", "scrub_identity", "scrub_text", "write_out_folder",
 ]
 
 RECORD_NAME = "harden-record.json"
@@ -184,6 +184,28 @@ def _identity() -> tuple[list[str], list[str]]:
 
 def _user_pattern(user: str) -> re.Pattern[str]:
     return re.compile(re.escape(user), re.IGNORECASE)
+
+
+def scrub_identity(text: str) -> str:
+    """``text`` with every home path form replaced by ``<path>`` and every user name by ``<user>``.
+
+    The identity half of ``scrub_text`` without the report redaction, for short diagnostic text (the
+    stderr tail of a failed self-test probe) whose plain words must stay readable.
+    """
+    from redrabbit.report.redact import PATH_TOKEN
+
+    homes, users = _identity()
+    for home in homes:
+        text = re.sub(re.escape(home), PATH_TOKEN, text, flags=re.IGNORECASE)
+    pattern = "|".join(_user_pattern(user).pattern for user in users)
+    return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
+
+
+def holds_private(text: str) -> bool:
+    """True when ``text`` still holds a home path form, a user name or a private term of the allow list."""
+    from redrabbit.report.allow import current, fold
+
+    return _holds_identity(text.encode("utf-8", "replace")) or bool(current().private_matcher.any_in(fold(text)))
 
 
 def scrub_text(text: str) -> str:

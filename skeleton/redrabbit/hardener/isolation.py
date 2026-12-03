@@ -632,6 +632,45 @@ def _no_paths(text: str) -> str:
     return _PATH_TEXT.sub("<path>", text)
 
 
+_TAIL_LIMIT = 160
+_TAIL_WINDOW = 4000
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+_HOME_REST = re.compile(r"<path>[^\s;,\"'()]*")  # the rest of a path whose home part was replaced
+_SEPARATED = re.compile(r"[^\s;,\"'()]*[\\/][^\s;,\"'()]*")  # a relative path or the rest of a cut one
+
+
+def _stderr_tail(stderr: object) -> str:
+    """``"; stderr: <tail>"`` for a self-test reason, or ``""`` (Requirement 23.3).
+
+    The last bytes of the probe's standard error on one line, at most 160 characters. Before the cut,
+    every home path form and user name is replaced (``output.scrub_identity``: the identity half of
+    ``output.scrub_text``, whose report redaction would also hide plain words such as ``pyvenv``), then
+    every absolute path (``_no_paths``, the record path scrub) and every other word that holds a path
+    separator. The window starts at a word boundary. A tail that still holds a home path, a user name or
+    a private term of the allow list, or that cannot be scrubbed, is left out.
+    """
+    if not isinstance(stderr, str) or not stderr.strip():
+        return ""
+    text = stderr[-_TAIL_WINDOW:]
+    if len(stderr) > _TAIL_WINDOW:
+        cut = re.search(r"\s", text)
+        text = text[cut.end():] if cut else ""
+    try:
+        from redrabbit.hardener.output import holds_private, scrub_identity
+
+        text = _SEPARATED.sub("<path>", _HOME_REST.sub("<path>", _no_paths(scrub_identity(text))))
+        text = " ".join(_CONTROL.sub(" ", text).split())
+        if len(text) > _TAIL_LIMIT:
+            text = text[-_TAIL_LIMIT:]
+            space = text.find(" ")
+            text = text[space + 1:] if 0 <= space < len(text) - 1 else text
+        if not text or holds_private(text):
+            return ""
+    except Exception:  # noqa: BLE001 - an unscrubbed tail is never shown
+        return ""
+    return "; stderr: " + text
+
+
 def _drop_name(name: str) -> bool:
     upper = name.upper()
     return (upper in _ENV_DROP_EXACT or upper.startswith(_ENV_DROP_PREFIX)
@@ -1406,7 +1445,8 @@ class OsBoundary:
             if not isinstance(held_found, dict):
                 raise ValueError("held")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            return _SelfTest(f"failed: the probe did not report (exit status {done.returncode})",
+            return _SelfTest(f"failed: the probe did not report (exit status {done.returncode})"
+                             + _stderr_tail(getattr(done, "stderr", "")),
                              mechanism=mechanism, platform=platform_text)
         read_leaks = [name for name, ok in reads_found.items() if ok]
         write_leaks = [name for name, ok in writes_found.items() if ok]

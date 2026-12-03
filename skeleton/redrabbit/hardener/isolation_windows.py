@@ -90,6 +90,52 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
     return out
 
 
+# ``<who>:(flag)(flag)...(rights)`` at the end of a line of ``icacls <path>`` output. ``who`` is not
+# greedy, so the drive colon of the path on the first line never ends it.
+_ACE_LINE = re.compile(r"^(?P<who>.*?):(?P<flags>(?:\([A-Za-z,]+\))+)\s*$")
+_ACE_FLAGS = re.compile(r"\(([A-Za-z,]+)\)")
+# The principal is the whole name at the end of ``who``: after the path (first line), indentation or
+# the ``APPLICATION PACKAGE AUTHORITY\`` domain. A package SID that only *starts* with ``S-1-15-2-1``
+# (a stale entry of an earlier run) is another principal.
+_ALL_PACKAGES = re.compile(r"(?:^|[\s\\])(?:ALL APPLICATION PACKAGES|" + re.escape(ALL_APP_PACKAGES) + r")\Z",
+                           re.IGNORECASE)
+_INHERIT_WORDS = frozenset({"OI", "CI", "IO", "NP", "I", "DENY"})
+
+
+def _read_execute(rights: str) -> bool:
+    parts = set(rights.upper().split(","))
+    return bool(parts & {"F", "M", "RX", "GA"}) or {"GR", "GE"} <= parts
+
+
+def app_packages_can_read_text(text: str, *, is_dir: bool) -> bool:
+    """True only when the ``icacls`` output ``text`` shows that ``ALL APPLICATION PACKAGES`` may read
+    and execute the object and, for a folder, every file and folder below it (Requirement 23.1).
+
+    Pure. Counts only an allow entry whose principal is exactly ``ALL APPLICATION PACKAGES`` or
+    ``S-1-15-2-1``, with full read and execute. The folder itself needs an entry without ``IO``; what
+    lies below needs one with ``OI`` and ``CI`` and without ``NP``. Any deny entry of that principal, or
+    anything not understood, is ``False``: the root is then granted to the run's own package SID, which
+    widens nothing.
+    """
+    self_ok = below_ok = False
+    for line in text.splitlines():
+        match = _ACE_LINE.match(line.strip())
+        if match is None or not _ALL_PACKAGES.search(match.group("who").strip()):
+            continue
+        words = [w.upper() for w in _ACE_FLAGS.findall(match.group("flags"))]
+        flags = {w for w in words if w in _INHERIT_WORDS}
+        rights = [w for w in words if w not in _INHERIT_WORDS]
+        if "DENY" in flags:
+            return False
+        if len(rights) != 1 or not _read_execute(rights[0]):
+            continue
+        if "IO" not in flags:
+            self_ok = True
+        if {"OI", "CI"} <= flags and "NP" not in flags:
+            below_ok = True
+    return self_ok and (below_ok or not is_dir)
+
+
 # --- the journal --------------------------------------------------------------------------
 
 def _load(path: str) -> dict:
@@ -303,11 +349,7 @@ class NativeLayer:
             text = self._icacls([path])
         except OSError:
             return False
-        for line in text.splitlines():
-            if "ALL APPLICATION PACKAGES" in line.upper() or ALL_APP_PACKAGES in line:
-                if re.search(r"\((?:[A-Z]+,)*(?:RX|R|M|F)\)", line):
-                    return True
-        return False
+        return app_packages_can_read_text(text, is_dir=not os.path.isfile(path))
 
     def pid_alive(self, pid: int) -> bool:
         ct = self._ct
