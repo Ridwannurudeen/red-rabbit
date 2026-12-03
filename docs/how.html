@@ -6,35 +6,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
 <title>How this was made</title>
-<link rel="stylesheet" href="/red-rabbit/rr.css">
+<link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <header>
 <p class="rr-site">Red Rabbit</p>
 <nav class="rr-nav" aria-label="Site">
-<a href="/red-rabbit/index.html">Index</a>
-<a href="/red-rabbit/map-1.html">Map 1</a>
-<a href="/red-rabbit/map-2.html">Map 2</a>
-<a href="/red-rabbit/map-3.html">Map 3</a>
-<a href="/red-rabbit/spot.html">Spot the rabbit</a>
-<a href="/red-rabbit/how.html" aria-current="page">How this was made</a>
+<a href="index.html">Index</a>
+<a href="map-1.html">Map 1</a>
+<a href="map-2.html">Map 2</a>
+<a href="map-3.html">Map 3</a>
+<a href="spot.html">Spot the rabbit</a>
+<a href="how.html" aria-current="page">How this was made</a>
 </nav>
 </header>
 <main>
 <h1>How this was made</h1>
 <p>Gate results come from the listed record files. Spot the rabbit also shows unchanged code excerpts read from --repo at the drill&#x27;s base_commit. Numbers inside those excerpts come from that committed file. The records are listed below.</p>
 <p>Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, with seed 0. Its line hits were intersected with executable lines using Python trace. Coverage is not a field of the listed drill records.</p>
-<p>Before record: apps/line/exhibit-self/results-before/drill-record.json. Before setup commit: 9a7a0840673ba3d344ffc907c61659979ddcf814. After record: apps/line/exhibit-self/results-after/drill-record.json. After setup commit: a7ad57a72e36268c6f9e391475a6788f0d576124. Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. The after setup adds the spec-derived tests in setup-after/, whose source commit and byte digest are in pin.json, after_setup. Before and after coverage measurements are documented in the exhibit Results and Results after Kiro&#x27;s tests.</p>
+<p>Before record: apps/line/exhibit-self/results-before/drill-record.json. Before setup commit: 9a7a0840673ba3d344ffc907c61659979ddcf814. After record: apps/line/exhibit-self/results-after/drill-record.json. After setup commit: a7ad57a72e36268c6f9e391475a6788f0d576124. Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. The after setup adds the spec-derived tests in &lt;path&gt;, whose source commit and byte digest are in pin.json, after_setup. Before and after coverage measurements are documented in the exhibit Results and Results after Kiro&#x27;s tests.</p>
 <h2>Rebuild it</h2>
-<p>This command is a template for PowerShell, not the exact command: this page does not show every value that the site was built with. Replace each placeholder in angle brackets with its value, in single quotes, and run the command from the root of the repository.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27;</pre>
+<p>Run this command in PowerShell from the root of the repository. It writes the site folder again from the records listed below, with the options this site was built with. Each value is in single quotes, so PowerShell passes it as it is.</p>
+<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27;</pre>
 <p>The same command with --check writes nothing and says which file differs.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --base-url &lt;base-url&gt; --repo-url &lt;repo-url&gt; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --check</pre>
-<h3>The placeholders of the command</h3>
-<ul>
-<li>&lt;base-url&gt;: the path prefix that every link of this site starts with.</li>
-<li>&lt;repo-url&gt;: the address of the repository: the start of the README link on this page, up to the repository name.</li>
-</ul>
+<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --check</pre>
 <h2>The records</h2>
 <table class="rr-table">
 <thead><tr><th scope="col">Kind</th><th scope="col">Run id</th><th scope="col">Hash</th><th scope="col">File</th></tr></thead>
@@ -84,9 +79,9 @@ apps/line/exhibit-self/results-after/drill-record.json</td></tr>
 </dl>
 <h2>Kiro features</h2>
 <p>A drill uses Kiro specs (the acceptance criteria of a spec are the promises) and a headless Kiro reviewer agent as one of its gates. A Guard Drill also drills hooks and agent permission rules.</p>
-<p>The Kiro feature table is in the repository: <a href="https://github.com/Ridwannurudeen/red-rabbit/blob/main/README.md">README.md</a></p>
+<p>The Kiro feature table is in README.md at the root of the repository.</p>
 <h2>Privacy</h2>
-<p>Private text was replaced before this site was built. A local path became &lt;path&gt;, an e-mail address became &lt;email&gt;, and a credit figure became &lt;credits&gt;. A web address inside a record was made inert, so no record text is a link.</p>
+<p>Record text is filtered through an allowlist before publication. It admits numbers, the commit ids that the records hold, the hashes of the record files and of the files of this site, the names that the source of the drilled repository and the patches of the drill hold, Python and pytest words, a list of common English words, and the fixed words of these pages. Numbered labels pass only as the exact guard rule labels generated for this build. Every other word was replaced by &lt;redacted&gt;. A hexadecimal atom of twelve or more characters passes only as one of the recorded or computed hashes, even if it is all digits or all letters, or occurs in a tracked path. A chunk of text with a slash, a backslash or a tilde passes only as a repository-relative path recorded for this build; any other became &lt;path&gt;, so a web address with a slash is shown as &lt;path&gt; and is never a link. A chunk with an @ that has a letter, a digit or an underscore anywhere before it, or a character that an e-mail address may end with right before it, became &lt;email&gt;, and so did any dotted name after an @. A line that holds the letters credit in any atom, or a character that this site does not show, is a credit line: on it and on the lines next to it every word or number with a digit became &lt;credits&gt;, and every path with a digit became &lt;path&gt;. A chunk of text with a character outside printable ASCII, other than a dash, an arrow, a tick and a cross, was replaced whole. Login names are inferred from the path segment after Users or home in recorded worktree paths and commands; their atoms never pass, even inside a tracked path. Before publication the scan independently checks allowed decoded text, known private paths and login atoms. It checks credit figures within each text node, comment, attribute, JSON string and other text file. The limits: names that are allowed words or source identifiers can pass unless inferred as logins; a chunk that holds a path is replaced whole, so text between two paths on one line can be swallowed; a real word that no list holds is shown as &lt;redacted&gt;; a web address without a slash is read as words; and a figure two lines away from a credit line is not read as a credit.</p>
 <p>The settings of the reviewer agent are not published.</p>
 <h2>The files of this site</h2>
 <p>Each hash is the checksum of a whole file, in lower-case hexadecimal. The manifest rr-site.json lists every file of the site, and how.html is the one file whose hash this page cannot hold.</p>
@@ -98,27 +93,27 @@ apps/line/exhibit-self/results-after/drill-record.json</td></tr>
 <code class="rr-hash">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 index.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">94061f6f84cfdb5f84fac5e62ac4db601d109ad373d6edb60cf395266106bfb4</code></td></tr>
+<code class="rr-hash">02e531e801967c4d158b6a675a086f5fe84dc510c903397e004f78b51cd6203e</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 map-1.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">0cd6c609746b1e579b94036037dfc6810693c246971343036c53e7a29c3a6b14</code></td></tr>
+<code class="rr-hash">c4bc7b0fdf098e7057dbcae3cf904361d675ed59baab8f4e8a91cf10d840b966</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 map-2.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">845773f5cf7ea542cf79bdf4174e859a4643ed39693edfb3750baa5f1724e59b</code></td></tr>
+<code class="rr-hash">24f31c965eae616ea04c602f010948b24a4ccde64a23c032a32d4fb828405c21</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 map-3.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">1fcec98f9f9c0a3ec5047911c7f7986ee05c054ca126b952435b0585d3adbd8d</code></td></tr>
+<code class="rr-hash">0990cf3b7feff6a7f04ec12368f390a518178aac87eafb03bbf5c43783c7a66b</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 rr.css</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
 <code class="rr-hash">a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 spot.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">ee64a92df30ce0061a42e078774bb2c6d6de77e89dc903cf8c8835a322f09390</code></td></tr>
+<code class="rr-hash">a1affb6ef57b8b42598009a67bc44114d11702ceb362c9b07a8539802ec4d74d</code></td></tr>
 </tbody>
 </table>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
 </footer>
 </body>
 </html>

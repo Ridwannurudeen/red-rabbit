@@ -273,7 +273,7 @@ def _guard_dict(hardener: tuple[tuple[str, ...], int], planter: tuple[tuple[str,
 
 def _self_test_text(text: str) -> str:
     """The self-test field in the words the record loader accepts; the detail stays in ``reason``."""
-    if text == "passed" or text.startswith("failed: "):
+    if text in ("passed", "not run") or text.startswith(("failed: ", "not run: ")):
         return text
     if text.startswith("failed"):
         return "failed: " + (text[len("failed"):].lstrip(" :") or "self-test")
@@ -281,7 +281,13 @@ def _self_test_text(text: str) -> str:
 
 
 def _canary_text(text: str) -> str:
-    return text if text == "unchanged" or text.startswith("changed: ") else "not run"
+    """The canary field: ``changed`` (a breach) is kept and never reported as ``not run``.
+
+    The loader has no ``not run: <why>`` form for the canary, so that text is written as ``not run``.
+    """
+    if text in ("unchanged", "changed", "not checked", "not run") or text.startswith("changed: "):
+        return text
+    return "not run"
 
 
 def _wt_entry(f: IsolationFacts, template: forbidden.PrepFacts | None) -> WorktreeEntry:
@@ -568,6 +574,8 @@ def _fresh_proof(world: World, hole: HoleInfo, acc: _Acc, diff_text: str, diff_s
     world.escapes.extend(result.escapes)
     if result.stopped:
         world.stop = world.stop or result.stopped
+    elif result.escapes:
+        world.stop = world.stop or "escaped process"
     count = result.guard_refusal_count if result.guard_refusal_count is not None else result.guard_refusal_seen
     refusals = (tuple(result.guard_refusals), int(count or 0))
     for cand in result.candidates:
@@ -843,7 +851,11 @@ def run_hole(world: World, hole: HoleInfo) -> HoleOutcome:
 
 
 def _veto(entry: PromiseEntry, reason: str) -> PromiseEntry:
-    """A run that was stopped, or whose headcount failed, has no CLOSED promise and no diff file."""
+    """A run that was stopped, or whose headcount was not passed, has no CLOSED promise and no diff file.
+
+    The loader allows only ``hardener session`` as the failing proof of a promise whose attempt check and four
+    proofs all show as passed, so that label stays and ``reason`` (the spec words) names the true cause.
+    """
     if entry.selected and entry.state == "CLOSED":
         entry = dataclasses.replace(entry, state="NOT CLOSED", failing_proof="hardener session",
                                     reason=_short(reason))
@@ -856,9 +868,9 @@ def _loop(world: World, outcomes: dict[str, HoleOutcome], usage: dict[str, Any])
         if world.stop:
             outcomes[pid] = _not_started(hole, f"run stopped: {world.stop}")
             continue
-        if "before" not in usage:
-            usage["before"] = planterbridge.read_usage(world)
         try:
+            if "before" not in usage:
+                usage["before"] = planterbridge.read_usage(world)
             outcomes[pid] = run_hole(world, hole)
         except Exception as exc:  # noqa: BLE001 - one unexpected fault stops the run, not the process
             world.stop = world.stop or f"crashed: {type(exc).__name__}"
@@ -901,11 +913,19 @@ def run(plan: HardenPlan, breeder: Any, boundary: Any, limits: Limits | None = N
     merged_error = ""
     try:
         if selected:
-            world.base = session_mod.read_base_facts(repo, plan.record.base_commit, plan.tests_path or "",
-                                                     [c.text for c in getattr(plan.spec, "criteria", ())])
+            try:
+                world.base = session_mod.read_base_facts(repo, plan.record.base_commit, plan.tests_path or "",
+                                                         [c.text for c in getattr(plan.spec, "criteria", ())])
+            except Exception as exc:  # noqa: BLE001 - a fault here is a stopped run with a record
+                world.stop = f"crashed: {type(exc).__name__}"
+                usage["exception"] = exc
             _loop(world, outcomes, usage)
         if usage.get("before") is not None and any(s.launched for s in world.sessions):
-            usage["after"] = planterbridge.read_usage(world)
+            try:
+                usage["after"] = planterbridge.read_usage(world)
+            except Exception as exc:  # noqa: BLE001
+                world.stop = world.stop or f"crashed: {type(exc).__name__}"
+                usage["exception"] = usage.get("exception") or exc
     finally:
         try:
             world.ledger = _merged_ledger(world)
@@ -933,10 +953,12 @@ def run(plan: HardenPlan, breeder: Any, boundary: Any, limits: Limits | None = N
         errors.append(headcount["message"])
     stopped = world.stop or None
     veto = None
-    if stopped:
+    if stopped == "worktree removal failed":
+        veto = stopped  # the reason of Requirement 5.11
+    elif stopped:
         veto = f"run stopped: {stopped}"
-    elif headcount["result"] == "failed":
-        veto = "headcount failed"
+    elif headcount["result"] != "passed":
+        veto = "headcount failed" if headcount["result"] == "failed" else f"headcount {headcount['result']}"
     entries = assemble_promises(plan, outcomes)
     diffs: dict[str, bytes] = {}
     if veto:
@@ -964,8 +986,9 @@ def run(plan: HardenPlan, breeder: Any, boundary: Any, limits: Limits | None = N
 
 
 def _reading(reading: Mapping[str, Any]) -> dict[str, Any]:
-    """A reading as the record stores it: ``text`` is always a string."""
-    return {"text": str(reading.get("text") or ""), "figures": dict(reading.get("figures") or {}),
+    """A reading as the record stores it: ``text`` is a string, or null when the reading has no text."""
+    text = reading.get("text")
+    return {"text": None if text is None else str(text), "figures": dict(reading.get("figures") or {}),
             "reason": str(reading.get("reason") or "")}
 
 

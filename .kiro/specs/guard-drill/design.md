@@ -1170,7 +1170,7 @@ None of these runs in the test suite or in an automated job. Outputs stay in the
 
 Before merge the Driver lists the files that the Guard Drill commits add, change or delete, with `git diff --name-only <merge-base>..<last Guard Drill commit>` on the Guard Drill branch, and checks that every file lies under `apps/guarddrill/` or `.kiro/specs/guard-drill/`, except `skeleton/redrabbit/gateapi.py`, `hookreplay.py` and `githookgate.py`. A file that also appears in the change list of the `slice` lane is a merge conflict that the Driver resolves. This is a Driver review step and not a test, because a test cannot know the other lane's change list.
 
-### IDE exit-code trials (Mon 23, run by Ridwan)
+### IDE exit-code trials (Mon 23, run by the maintainer)
 
 1. Copy `acceptance/ide_trial_hook.py` into a scratch workspace opened in the Kiro IDE. It exits with the code given as its first argument and writes one line to standard error.
 2. Add five Pre Tool Use command hooks (or edit one hook five times) with the commands `python ide_trial_hook.py 0`, `... 1`, `... 2`, `... 3`, `... 127`.

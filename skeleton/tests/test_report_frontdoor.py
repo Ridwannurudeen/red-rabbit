@@ -9,14 +9,15 @@ import re
 
 import pytest
 
-from redrabbit.report import build, cli, index, outdir, scan, spotpage
+from redrabbit.report import allow, build, cli, index, outdir, scan, spotpage
+from redrabbit.report.allow import Privacy
 from redrabbit.report.plan import SitePlan, SpotInput
 from redrabbit.report.text import NumberLedger
 
 
 def self_source():
     record = Path(__file__).resolve().parents[2] / "apps/line/exhibit-self/results-before/drill-record.json"
-    return cli._load_drill(str(record), 1)
+    return cli._load_drill(str(record), 1)[0]
 
 
 def test_self_drill_opens_on_the_finding_before_the_evidence_cards():
@@ -72,7 +73,7 @@ def test_finding_numbers_have_record_and_exhibit_provenance():
 
 def after_source(n=2):
     path = Path(__file__).resolve().parents[2] / "apps/line/exhibit-self/results-after/drill-record.json"
-    return cli._load_drill(str(path), n)
+    return cli._load_drill(str(path), n)[0]
 
 
 def test_after_comparison_is_record_bound_and_keeps_before_spot_answers():
@@ -204,6 +205,13 @@ def test_wrapped_code_keeps_each_source_line_and_its_number_in_one_group():
         assert f'<span class="rr-ln">{number}</span>' in group
         source = group.split('<span class="rr-source-text">', 1)[1]
         assert html.unescape(source) == original
+
+
+def test_source_gutters_cannot_fuse_with_allowed_code_in_the_independent_scan():
+    privacy = Privacy(identifiers=frozenset({"result"}))
+    with allow.using(privacy):
+        markup = spotpage._block(("result = 1", "return result"), NumberLedger())
+    assert scan.violations({"spot.html": markup.encode("utf-8")}, privacy=privacy) == []
 
 
 def test_existing_public_containment_document_coexists_without_becoming_generated(tmp_path):

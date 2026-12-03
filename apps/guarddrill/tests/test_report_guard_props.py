@@ -32,7 +32,7 @@ from guarddrill.report.provider import GuardProvider
 from guarddrill.runner import GATE_OF_LAYER
 from redrabbit.promisemap import gate_rating
 from redrabbit.records import DrillRecord, GateAnswer, GuardRabbit
-from redrabbit.report import build, layout, scan
+from redrabbit.report import allow, build, layout, scan
 from redrabbit.report.drillpage import started_time
 from redrabbit.report.plan import BuildContext, SitePlan
 from redrabbit.report.text import NumberLedger, h
@@ -478,10 +478,12 @@ def test_record_strings_of_the_guard_page_appear_only_as_escaped_redacted_text(r
     provider, _data = provider_of(record)
     html = page_of(provider)
     # Each record string that the page shows is h(s), that is escape(redact(s)), and nothing else.
-    for shown_text in (record.platform, record.head_commit[:12],
-                       f"backend {record.isolation['backend']}, self-test {record.isolation['self_test']}"):
-        assert h(shown_text) in html
-    assert started_time(record.started_at) in html
+    # The page is rendered with the guard package's fixed labels allowed, so h runs with them too.
+    with allow.using(allow.of_providers([provider])):
+        for shown_text in (record.platform, record.head_commit[:12],
+                           f"backend {record.isolation['backend']}, self-test {record.isolation['self_test']}"):
+            assert h(shown_text) in html
+        assert started_time(record.started_at) in html
     # The markup is the template's: no new tag, no new attribute name, and every id, link and class
     # value is fixed or positional.
     parsed = markup_of(html)
@@ -509,9 +511,9 @@ def test_record_strings_of_the_guard_page_appear_only_as_escaped_redacted_text(r
 @given(guard_records(hostile_shown=True), hostile(40))
 def test_the_guard_site_never_holds_a_forbidden_construct(record, title):
     provider, _data = provider_of(record)
-    files = build.build_site(SitePlan(title=title or "t", base_url=BASE_URL, repo_url=REPO_URL,
-                                      providers=(provider,))).files
+    plan = SitePlan(title=title or "t", base_url=BASE_URL, repo_url=REPO_URL, providers=(provider,))
+    files = build.build_site(plan).files
     assert "guard-1.html" in files
-    assert scan.violations(dict(files), REPO_URL, base_url=BASE_URL) == []
+    assert scan.violations(dict(files), REPO_URL, base_url=BASE_URL, privacy=build.site_privacy(plan)) == []
     for name, data in files.items():
         assert not data.startswith(b"\xef\xbb\xbf") and b"\r" not in data, name

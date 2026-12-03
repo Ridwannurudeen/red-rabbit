@@ -545,6 +545,78 @@ def test_a_hole_after_a_stopped_run_reads_run_stopped(tmp_path, monkeypatch):
     assert second.session["ran"] == "not started" and not c.boundary.starts
 
 
+def test_a_breeder_escape_without_stopped_stops_the_run_and_vetoes_closed(tmp_path, monkeypatch):
+    real = pipeline._breed
+
+    def escaping(world_, hole, taken):
+        return dataclasses.replace(real(world_, hole, taken), escapes=("a straggler of the planter",), stopped="")
+
+    monkeypatch.setattr(pipeline, "_breed", escaping)
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    e = entry(loaded, "AC-1")
+    assert loaded.stopped == "escaped process" and outcome.exit_code == 1
+    assert loaded.escapes == ["a straggler of the planter"]
+    assert e.state == "NOT CLOSED" and e.diff_path is None and outcome.diffs == {}
+
+
+def test_the_veto_reasons_are_the_spec_words(tmp_path, monkeypatch):
+    import redrabbit.drillcmd as drillcmd
+
+    real = drillcmd.cleanup_captured
+    monkeypatch.setattr(drillcmd, "cleanup_captured",
+                        lambda ledger, repo: (real(ledger, repo), [SimpleNamespace(path="/x/wt", message="busy")])[1])
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    e = entry(loaded, "AC-1")
+    assert (e.state, e.failing_proof, e.reason) == ("NOT CLOSED", "hardener session", "worktree removal failed")
+
+
+def test_the_veto_reason_of_a_failed_headcount_is_headcount_failed(tmp_path, monkeypatch):
+    def refuse(repo, drill):
+        raise pipeline.HeadcountError("headcount failed: rabbit count mismatch")
+
+    monkeypatch.setattr(pipeline, "run_headcount", refuse)
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    e = entry(loaded, "AC-1")
+    assert (e.state, e.reason) == ("NOT CLOSED", "headcount failed")
+
+
+def test_a_headcount_that_is_not_passed_vetoes_closed(tmp_path, monkeypatch):
+    real = pipeline._headcount
+    monkeypatch.setattr(pipeline, "_headcount",
+                        lambda *a, **k: {**real(*a, **k), "result": "not run", "message": "x"})
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    e = entry(loaded, "AC-1")
+    assert e.state == "NOT CLOSED" and e.diff_path is None and outcome.diffs == {}
+
+
+def test_a_null_usage_text_stays_null():
+    assert pipeline._reading({"text": None, "figures": {}, "reason": "r"})["text"] is None
+    assert pipeline._reading({"text": "t", "figures": {}, "reason": ""})["text"] == "t"
+
+
+def test_a_usage_reading_that_raises_is_a_stopped_record(tmp_path, monkeypatch):
+    def boom(world_):
+        raise RuntimeError("usage exploded")
+
+    monkeypatch.setattr(pipeline.planterbridge, "read_usage", boom)
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    assert loaded.stopped == "crashed: RuntimeError" and outcome.exit_code == 1
+    assert isinstance(outcome.exception, RuntimeError) and c.boundary.starts == []
+    assert entry(loaded, "AC-1").state == "NOT CLOSED" and outcome.diffs == {}
+
+
+def test_a_base_facts_read_that_raises_is_a_stopped_record(tmp_path, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("git went away")
+
+    monkeypatch.setattr(pipeline.session_mod, "read_base_facts", boom)
+    c, outcome, loaded = _run_single(tmp_path, monkeypatch, files={NEW: NEW_TEST})
+    assert loaded.stopped == "crashed: OSError" and outcome.exit_code == 1
+    assert isinstance(outcome.exception, OSError) and c.boundary.starts == []
+    e = entry(loaded, "AC-1")
+    assert (e.state, e.failing_proof) == ("NOT CLOSED", "hardener session")
+
+
 # ---------------------------------------------------------------------------------------------
 # Property 14 (pipeline half): the order, with the gate runs and the judges replaced by recording stubs
 # ---------------------------------------------------------------------------------------------
@@ -822,8 +894,14 @@ def test_the_isolation_text_of_an_unavailable_boundary_is_written_in_the_words_t
                               writable_paths=("scratch",), canary_result=canary)
 
     entry_ = pipeline._wt_entry(facts("not run: the import check still reads rebindable state", "not checked"), None)
-    assert (entry_.proof_isolation.self_test, entry_.proof_isolation.canary_result) == ("not run", "not run")
+    assert (entry_.proof_isolation.self_test, entry_.proof_isolation.canary_result) == (
+        "not run: the import check still reads rebindable state", "not checked")
     assert entry_.proof_isolation.reason == "why"
+    for text in ("unchanged", "changed", "not checked", "not run", "changed: zone/x"):
+        assert pipeline._wt_entry(facts("passed", text), None).proof_isolation.canary_result == text
+    assert pipeline._wt_entry(facts("not run", "weird"), None).proof_isolation.canary_result == "not run"
+    assert pipeline._wt_entry(facts("not run", "not run: why"), None).proof_isolation.canary_result == "not run"
+    assert pipeline._wt_entry(facts("not run", "x"), None).proof_isolation.self_test == "not run"
     kept = pipeline._wt_entry(facts("failed: a read was allowed", "changed: zone/x"), None).proof_isolation
     assert (kept.self_test, kept.canary_result) == ("failed: a read was allowed", "changed: zone/x")
     assert pipeline._wt_entry(facts("failed", "unchanged"), None).proof_isolation.self_test == "failed: self-test"

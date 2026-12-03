@@ -27,6 +27,9 @@ ABOUT = (
 # case study to these exact record bytes so another drill cannot inherit its claims.
 SELF_DRILL_SHA256 = "b15f143222f2da53a2af4a31125fb5f7c180dd2497594dcf4a495309a86d2de8"
 SELF_AFTER_SHA256 = "bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360"
+# The parser pin of the exhibit, as pps/line/exhibit-self/pin.json holds it (a test compares them). The how Page
+# shows it, so the build lets this one exact value through as a digest; any other unlisted hex stays redacted.
+SELF_PIN = "51296d916ca671e0e1fbe711e9657ae0b956eec3"
 SELF_COVERAGE_LINES = (140, 141)
 SELF_GATE_COVERAGE = {
     SELF_DRILL_SHA256: {"examples": (134, 141), "full": (140, 141)},

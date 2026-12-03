@@ -852,6 +852,9 @@ class _FakeContainer:
     def kill(self) -> None:
         pass
 
+    def escape_messages(self) -> list[str]:
+        return []
+
 
 class _FakeWatch:
     def __init__(self, suspects, alive) -> None:
