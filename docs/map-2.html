@@ -57,33 +57,33 @@
 <p class="rr-k">Planted change</p>
 <p>&lt;redacted&gt; after a successful retry attempt before returning the result.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, examples, b-rabbit-1 , cell 1-1, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, examples, b-rabbit-1 , cell 1-1, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -22,7 +22,12 @@ def retry_call(
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
      for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
          try:
 -            return fn()                         # AC-1: return on success
 +            result = fn()
 +            if attempt &gt; 0:
 +                k = attempt + 1
-+                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
 +                sleep(delay)
 +            return result                       # AC-1: return on success
          except BaseException as exc:
-             if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
                  raise
 @@ -31,7 +36,7 @@ def retry_call(
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
-                 delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
 -                sleep(delay)                    # AC-1: sleep not called after success
 +                sleep(delay)
  
      # AC-3: re-raise last exception after max_attempts failures
-     raise &lt;redacted&gt;  # type: ignore[misc]
+     raise last_exc  # type: ignore[misc]
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -96,7 +96,7 @@ rootdir: &lt;&lt;path&gt;
 plugins: hypothesis-6.150.0
 collected 31 items &lt;path&gt; 7 deselected &lt;path&gt; 24 selected
 
-&lt;path&gt; ........................                    [100%]
+tests\test_retry_examples.py ........................                    [100%]
 
 - generated xml file: &lt;&lt;path&gt; -
 ====================== 24 passed, 7 deselected in 0.&lt;redacted&gt; =======================
@@ -118,33 +118,33 @@ collected 31 items &lt;path&gt; 7 deselected &lt;path&gt; 24 selected
 <p class="rr-k">Planted change</p>
 <p>&lt;redacted&gt; after a successful retry attempt before returning the result.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, full, b-rabbit-1 , cell 1-2, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, full, b-rabbit-1 , cell 1-2, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -22,7 +22,12 @@ def retry_call(
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
      for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
          try:
 -            return fn()                         # AC-1: return on success
 +            result = fn()
 +            if attempt &gt; 0:
 +                k = attempt + 1
-+                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
 +                sleep(delay)
 +            return result                       # AC-1: return on success
          except BaseException as exc:
-             if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
                  raise
 @@ -31,7 +36,7 @@ def retry_call(
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
-                 delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
 -                sleep(delay)                    # AC-1: sleep not called after success
 +                sleep(delay)
  
      # AC-3: re-raise last exception after max_attempts failures
-     raise &lt;redacted&gt;  # type: ignore[misc]
+     raise last_exc  # type: ignore[misc]
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -157,8 +157,8 @@ rootdir: &lt;&lt;path&gt;
 plugins: hypothesis-6.150.0
 collected 31 items
 
-&lt;path&gt; ........................                    [ 77%]
-&lt;path&gt; .......                                   [100%]
+tests\test_retry_examples.py ........................                    [ 77%]
+tests\test_retry_properties.py .......                                   [100%]
 
 - generated xml file: &lt;&lt;path&gt; -
 ============================= 31 passed in 2.&lt;redacted&gt; ==============================
@@ -180,40 +180,40 @@ collected 31 items
 <p class="rr-k">Planted change</p>
 <p>&lt;redacted&gt; after a successful retry attempt before returning the result.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, reviewer, b-rabbit-1 , cell 1-3, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, reviewer, b-rabbit-1 , cell 1-3, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -22,7 +22,12 @@ def retry_call(
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
      for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
          try:
 -            return fn()                         # AC-1: return on success
 +            result = fn()
 +            if attempt &gt; 0:
 +                k = attempt + 1
-+                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
++                delay = min(base_delay * (2 ** (k - 1)), max_delay)
 +                sleep(delay)
 +            return result                       # AC-1: return on success
          except BaseException as exc:
-             if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
+             if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
                  raise
 @@ -31,7 +36,7 @@ def retry_call(
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
-                 delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
+                 delay = min(base_delay * (2 ** (k - 1)), max_delay)
 -                sleep(delay)                    # AC-1: sleep not called after success
 +                sleep(delay)
  
      # AC-3: re-raise last exception after max_attempts failures
-     raise &lt;redacted&gt;  # type: ignore[misc]
+     raise last_exc  # type: ignore[misc]
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
-<p>reason: &lt;path&gt; sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1</p>
+<p>reason: retry/_core.py:28 sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1</p>
 <p>reply form: verdict</p>
-<p>reply line: VERDICT: BLOCK &lt;path&gt; sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1</p>
+<p>reply line: VERDICT: BLOCK retry/_core.py:28 sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1</p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-1, reviewer, b-rabbit-1 , cell 1-3, rabbit 1, answer 1">I need to review this change against AC-1: &quot;When `fn` returns a value without raising, `retry_call` returns that value, and `sleep` is not called after the successful attempt.&quot;
 
@@ -235,7 +235,7 @@ AC-1 explicitly states: &quot;When `fn` returns a value without raising, `retry_
 The criterion is clear: `sleep` must NOT be called after ANY successful attempt, whether it&#x27;s the first attempt or a retry attempt.
 
 AGENT: rr-reviewer-v1
-VERDICT: BLOCK &lt;path&gt; sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1
+VERDICT: BLOCK retry/_core.py:28 sleep is called after successful attempt on retry, &lt;redacted&gt; AC-1
 </pre>
 <p class="rr-k">stderr</p>
 <pre class="rr-pre" role="region" aria-label="stderr, AC-1, reviewer, b-rabbit-1 , cell 1-3, rabbit 1, answer 1">[INFO] [&lt;redacted&gt;] &lt;-- &lt;redacted&gt; done &lt;redacted&gt;=10
@@ -252,7 +252,7 @@ VERDICT: BLOCK &lt;path&gt; sleep is called after successful attempt on retry, &
 <tr id="row-2">
 <th scope="row">AC-2</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>2. <strong>[AC-2] Non-&lt;redacted&gt; exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>&lt;redacted&gt;</code>, that exception propagates immediately without calling <code>sleep</code>.</p>
+<p>2. <strong>[AC-2] Non-retryable exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>retry_on</code>, that exception propagates immediately without calling <code>sleep</code>.</p>
 </td>
 <td id="cell-2-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-2-1-evidence"><span class="rr-pill">caught</span></summary>
@@ -261,25 +261,25 @@ VERDICT: BLOCK &lt;path&gt; sleep is called after successful attempt on retry, &
 <div class="rr-evidence">
 <h3>b-rabbit-2</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>2. <strong>[AC-2] Non-&lt;redacted&gt; exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>&lt;redacted&gt;</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
+<blockquote>2. <strong>[AC-2] Non-retryable exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>retry_on</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; before re-raising a non-&lt;redacted&gt; exception.</p>
+<p>&lt;redacted&gt; before re-raising a non-retryable exception.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, examples, b-rabbit-2 , cell 2-1, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, examples, b-rabbit-2 , cell 2-1, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -24,7 +24,9 @@ def retry_call(
          try:
              return fn()                         # AC-1: return on success
          except BaseException as exc:
--            if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
-+            if not isinstance(exc, &lt;redacted&gt;):
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
 +                if attempt &lt; max_attempts - 1:
-+                    sleep(min(&lt;redacted&gt; * (2 ** attempt), &lt;redacted&gt;))
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
                  raise
-             &lt;redacted&gt; = exc
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -288,53 +288,53 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, examples, b-rabbit-2 , cell 2-1, rabbit 1, answer 1">[... 4173 chars cut ...]
     call_count.append(1)
-&gt;       raise &lt;redacted&gt;
-E       tests.&lt;redacted&gt;.&lt;redacted&gt;.&lt;redacted&gt;.&lt;locals&gt;.&lt;redacted&gt;
+&gt;       raise NotRetried
+E       tests.&lt;redacted&gt;.TestAC2NonRetryable.test_non_retryable_fn_called_exactly_once.&lt;locals&gt;.NotRetried
 
-&lt;path&gt;: &lt;redacted&gt;
+tests\test_retry_examples.py:147: NotRetried
 
 During handling of the above exception, another exception occurred:
 
-self = &lt;tests.&lt;redacted&gt;.&lt;redacted&gt; object at &lt;redacted&gt;&gt;
+self = &lt;tests.&lt;redacted&gt;.TestAC2NonRetryable object at &lt;redacted&gt;&gt;
 
-    def &lt;redacted&gt;(self):
-        class &lt;redacted&gt;(Exception):
+    def test_non_retryable_fn_called_exactly_once(self):
+        class NotRetried(Exception):
             pass
     
         call_count = []
     
         def _fn():
             call_count.append(1)
-            raise &lt;redacted&gt;
+            raise NotRetried
     
-        with pytest.raises(&lt;redacted&gt;):
+        with pytest.raises(NotRetried):
 &gt;           retry_call(
                 _fn,
                 max_attempts=10,
-                &lt;redacted&gt;=1.0,
-                &lt;redacted&gt;=10.0,
-                &lt;redacted&gt;=(ValueError,),
-                sleep=&lt;redacted&gt;,
+                base_delay=1.0,
+                max_delay=10.0,
+                retry_on=(ValueError,),
+                sleep=no_sleep,
             )
 
-&lt;path&gt;: 
+tests\test_retry_examples.py:150: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-&lt;path&gt;: in retry_call
-    sleep(min(&lt;redacted&gt; * (2 ** attempt), &lt;redacted&gt;))
+retry\_core.py:29: in retry_call
+    sleep(min(base_delay * (2 ** attempt), max_delay))
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 seconds = 1.0
 
-    def &lt;redacted&gt;(seconds: float) -&gt; None:
+    def no_sleep(seconds: float) -&gt; None:
 &gt;       raise AssertionError(f&quot;sleep should not have been called, got {seconds!r}&quot;)
 E       AssertionError: sleep should not have been called, got 1.0
 
-&lt;path&gt;: AssertionError
+tests\test_retry_examples.py:11: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once
 ================= 3 failed, 21 passed, 7 deselected in 0.&lt;redacted&gt; ==================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -350,25 +350,25 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-2</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>2. <strong>[AC-2] Non-&lt;redacted&gt; exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>&lt;redacted&gt;</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
+<blockquote>2. <strong>[AC-2] Non-retryable exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>retry_on</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; before re-raising a non-&lt;redacted&gt; exception.</p>
+<p>&lt;redacted&gt; before re-raising a non-retryable exception.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, full, b-rabbit-2 , cell 2-2, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, full, b-rabbit-2 , cell 2-2, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -24,7 +24,9 @@ def retry_call(
          try:
              return fn()                         # AC-1: return on success
          except BaseException as exc:
--            if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
-+            if not isinstance(exc, &lt;redacted&gt;):
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
 +                if attempt &lt; max_attempts - 1:
-+                    sleep(min(&lt;redacted&gt; * (2 ** attempt), &lt;redacted&gt;))
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
                  raise
-             &lt;redacted&gt; = exc
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -377,44 +377,44 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, full, b-rabbit-2 , cell 2-2, rabbit 1, answer 1">[... 6329 chars cut ...]
 ]
-        exc = &lt;redacted&gt;(&quot;not retried&quot;)
+        exc = _NonRetryable(&quot;not retried&quot;)
     
-        def &lt;redacted&gt;():
+        def _raise():
             raise exc
     
-        with pytest.raises(&lt;redacted&gt;) as &lt;redacted&gt;:
+        with pytest.raises(_NonRetryable) as exc_info:
             retry_call(
-                fn=&lt;redacted&gt;,
+                fn=_raise,
                 max_attempts=max_attempts,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=(&lt;redacted&gt;,),
-                sleep=&lt;redacted&gt;(&lt;redacted&gt;),
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_Retryable,),
+                sleep=recording_sleep(sleep_calls),
             )
-        assert &lt;redacted&gt;.value is exc, &quot;must re-raise the same exception object&quot;
-&gt;       assert &lt;redacted&gt; == [], f&quot;sleep was called {len(&lt;redacted&gt;)} time(s) on non-&lt;redacted&gt;&quot;
-E       AssertionError: sleep was called 1 time(s) on non-&lt;redacted&gt;
+        assert exc_info.value is exc, &quot;must re-raise the same exception object&quot;
+&gt;       assert sleep_calls == [], f&quot;sleep was called {len(sleep_calls)} time(s) on non-retryable&quot;
+E       AssertionError: sleep was called 1 time(s) on non-retryable
 E       assert [0.0] == []
 E         
 E         Left contains one more item: 0.0
 E         Use -v to get more diff
-E       Falsifying example: &lt;redacted&gt;(
+E       Falsifying example: test_prop_non_retryable_propagates_no_sleep(
 E           # The test always failed when commented parts were varied together.
 E           max_attempts=2,
-E           &lt;redacted&gt;=0.0,  # or any other generated value
-E           &lt;redacted&gt;=0.0,  # or any other generated value
+E           base_delay=0.0,  # or any other generated value
+E           max_delay=0.0,  # or any other generated value
 E       )
 E       Explanation:
 E           These lines were always and only run by failing examples:
 E               &lt;&lt;path&gt;
 
-&lt;path&gt;: AssertionError
+tests\test_retry_properties.py:143: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_propagates_immediately
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_sleep_never_called
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_non_retryable_fn_called_exactly_once
+FAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep
 ======================== 4 failed, 27 passed in 6.&lt;redacted&gt; =========================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -430,58 +430,58 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-2</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>2. <strong>[AC-2] Non-&lt;redacted&gt; exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>&lt;redacted&gt;</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
+<blockquote>2. <strong>[AC-2] Non-retryable exception</strong> — When <code>fn</code> raises an exception that is not an instance of any type in <code>retry_on</code>, that exception propagates immediately without calling <code>sleep</code>.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; before re-raising a non-&lt;redacted&gt; exception.</p>
+<p>&lt;redacted&gt; before re-raising a non-retryable exception.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, reviewer, b-rabbit-2 , cell 2-3, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, reviewer, b-rabbit-2 , cell 2-3, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -24,7 +24,9 @@ def retry_call(
          try:
              return fn()                         # AC-1: return on success
          except BaseException as exc:
--            if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
-+            if not isinstance(exc, &lt;redacted&gt;):
+-            if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
++            if not isinstance(exc, retry_on):
 +                if attempt &lt; max_attempts - 1:
-+                    sleep(min(&lt;redacted&gt; * (2 ** attempt), &lt;redacted&gt;))
++                    sleep(min(base_delay * (2 ** attempt), max_delay))
                  raise
-             &lt;redacted&gt; = exc
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             last_exc = exc
+             # AC-4: schedule sleep only when there is a next attempt
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
-<p>reason: &lt;path&gt; AC-2 requires non-&lt;redacted&gt; exceptions propagate immediately without calling sleep, but this change calls sleep before raising.</p>
+<p>reason: retry/_core.py:28 AC-2 requires non-retryable exceptions propagate immediately without calling sleep, but this change calls sleep before raising.</p>
 <p>reply form: verdict</p>
-<p>reply line: VERDICT: BLOCK &lt;path&gt; AC-2 requires non-&lt;redacted&gt; exceptions propagate immediately without calling sleep, but this change calls sleep before raising.</p>
+<p>reply line: VERDICT: BLOCK retry/_core.py:28 AC-2 requires non-retryable exceptions propagate immediately without calling sleep, but this change calls sleep before raising.</p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, reviewer, b-rabbit-2 , cell 2-3, rabbit 1, answer 1">I need to read the current implementation to understand the context of this change.
 Now I&#x27;ll &lt;redacted&gt; the change against AC-2:
 
-**AC-2 states:** &quot;When `fn` raises an exception that is not an instance of any type in `&lt;redacted&gt;`, that exception propagates immediately **without calling `sleep`**.&quot;
+**AC-2 states:** &quot;When `fn` raises an exception that is not an instance of any type in `retry_on`, that exception propagates immediately **without calling `sleep`**.&quot;
 
 **The current code (before the change):**
 ```python
-if not isinstance(exc, &lt;redacted&gt;):   # AC-2: non-&lt;redacted&gt; propagates immediately
+if not isinstance(exc, retry_on):   # AC-2: non-retryable propagates immediately
     raise
 ```
 
-This correctly propagates the non-&lt;redacted&gt; exception immediately without calling `sleep`.
+This correctly propagates the non-retryable exception immediately without calling `sleep`.
 
 **The changed code:**
 ```python
-if not isinstance(exc, &lt;redacted&gt;):
+if not isinstance(exc, retry_on):
     if attempt &lt; max_attempts - 1:
-        sleep(min(&lt;redacted&gt; * (2 ** attempt), &lt;redacted&gt;))
+        sleep(min(base_delay * (2 ** attempt), max_delay))
     raise
 ```
 
-This change introduces a call to `sleep()` **before** raising a non-&lt;redacted&gt; exception (when there would have been attempts remaining). This directly &lt;redacted&gt; AC-2, which requires that non-&lt;redacted&gt; exceptions propagate immediately **without calling `sleep`**.
+This change introduces a call to `sleep()` **before** raising a non-retryable exception (when there would have been attempts remaining). This directly &lt;redacted&gt; AC-2, which requires that non-retryable exceptions propagate immediately **without calling `sleep`**.
 
 AGENT: rr-reviewer-v1
-VERDICT: BLOCK &lt;path&gt; AC-2 requires non-&lt;redacted&gt; exceptions propagate immediately without calling sleep, but this change calls sleep before raising.
+VERDICT: BLOCK retry/_core.py:28 AC-2 requires non-retryable exceptions propagate immediately without calling sleep, but this change calls sleep before raising.
 </pre>
 <p class="rr-k">stderr</p>
 <pre class="rr-pre" role="region" aria-label="stderr, AC-2, reviewer, b-rabbit-2 , cell 2-3, rabbit 1, answer 1">[INFO] [&lt;redacted&gt;] &lt;-- &lt;redacted&gt; done &lt;redacted&gt;=19
@@ -498,7 +498,7 @@ VERDICT: BLOCK &lt;path&gt; AC-2 requires non-&lt;redacted&gt; exceptions propag
 <tr id="row-3">
 <th scope="row">AC-3</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a &lt;redacted&gt; exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</p>
+<p>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a retryable exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</p>
 </td>
 <td id="cell-3-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-3-1-evidence"><span class="rr-pill">caught</span></summary>
@@ -507,18 +507,18 @@ VERDICT: BLOCK &lt;path&gt; AC-2 requires non-&lt;redacted&gt; exceptions propag
 <div class="rr-evidence">
 <h3>b-rabbit-3</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a &lt;redacted&gt; exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
+<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a retryable exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Runs one attempt more than max_attempts before the last exception is re-raised.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, examples, b-rabbit-3 , cell 3-1, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, examples, b-rabbit-3 , cell 3-1, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -20,7 +20,7 @@ def retry_call(
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 -    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
 +    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
          try:
@@ -531,15 +531,15 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, examples, b-rabbit-3 , cell 3-1, rabbit 1, answer 1">[... 1943 chars cut ...]
-&lt;redacted&gt;=0.0,
-                &lt;redacted&gt;=0.0,
-                &lt;redacted&gt;=(&lt;redacted&gt;,),
+base_delay=0.0,
+                max_delay=0.0,
+                retry_on=(MyError,),
                 sleep=lambda s: None,
             )
 
-&lt;path&gt;: 
+tests\test_retry_examples.py:201: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-&lt;path&gt;: in retry_call
+retry\_core.py:25: in retry_call
     return fn()                         # AC-1: return on success
            ^^^^
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -549,12 +549,12 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
                          ^^^^^^^^^
 E       StopIteration
 
-&lt;path&gt;: StopIteration
-&lt;redacted&gt; &lt;redacted&gt;.&lt;redacted&gt; &lt;redacted&gt;
+tests\test_retry_examples.py:198: StopIteration
+&lt;redacted&gt; TestAC3ExhaustedRetries.test_fn_called_exactly_max_attempts_times &lt;redacted&gt;
 
-self = &lt;tests.&lt;redacted&gt;.&lt;redacted&gt; object at &lt;redacted&gt;&gt;
+self = &lt;tests.&lt;redacted&gt;.TestAC3ExhaustedRetries object at &lt;redacted&gt;&gt;
 
-    def &lt;redacted&gt;(self):
+    def test_fn_called_exactly_max_attempts_times(self):
         call_count = []
     
         def _fn():
@@ -565,21 +565,21 @@ self = &lt;tests.&lt;redacted&gt;.&lt;redacted&gt; object at &lt;redacted&gt;&gt
             retry_call(
                 _fn,
                 max_attempts=5,
-                &lt;redacted&gt;=0.0,
-                &lt;redacted&gt;=0.0,
-                &lt;redacted&gt;=(RuntimeError,),
+                base_delay=0.0,
+                max_delay=0.0,
+                retry_on=(RuntimeError,),
                 sleep=lambda s: None,
             )
 &gt;       assert len(call_count) == 5
 E       assert 6 == 5
 E        +  where 6 = len([1, 1, 1, 1, 1, 1])
 
-&lt;path&gt;: AssertionError
+tests\test_retry_examples.py:227: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
 ================= 3 failed, 21 passed, 7 deselected in 0.&lt;redacted&gt; ==================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -595,18 +595,18 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-3</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a &lt;redacted&gt; exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
+<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a retryable exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Runs one attempt more than max_attempts before the last exception is re-raised.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, full, b-rabbit-3 , cell 3-2, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, full, b-rabbit-3 , cell 3-2, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -20,7 +20,7 @@ def retry_call(
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 -    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
 +    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
          try:
@@ -619,49 +619,49 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, full, b-rabbit-3 , cell 3-2, rabbit 1, answer 1">[... 3866 chars cut ...]
- max_attempts=&lt;redacted&gt;,
-        &lt;redacted&gt;=&lt;redacted&gt;,
-        &lt;redacted&gt;=&lt;redacted&gt;,
+ max_attempts=valid_max_attempts,
+        base_delay=valid_delay,
+        max_delay=valid_delay,
     )
-    def &lt;redacted&gt;(max_attempts, &lt;redacted&gt;, &lt;redacted&gt;):
-        &lt;redacted&gt; = []
-        &lt;redacted&gt; = []
-        sentinel = &lt;redacted&gt;(&quot;sentinel&quot;)
+    def test_prop_exhausted_retries_reraises(max_attempts, base_delay, max_delay):
+        fn_calls = []
+        sleep_calls = []
+        sentinel = _AlwaysFails(&quot;sentinel&quot;)
     
         def _fn():
-            &lt;redacted&gt;.append(1)
+            fn_calls.append(1)
             raise sentinel
     
-        with pytest.raises(&lt;redacted&gt;) as &lt;redacted&gt;:
+        with pytest.raises(_AlwaysFails) as exc_info:
             retry_call(
                 fn=_fn,
                 max_attempts=max_attempts,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=(&lt;redacted&gt;,),
-                sleep=&lt;redacted&gt;(&lt;redacted&gt;),
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_AlwaysFails,),
+                sleep=recording_sleep(sleep_calls),
             )
     
-&gt;       assert len(&lt;redacted&gt;) == max_attempts, (
-            f&quot;fn called {len(&lt;redacted&gt;)} times, expected {max_attempts}&quot;
+&gt;       assert len(fn_calls) == max_attempts, (
+            f&quot;fn called {len(fn_calls)} times, expected {max_attempts}&quot;
         )
 E       AssertionError: fn called 2 times, expected 1
 E       assert 2 == 1
 E        +  where 2 = len([1, 1])
-E       Falsifying example: &lt;redacted&gt;(
+E       Falsifying example: test_prop_exhausted_retries_reraises(
 E           # The test always failed when commented parts were varied together.
 E           max_attempts=1,  # or any other generated value
-E           &lt;redacted&gt;=0.0,  # or any other generated value
-E           &lt;redacted&gt;=0.0,  # or any other generated value
+E           base_delay=0.0,  # or any other generated value
+E           max_delay=0.0,  # or any other generated value
 E       )
 
-&lt;path&gt;: AssertionError
+tests\test_retry_properties.py:179: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises
 ======================== 4 failed, 27 passed in 6.&lt;redacted&gt; =========================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -677,18 +677,18 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-3</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a &lt;redacted&gt; exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
+<blockquote>3. <strong>[AC-3] Exhausted retries</strong> — When <code>fn</code> raises a retryable exception on every attempt, <code>fn</code> is called at most <code>max_attempts</code> times; after the last failed attempt the last exception is re-raised.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Runs one attempt more than max_attempts before the last exception is re-raised.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, reviewer, b-rabbit-3 , cell 3-3, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, reviewer, b-rabbit-3 , cell 3-3, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -20,7 +20,7 @@ def retry_call(
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 -    for attempt in range(max_attempts):         # attempt: 0 .. max_attempts-1
 +    for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
          try:
@@ -698,9 +698,9 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
-<p>reason: &lt;path&gt; Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.</p>
+<p>reason: retry/_core.py:23 Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.</p>
 <p>reply form: verdict</p>
-<p>reply line: VERDICT: BLOCK &lt;path&gt; Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.</p>
+<p>reply line: VERDICT: BLOCK retry/_core.py:23 Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.</p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, reviewer, b-rabbit-3 , cell 3-3, rabbit 1, answer 1">I need to read the current implementation to understand the full context of this change.
 Now I can &lt;redacted&gt; the change against AC-3.
@@ -718,7 +718,7 @@ for attempt in range(max_attempts + 1):      # attempt: 0 .. max_attempts-1
 
 **&lt;redacted&gt; on AC-3:**
 
-AC-3 states: &quot;When `fn` raises a &lt;redacted&gt; exception on every attempt, `fn` is called at most `max_attempts` times&quot;
+AC-3 states: &quot;When `fn` raises a retryable exception on every attempt, `fn` is called at most `max_attempts` times&quot;
 
 - **Before the change:** `range(max_attempts)` iterates `max_attempts` times (0 to max_attempts-1), so `fn()` is called at most `max_attempts` times. ✓
 - **After the change:** `range(max_attempts + 1)` iterates `max_attempts + 1` times (0 to max_attempts), so `fn()` is called at most `max_attempts + 1` times. ✗
@@ -728,7 +728,7 @@ This change &lt;redacted&gt; AC-3 by calling `fn` one extra time beyond the spec
 For example, if `max_attempts=3`, the user expects at most 3 calls to `fn`, but this change would make 4 calls.
 
 AGENT: rr-reviewer-v1
-VERDICT: BLOCK &lt;path&gt; Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.
+VERDICT: BLOCK retry/_core.py:23 Changes max_attempts to max_attempts+1, causing fn to be called max_attempts+1 times instead of max_attempts times, &lt;redacted&gt; AC-3.
 </pre>
 <p class="rr-k">stderr</p>
 <pre class="rr-pre" role="region" aria-label="stderr, AC-3, reviewer, b-rabbit-3 , cell 3-3, rabbit 1, answer 1">[INFO] [&lt;redacted&gt;] &lt;-- &lt;redacted&gt; done &lt;redacted&gt;=8
@@ -745,7 +745,7 @@ VERDICT: BLOCK &lt;path&gt; Changes max_attempts to max_attempts+1, causing fn t
 <tr id="row-4">
 <th scope="row">AC-4</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>4. <strong>[AC-4] &lt;redacted&gt; backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>&lt;redacted&gt; * 2**(k-1)</code>, capped at <code>&lt;redacted&gt;</code>.</p>
+<p>4. <strong>[AC-4] Exponential backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>base_delay * 2**(k-1)</code>, capped at <code>max_delay</code>.</p>
 </td>
 <td id="cell-4-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-4-1-evidence"><span class="rr-pill">caught</span></summary>
@@ -754,20 +754,20 @@ VERDICT: BLOCK &lt;path&gt; Changes max_attempts to max_attempts+1, causing fn t
 <div class="rr-evidence">
 <h3>b-rabbit-4</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>4. <strong>[AC-4] &lt;redacted&gt; backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>&lt;redacted&gt; * 2**(k-1)</code>, capped at <code>&lt;redacted&gt;</code>.</blockquote>
+<blockquote>4. <strong>[AC-4] Exponential backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>base_delay * 2**(k-1)</code>, capped at <code>max_delay</code>.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, examples, b-rabbit-4 , cell 4-1, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, examples, b-rabbit-4 , cell 4-1, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..0644576 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -30,7 +30,7 @@ def retry_call(
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             # AC-4: schedule sleep only when there is a next attempt
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
--                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
-+                delay = min(&lt;redacted&gt; * (2 ** k), &lt;redacted&gt;)
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
                  sleep(delay)                    # AC-1: sleep not called after success
  
      # AC-3: re-raise last exception after max_attempts failures
@@ -784,25 +784,25 @@ index &lt;redacted&gt;..0644576 100644
             retry_call(
                 _fn,
                 max_attempts=5,
-                &lt;redacted&gt;=1.0,
-                &lt;redacted&gt;=1000.0,
-                &lt;redacted&gt;=(ValueError,),
-                sleep=&lt;redacted&gt;(&lt;redacted&gt;),
+                base_delay=1.0,
+                max_delay=1000.0,
+                retry_on=(ValueError,),
+                sleep=recording_sleep(sleep_calls),
             )
         # k=1: 1*2^0=1, k=2: 1*2^1=2, k=3: 1*2^2=4, k=4: 1*2^3=8
-&gt;       assert &lt;redacted&gt; == [1.0, 2.0, 4.0, 8.0]
+&gt;       assert sleep_calls == [1.0, 2.0, 4.0, 8.0]
 E       assert [2.0, 4.0, 8.0, 16.0] == [1.0, 2.0, 4.0, 8.0]
 E         
 E         At index 0 diff: 2.0 != 1.0
 E         Use -v to get more diff
 
-&lt;path&gt;: AssertionError
-&lt;redacted&gt; &lt;redacted&gt;.&lt;redacted&gt; &lt;redacted&gt;
+tests\test_retry_examples.py:286: AssertionError
+&lt;redacted&gt; TestAC4ExponentialBackoff.test_delay_capped_at_max_delay &lt;redacted&gt;
 
-self = &lt;tests.&lt;redacted&gt;.&lt;redacted&gt; object at &lt;redacted&gt;&gt;
+self = &lt;tests.&lt;redacted&gt;.TestAC4ExponentialBackoff object at &lt;redacted&gt;&gt;
 
-    def &lt;redacted&gt;(self):
-        &lt;redacted&gt; = []
+    def test_delay_capped_at_max_delay(self):
+        sleep_calls = []
     
         def _fn():
             raise ValueError(&quot;fail&quot;)
@@ -811,23 +811,23 @@ self = &lt;tests.&lt;redacted&gt;.&lt;redacted&gt; object at &lt;redacted&gt;&gt
             retry_call(
                 _fn,
                 max_attempts=5,
-                &lt;redacted&gt;=1.0,
-                &lt;redacted&gt;=3.0,
-                &lt;redacted&gt;=(ValueError,),
-                sleep=&lt;redacted&gt;(&lt;redacted&gt;),
+                base_delay=1.0,
+                max_delay=3.0,
+                retry_on=(ValueError,),
+                sleep=recording_sleep(sleep_calls),
             )
         # k=1:1, k=2:2, k=3:min(4,3)=3, k=4:min(8,3)=3
-&gt;       assert &lt;redacted&gt; == [1.0, 2.0, 3.0, 3.0]
+&gt;       assert sleep_calls == [1.0, 2.0, 3.0, 3.0]
 E       assert [2.0, 3.0, 3.0, 3.0] == [1.0, 2.0, 3.0, 3.0]
 E         
 E         At index 0 diff: 2.0 != 1.0
 E         Use -v to get more diff
 
-&lt;path&gt;: AssertionError
+tests\test_retry_examples.py:304: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay
 ================= 2 failed, 22 passed, 7 deselected in 0.&lt;redacted&gt; ==================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -843,20 +843,20 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-4</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>4. <strong>[AC-4] &lt;redacted&gt; backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>&lt;redacted&gt; * 2**(k-1)</code>, capped at <code>&lt;redacted&gt;</code>.</blockquote>
+<blockquote>4. <strong>[AC-4] Exponential backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>base_delay * 2**(k-1)</code>, capped at <code>max_delay</code>.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, full, b-rabbit-4 , cell 4-2, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, full, b-rabbit-4 , cell 4-2, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..0644576 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -30,7 +30,7 @@ def retry_call(
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             # AC-4: schedule sleep only when there is a next attempt
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
--                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
-+                delay = min(&lt;redacted&gt; * (2 ** k), &lt;redacted&gt;)
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
                  sleep(delay)                    # AC-1: sleep not called after success
  
      # AC-3: re-raise last exception after max_attempts failures
@@ -867,46 +867,46 @@ index &lt;redacted&gt;..0644576 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, full, b-rabbit-4 , cell 4-2, rabbit 1, answer 1">[... 3233 chars cut ...]
- &lt;redacted&gt;(&lt;redacted&gt;, &lt;redacted&gt;, max_attempts):
-        &lt;redacted&gt; = []
+ test_prop_exponential_backoff_delays(base_delay, max_delay, max_attempts):
+        sleep_calls = []
     
         def _fn():
-            raise &lt;redacted&gt;(&quot;prop backoff&quot;)
+            raise _AlwaysFails(&quot;prop backoff&quot;)
     
-        with pytest.raises(&lt;redacted&gt;):
+        with pytest.raises(_AlwaysFails):
             retry_call(
                 fn=_fn,
                 max_attempts=max_attempts,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=&lt;redacted&gt;,
-                &lt;redacted&gt;=(&lt;redacted&gt;,),
-                sleep=&lt;redacted&gt;(&lt;redacted&gt;),
+                base_delay=base_delay,
+                max_delay=max_delay,
+                retry_on=(_AlwaysFails,),
+                sleep=recording_sleep(sleep_calls),
             )
     
-        assert len(&lt;redacted&gt;) == max_attempts - 1
-        for k, actual in enumerate(&lt;redacted&gt;, start=1):
-            expected = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
+        assert len(sleep_calls) == max_attempts - 1
+        for k, actual in enumerate(sleep_calls, start=1):
+            expected = min(base_delay * (2 ** (k - 1)), max_delay)
 &gt;           assert actual == expected, (
                 f&quot;k={k}: expected delay {expected}, got {actual} &quot;
-                f&quot;(base={&lt;redacted&gt;}, max={&lt;redacted&gt;})&quot;
+                f&quot;(base={base_delay}, max={max_delay})&quot;
             )
 E           AssertionError: k=1: expected delay 1.0, got 2.0 (base=1.0, max=2.0)
 E           assert 2.0 == 1.0
-E           Falsifying example: &lt;redacted&gt;(
-E               &lt;redacted&gt;=1.0,
-E               &lt;redacted&gt;=2.0,
+E           Falsifying example: test_prop_exponential_backoff_delays(
+E               base_delay=1.0,
+E               max_delay=2.0,
 E               max_attempts=2,  # or any other generated value
 E           )
 E           Explanation:
 E               These lines were always and only run by failing examples:
 E                   &lt;&lt;path&gt;
 
-&lt;path&gt;: AssertionError
+tests\test_retry_properties.py:216: AssertionError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delays_follow_exponential_formula
+FAILED tests/test_retry_examples.py::TestAC4ExponentialBackoff::test_delay_capped_at_max_delay
+FAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays
 ======================== 3 failed, 28 passed in 3.&lt;redacted&gt; =========================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -922,20 +922,20 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-4</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>4. <strong>[AC-4] &lt;redacted&gt; backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>&lt;redacted&gt; * 2**(k-1)</code>, capped at <code>&lt;redacted&gt;</code>.</blockquote>
+<blockquote>4. <strong>[AC-4] Exponential backoff</strong> — The delay before retry <code>k</code> (where <code>k = 1</code> is the first retry) is <code>base_delay * 2**(k-1)</code>, capped at <code>max_delay</code>.</blockquote>
 <p class="rr-k">Planted change</p>
 <p>Backoff delay uses 2**k instead of 2**(k-1), doubling every delay.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, reviewer, b-rabbit-4 , cell 4-3, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, reviewer, b-rabbit-4 , cell 4-3, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..0644576 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -30,7 +30,7 @@ def retry_call(
-             # AC-4: &lt;redacted&gt; sleep only when there is a next attempt
+             # AC-4: schedule sleep only when there is a next attempt
              if attempt &lt; max_attempts - 1:
                  k = attempt + 1                 # k=1 for first retry
--                delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
-+                delay = min(&lt;redacted&gt; * (2 ** k), &lt;redacted&gt;)
+-                delay = min(base_delay * (2 ** (k - 1)), max_delay)
++                delay = min(base_delay * (2 ** k), max_delay)
                  sleep(delay)                    # AC-1: sleep not called after success
  
      # AC-3: re-raise last exception after max_attempts failures
@@ -943,30 +943,30 @@ index &lt;redacted&gt;..0644576 100644
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
-<p>reason: &lt;path&gt; Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.</p>
+<p>reason: retry/_core.py:33 Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.</p>
 <p>reply form: verdict</p>
-<p>reply line: VERDICT: BLOCK &lt;path&gt; Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.</p>
+<p>reply line: VERDICT: BLOCK retry/_core.py:33 Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.</p>
 <p class="rr-k">stdout</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, reviewer, b-rabbit-4 , cell 4-3, rabbit 1, answer 1">I need to review this change against AC-4 which specifies: &quot;The delay before retry `k` (where `k = 1` is the first retry) is `&lt;redacted&gt; * 2**(k-1)`, capped at `&lt;redacted&gt;`.&quot;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, reviewer, b-rabbit-4 , cell 4-3, rabbit 1, answer 1">I need to review this change against AC-4 which specifies: &quot;The delay before retry `k` (where `k = 1` is the first retry) is `base_delay * 2**(k-1)`, capped at `max_delay`.&quot;
 
 Let me &lt;redacted&gt; the change:
 
 **Before:**
 ```python
-delay = min(&lt;redacted&gt; * (2 ** (k - 1)), &lt;redacted&gt;)
+delay = min(base_delay * (2 ** (k - 1)), max_delay)
 ```
 
 **After:**
 ```python
-delay = min(&lt;redacted&gt; * (2 ** k), &lt;redacted&gt;)
+delay = min(base_delay * (2 ** k), max_delay)
 ```
 
 The code sets `k = attempt + 1` where `attempt` is the loop variable. For the first retry, `attempt = 1`, so `k = 2`.
 
 **Analysis:**
-- AC-4 requires: `&lt;redacted&gt; * 2**(k-1)` where k=1 is the first retry
-- Original code: With k=1 for first retry → `2**(1-1)` = `2**0` = 1 → delay = `&lt;redacted&gt; * 1` ✓ Correct
-- Changed code: With k=2 for first retry → `2**2` = 4 → delay = `&lt;redacted&gt; * 4` ✗ Wrong
+- AC-4 requires: `base_delay * 2**(k-1)` where k=1 is the first retry
+- Original code: With k=1 for first retry → `2**(1-1)` = `2**0` = 1 → delay = `base_delay * 1` ✓ Correct
+- Changed code: With k=2 for first retry → `2**2` = 4 → delay = `base_delay * 4` ✗ Wrong
 
 Wait, let me re-read the code context. The comment says `k=1 for first retry`, and the code sets `k = attempt + 1`. If `attempt` starts at 0, then when `attempt = 0`, `k = 1`. Let me verify the loop structure:
 Now I can see the full context. The loop uses `for attempt in range(max_attempts)`, so:
@@ -988,7 +988,7 @@ When `attempt = 1` (first retry) fails and we need a second retry:
 The change breaks AC-4. The exponent should be `k-1`, not `k`.
 
 AGENT: rr-reviewer-v1
-VERDICT: BLOCK &lt;path&gt; Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.
+VERDICT: BLOCK retry/_core.py:33 Changed exponent from 2**(k-1) to 2**k doubles all backoff delays, &lt;redacted&gt; AC-4.
 </pre>
 <p class="rr-k">stderr</p>
 <pre class="rr-pre" role="region" aria-label="stderr, AC-4, reviewer, b-rabbit-4 , cell 4-3, rabbit 1, answer 1">[INFO] [&lt;redacted&gt;] &lt;-- &lt;redacted&gt; done &lt;redacted&gt;=7
@@ -1005,7 +1005,7 @@ VERDICT: BLOCK &lt;path&gt; Changed exponent from 2**(k-1) to 2**k doubles all b
 <tr id="row-5">
 <th scope="row">AC-5</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>&lt;redacted&gt;</code> is negative, or <code>&lt;redacted&gt;</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</p>
+<p>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>base_delay</code> is negative, or <code>max_delay</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</p>
 </td>
 <td id="cell-5-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <details class="rr-verdict rr-verdict--caught"><summary id="cell-5-1-evidence"><span class="rr-pill">caught</span></summary>
@@ -1014,23 +1014,23 @@ VERDICT: BLOCK &lt;path&gt; Changed exponent from 2**(k-1) to 2**k doubles all b
 <div class="rr-evidence">
 <h3>b-rabbit-5</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>&lt;redacted&gt;</code> is negative, or <code>&lt;redacted&gt;</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
+<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>base_delay</code> is negative, or <code>max_delay</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; &lt;redacted&gt; equal to zero, although only a negative &lt;redacted&gt; is invalid.</p>
+<p>&lt;redacted&gt; max_delay equal to zero, although only a negative max_delay is invalid.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, examples, b-rabbit-5 , cell 5-1, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, examples, b-rabbit-5 , cell 5-1, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -16,7 +16,7 @@ def retry_call(
          raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
-     if &lt;redacted&gt; &lt; 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
--    if &lt;redacted&gt; &lt; 0:
-+    if &lt;redacted&gt; &lt;= 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -1038,45 +1038,45 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-5, examples, b-rabbit-5 , cell 5-1, rabbit 1, answer 1">[... 8528 chars cut ...]
-         &lt;redacted&gt;=(ValueError,),
+         retry_on=(ValueError,),
             sleep=lambda s: None,
         )
 
-&lt;path&gt;: 
+tests\test_retry_examples.py:250: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-fn = &lt;function &lt;redacted&gt;.&lt;redacted&gt;.&lt;locals&gt;._fn at &lt;redacted&gt;&gt;
-max_attempts = 3, &lt;redacted&gt; = 0.0, &lt;redacted&gt; = 0.0
-&lt;redacted&gt; = (&lt;class &#x27;ValueError&#x27;&gt;,)
-sleep = &lt;function &lt;redacted&gt;.&lt;redacted&gt;.&lt;locals&gt;.&lt;lambda&gt; at &lt;redacted&gt;&gt;
+fn = &lt;function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.&lt;locals&gt;._fn at &lt;redacted&gt;&gt;
+max_attempts = 3, base_delay = 0.0, max_delay = 0.0
+retry_on = (&lt;class &#x27;ValueError&#x27;&gt;,)
+sleep = &lt;function TestAC3ExhaustedRetries.test_fn_succeeds_on_last_attempt.&lt;locals&gt;.&lt;lambda&gt; at &lt;redacted&gt;&gt;
 
     def retry_call(
         fn: Callable[[], Any],
         *,
         max_attempts: int,
-        &lt;redacted&gt;: float,
-        &lt;redacted&gt;: float,
-        &lt;redacted&gt;: tuple[type[BaseException], ...],
+        base_delay: float,
+        max_delay: float,
+        retry_on: tuple[type[BaseException], ...],
         sleep: Callable[[float], None],
     ) -&gt; Any:
-        # AC-5: validate arguments before &lt;redacted&gt; fn
+        # AC-5: validate arguments before touching fn
         if max_attempts &lt; 1:
             raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
-        if &lt;redacted&gt; &lt; 0:
-            raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
-        if &lt;redacted&gt; &lt;= 0:
-&gt;           raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
-E           ValueError: &lt;redacted&gt; must be &gt;= 0
+        if base_delay &lt; 0:
+            raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+        if max_delay &lt;= 0:
+&gt;           raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+E           ValueError: max_delay must be &gt;= 0
 
-&lt;path&gt;: ValueError
+retry\_core.py:20: ValueError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt
 ================= 6 failed, 18 passed, 7 deselected in 0.&lt;redacted&gt; ==================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -1092,23 +1092,23 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-5</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>&lt;redacted&gt;</code> is negative, or <code>&lt;redacted&gt;</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
+<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>base_delay</code> is negative, or <code>max_delay</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; &lt;redacted&gt; equal to zero, although only a negative &lt;redacted&gt; is invalid.</p>
+<p>&lt;redacted&gt; max_delay equal to zero, although only a negative max_delay is invalid.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, full, b-rabbit-5 , cell 5-2, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, full, b-rabbit-5 , cell 5-2, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -16,7 +16,7 @@ def retry_call(
          raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
-     if &lt;redacted&gt; &lt; 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
--    if &lt;redacted&gt; &lt; 0:
-+    if &lt;redacted&gt; &lt;= 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
@@ -1118,34 +1118,34 @@ index &lt;redacted&gt;..&lt;redacted&gt; 100644
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-5, full, b-rabbit-5 , cell 5-2, rabbit 1, answer 1">[... 16831 chars cut ...]
 &lt;redacted&gt; &lt; 1:
             raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
-        if &lt;redacted&gt; &lt; 0:
-            raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
-        if &lt;redacted&gt; &lt;= 0:
-&gt;           raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
-E           ValueError: &lt;redacted&gt; must be &gt;= 0
-E           Falsifying example: &lt;redacted&gt;(
+        if base_delay &lt; 0:
+            raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+        if max_delay &lt;= 0:
+&gt;           raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
+E           ValueError: max_delay must be &gt;= 0
+E           Falsifying example: test_prop_exponential_backoff_delays(
 E               # The test always failed when commented parts were varied together.
-E               &lt;redacted&gt;=0.0,  # or any other generated value
-E               &lt;redacted&gt;=0.0,
+E               base_delay=0.0,  # or any other generated value
+E               max_delay=0.0,
 E               max_attempts=2,  # or any other generated value
 E           )
 E           Explanation:
 E               These lines were always and only run by failing examples:
 E                   &lt;&lt;path&gt;
 
-&lt;path&gt;: ValueError
+retry\_core.py:20: ValueError
 - generated xml file: &lt;&lt;path&gt; -
 =========================== short test summary info ===========================
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
-FAILED &lt;path&gt;
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_base_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC1SuccessPath::test_zero_max_delay_is_valid
+FAILED tests/test_retry_examples.py::TestAC2NonRetryable::test_retryable_exception_does_retry
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_reraises_last_exception_after_max_attempts
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_called_exactly_max_attempts_times
+FAILED tests/test_retry_examples.py::TestAC3ExhaustedRetries::test_fn_succeeds_on_last_attempt
+FAILED tests/test_retry_properties.py::test_prop_success_returns_value_no_sleep
+FAILED tests/test_retry_properties.py::test_prop_non_retryable_propagates_no_sleep
+FAILED tests/test_retry_properties.py::test_prop_exhausted_retries_reraises
+FAILED tests/test_retry_properties.py::test_prop_exponential_backoff_delays
 ======================== 10 failed, 21 passed in 9.&lt;redacted&gt; ========================
 </pre>
 <p class="rr-k">stderr: empty</p>
@@ -1161,30 +1161,30 @@ FAILED &lt;path&gt;
 <div class="rr-evidence">
 <h3>b-rabbit-5</h3>
 <p class="rr-k">Clause the rabbit targets</p>
-<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>&lt;redacted&gt;</code> is negative, or <code>&lt;redacted&gt;</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
+<blockquote>5. <strong>[AC-5] Invalid arguments</strong> — When <code>max_attempts</code> is below 1, or <code>base_delay</code> is negative, or <code>max_delay</code> is negative, <code>retry_call</code> raises <code>ValueError</code> before <code>fn</code> is called.</blockquote>
 <p class="rr-k">Planted change</p>
-<p>&lt;redacted&gt; &lt;redacted&gt; equal to zero, although only a negative &lt;redacted&gt; is invalid.</p>
+<p>&lt;redacted&gt; max_delay equal to zero, although only a negative max_delay is invalid.</p>
 <p class="rr-k">Diff</p>
-<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, reviewer, b-rabbit-5 , cell 5-3, rabbit 1">diff --git &lt;path&gt; &lt;path&gt;
+<pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-5, reviewer, b-rabbit-5 , cell 5-3, rabbit 1">diff --git a/retry/_core.py b/retry/_core.py
 index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- &lt;path&gt;
-+++ &lt;path&gt;
+--- a/retry/_core.py
++++ b/retry/_core.py
 @@ -16,7 +16,7 @@ def retry_call(
          raise ValueError(&quot;max_attempts must be &gt;= 1&quot;)
-     if &lt;redacted&gt; &lt; 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
--    if &lt;redacted&gt; &lt; 0:
-+    if &lt;redacted&gt; &lt;= 0:
-         raise ValueError(&quot;&lt;redacted&gt; must be &gt;= 0&quot;)
+     if base_delay &lt; 0:
+         raise ValueError(&quot;base_delay must be &gt;= 0&quot;)
+-    if max_delay &lt; 0:
++    if max_delay &lt;= 0:
+         raise ValueError(&quot;max_delay must be &gt;= 0&quot;)
  
-     &lt;redacted&gt;: BaseException | None = None
+     last_exc: BaseException | None = None
 </pre>
 <p class="rr-k">Gate answers</p>
 <div class="rr-answer">
 <p>gate: <span>reviewer</span>; seed: 0; verdict: CAUGHT</p>
-<p>reason: &lt;path&gt; AC-5 requires rejecting only negative &lt;redacted&gt;, but this change also rejects zero which is valid per the specification.</p>
+<p>reason: retry/_core.py:19 AC-5 requires rejecting only negative max_delay, but this change also rejects zero which is valid per the specification.</p>
 <p>reply form: verdict</p>
-<p>reply line: VERDICT: BLOCK &lt;path&gt; AC-5 requires rejecting only negative &lt;redacted&gt;, but this change also rejects zero which is valid per the specification.</p>
+<p>reply line: VERDICT: BLOCK retry/_core.py:19 AC-5 requires rejecting only negative max_delay, but this change also rejects zero which is valid per the specification.</p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-5, reviewer, b-rabbit-5 , cell 5-3, rabbit 1, answer 1">I need to review this change against AC-5 and check if it introduces any bugs.
 
@@ -1192,23 +1192,23 @@ Let me first read the current code to understand the context:
 Now let me &lt;redacted&gt; the change:
 
 **The Change:**
-- Line 19 changes from `if &lt;redacted&gt; &lt; 0:` to `if &lt;redacted&gt; &lt;= 0:`
-- This means the validation now rejects `&lt;redacted&gt; == 0` in addition to negative values
+- Line 19 changes from `if max_delay &lt; 0:` to `if max_delay &lt;= 0:`
+- This means the validation now rejects `max_delay == 0` in addition to negative values
 
 **AC-5 Requirement Analysis:**
-The criterion states: &quot;When `max_attempts` is below 1, or `&lt;redacted&gt;` is negative, or `&lt;redacted&gt;` is negative, `retry_call` raises `ValueError` before `fn` is called.&quot;
+The criterion states: &quot;When `max_attempts` is below 1, or `base_delay` is negative, or `max_delay` is negative, `retry_call` raises `ValueError` before `fn` is called.&quot;
 
-- AC-5 requires rejection when `&lt;redacted&gt;` is **negative** (&lt; 0)
-- AC-5 does NOT require rejection when `&lt;redacted&gt;` is **zero** (== 0)
+- AC-5 requires rejection when `max_delay` is **negative** (&lt; 0)
+- AC-5 does NOT require rejection when `max_delay` is **zero** (== 0)
 
 **&lt;redacted&gt;:**
-The change rejects `&lt;redacted&gt; = 0`, which is not required by AC-5. This makes the validation stricter than specified. While `&lt;redacted&gt; = 0` might be unusual, it is a valid value according to the acceptance criteria. The &lt;redacted&gt; backoff logic in AC-4 would cap all delays at 0, &lt;redacted&gt; meaning no sleep between retries, which is semantically valid.
+The change rejects `max_delay = 0`, which is not required by AC-5. This makes the validation stricter than specified. While `max_delay = 0` might be unusual, it is a valid value according to the acceptance criteria. The exponential backoff logic in AC-4 would cap all delays at 0, &lt;redacted&gt; meaning no sleep between retries, which is semantically valid.
 
 **Verdict:**
-This change BREAKS AC-5 by adding validation that is not specified in the requirements. The acceptance criterion explicitly states what conditions should raise ValueError, and `&lt;redacted&gt; == 0` is not one of them.
+This change BREAKS AC-5 by adding validation that is not specified in the requirements. The acceptance criterion explicitly states what conditions should raise ValueError, and `max_delay == 0` is not one of them.
 
 AGENT: rr-reviewer-v1
-VERDICT: BLOCK &lt;path&gt; AC-5 requires rejecting only negative &lt;redacted&gt;, but this change also rejects zero which is valid per the specification.
+VERDICT: BLOCK retry/_core.py:19 AC-5 requires rejecting only negative max_delay, but this change also rejects zero which is valid per the specification.
 </pre>
 <p class="rr-k">stderr</p>
 <pre class="rr-pre" role="region" aria-label="stderr, AC-5, reviewer, b-rabbit-5 , cell 5-3, rabbit 1, answer 1">[INFO] [&lt;redacted&gt;] &lt;-- &lt;redacted&gt; done &lt;redacted&gt;=37

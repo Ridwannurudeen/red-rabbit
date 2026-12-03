@@ -126,9 +126,11 @@ G3_ITEMS = ("harden-1.html", "spot.html")
 
 
 def g3_privacy(plan):
-    """The Privacy_Record that the g3 fixture stands for, built as the command builds it: the words
-    of the fixture records are the identifiers of the "drilled repository" (the sidecar), and the
-    hardener and spot inputs add their own (Requirement 15.13)."""
+    """Model the drilled repository's sidecar with fixture identifiers and tracked paths.
+
+    The hardener contributes a commit digest. Spot contributes the committed decoy's path
+    and identifiers. Patch text grants no paths or identifiers (Requirement 15.13).
+    """
     words: set[str] = {"test_two"}
     for source in (*(d.source for d in plan.drills), *(h.source for h in plan.hardens)):
         words.update(split_atoms(source.data.decode("utf-8")))
