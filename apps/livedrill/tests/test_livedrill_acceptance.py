@@ -10,9 +10,11 @@ it, a missing prerequisite (docker, the image ``rr-livedrill:1``, nginx) is a fa
 
 from __future__ import annotations
 
+import contextlib
 import json
-import tempfile
 import os
+import tempfile
+import time
 import shutil
 import subprocess
 import sys
@@ -70,6 +72,7 @@ def test_the_real_container_matches_both_records(ctx_dir, pin, docker, rabbit: s
     for gate in live["gates"]:
         recorded = _records()[(gate["id"], rabbit)]
         assert gate["verdict"] == recorded["verdict"]
+        assert gate["exit_code"] == recorded["exit_code"]
         assert sorted(gate["failing"]) == sorted(recorded["detail"]["failing_test_ids"])
         assert (gate["selected"], gate["executed"]) == (recorded["detail"]["tests_selected"], recorded["detail"]["tests_executed"])
 
@@ -113,20 +116,11 @@ http {{
 
 
 @pytest.fixture(scope="module")
-def nginx(tmp_path_factory, pin):
-    import socket
+def upstream(pin):
     import threading
 
     from livedrill.runner import Outcome
     from livedrill.service import Service, make_server
-
-    binary = _need("nginx")
-    root = tmp_path_factory.mktemp("nginx")
-    snippet = (REPO / "apps" / "livedrill" / "deploy" / "nginx-snippet.conf").read_text(encoding="utf-8")
-    (root / "snippet.conf").write_text(snippet.replace("/run/rrdrill-nginx-body", str(root / "drillbody")), encoding="utf-8")
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
 
     class Quick:
         def run(self, parser_bytes: bytes) -> Outcome:
@@ -134,6 +128,25 @@ def nginx(tmp_path_factory, pin):
 
     server = make_server(Service(pin, Quick()), config.PORT)  # the snippet proxies to 127.0.0.1:8787
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+PRODUCTION_SNIPPET = (REPO / "apps" / "livedrill" / "deploy" / "nginx-snippet.conf").read_text(encoding="utf-8")
+
+
+@contextlib.contextmanager
+def _nginx_with(root: Path, snippet: str):
+    import socket
+
+    binary = _need("nginx")
+    (root / "snippet.conf").write_text(snippet.replace("/run/rrdrill-nginx-body", str(root / "drillbody")), encoding="utf-8")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
     conf = root / "nginx.conf"
     conf.write_text(NGINX_CONF.format(root=root, port=port, zone=REPO / "apps" / "livedrill" / "deploy" / "nginx-zone.conf",
                                       snippet=root / "snippet.conf"), encoding="utf-8")
@@ -143,27 +156,154 @@ def nginx(tmp_path_factory, pin):
         yield root, port
     finally:
         subprocess.run([binary, "-c", str(conf), "-p", str(root), "-s", "stop"], check=False)
-        server.shutdown()
-        server.server_close()
+
+
+@pytest.fixture(scope="module")
+def nginx(tmp_path_factory, upstream):
+    with _nginx_with(tmp_path_factory.mktemp("nginx"), PRODUCTION_SNIPPET) as running:
+        yield running
+
+
+def _valid_body(pin, canary: str = "") -> bytes:
+    source = pin.function_texts["_legacy_id"] + ("# " + canary if canary else "")
+    return json.dumps({"promise": "AC-2", "source": source}).encode("utf-8")
+
+
+def _open(port: int, source: str, body: bytes, short: int = 1):
+    """A POST from ``source`` with its headers and all of ``body`` but the last ``short`` bytes."""
+    import socket
+
+    sock = socket.socket()
+    sock.bind((source, 0))
+    sock.settimeout(10)
+    sock.connect(("127.0.0.1", port))
+    head = (b"POST /api/drill HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nConnection: close\r\n"
+            b"Content-Length: %d\r\n\r\n" % len(body))
+    sock.sendall(head + body[:len(body) - short])
+    return sock
+
+
+def _status(sock, wait: float = 10.0) -> int | None:
+    sock.settimeout(wait)
+    try:
+        line = sock.recv(64)
+    except OSError:
+        return None
+    return int(line.split(b" ")[1]) if line.startswith(b"HTTP/1.") else None
+
+
+def _send(port: int, source: str, body: bytes) -> int | None:
+    sock = _open(port, source, body, short=0)
+    try:
+        return _status(sock)
+    finally:
+        sock.close()
+
+
+class _Creates:
+    """inotify (through ctypes, Linux only): any file created or moved into the watched folders."""
+
+    def __init__(self, folders) -> None:
+        import ctypes
+
+        self.libc = ctypes.CDLL(None, use_errno=True)
+        self.fd = self.libc.inotify_init1(os.O_NONBLOCK)
+        assert self.fd >= 0
+        for folder in folders:
+            folder.mkdir(exist_ok=True)
+            assert self.libc.inotify_add_watch(self.fd, str(folder).encode(), 0x100 | 0x80) >= 0  # IN_CREATE | IN_MOVED_TO
+
+    def seen(self) -> bool:
+        try:
+            return bool(os.read(self.fd, 65536))
+        except BlockingIOError:
+            return False
+
+    def close(self) -> None:
+        os.close(self.fd)
 
 
 def test_nginx_writes_no_canary_to_logs_or_temp(nginx, pin) -> None:
-    import http.client
-
     root, port = nginx
     canary = "NGXCANARY51"
-    body = json.dumps({"promise": "AC-2", "source": pin.function_texts["_legacy_id"] + "# " + canary}).encode("utf-8")
-    for payload in (body, b"x" * 20000):  # a proxied body and a 413
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-        conn.request("POST", "/api/drill?q=" + canary, body=payload, headers={"Content-Type": "application/json", "X-C": canary})
-        conn.getresponse().read()
-        conn.close()
+    watch = _Creates([root / "body", root / "drillbody"])  # the inherited and the drill-specific body folders
+    try:
+        for payload, expected in ((_valid_body(pin, canary), 200), (("x" * 20000 + canary).encode(), 413)):
+            sock = _open(port, "127.0.3.1", payload, short=0)
+            try:
+                assert _status(sock) == expected
+            finally:
+                sock.close()
+        assert not watch.seen()  # not even a file that was created and unlinked again
+    finally:
+        watch.close()
     for path in root.rglob("*"):
         if path.is_file():
             assert canary.encode("ascii") not in path.read_bytes(), path.name
 
 
-def test_nginx_caps_held_uploads_and_still_serves_health_and_static(nginx) -> None:
+def _aggregate_case(port: int, body: bytes, net: str) -> None:
+    import http.client
+
+    held = [_open(port, f"{net}.{i}", body) for i in range(1, 13)]
+    try:
+        assert all(_status(s, 0.5) is None for s in held)  # all twelve are admitted and wait for one byte
+        extra = _open(port, f"{net}.13", body)
+        try:
+            assert _status(extra, 3) == 429  # the thirteenth, from a fresh address, is refused at once
+        finally:
+            extra.close()
+        for path in ("/api/health", "/static.txt"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", path)
+            assert conn.getresponse().status == 200, path
+            conn.close()
+        held[0].sendall(body[-1:])
+        assert _status(held[0]) == 200  # the upstream's known answer: it really was admitted
+        held[0].close()
+        time.sleep(0.5)
+        held[0] = _open(port, f"{net}.14", body)
+        assert _status(held[0], 0.5) is None  # the freed place admits a replacement
+        for sock in held:
+            sock.sendall(body[-1:])
+            assert _status(sock) == 200
+    finally:
+        for sock in held:
+            sock.close()
+
+
+def _per_address_case(port: int, body: bytes, source: str) -> None:
+    answers = [_send(port, source, body) for _ in range(5)]
+    assert answers == [200, 200, 200, 200, 429]  # the first and the burst of three, then refused
+
+
+def test_nginx_admits_exactly_twelve_uploads_in_all(nginx, pin) -> None:
+    _aggregate_case(nginx[1], _valid_body(pin), "127.0.1")
+
+
+def test_nginx_limits_each_address_to_a_burst_of_three(nginx, pin) -> None:
+    _per_address_case(nginx[1], _valid_body(pin), "127.0.2.1")
+
+
+@pytest.mark.parametrize("relax", ["limit_conn", "limit_req"])
+def test_each_limit_case_fails_when_only_its_limit_is_relaxed(tmp_path, upstream, pin, relax: str) -> None:
+    if relax == "limit_conn":
+        snippet = PRODUCTION_SNIPPET.replace("limit_conn rrdrill_uploads 12;", "limit_conn rrdrill_uploads 1000;")
+
+        def case(port: int) -> None:
+            _aggregate_case(port, _valid_body(pin), "127.0.4")
+    else:
+        snippet = PRODUCTION_SNIPPET.replace("limit_req zone=rrdrill burst=3 nodelay;", "limit_req zone=rrdrill burst=1000 nodelay;")
+
+        def case(port: int) -> None:
+            _per_address_case(port, _valid_body(pin), "127.0.5.1")
+    assert snippet != PRODUCTION_SNIPPET
+    with _nginx_with(tmp_path, snippet) as (_, port):
+        with pytest.raises(AssertionError):
+            case(port)
+
+
+def test_nginx_stays_responsive_under_a_thousand_held_uploads(nginx) -> None:
     import http.client
     import socket
 
@@ -180,15 +320,6 @@ def test_nginx_caps_held_uploads_and_still_serves_health_and_static(nginx) -> No
             conn.request("GET", path)
             assert conn.getresponse().status == 200, path
             conn.close()
-        answered = 0
-        for sock in held:
-            sock.settimeout(0.2)
-            try:
-                if sock.recv(12).startswith(b"HTTP/1.1 429"):
-                    answered += 1
-            except OSError:
-                pass
-        assert answered >= 1000 - 12  # at most 12 uploads are held open in all
     finally:
         for sock in held:
             sock.close()

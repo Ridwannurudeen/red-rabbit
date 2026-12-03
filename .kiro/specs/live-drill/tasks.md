@@ -134,6 +134,6 @@ Rules for every task:
 
 - [x] 9.4 Keep health bodies and AST warnings out of storage (R2 item 4)
 
-- [ ] 9.5 Prove the two nginx limits independently (R2 item 5)
+- [x] 9.5 Prove the two nginx limits independently (R2 item 5)
 
 - [ ] 9.6 Keep the forgery test inside pytest scratch (R2 note)
