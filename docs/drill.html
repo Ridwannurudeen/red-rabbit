@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-t+lyKp110m/baWYFjTV0ynLaWhdNFOVPwSr3gq+3P2o='; connect-src 'self'">
+<title>Drill it</title>
+<link rel="stylesheet" href="rr.css">
+</head>
+<body>
+<a class="rr-skip" href="drill.html#main">Skip to main content</a>
+<header class="rr-top"><div class="rr-wrap rr-top-in">
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span><span class="rr-brand-text">Red Rabbit</span></a>
+<nav class="rr-nav" aria-label="Site">
+<a href="index.html">Play</a>
+<a href="line.html">Line</a>
+<a href="drill.html" aria-current="page">Drill it</a>
+<a href="guard.html">Guard Drill</a>
+<a href="cachetools.html">cachetools</a>
+<a href="how.html">How it&#x27;s made</a>
+<a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
+</nav>
+</div></header>
+<main id="main" class="rr-wrap">
+<header class="rr-dossier-head">
+<p class="rr-eyebrow">Live drill · Plant your own rabbit</p>
+<h1>Drill it: plant a bug of your own</h1>
+<p class="rr-sub">Pick one of the six promises of the self-drill, edit the real parser function that guards it to plant a bug of your own, and press Run. Both live test gates answer in seconds: CAUGHT when a test fails on your change, ESCAPED when every test still passes.</p>
+<dl class="rr-meta-strip" aria-label="The live drill"><div><dt>Pinned file</dt><dd><code>skeleton/redrabbit/parser.py</code></dd></div><div><dt>Pin</dt><dd><code>51296d916ca6</code></dd></div><div><dt>Live gates</dt><dd>2 of 3</dd></div><div><dt>Stored</dt><dd>nothing</dd></div></dl>
+</header>
+<p class="rr-nojs rr-note-plain" id="nojs">The live drill needs JavaScript. Without it you can still read the <a href="line.html">recorded results</a> and try the whole tool in <a href="drill.html#codespaces">Codespaces</a>.</p>
+<section class="rr-section" id="how" aria-labelledby="how-h">
+<h2 id="how-h">How it works</h2>
+<ol class="rr-steps"><li><b>Pick a promise</b> Each one is an acceptance criterion of the Red Rabbit spec, with its text from the spec.</li><li><b>Edit the function</b> The editor holds the pinned function that the promise covers, the same one the recorded rabbit touched.</li><li><b>Press Run</b> A fresh container with no network runs the project&#x27;s own tests on your file, then is removed.</li><li><b>Read the answer</b> One row for each gate, with the failing tests and the first assertion error.</li></ol>
+<p class="rr-muted">Your function is the only thing you send. The server puts it into the pinned file in place of the original, runs both test suites in a fresh container that has no network, a read-only disk, no capabilities and strict limits, and removes the container. Nothing you send is stored or logged.</p>
+</section>
+<section class="rr-section rr-jsonly" id="drill" aria-labelledby="drill-h">
+<h2 id="drill-h">The editor</h2>
+<p class="rr-picker"><label for="rr-pick">Promise</label> <select id="rr-pick" class="rr-select rr-pick">
+<option value="AC-1" selected>AC-1 Single promise per numbered criterion</option>
+<option value="AC-2">AC-2 Promise id from source label</option>
+<option value="AC-3">AC-3 Verbatim promise text</option>
+<option value="AC-4">AC-4 Source line recorded</option>
+<option value="AC-6">AC-6 Unparseable content reported, not dropped</option>
+<option value="AC-7">AC-7 Empty or missing Acceptance Criteria section</option>
+</select></p>
+<div class="rr-pt" id="rr-pt-AC-1"><p><strong>AC-1</strong> Single promise per numbered criterion</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-1">_scan</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-pt" id="rr-pt-AC-2" hidden><p><strong>AC-2</strong> Promise id from source label</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-2">_legacy_id</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-pt" id="rr-pt-AC-3" hidden><p><strong>AC-3</strong> Verbatim promise text</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-3">_scan</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-pt" id="rr-pt-AC-4" hidden><p><strong>AC-4</strong> Source line recorded</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-4">_scan</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-pt" id="rr-pt-AC-6" hidden><p><strong>AC-6</strong> Unparseable content reported, not dropped</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-6">_scan</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-pt" id="rr-pt-AC-7" hidden><p><strong>AC-7</strong> Empty or missing Acceptance Criteria section</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><p class="rr-muted">This promise is covered by <code id="rr-fnname-AC-7">parse_requirements</code> in <code>skeleton/redrabbit/parser.py</code>.</p></div>
+<div class="rr-ed">
+<p class="rr-code-head"><span>Editing <code id="rr-editing">_scan</code> in <span class="rr-code-path">skeleton/redrabbit/parser.py</span></span><span id="rr-size" class="rr-size" aria-live="off"></span></p>
+<div class="rr-ed-body">
+<pre id="rr-gutter" class="rr-gutter" aria-hidden="true"></pre>
+<textarea id="rr-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="The pinned function, editable" aria-describedby="rr-edit-help" rows="12"></textarea>
+</div>
+</div>
+<p id="rr-edit-help" class="rr-muted">Edit only this function. Keep its name and signature, and write one function definition and nothing else. Ctrl+Enter runs. Escape returns to the promise picker. Tab moves on to the next control.</p>
+<p class="rr-ed-actions"><button type="button" id="rr-run" class="rr-btn rr-btn-ship">Run</button> <button type="button" id="rr-load" class="rr-btn-sm">Load the recorded rabbit</button> <button type="button" id="rr-reset" class="rr-btn-sm">Reset to the pinned function</button> <span id="rr-state" class="rr-state" role="status"></span></p>
+<h3 id="change-h">Your change</h3>
+<pre id="rr-diffprev" class="rr-diffprev" aria-labelledby="change-h"></pre>
+<section id="rr-result" class="rr-dr-result" aria-labelledby="result-h" tabindex="-1" hidden>
+<h3 id="result-h">Result</h3>
+<div id="rr-result-body" aria-live="polite"></div>
+</section>
+<div class="rr-hidden-src"><textarea hidden readonly tabindex="-1" id="rr-src-AC-1" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-1" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; {BKSL}t&quot;)):
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            body = line.lstrip(&quot; {BKSL}t&quot;)
+            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-src-AC-2" rows="1" cols="1" aria-hidden="true">def _legacy_id(label: str | None, number: str) -&gt; str:
+    return label or number
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-2" rows="1" cols="1" aria-hidden="true">def _legacy_id(label: str | None, number: str) -&gt; str:
+    return label.upper() if label else number
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-src-AC-3" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-3" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-src-AC-4" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-4" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = index
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-src-AC-6" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+                    lines=[number],
+                )
+            )
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-6" rows="1" cols="1" aria-hidden="true">def _scan(
+    lines: list[str],
+    endings: list[str],
+    start: int,
+    stop: re.Pattern[str],
+    make_id: Callable[[str | None, str], str],
+    result: ParseResult,
+) -&gt; int:
+    &quot;&quot;&quot;Read criteria from ``start`` until a line matches ``stop``; return that line&#x27;s index.&quot;&quot;&quot;
+    current_id: str | None = None
+    current_line = 0
+    current_lines: list[tuple[str, str]] = []  # (line, its original line ending)
+    pending_blanks: list[tuple[str, str]] = []
+
+    def flush() -&gt; None:
+        nonlocal current_id, current_lines, pending_blanks
+        if current_id is not None:
+            *head, (last, _) = current_lines
+            body = &quot;&quot;.join(line + ending for line, ending in head) + last
+            result.promises.append(
+                Promise(id=current_id, text=body, source_line=current_line)
+            )
+        current_id = None
+        current_lines = []
+        pending_blanks = []
+
+    index = start
+    while index &lt; len(lines):
+        line = lines[index]
+        number = index + 1
+        if stop.match(line):
+            break
+        if not line.strip():
+            if current_id is not None:
+                pending_blanks.append((line, endings[index]))
+            index += 1
+            continue
+        if line[0] not in &quot; {BKSL}t&quot;:
+            if _BOUNDARY_RE.match(line):
+                flush()
+                index += 1
+                continue
+            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
+            flush()
+            if match:
+                current_id = make_id(match.group(2), match.group(1))
+                current_line = number
+                current_lines = [(line, endings[index])]
+            else:
+                result.warnings.append(
+                    ParseWarning(
+                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+                        lines=[number],
+                    )
+                )
+            index += 1
+            continue
+        if current_id is None:
+            index += 1
+            continue
+        current_lines.extend(pending_blanks)
+        pending_blanks = []
+        current_lines.append((line, endings[index]))
+        index += 1
+
+    flush()
+    return index
+</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-src-AC-7" rows="1" cols="1" aria-hidden="true">def parse_requirements(text: str) -&gt; ParseResult:
+    &quot;&quot;&quot;Parse the acceptance criteria of a requirements document.
+
+    Never raises on malformed content; problems become ParseWarning entries.
+    Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.
+    Promise text is every line of the criterion, verbatim, with the original
+    line endings between lines (the final line break is not part of the text).
+    &quot;&quot;&quot;
+    parts = _LINE_BREAK_RE.split(text)
+    lines = parts[0::2]
+    endings = parts[1::2] + [&quot;&quot;]
+    result = ParseResult()
+
+    has_requirement_heading = any(_REQUIREMENT_RE.match(line) for line in lines)
+    for index, line in enumerate(lines):
+        if _SECTION_RE.match(line) and not has_requirement_heading:
+            _scan(lines, endings, index + 1, _H2_RE, _legacy_id, result)
+            return result
+
+    found = False
+    requirement: str | None = None
+    requirement_level = 0
+    index = 0
+    while index &lt; len(lines):
+        line = lines[index]
+        heading = _HEADING_RE.match(line)
+        req = _REQUIREMENT_RE.match(line)
+        if req and heading:
+            requirement = req.group(1)
+            requirement_level = len(heading.group(1))
+        elif _BLOCK_RE.match(line):
+            found = True
+            if requirement is None:
+                result.warnings.append(
+                    ParseWarning(
+                        message=&quot;Acceptance Criteria block outside any &#x27;Requirement N&#x27; heading;&quot;
+                        &quot; ids are bare criterion numbers&quot;,
+                        lines=[index + 1],
+                    )
+                )
+
+            def make_id(label: str | None, number: str, req_no: str | None = requirement) -&gt; str:
+                if label:
+                    return label
+                return f&quot;{req_no}.{number}&quot; if req_no is not None else number
+
+            index = _scan(lines, endings, index + 1, _HEADING_RE, make_id, result)
+            continue
+        elif heading and len(heading.group(1)) &lt;= requirement_level:
+            requirement = None
+        index += 1
+
+    if not found:
+        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
+        return result
+
+    # Native ids must be unique across the file. A repeated number in the source (a typo
+    # in the spec) keeps its id for the first criterion; later ones get &quot;-2&quot;, &quot;-3&quot;, ...
+    taken = {p.id for p in result.promises}
+    seen: set[str] = set()
+    # Per base id, the next suffix to try. Keeps the duplicate-id dedup from rescanning
+    # every already-assigned suffix for each later duplicate (quadratic in the criterion
+    # count).
+    next_suffix: dict[str, int] = {}
+    unique: list[Promise] = []
+    for promise in result.promises:
+        new_id = promise.id
+        if new_id in seen:
+            base = new_id
+            suffix = next_suffix.get(base, 2)
+            while f&quot;{base}-{suffix}&quot; in taken or f&quot;{base}-{suffix}&quot; in seen:
+                suffix += 1
+            next_suffix[base] = suffix + 1
+            new_id = f&quot;{base}-{suffix}&quot;
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Duplicate promise id {base!r}; this criterion is {new_id!r}&quot;,
+                    lines=[promise.source_line],
+                )
+            )
+            promise = Promise(id=new_id, text=promise.text, source_line=promise.source_line)
+        seen.add(new_id)
+        unique.append(promise)
+    result.promises = unique
+    return result</textarea>
+<textarea hidden readonly tabindex="-1" id="rr-rab-AC-7" rows="1" cols="1" aria-hidden="true">def parse_requirements(text: str) -&gt; ParseResult:
+    &quot;&quot;&quot;Parse the acceptance criteria of a requirements document.
+
+    Never raises on malformed content; problems become ParseWarning entries.
+    Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.
+    Promise text is every line of the criterion, verbatim, with the original
+    line endings between lines (the final line break is not part of the text).
+    &quot;&quot;&quot;
+    parts = _LINE_BREAK_RE.split(text)
+    lines = parts[0::2]
+    endings = parts[1::2] + [&quot;&quot;]
+    result = ParseResult()
+
+    has_requirement_heading = any(_REQUIREMENT_RE.match(line) for line in lines)
+    for index, line in enumerate(lines):
+        if _SECTION_RE.match(line) and not has_requirement_heading:
+            _scan(lines, endings, index + 1, _H2_RE, _legacy_id, result)
+            return result
+
+    found = False
+    requirement: str | None = None
+    requirement_level = 0
+    index = 0
+    while index &lt; len(lines):
+        line = lines[index]
+        heading = _HEADING_RE.match(line)
+        req = _REQUIREMENT_RE.match(line)
+        if req and heading:
+            requirement = req.group(1)
+            requirement_level = len(heading.group(1))
+        elif _BLOCK_RE.match(line):
+            found = True
+            if requirement is None:
+                result.warnings.append(
+                    ParseWarning(
+                        message=&quot;Acceptance Criteria block outside any &#x27;Requirement N&#x27; heading;&quot;
+                        &quot; ids are bare criterion numbers&quot;,
+                        lines=[index + 1],
+                    )
+                )
+
+            def make_id(label: str | None, number: str, req_no: str | None = requirement) -&gt; str:
+                if label:
+                    return label
+                return f&quot;{req_no}.{number}&quot; if req_no is not None else number
+
+            index = _scan(lines, endings, index + 1, _HEADING_RE, make_id, result)
+            continue
+        elif heading and len(heading.group(1)) &lt;= requirement_level:
+            requirement = None
+        index += 1
+
+    if not found:
+        return result
+
+    # Native ids must be unique across the file. A repeated number in the source (a typo
+    # in the spec) keeps its id for the first criterion; later ones get &quot;-2&quot;, &quot;-3&quot;, ...
+    taken = {p.id for p in result.promises}
+    seen: set[str] = set()
+    # Per base id, the next suffix to try. Keeps the duplicate-id dedup from rescanning
+    # every already-assigned suffix for each later duplicate (quadratic in the criterion
+    # count).
+    next_suffix: dict[str, int] = {}
+    unique: list[Promise] = []
+    for promise in result.promises:
+        new_id = promise.id
+        if new_id in seen:
+            base = new_id
+            suffix = next_suffix.get(base, 2)
+            while f&quot;{base}-{suffix}&quot; in taken or f&quot;{base}-{suffix}&quot; in seen:
+                suffix += 1
+            next_suffix[base] = suffix + 1
+            new_id = f&quot;{base}-{suffix}&quot;
+            result.warnings.append(
+                ParseWarning(
+                    message=f&quot;Duplicate promise id {base!r}; this criterion is {new_id!r}&quot;,
+                    lines=[promise.source_line],
+                )
+            )
+            promise = Promise(id=new_id, text=promise.text, source_line=promise.source_line)
+        seen.add(new_id)
+        unique.append(promise)
+    result.promises = unique
+    return result</textarea></div>
+</section>
+<section class="rr-section" id="means" aria-labelledby="means-h"><h2 id="means-h">What this means</h2><ul class="rr-means"><li><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> At least one test failed on your change, so this gate would have stopped it.</li><li><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> Every test passed on your change, so this gate would have let it through.</li><li><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> The gate did not report a result, for the reason shown. It is never counted as caught or escaped.</li></ul></section>
+<section class="rr-section" id="recorded" aria-labelledby="recorded-h">
+<h2 id="recorded-h">Recorded results for each promise</h2>
+<p class="rr-muted">Recorded: the committed drill records, not a live run. Tests before is the suite at the pin; Tests after is the suite after Kiro wrote more tests from the spec.</p>
+<div class="rr-table-wrap"><table class="rr-table" aria-label="The recorded verdict of each gate for each promise"><thead><tr><th scope="col">Promise</th><th scope="col">Tests before</th><th scope="col">Tests after</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
+<tr class="rr-rec-row" id="rr-rec-AC-1"><th scope="row"><span class="rr-label">Promise </span><b>AC-1</b> Single promise per numbered criterion</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr class="rr-rec-row" id="rr-rec-AC-2"><th scope="row"><span class="rr-label">Promise </span><b>AC-2</b> Promise id from source label</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr class="rr-rec-row" id="rr-rec-AC-3"><th scope="row"><span class="rr-label">Promise </span><b>AC-3</b> Verbatim promise text</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr class="rr-rec-row" id="rr-rec-AC-4"><th scope="row"><span class="rr-label">Promise </span><b>AC-4</b> Source line recorded</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr class="rr-rec-row" id="rr-rec-AC-6"><th scope="row"><span class="rr-label">Promise </span><b>AC-6</b> Unparseable content reported, not dropped</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr class="rr-rec-row" id="rr-rec-AC-7"><th scope="row"><span class="rr-label">Promise </span><b>AC-7</b> Empty or missing Acceptance Criteria section</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+</tbody></table></div>
+<p class="rr-muted">The Kiro reviewer gate is not run live, because every run would spend one-time Kiro credits. Its recorded result is shown for the recorded rabbit only. <a href="line.html">The whole self-drill</a></p>
+</section>
+<section class="rr-section" id="codespaces" aria-labelledby="codespaces-h">
+<h2 id="codespaces-h">Try it in Codespaces</h2>
+<p class="rr-muted">The whole command line works in one browser tab, with nothing to install. The button is in the README of the repository.</p>
+<ol class="rr-steps"><li>Open the repository on GitHub, choose Code, then Codespaces, then Create codespace on main.</li><li>Wait for the setup to finish. It builds a virtual environment from requirements-dev.txt.</li><li>Run the commands below in the terminal of the codespace.</li></ol>
+<ul class="rr-cmds"><li><p>Run the six recorded rabbits through both live test gates and compare each answer with its record.</p><pre class="rr-pre rr-cmd-pre">python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py</pre></li><li><p>Re-check that the exhibit records and diffs are what the pin says.</p><pre class="rr-pre rr-cmd-pre">python -m pytest -q apps/line/tests/test_exhibit_self.py</pre></li></ul>
+<p class="rr-muted">Then run the check command of the how page. It writes nothing and exits with code zero only when every file of the site is what the builder makes from the committed records. <a href="how.html#codespaces">The how page</a>.</p>
+</section>
+<p class="rr-gap"><span class="rr-gap-mark" aria-hidden="true">∅</span> A live answer is not a record: the page shows it once and nothing keeps it.</p>
+
+</main>
+<footer class="rr-foot"><div class="rr-wrap rr-foot-in">
+<p class="rr-colophon">Built from 9 committed records · Seed 7</p><p class="rr-foot-links"><a href="how.html">How it&#x27;s made</a> <a href="how.html#rebuild">Verify with --check</a></p>
+</div></footer>
+<script>(function(){
+"use strict";
+var d=document,ENDPOINT="api/drill",MAX_LINES=200,MAX_BYTES=8192,WAIT_MS=75000;
+function $(i){return d.getElementById(i)}
+function all(s){return Array.prototype.slice.call(d.querySelectorAll(s))}
+function make(tag,cls,txt){var e=d.createElement(tag);if(cls){e.className=cls}if(txt!==undefined){e.textContent=txt}return e}
+d.documentElement.classList.add("rr-js");
+var pick=$("rr-pick"),ed=$("rr-edit"),gut=$("rr-gutter"),prev=$("rr-diffprev"),runb=$("rr-run"),loadb=$("rr-load"),
+resetb=$("rr-reset"),state=$("rr-state"),res=$("rr-result"),body=$("rr-result-body"),editing=$("rr-editing"),size=$("rr-size"),
+still=window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+drafts={},current=pick.value,busy=false,started=false;
+var CLS={CAUGHT:"rr-stamp rr-stamp-good",ESCAPED:"rr-stamp rr-stamp-bad",DID_NOT_RUN:"rr-stamp rr-stamp-wait"};
+var GLYPH={CAUGHT:"\u2713 ",ESCAPED:"! ",DID_NOT_RUN:"? "};
+function text(id){var t=$(id);return t?t.value.split("{BKSL}").join("\\"):""}
+function lines(s){return s.replace(/\r\n?/g,"\n").split("\n")}
+function trimmed(s){return s.replace(/\r\n?/g,"\n").replace(/\n+$/,"")}
+function same(a,b){return trimmed(a)===trimmed(b)}
+function stamp(word){var s=String(word);if(!CLS.hasOwnProperty(s)){s="DID_NOT_RUN"}return make("span",CLS[s],GLYPH[s]+s.replace(/_/g," "))}
+function secs(n){return typeof n==="number"&&isFinite(n)?n.toFixed(1)+" s":""}
+function bytes(s){return typeof TextEncoder==="function"?new TextEncoder().encode(s).length:s.length}
+
+function numbers(){
+var n=lines(ed.value).length,out=[],i,b=bytes(ed.value);
+for(i=1;i<=n;i++){out.push(i)}
+gut.textContent=out.join("\n");
+size.textContent=n+" of "+MAX_LINES+" lines, "+b+" of "+MAX_BYTES+" bytes";
+size.classList.toggle("rr-over",n>MAX_LINES||b>MAX_BYTES);
+}
+function diff(a,b){
+var n=a.length,m=b.length,t=[],i,col,out=[];
+for(i=0;i<=n;i++){t.push(new Array(m+1).fill(0))}
+for(i=n-1;i>=0;i--){for(col=m-1;col>=0;col--){t[i][col]=a[i]===b[col]?t[i+1][col+1]+1:Math.max(t[i+1][col],t[i][col+1])}}
+i=0;col=0;
+while(i<n&&col<m){
+if(a[i]===b[col]){out.push([" ",a[i]]);i++;col++}
+else if(t[i+1][col]>=t[i][col+1]){out.push(["-",a[i]]);i++}
+else{out.push(["+",b[col]]);col++}}
+while(i<n){out.push(["-",a[i]]);i++}
+while(col<m){out.push(["+",b[col]]);col++}
+return out}
+function row(tag,txt){var r=make("span","rr-dg "+(tag==="+"?"rr-dg-add":tag==="-"?"rr-dg-del":"rr-dg-ctx"));
+r.appendChild(make("span","rr-dg-tag",tag));r.appendChild(make("span","rr-dg-txt",txt));return r}
+function preview(){
+var a=lines(text("rr-src-"+current)).filter(function(x,k,arr){return k<arr.length-1||x!==""}),
+b=lines(ed.value).filter(function(x,k,arr){return k<arr.length-1||x!==""});
+prev.textContent="";
+if(a.length>400||b.length>400){prev.appendChild(make("span","rr-dg-note","The preview is limited to 400 lines."));return}
+var ops=diff(a,b),changed=ops.some(function(o){return o[0]!==" "});
+if(!changed){prev.appendChild(make("span","rr-dg-note","No change yet. This is the pinned function."));return}
+var keep=ops.map(function(o,k){var near=false,x;for(x=Math.max(0,k-2);x<=Math.min(ops.length-1,k+2);x++){if(ops[x][0]!==" "){near=true}}return near}),
+skipped=0;
+ops.forEach(function(o,k){
+if(keep[k]){if(skipped){prev.appendChild(make("span","rr-dg-note","\u2026 "+skipped+" unchanged lines"));skipped=0}prev.appendChild(row(o[0],o[1]))}
+else{skipped++}});
+if(skipped){prev.appendChild(make("span","rr-dg-note","\u2026 "+skipped+" unchanged lines"))}
+}
+function refresh(){numbers();preview()}
+
+function choose(p){
+if(started){drafts[current]=ed.value}
+current=p;
+all(".rr-pt").forEach(function(e){e.hidden=e.id!=="rr-pt-"+p});
+all(".rr-rec-row").forEach(function(r){r.classList.toggle("rr-sel",r.id==="rr-rec-"+p)});
+var f=$("rr-fnname-"+p);editing.textContent=f?f.textContent:"";
+ed.value=drafts.hasOwnProperty(p)?drafts[p]:text("rr-src-"+p);
+res.hidden=true;state.textContent="";
+started=true;
+refresh()}
+
+function note(msg){body.textContent="";res.hidden=false;body.appendChild(make("p","rr-gate-reason",msg));state.textContent=""}
+function unreachable(){note("The live service is not reachable from here. Your edit is still in the editor. The recorded results below and the Codespaces steps work without it.")}
+
+function recorded(p){var r=$("rr-rec-"+p);return r?r.querySelectorAll(".rr-stamp"):[]}
+
+function gateCard(g,k,builtin,p){
+var card=make("div","rr-gate-card"),top=make("p","rr-gate-top"),stamps=recorded(p);
+card.appendChild(make("h4","rr-gate-name",String(g.name||"")));
+top.appendChild(stamp(g.verdict));
+var t=secs(g.seconds);if(t){top.appendChild(make("span","rr-muted"," "+t))}
+card.appendChild(top);
+if(g.reason){card.appendChild(make("p","rr-gate-reason",String(g.reason)))}
+if(typeof g.selected==="number"&&typeof g.executed==="number"){card.appendChild(make("p","rr-muted",g.executed+" of "+g.selected+" tests ran."))}
+if(Array.isArray(g.failing)&&g.failing.length){
+card.appendChild(make("p","rr-gate-sub","Failing tests"));
+var ul=make("ul","rr-gate-fails");
+g.failing.slice(0,40).forEach(function(x){ul.appendChild(make("li","",String(x)))});
+card.appendChild(ul)}
+if(g.first_error){card.appendChild(make("p","rr-gate-sub","First assertion error"));card.appendChild(make("pre","rr-pre",String(g.first_error)))}
+if(builtin&&stamps[k]){var recLine=make("p","rr-gate-rec");recLine.appendChild(make("span","rr-muted","Recorded for this rabbit: "));recLine.appendChild(stamps[k].cloneNode(true));card.appendChild(recLine)}
+return card}
+
+function reviewerCard(builtin,p){
+var card=make("div","rr-gate-card"),stamps=recorded(p);
+card.appendChild(make("h4","rr-gate-name","Kiro reviewer"));
+if(builtin&&stamps[2]){
+var top=make("p","rr-gate-top");top.appendChild(stamps[2].cloneNode(true));top.appendChild(make("span","rr-muted"," Recorded, not a live run"));card.appendChild(top);
+card.appendChild(make("p","rr-gate-reason","This is the committed record of the reviewer on the recorded rabbit of this promise."))}
+else{
+var noRun=make("p","rr-gate-top");noRun.appendChild(make("span","rr-stamp","Not run live"));card.appendChild(noRun);
+card.appendChild(make("p","rr-gate-reason","Each reviewer run spends one-time Kiro credits, so it is not run on a change you wrote. Its recorded result exists only for the recorded rabbit."))}
+return card}
+
+function diffBlock(s){
+var pre=make("pre","rr-diffprev rr-diff-ran");
+String(s).split("\n").forEach(function(l){
+var lead=l.charAt(0),cls=lead==="+"&&l.indexOf("+++")!==0?"rr-dg-add":lead==="-"&&l.indexOf("---")!==0?"rr-dg-del":"rr-dg-ctx";
+pre.appendChild(make("span","rr-dg rr-dg-flat "+cls,l))});
+return pre}
+
+function show(o,p,sent){
+var ans=o&&o.json;
+if(!ans||typeof ans!=="object"){unreachable();return}
+if(ans.ok!==true){note(typeof ans.error==="string"?ans.error:"The live drill could not run this change.");return}
+body.textContent="";
+var builtin=same(sent,text("rr-rab-"+p)),gates=Array.isArray(ans.gates)?ans.gates:[],cards=make("div","rr-gate-grid");
+body.appendChild(make("p","rr-live-label",typeof ans.label==="string"?ans.label:"Live run, not a committed record"));
+var head=make("p","rr-muted","Promise "+String(ans.promise||p)+", function "+String(ans.function||"")+(typeof ans.seconds==="number"?", "+secs(ans.seconds)+" in all":"")+".");
+body.appendChild(head);
+if(same(sent,text("rr-src-"+p))){body.appendChild(make("p","rr-gate-reason","You sent the pinned function unchanged, so nothing is planted. Both gates should pass."))}
+if(builtin){body.appendChild(make("p","rr-gate-reason","This is the recorded rabbit. Each live answer is shown next to the committed record."))}
+gates.forEach(function(g,k){cards.appendChild(gateCard(g||{},k,builtin,p))});
+cards.appendChild(reviewerCard(builtin,p));
+body.appendChild(cards);
+body.appendChild(make("h4","rr-gate-sub","The diff that ran"));
+body.appendChild(diffBlock(typeof ans.diff==="string"?ans.diff:""));
+res.hidden=false;state.textContent="Done.";
+res.focus();
+res.scrollIntoView({block:"nearest",behavior:still?"auto":"smooth"})}
+
+function finish(){busy=false;runb.disabled=false;runb.removeAttribute("aria-busy")}
+function run(){
+if(busy){return}
+var p=pick.value,sent=ed.value,stopper=typeof AbortController==="function"?new AbortController():null,
+timer=stopper?setTimeout(function(){stopper.abort()},WAIT_MS):null;
+busy=true;runb.disabled=true;runb.setAttribute("aria-busy","true");
+state.textContent="Running both gates. This takes a few seconds.";
+res.hidden=true;
+var opts={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({promise:p,source:sent}),
+cache:"no-store",credentials:"same-origin",redirect:"error"};
+if(stopper){opts.signal=stopper.signal}
+fetch(ENDPOINT,opts).then(function(r){return r.text().then(function(t){var ans=null;try{ans=JSON.parse(t)}catch(e){ans=null}return{json:ans}})})
+.then(function(o){if(timer){clearTimeout(timer)}finish();show(o,p,sent)},
+function(){if(timer){clearTimeout(timer)}finish();unreachable()})}
+
+pick.addEventListener("change",function(){choose(pick.value)});
+ed.addEventListener("input",refresh);
+ed.addEventListener("scroll",function(){gut.scrollTop=ed.scrollTop});
+ed.addEventListener("keydown",function(e){
+if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}
+else if(e.key==="Escape"){e.preventDefault();pick.focus()}});
+runb.addEventListener("click",run);
+loadb.addEventListener("click",function(){ed.value=text("rr-rab-"+current);refresh();ed.focus()});
+resetb.addEventListener("click",function(){ed.value=text("rr-src-"+current);refresh();ed.focus()});
+choose(current);
+})();
+</script>
+</body>
+</html>

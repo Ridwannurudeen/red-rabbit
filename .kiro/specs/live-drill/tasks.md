@@ -69,7 +69,7 @@ Rules for every task:
 - [x] 5.3 Add the styles to the Stylesheet and check contrast and widths
   - _Requirements: 11.8_
 
-- [ ] 5.4 Rebuild `docs/` and check `--check` exits 0
+- [x] 5.4 Rebuild `docs/` and check `--check` exits 0
   - _Requirements: 12.3, 12.4_
 
 - [x] 5.5 Test the page in `skeleton/tests/test_report_drill.py`

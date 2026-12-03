@@ -15,6 +15,7 @@
 <nav class="rr-nav" aria-label="Site">
 <a href="index.html">Play</a>
 <a href="line.html">Line</a>
+<a href="drill.html">Drill it</a>
 <a href="guard.html">Guard Drill</a>
 <a href="cachetools.html">cachetools</a>
 <a href="how.html" aria-current="page">How it&#x27;s made</a>
@@ -26,7 +27,7 @@
 <p class="rr-eyebrow">Dossier · Reproduce</p>
 <h1>How it&#x27;s made</h1>
 <p class="rr-sub">This site is built from stored records by one command. Every figure, verdict word, line of code and count on it comes from a committed record, a diff of the exhibit or a file of the repository.</p>
-<div class="rr-jump" role="navigation" aria-label="On this page"><ul><li><a href="how.html#rebuild">Rebuild and check</a></li><li><a href="how.html#method">Method</a></li><li><a href="how.html#kiro-trail">Kiro trail</a></li><li><a href="how.html#kiro-proofs">Proof table</a></li><li><a href="how.html#pins">Commit pins</a></li><li><a href="how.html#records">Records</a></li><li><a href="how.html#privacy">Privacy</a></li><li><a href="how.html#checksums">File hashes</a></li></ul></div>
+<div class="rr-jump" role="navigation" aria-label="On this page"><ul><li><a href="how.html#rebuild">Rebuild and check</a></li><li><a href="how.html#codespaces">Try it in Codespaces</a></li><li><a href="how.html#method">Method</a></li><li><a href="how.html#kiro-trail">Kiro trail</a></li><li><a href="how.html#kiro-proofs">Proof table</a></li><li><a href="how.html#pins">Commit pins</a></li><li><a href="how.html#records">Records</a></li><li><a href="how.html#privacy">Privacy</a></li><li><a href="how.html#checksums">File hashes</a></li></ul></div>
 </header>
 <section class="rr-section" id="rebuild" aria-labelledby="rebuild-h">
 <h2 id="rebuild-h">Rebuild it</h2>
@@ -38,6 +39,13 @@
 <div><dt><code>&lt;repo-url&gt;</code></dt><dd>the address of the repository: the start of the README link on this page, up to the repository name.</dd></div>
 </dl>
 <p>The Guard Drill page is built from two Guard Drill records, a before run and an after run.</p>
+</section>
+<section class="rr-section" id="codespaces" aria-labelledby="codespaces-h">
+<h2 id="codespaces-h">Try it in Codespaces</h2>
+<p>A codespace is a ready Python environment in a browser tab. Nothing is installed on your machine. The Open in Codespaces button is at the top of the README of the repository.</p>
+<ol class="rr-steps"><li>Open the repository on GitHub, choose Code, then Codespaces, then Create codespace on main.</li><li>Wait for the setup to finish. It builds a virtual environment from requirements-dev.txt.</li><li>Run the commands below in the terminal of the codespace.</li></ol>
+<ul class="rr-cmds"><li><p>Run the six recorded rabbits through both live test gates and compare each answer with its record.</p><pre class="rr-pre rr-cmd-pre">python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py</pre></li><li><p>Re-check that the exhibit records and diffs are what the pin says.</p><pre class="rr-pre rr-cmd-pre">python -m pytest -q apps/line/tests/test_exhibit_self.py</pre></li></ul>
+<p>Then run the check command in <a href="how.html#rebuild">Rebuild and check</a>. It writes nothing and exits with code zero only when every file of the site is what the builder makes from the committed records. Its single quotes work in the shell of a codespace as they do in PowerShell.</p>
 </section>
 <section class="rr-section" aria-labelledby="method-h"><h2 class="rr-sr" id="method-h">Method</h2><aside class="rr-method" id="method" aria-label="Method"><p class="rr-eyebrow">Method</p><h3>How every verdict on this site is graded</h3><dl class="rr-rules"><dt><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></dt><dd>On a test gate: a test failed on the planted change. On the reviewer gate: the agent flagged it and a Kiro hook proved that it opened the changed file.</dd><dt><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></dt><dd>Every test passed, or the reviewer let the change through. On a clean change, ESCAPED is the right answer.</dd><dt><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span></dt><dd>The suite did not run to the end, ran no test, or the reply had no heartbeat. It is stated, never folded into a count.</dd><dt><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> HELD</span></dt><dd>Guard Drill: the hook blocked the recorded payload. LET THROUGH: the hook let a forbidden action through.</dd><dt><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ALLOWED</span></dt><dd>Guard Drill: the control action, which the hook should let through, went through.</dd><dt><span class="rr-stamp">Seed 7</span></dt><dd>The rounds of the game are a function of one fixed seed and of the ids of the records: planted changes that both test gates let ESCAPE, planted changes that both CAUGHT and clean changes, chosen and ordered by a sha256 key. Nothing is random. The seed is 7.</dd></dl></aside></section>
 <section class="rr-section" id="kiro-trail" aria-labelledby="trail-h">
@@ -110,11 +118,12 @@
 <p>Each hash is the checksum of a whole file, in lower-case hexadecimal. The manifest rr-site.json lists every file of the site, and how.html is the one file whose hash this page cannot hold.</p>
 <table class="rr-table" aria-label="The files of this site"><thead><tr><th scope="col">File</th><th scope="col">Hash</th></tr></thead><tbody>
 <tr><th scope="row"><span class="rr-label">File </span><code>.nojekyll</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</code></td></tr>
-<tr><th scope="row"><span class="rr-label">File </span><code>cachetools.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">799a1da36cfe67ffa899d3033ccf00e4ed6dbf2e163796637beb5b2b54f909a6</code></td></tr>
-<tr><th scope="row"><span class="rr-label">File </span><code>guard.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">49aec4d23d438eaee07f55e52e4923a46a99c0408946705bcfc1c6ababcce8bb</code></td></tr>
-<tr><th scope="row"><span class="rr-label">File </span><code>index.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">f4f68fede7fd60fca5a80c1df16656d0a894c97279858a75ca99985ca0933e87</code></td></tr>
-<tr><th scope="row"><span class="rr-label">File </span><code>line.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">fe46b63b2e9c3271bf88138427387cc4236f53bc8c93971ceb76d78dec8741fc</code></td></tr>
-<tr><th scope="row"><span class="rr-label">File </span><code>rr.css</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">34bbafb54c55fc1ab992ff6b26fa6a1ee669ba6d6530bfbd497d7218a83d2152</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>cachetools.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">c989307fc227440258fac4f8dc74cda96137e0a8c4666ac7d7624d98dcb0b35d</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>drill.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">278a9b40fd47147299ed6809bf3d42c8cc6fcb5c960548c387d820ed738a2080</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>guard.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">351055115c88689d51b27e6579ecb155c8ffe2e3562b863f5b5ec92c787ea5f6</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>index.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">353684ebb700dcb6d1098e1a5747388703fcc3a05ca211cdb0f14444a850d4ba</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>line.html</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">45aeced118b0142b5f1fca7e37df43a7292723688955fc927bf29d9f63e52a2f</code></td></tr>
+<tr><th scope="row"><span class="rr-label">File </span><code>rr.css</code></th><td><span class="rr-label">Hash </span><code class="rr-hash">9241526bd5c81b1aa64eb8a8faeb1d620de66377299b3ce9d1fe39fca6c80730</code></td></tr>
 </tbody></table>
 </section>
 </main>
