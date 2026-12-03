@@ -420,7 +420,7 @@ Rules for every task:
   - `isolation._stderr_tail`: return `"; stderr: " + phrase` for the allowlist phrase whose occurrence ends last in the last 4000 characters, else `""`. Remove `_QUOTED`, `_BETWEEN`, `_PATH_END`, `_SEPARATED`, `_HOME_REST`, `_CONTROL`, `_quoted_path` and `_TAIL_LIMIT`, and `output.scrub_identity` and `output.holds_private`, which nothing else uses.
   - _Requirements: 23.3, 23.4, 23.5_
 
-- [ ] 7.7 Write the failing tests for the cleanup on every path and the start-up budget (verify 2 of the real run)
+- [x] 7.7 Write the failing tests for the cleanup on every path and the start-up budget (verify 2 of the real run)
   - Fakes only, in `skeleton/tests/test_harden_isolation_windows.py` and `skeleton/tests/test_harden_win_venv.py`. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
   - A fake runner that plays a launcher killed after its grants (journal written, no `finally`, the runner returns `None` for a timeout or raises): the self-test still removes every journalled grant and the profile with the fake layer, the journal is empty afterwards, and the reason is `the probe timed out after <E> s (start-up budget <B> s)` with no stderr text. A removal that fails, or a path that still names the SID afterwards, leaves the run in the journal and fails closed with a fixed text.
   - The launcher path: `run_sandboxed` kills the process tree (`kill_tree`) before the first revoke, also when the process start raises; `remove_run` checks every removed path after the profile is deleted.
@@ -428,12 +428,12 @@ Rules for every task:
   - The grant list: a root inside another root gets no grant; for a venv whose base site-packages is left out, the base root and its `Lib` are granted on themselves only, their files on themselves only, their other folders with inheritance, the left-out folder nothing; a left-out folder that holds a root is not left out; over 4096 grants or a folder that cannot be listed is `Unavailable`. The gate's default left-out list for a venv holds the base site-packages only when it is not on `sys.path` and holds no root.
   - _Requirements: 23.5, 23.7, 23.8, 23.9, 23.10_
 
-- [ ] 7.8 Remove the grants of a killed launch and kill the tree first
+- [x] 7.8 Remove the grants of a killed launch and kill the tree first
   - `isolation_windows.py`: `NativeLayer.create_process` puts the command in a Job Object of the launcher (created suspended, assigned, resumed) and `kill_tree` terminates it; `run_sandboxed` calls `kill_tree` in `finally` before `remove_run`; `remove_run` revokes, deletes the profile, checks each path with `grant_present` and keeps what failed in the journal (one write); `NativeLayer.grant_present` reads the ACL.
   - `isolation.py`: `_BoundaryIsolation.release_grants` removes the journalled grants and the profile of its own run (after `run_contained` has killed the job) and checks the journal; the self-test calls it in `finally` around the runner, and `mechanism_errors` calls it before it reads the markers. `OsBoundary` takes `windows_layer` and `grant_journal` (tests).
   - _Requirements: 23.4, 23.7, 23.8_
 
-- [ ] 7.9 The start-up budget and grants that do not walk unused trees
+- [x] 7.9 The start-up budget and grants that do not walk unused trees
   - `isolation.py`: `SELF_TEST_BUDGET_SECONDS`, `self_test_budget(env)` and the timed-out reason with the elapsed and the budget. The plan carries `interpreter_skip`, the base site-packages of a venv interpreter that it does not read.
   - `isolation_windows.py`: `grant_list` grants only the outermost roots and splits a root above a left-out folder (`RIGHTS_SELF` on the folder and its files, `RIGHTS_READ` on its other folders), with `MAX_GRANTS`.
   - _Requirements: 23.2, 23.9, 23.10_
