@@ -406,7 +406,7 @@ def test_setup_ini_names_the_target_test_files_only():
 
 def test_after_setup_matches_its_recorded_hash_and_the_before_ini():
     setup = EXHIBIT / "setup-after"
-    assert _sha256((setup / "test_parser.py").read_bytes()) == PIN_DATA["after_setup"]["test_parser_sha256"]
+    assert _sha256((setup / "test_parser.py.after").read_bytes()) == PIN_DATA["after_setup"]["test_parser_sha256"]
     assert (setup / "pytest.ini").read_bytes() == INI.read_bytes()
     assert set(PIN_DATA["after_setup"]) == {"source_commit", "test_parser_sha256"}
     assert re.fullmatch(r"[0-9a-f]{40}", PIN_DATA["after_setup"]["source_commit"])
@@ -555,7 +555,7 @@ git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
     commit -q -m "Add pytest.ini for the self-drill exhibit"
 test "$(git -C /opt/ct diff --name-only HEAD~1 HEAD)" = "pytest.ini"'''
     after_setup = r'''cp /opt/rr-source/apps/line/exhibit-self/setup-after/pytest.ini /opt/ct/pytest.ini
-cp /opt/rr-source/apps/line/exhibit-self/setup-after/test_parser.py /opt/ct/skeleton/tests/test_parser.py
+cp /opt/rr-source/apps/line/exhibit-self/setup-after/test_parser.py.after /opt/ct/skeleton/tests/test_parser.py
 git -C /opt/ct add pytest.ini skeleton/tests/test_parser.py
 git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
     commit -q -m "Add pytest.ini and spec-derived tests for the self-drill exhibit"

@@ -131,11 +131,11 @@ Out of scope: a planter that writes rabbits, witness tests, the hardener, guard 
 
 ### Requirement 5: Exit codes and the honest record
 
-**User Story:** As a judge, I want a drill that completed to exit 0 whatever the verdicts, and a drill that broke containment to exit non-zero, so that the exit code tells me whether the run can be trusted.
+**User Story:** As a judge, I want a completed drill to distinguish green baselines from gates that could not be rated, and a drill that broke containment to exit non-zero, so that the exit code tells me whether the run can be trusted.
 
 #### Acceptance Criteria
 
-1. WHEN the drill completed and the headcount passed, THE Drill_Command SHALL exit with code 0, whatever mix of CAUGHT, ESCAPED and DID_NOT_RUN the answers hold.
+1. WHEN the drill completed and the headcount passed, THE Drill_Command SHALL exit with code 3 if any gate's clean baseline was red, after writing the record and both maps, and otherwise with code 0, whatever mix of CAUGHT, ESCAPED and DID_NOT_RUN the rabbit answers hold; conditions for exit code 1 or 2 SHALL take precedence over code 3.
 2. IF a `ContainmentError` is raised, or `run_headcount` raises a `HeadcountError`, THEN THE Drill_Command SHALL exit with code 1 and print the error message.
 3. IF a patch does not apply, THEN THE Drill_Command SHALL record the answers of that rabbit as DID_NOT_RUN with the git error as the reason, and the rabbit count mismatch that `run_headcount` reports for the unplanted rabbit SHALL make the exit code 1.
 4. WHEN a Drill_Record is written, THE Drill_Command SHALL list in `skipped_rabbit_ids` each rabbit that the ledger names as skipped for a red baseline, and, WHERE no gate that plants a rabbit was selected, every rabbit of the drill.

@@ -258,8 +258,8 @@ def red_baseline_lines(record) -> list[str]:
     """Plain lines for every gate whose clean baseline was not green; empty when all were.
 
     A red baseline means no rabbit was planted for that gate, so every answer reads did not run and
-    the gate is NOT RATED. The drill still finishes (exit code 0, as README.md documents), so the
-    output must not read as a success.
+    the gate is NOT RATED. The drill still writes its record and maps, but exits 3 unless an
+    error with exit code 1 or 2 takes precedence.
     """
     lines: list[str] = []
     for (arm, seed), answer in record.baseline_answers.items():
@@ -383,7 +383,7 @@ def execute(plan: DrillPlan) -> int:
         print(CONTROLS_NOTICE)
     elif ctl:
         print(CONTROLS_MIXED_NOTICE)
-    return 0
+    return 3 if red else 0
 
 
 def run_drill(args: argparse.Namespace) -> int:
