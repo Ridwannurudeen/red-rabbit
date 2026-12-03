@@ -704,3 +704,31 @@ All tests are offline. They use real temporary folders under `tempfile.mkdtemp()
 The real-git helper `_report_support.make_repo(tmp)` runs `git init`, then sets `user.name` and `user.email` to fixed values with repo-local argument-list calls (`["git", "-C", path, "config", "user.name", "Red Rabbit Test"]` and `... "user.email", "test@example.invalid"`), and `commit.gpgsign` to `false`, all before the first commit. Every call uses `encoding="utf-8", errors="replace"` and no `shell`, passes an environment with `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` pointed at `os.devnull`, and so reads no global git configuration. No test makes a network request (Requirement 21.7).
 
 What no offline test can show, and the Driver checks by hand (task 6.4): that the site renders with its style applied when opened from `file://` in a browser, that the stacked table works at 360 CSS pixels, and that the dark scheme looks right.
+
+## Site v2 (decision of 2 Dec, build of 3 Dec)
+
+This section implements Requirement 23. The v1 commands, pages and tests stay as they are; `--site-v2` selects a second page set. No module here changes a rule of the Redaction, the Privacy_Sidecar or `outdir.py`, and `--check` compares the whole v2 folder the same way.
+
+### Module layout (all new unless marked)
+
+- `exhibit.py`: the roles of the seven exhibit records by sha256 (`SELF_BEFORE`, `SELF_AFTER`, `SELF_REVIEWER`, `SELF_CONTROLS`, `CT_TESTS`, `CT_REVIEWER_1`, `CT_REVIEWER_2`) and `roles(drills)`, which exits with a named error when a role is missing. The coverage measurement of the exhibit README (`140/141`) stays one constant bound to the self records, as in `index.py`.
+- `controls.py`: `load_controls(folder, record)` returns `ControlRound` values. It reads `rabbits.json` with `manifest.parse_manifest`, the diffs and `evidence.json`, and checks the four conditions of 23.9. No other file is read.
+- `rounds.py`: pure. `pick_rounds(before, reviewer, controls_record, controls, seed)` chooses two ESCAPED and one CAUGHT planted change and one control by `sha256(f"{seed}:{id}")`, orders the four by the same key, and returns `Round2` values (id, promise text, code card lines, verdict words of each gate). `card_lines(patch)` returns at most seven lines of the first hunk with their line numbers. `verify_card(lines, blob)` is the check of 23.11.
+- `play.py`, `playscript.py`: the Play page and its one script. The script reads every count from the markup (`rr-bug`, `rr-clean`, the seconds in the timer `<output>`), builds only text with `textContent`, uses no `innerHTML`, `eval`, storage, request or URL, and holds no digit.
+- `linepage.py`, `ctpage.py`, `howpage2.py`: the three other pages. `trail.py`: reads `--repo` for the how page (file names, `TRIALS.md` rows, the README table), bounded and UTF-8 only.
+- `tokens2.py`, `layout2.py`: the v2 Stylesheet. `tokens2.py` is the only new module that holds a colour. `layout2.stylesheet(bars)` writes the bar widths as classes from numbers (the scan refuses `style=`).
+- `site2.py`: `build_site2(plan)`, a pure function like `build_site`. `shell.py` gains `SCRIPT_PAGES`, a `repo_link` argument of `render` and the v2 header; `scan.py` takes the per-page scripts from the build (`scripts=`), keeps the byte-for-byte rule, and allows the one Repo anchor per page. `cli.py` gains `--site-v2`, `--controls` and `--spot-ref`.
+- `apps/guarddrill/guarddrill/report/guardsite.py`: `GuardPairProvider(before, after)`, kind `guard`, one card, one page `guard.html`, one script. It reads `guarddrill.compare.compare` and never recomputes a word.
+
+### Decisions
+
+- **D-v2-1 (one flag, two page sets).** Keeping v1 intact keeps 1500 tests honest and lets a reader diff the two. `--site-v2` is the only switch and is printed in the rebuild command.
+- **D-v2-2 (exhibit roles by digest).** The finding is bound to exact bytes, as `index.py` already binds the self records. A changed record is a new decision, not a silent rebuild.
+- **D-v2-3 (the fixed seed).** Rounds and order come from `sha256(f"{seed}:{id}")`, never from `random`, so the bytes are the same on every Python. The seed is one constant and is shown on the how page.
+- **D-v2-4 (the code card is the diff, checked against the blob).** The card shows the hunk as the record holds it (at most seven lines). The old side is compared with the blob of the file at `--spot-ref`; a diff that does not apply stops the build. The pin commit holds the same parser bytes as the setup commits (`pin.json` holds the sha256), so a fresh clone needs no setup commit.
+- **D-v2-5 (the clean control is data).** The control's words come from the controls record; the evidence file only admits it. A control stamp is neutral ink with the record word, because ESCAPED on a clean change is the answer we want.
+- **D-v2-6 (script pages).** A script is allowed by name and by exact bytes: the build gives the scan `{name: script}`, the scan removes exactly one `<script>` of that text and refuses every other `<script`. CSP holds that page's hash.
+- **D-v2-7 (the Repo link).** The one allowed absolute anchor per page keeps the privacy rule: no other URL, no extra attribute, text `Repo`.
+- **D-v2-8 (no figure in a template).** Every number goes through `NumberLedger.count`. A number word (`Four`) comes from a table indexed by a ledgered count. The percent strings are computed from the two counts.
+- **D-v2-9 (motion).** The tilt is a CSS transform that settles in 160 ms on first paint; `prefers-reduced-motion: reduce` removes the transform and the transition. The script starts no timer under that query.
+- **D-v2-10 (what is not built).** The private authorship ledger is not a committed record; the how page leaves it out and the build report says so.

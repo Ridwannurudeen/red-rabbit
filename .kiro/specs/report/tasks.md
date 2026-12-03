@@ -305,6 +305,57 @@ Group 7 supersedes the pattern list of tasks 1.1 and 1.4. Where those tasks name
   - `tracked.identifiers_of` reads no patch; `privacyfile.privacy_of_harden` returns only the commit digests; `privacy_of_spot` reads `decoy_lines`, not `rabbit_lines`; `screen_diff`, `diff_names` and the header and absolute-path denylist are deleted. Tests: `test_tracked.py`, `test_report_privacy_headers.py` (every probe form on a patch, a hardener diff and spot rabbit lines), `test_report_privacy.py`, `test_report_golden.py`. The three committed sidecars are regenerated.
   - _Requirements: 15.13_
 
+### 8. Site v2 (decision of 2 Dec, build of 3 Dec)
+
+Group 8 implements Requirement 23 and Design "Site v2". Nothing in groups 1 to 7 is relaxed: the allowlist Redaction, the scan, the sidecars and `--check` keep their rules. The tasks run in order.
+
+- [ ] 8.1 Amend the spec first
+  - Requirement 23, the design section "Site v2" and this group, before any code.
+  - _Requirements: 23.1 to 23.19_
+
+- [ ] 8.2 `--spot-ref` and the fresh-clone proof
+  - `--spot-ref <commit>` in `cli.py` (default: the `base_commit` of the spot record), validated as a full lower-case commit id and used by the blob reader. A test builds the spot input on a clone that lacks the setup commit of the record. CI checks out with `fetch-depth: 0`.
+  - _Requirements: 23.11, 23.18_
+
+- [ ] 8.3 Control rounds
+  - `controls.py` and `--controls <folder>`: the manifest, the diff, the check against the controls record and `evidence.json`.
+  - _Requirements: 23.9_
+
+- [ ] 8.4 Exhibit roles, the plan and the rounds
+  - `exhibit.py`, `rounds.py`, the fields of `SitePlan`, `--site-v2`.
+  - _Requirements: 23.1, 23.2, 23.8_
+
+- [ ] 8.5 Script pages and the Repo anchor
+  - `shell.py` (`SCRIPT_PAGES`, the v2 header and nav) and `scan.py` (scripts by page name, byte for byte; one Repo anchor per page).
+  - _Requirements: 23.3, 23.4, 23.5_
+
+- [ ] 8.6 The v2 Stylesheet
+  - `tokens2.py` and `layout2.py`: light only, the palette, type, spacing, stamps, dark code cards, the hero grid, the mobile order, reduced motion, token pairs as data.
+  - _Requirements: 23.6, 23.19_
+
+- [ ] 8.7 The Play page
+  - `play.py` and `playscript.py`: the hero, the four rounds, the details fallback, the result card, the recorded results and the three proof cards.
+  - _Requirements: 23.7, 23.8, 23.10, 23.19_
+
+- [ ] 8.8 The Line and cachetools pages
+  - `linepage.py` and `ctpage.py`.
+  - _Requirements: 23.12, 23.14_
+
+- [ ] 8.9 The Guard page
+  - `guardsite.py` in `apps/guarddrill/guarddrill/report/` and its use in `guarddrill.report`.
+  - _Requirements: 23.13_
+
+- [ ] 8.10 The how page
+  - `trail.py` and `howpage2.py`.
+  - _Requirements: 23.15, 23.16_
+
+- [ ] 8.11 Build and CLI wiring, the rebuilt `docs/` and CI
+  - `site2.py`, `cli.py`, the rebuild of `docs/` with the builder only (no `--base-url`), the `--check` step in `.github/workflows/ci.yml`, the privacy sidecars of the new records.
+  - _Requirements: 23.1, 23.3, 23.16, 23.17, 23.18_
+
+- [ ] 8.12 Tests
+  - `test_report_site2.py`, `test_report_controls.py`, `test_report_spotref.py`, `test_report_site2_scan.py`; the guard pair test in `apps/guarddrill/tests/`.
+  - _Requirements: 23.1 to 23.19_
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -338,7 +389,13 @@ Group 7 supersedes the pattern list of tasks 1.1 and 1.4. Where those tasks name
     { "id": 15, "tasks": ["5.10"] },
     { "id": 16, "tasks": ["6.1"] },
     { "id": 17, "tasks": ["6.2"] },
-    { "id": 18, "tasks": ["6.3"] }
+    { "id": 18, "tasks": ["6.3"] },
+    { "id": 19, "tasks": ["8.1"] },
+    { "id": 20, "tasks": ["8.2", "8.3"] },
+    { "id": 21, "tasks": ["8.4", "8.5", "8.6"] },
+    { "id": 22, "tasks": ["8.7", "8.8", "8.9", "8.10"] },
+    { "id": 23, "tasks": ["8.11"] },
+    { "id": 24, "tasks": ["8.12"] }
   ]
 }
 ```
