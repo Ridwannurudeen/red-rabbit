@@ -4,13 +4,13 @@ The folder holds ``harden-record.json`` and, for each Selected_Hole whose failin
 ``attempt check`` nor ``hardener session``, one ``p<n>-<id>/proposed-tests.diff``. An
 Unselected_Hole never gets a folder. Diff files are written first and the record last, each by an
 atomic replace. Nothing is ever written into the Repo, and no diff file is written when the run
-stopped (any non-empty ``stopped``) or the headcount failed.
+stopped (any non-null ``stopped``) or the headcount failed.
 
 Containment: nothing is written outside the Out_Folder. The write is refused, before any file is
 created, when the Out_Folder, a promise folder or a target file is a symlink, a Windows junction or
 another reparse point, or when the resolved folder of a target is outside the resolved Out_Folder.
 
-Privacy: every string of the record that the report site can read is scrubbed with the site's own
+Privacy: display text that the report site can read is scrubbed with the site's own
 ``redrabbit.report.redact`` (local paths, e-mail addresses, credit figures), after the home path of
 the running process is replaced, and the user name of the running process is replaced by a token.
 ``PRIVATE_KEYS`` are the keys that ``report/hardenread.py`` never reads; they stay as written.
@@ -18,8 +18,7 @@ A diff file is applied byte for byte, so it is not redacted: a diff that holds t
 user name is refused instead.
 
 ``record`` is a ``HardenRecord`` (``redrabbit.hardener.hardenrecord``) or the plain mapping that
-``hardenrecord.dumps`` writes: entries are read by key or by attribute, so this module does not
-need the record module to be importable unless an object record has to be serialised.
+``hardenrecord.dumps`` writes. The final JSON is revalidated by ``hardenrecord.loads`` before writing.
 
 Imports nothing from the planter at load time. ``claims.sanitize_promise_id`` is imported at call
 time (Requirement 18.1 forbids a copy).
@@ -48,7 +47,7 @@ DIFF_NAME = "proposed-tests.diff"
 NO_DIFF_PROOFS = ("attempt check", "hardener session")
 
 # Keys of the record that the report site never reads (``report/hardenread.py`` skips them by design).
-# They stay as the run wrote them; every other string of the record is scrubbed.
+# They stay as the run wrote them, including when nested in a promise.
 PRIVATE_KEYS = (
     "repo", "planter_out", "record_file", "usage", "session", "isolation", "guard_refusals",
     "escapes", "kiro_cli_prefix", "remote_snapshot",
@@ -88,6 +87,8 @@ def _is_link(path: Path) -> bool:
 def _check_inside(root: Path, path: Path) -> None:
     """Refuse when ``root`` or a part of ``path`` below it is a link, or ``path`` resolves outside ``root``."""
     root, path = Path(root), Path(path)
+    if ".." in root.parts or ".." in path.parts:
+        raise ValueError("parent traversal is outside the out folder")
     try:
         parts = path.relative_to(root).parts
     except ValueError:
@@ -98,26 +99,56 @@ def _check_inside(root: Path, path: Path) -> None:
             current = current / part
         if _is_link(current):
             raise ValueError(f"{str(current)!r} is a link (symlink, junction or reparse point); nothing was written")
-    if not Path(os.path.realpath(path.parent)).is_relative_to(Path(os.path.realpath(root))):
+    if not Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(root))):
         raise ValueError(f"{str(path)!r} resolves outside the out folder {str(root)!r}")
 
 
-def atomic_write_bytes(path: Path, data: bytes, root: Path | None = None) -> None:
+def _pin_folders(root: Path, path: Path) -> dict[Path, tuple[int, int]]:
+    _check_inside(root, path)
+    pins: dict[Path, tuple[int, int]] = {}
+    folder = path.parent
+    while True:
+        try:
+            info = os.stat(folder, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            pins[folder] = (info.st_dev, info.st_ino)
+        if folder == root.parent or folder == folder.parent:
+            break
+        folder = folder.parent
+    return pins
+
+
+def _check_folders(root: Path, path: Path, pins: Mapping[Path, tuple[int, int]]) -> None:
+    _check_inside(root, path)
+    for folder, identity in pins.items():
+        try:
+            info = os.stat(folder, follow_symlinks=False)
+        except FileNotFoundError:
+            raise ValueError("out folder changed during the write") from None
+        if (info.st_dev, info.st_ino) != identity:
+            raise ValueError("out folder changed during the write")
+
+
+def atomic_write_bytes(path: Path, data: bytes, root: Path) -> None:
     """Replace ``path`` with exactly ``data``: temp file in the same folder, then ``os.replace``.
 
-    ``root`` (default: the folder of ``path``) is the folder that nothing may leave. The write is
+    ``root`` is the explicit folder that nothing may leave. The write is
     refused when ``root``, a folder between it and ``path``, or ``path`` is a symlink, a junction or
     a reparse point, and when the resolved folder of the temp file or of ``path`` is outside ``root``.
     """
     target = Path(path)
-    base = Path(root) if root is not None else target.parent
-    _check_inside(base, target)
+    base = Path(root)
+    pins = _pin_folders(base, target)
     fd, tmp_name = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=str(target.parent))
     try:
-        _check_inside(base, Path(tmp_name))
         with os.fdopen(fd, "wb") as handle:
+            _check_folders(base, Path(tmp_name), pins)
             handle.write(data)
+        _check_folders(base, target, pins)
         os.replace(tmp_name, target)
+        _check_folders(base, target, pins)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -126,12 +157,15 @@ def atomic_write_bytes(path: Path, data: bytes, root: Path | None = None) -> Non
         raise
 
 
-def _identity() -> tuple[list[str], str | None]:
-    """The home path forms and the user name of the running process."""
+def _identity() -> tuple[list[str], list[str]]:
+    """The home path forms and all user names of the running process."""
     homes: list[str] = []
+    users = [os.environ.get(key) for key in ("USERNAME", "USER", "LOGNAME")]
     candidates = [os.environ.get("USERPROFILE"), os.environ.get("HOME")]
     try:
-        candidates.append(str(Path.home()))
+        home_path = Path.home()
+        candidates.append(str(home_path))
+        users.append(home_path.name)
     except (RuntimeError, KeyError, OSError):
         pass
     for home in candidates:
@@ -140,58 +174,76 @@ def _identity() -> tuple[list[str], str | None]:
                 if form not in homes:
                     homes.append(form)
     try:
-        user = getpass.getuser()
+        users.append(getpass.getuser())
     except (OSError, KeyError, ImportError):
-        user = None
-    return sorted(homes, key=len, reverse=True), (user if user and len(user) >= 3 else None)
+        pass
+    return sorted(homes, key=len, reverse=True), sorted({user for user in users if user}, key=len, reverse=True)
 
 
 def _user_pattern(user: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![A-Za-z0-9_])" + re.escape(user) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
+    return re.compile(re.escape(user), re.IGNORECASE)
 
 
 def scrub_text(text: str) -> str:
     """``text`` with the home path replaced, then ``report.redact`` applied, then the user name replaced."""
     from redrabbit.report.redact import PATH_TOKEN, redact
 
-    homes, user = _identity()
+    homes, users = _identity()
     for home in homes:
         text = re.sub(re.escape(home), PATH_TOKEN, text, flags=re.IGNORECASE)
     text = redact(text)
-    return _user_pattern(user).sub(USER_TOKEN, text) if user else text
+    pattern = "|".join(_user_pattern(user).pattern for user in users)
+    return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
 
 
 def _holds_identity(data: bytes) -> bool:
-    homes, user = _identity()
+    homes, users = _identity()
     text = data.decode("utf-8", errors="replace")
     if any(home.lower() in text.lower() for home in homes):
         return True
-    return bool(user and _user_pattern(user).search(text))
+    return any(_user_pattern(user).search(text) for user in users)
 
 
-def _scrub_tree(node: Any, top: bool = True) -> Any:
-    if isinstance(node, str):
-        return scrub_text(node)
+def _scrub_tree(node: Any, context: str = "record") -> Any:
+    display = {
+        "record": ("spec_folder",),
+        "promise": ("promise_id", "reason", "diff_path"),
+        "proof": ("reason",),
+        "fresh": ("rabbit_id", "bug_shape", "quote", "diff"),
+        "run": ("reason",),
+    }
+    children = {
+        ("record", "promises"): "promise", ("promise", "proofs"): "proofs",
+        ("promise", "fresh_rabbits"): "fresh", ("fresh", "runs"): "run",
+    }
     if isinstance(node, list):
-        return [_scrub_tree(item, False) for item in node]
+        return [_scrub_tree(item, context) for item in node]
     if isinstance(node, dict):
-        return {k: (v if top and k in PRIVATE_KEYS else _scrub_tree(v, False)) for k, v in node.items()}
+        scrubbed = dict(node)
+        for key, value in node.items():
+            if key in display.get(context, ()) and isinstance(value, str):
+                scrubbed[key] = scrub_text(value)
+            elif context == "proofs":
+                scrubbed[key] = _scrub_tree(value, "proof")
+            elif (context, key) in children:
+                scrubbed[key] = _scrub_tree(value, children[context, key])
+        return scrubbed
     return node
 
 
 def _record_text(record: Any) -> str:
-    if isinstance(record, Mapping):
-        return json.dumps(_scrub_tree(dict(record)), indent=2) + "\n"
     from redrabbit.hardener import hardenrecord
 
-    text = hardenrecord.dumps(record)
+    text = json.dumps(dict(record)) if isinstance(record, Mapping) else hardenrecord.dumps(record)
     parsed = json.loads(text)
     scrubbed = _scrub_tree(parsed)
-    return text if scrubbed == parsed else json.dumps(scrubbed, indent=2) + "\n"
+    text = json.dumps(scrubbed, indent=2) + "\n"
+    hardenrecord.loads(text)
+    return text
 
 
 def _run_stopped_for_diffs(record: Any) -> bool:
-    if _get(record, "stopped"):
+    if _get(record, "stopped") is not None:
         return True
     headcount = _get(record, "headcount")
     return _get(headcount, "result") == "failed" if headcount is not None else False
@@ -211,7 +263,7 @@ def write_out_folder(out: Path, record: Any, diffs: Mapping[str, bytes]) -> list
     ``diffs`` maps a promise id to the bytes of its Proposed_Diff. A diff for a promise that may
     not have a file (unselected, ``attempt check``, ``hardener session``, or an unknown id) is a
     bug and raises ``ValueError`` before anything is written, and so is a diff that holds the home
-    path or user name of the running process. A stopped run (any non-empty ``stopped``, or a
+    path or user name of the running process. A stopped run (any non-null ``stopped``, or a
     failed headcount) writes the record only. Nothing is written when ``out``, a promise folder or
     a target file is a link, or resolves outside ``out``.
     """
@@ -223,13 +275,13 @@ def write_out_folder(out: Path, record: Any, diffs: Mapping[str, bytes]) -> list
     stopped_run = _run_stopped_for_diffs(record)
     plan: list[tuple[Path, bytes]] = []
     for promise_id, data in diffs.items():
+        if stopped_run:
+            continue
         entry = entries.get(promise_id)
         if entry is None or not _wants_diff(entry):
             raise ValueError(f"no diff file is allowed for promise {promise_id!r}")
         if not isinstance(data, (bytes, bytearray)):
             raise ValueError(f"the diff of promise {promise_id!r} is not bytes")
-        if stopped_run:
-            continue
         rel = _diff_rel(entry)
         stored = _get(entry, "diff_path")
         if stored is not None and stored != rel:
@@ -240,14 +292,23 @@ def write_out_folder(out: Path, record: Any, diffs: Mapping[str, bytes]) -> list
     record_path = out / RECORD_NAME
     for path in [p for p, _ in plan] + [record_path]:
         _check_inside(out, path)
+    pins = _pin_folders(out, record_path)
     out.mkdir(parents=True, exist_ok=True)
+    _check_folders(out, record_path, pins)
+    pins.update(_pin_folders(out, record_path))
     written: list[Path] = []
     for path, data in plan:
-        _check_inside(out, path)
+        _check_folders(out, path, pins)
+        pins.update(_pin_folders(out, path))
         path.parent.mkdir(parents=True, exist_ok=True)
+        _check_folders(out, path, pins)
+        pins.update(_pin_folders(out, path))
         atomic_write_bytes(path, data, root=out)
+        _check_folders(out, path, pins)
         written.append(path)
+    _check_folders(out, record_path, pins)
     atomic_write_bytes(record_path, text.encode("utf-8"), root=out)
+    _check_folders(out, record_path, pins)
     written.append(record_path)
     return written
 
@@ -256,7 +317,7 @@ def apply_lines(record: Any, repo: Path, out: Path | None = None) -> list[str]:
     """``POSIX_NOTE``, then one ``git -C <repo> apply <diff>`` line per selected CLOSED entry.
 
     The lines are POSIX shell commands (``shlex`` quoting); the first line is a comment that says so.
-    Nothing is returned for a stopped run (non-empty ``stopped``, or a failed headcount) and when
+    Nothing is returned for a stopped run (non-null ``stopped``, or a failed headcount) and when
     no entry is selected and CLOSED. The diff path is the entry's ``diff_path``, made absolute
     under ``out`` when ``out`` is given.
     """
