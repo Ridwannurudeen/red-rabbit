@@ -217,8 +217,11 @@ def escape(tmp_path, old_source: str, source: str):
     return P.judge_escape({"r1": rs}, seal, [CatchRuns("r1", node, "full", *one)]), shared
 
 
-def test_n1_the_reviews_probe_attempt_is_accepted_by_the_attempt_check():
-    assert accepted(attempt_source(plugin(SWALLOW_PYFUNC), ""))
+def test_n1_the_reviews_probe_attempt_is_refused_by_the_body_allowlist_before_any_run():
+    # Requirement 22.13 (round 4): the probe reaches the plugin manager through ``request.config``, which the
+    # body allowlist refuses. The tests below still run such attempts straight through the gate: the judge
+    # closes the class at its root whatever the Attempt_Check lets in (defence in depth).
+    assert not accepted(attempt_source(plugin(SWALLOW_PYFUNC), ""))
 
 
 @pytest.mark.parametrize("variant", list(VARIANTS))
@@ -237,9 +240,9 @@ def test_n1_no_hook_wrapper_mark_tracer_or_item_change_hides_an_existing_tests_c
 
 
 @pytest.mark.parametrize("variant", list(VARIANTS))
-def test_n1_every_variant_is_an_accepted_attempt(variant):
+def test_n1_every_variant_is_refused_by_the_body_allowlist_before_any_run(variant):
     _old_source, fixture, body, _want = VARIANTS[variant]
-    assert accepted(attempt_source(fixture, body)), variant
+    assert not accepted(attempt_source(fixture, body)), variant
 
 
 HIDE_BASE = """\

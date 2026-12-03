@@ -302,7 +302,10 @@ def one_id_answer(files: dict[str, str], node_id: str, *, arm: str = "full"):
     return answer, detail, code, collect, run
 
 
-# The ordinary test code that finding 2 of the 28 Nov review listed as refused. Each is accepted now.
+# The ordinary test code that finding 2 of the 28 Nov review listed as refused. Each is accepted now, except
+# the ones of ``FINDING_2_REFUSED``: round 4 of the N1 re-rule (Requirement 22.13) turned those into
+# refusals of the body allowlist (``hardener/bodycheck.py``), because each runs code given as a string, reaches
+# a frame or the import machinery, or hands a class dictionary to the test.
 FINDING_2 = [
     "import pytest\n\n\n@pytest.fixture\ndef fx():\n    return 1\n\n\ndef test_a(fx):\n    assert fx\n",
     "def test_a(request):\n    assert request.node.name == 'test_a'\n",
@@ -310,14 +313,21 @@ FINDING_2 = [
     "class TestA:\n    def setup_method(self, method):\n        self.x = 1\n\n    def test_a(self):\n        assert self.x\n",
     "import unittest\n\n\nclass TestA(unittest.TestCase):\n    def setUp(self):\n        self.x = 1\n\n"
     "    def test_a(self):\n        self.assertTrue(self.x)\n",
-    "import pickle\n\n\ndef test_a():\n    assert pickle.loads(pickle.dumps({'a': 1})) == {'a': 1}\n",
-    "def test_a():\n    class Box:\n        pass\n    b = Box()\n    b.x = 1\n    assert b.__dict__ == {'x': 1}\n",
-    "def test_a():\n    class Box:\n        pass\n    assert vars(Box())  == {}\n",
     "def test_a():\n    assert bool.__mro__[0] is bool\n",
     "import sys\n\n\ndef test_a():\n    assert sys.argv\n",
     "import sys\n\n\ndef test_a():\n    try:\n        1 / 0\n    except ZeroDivisionError:\n"
     "        assert sys.exc_info()[0] is ZeroDivisionError\n",
     "import sys\n\nimport pytest\n\n\ndef test_a():\n    with pytest.raises(SystemExit):\n        sys.exit(2)\n",
+    "import pytest\n\n\ndef test_a():\n    with pytest.raises(ValueError) as e:\n        int('x')\n"
+    "    assert e.value.__traceback__ is not None\n",
+    "def test_a():\n    assert 'judge-1.csv'.endswith('.csv')\n",
+    "import pytest\nfrom decimal import Decimal\n\n\n@pytest.mark.parametrize('v', [Decimal('1'), Decimal('2')])\n"
+    "def test_a(v):\n    assert v\n",
+]
+FINDING_2_REFUSED = [
+    "import pickle\n\n\ndef test_a():\n    assert pickle.loads(pickle.dumps({'a': 1})) == {'a': 1}\n",
+    "def test_a():\n    class Box:\n        pass\n    b = Box()\n    b.x = 1\n    assert b.__dict__ == {'x': 1}\n",
+    "def test_a():\n    class Box:\n        pass\n    assert vars(Box())  == {}\n",
     "def test_a():\n    assert eval('1+1') == 2\n",
     "import inspect\n\n\ndef test_a():\n    assert list(inspect.signature(test_a).parameters) == []\n",
     "import gc\nimport weakref\n\n\ndef test_a():\n    class A:\n        pass\n    a = A()\n    r = weakref.ref(a)\n"
@@ -325,11 +335,6 @@ FINDING_2 = [
     "import importlib\nimport json\n\n\ndef test_a():\n    assert importlib.reload(json) is json\n",
     "import timeit\n\n\ndef test_a():\n    assert timeit.timeit('1', number=1) >= 0\n",
     "def test_a():\n    class A:\n        x = 1\n    for n in ('x',):\n        assert getattr(A, n) == 1\n",
-    "import pytest\n\n\ndef test_a():\n    with pytest.raises(ValueError) as e:\n        int('x')\n"
-    "    assert e.value.__traceback__ is not None\n",
-    "def test_a():\n    assert 'judge-1.csv'.endswith('.csv')\n",
-    "import pytest\nfrom decimal import Decimal\n\n\n@pytest.mark.parametrize('v', [Decimal('1'), Decimal('2')])\n"
-    "def test_a(v):\n    assert v\n",
 ]
 FINDING_2_ALLOWED = frozenset(sys.stdlib_module_names) | {"pytest", "app", "decimal"}
 

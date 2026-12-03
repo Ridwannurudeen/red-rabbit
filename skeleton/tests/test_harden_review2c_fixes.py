@@ -121,9 +121,17 @@ def base_proof(tmp_path, attempt: str):
     return P.judge_base(runs, baseline, seal, per_id), runs
 
 
+# Requirement 22.13 (round 4): the routes below reach pytest's own objects through ``request.config``, which the
+# body allowlist refuses before any run. The judge tests below still run them straight through the gate, as defence in depth.
+REFUSED_BY_THE_BODY_ALLOWLIST = frozenset({
+    "Function.setup patched to skip (the reviewer's probe)", "Function.runtest patched to skip",
+    "Function.setup patched to raise an xfail", "the item's own setup replaced",
+    "a skip from the fixture setup of the session's setup state", "deselected by a fixture"})
+
+
 @pytest.mark.parametrize("route", list(ROUTES))
-def test_every_route_is_an_accepted_attempt(route):
-    assert accepted(source(route)), route
+def test_every_route_is_accepted_or_refused_by_the_body_allowlist(route):
+    assert accepted(source(route)) is (route not in REFUSED_BY_THE_BODY_ALLOWLIST), route
 
 
 @pytest.mark.parametrize("route", list(ROUTES))

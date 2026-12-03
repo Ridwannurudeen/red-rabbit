@@ -111,9 +111,16 @@ def escape(tmp_path, app: str, old: str, attempt: str):
     return got, shared, existing
 
 
+# Requirement 22.13 (round 4): these four reach the plugin manager, the environment or the working folder through
+# ``request.config``, ``os.environ`` writes, file writes or ``os.chdir``, so the body allowlist refuses them before any
+# run. The judge tests below still run them straight through the gate, as defence in depth.
+REFUSED_BY_THE_BODY_ALLOWLIST = frozenset({
+    "a sys.modules swap", "an environment variable", "a file in the working folder", "the working folder"})
+
+
 @pytest.mark.parametrize("name", list(VECTORS))
-def test_every_state_vector_is_an_accepted_attempt(name):
-    assert accepted(source(name)), name
+def test_every_state_vector_is_accepted_or_refused_by_the_body_allowlist(name):
+    assert accepted(source(name)) is (name not in REFUSED_BY_THE_BODY_ALLOWLIST), name
 
 
 @pytest.mark.parametrize("name", list(VECTORS))
