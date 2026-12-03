@@ -366,39 +366,39 @@ Group 9 implements Requirement 24 and Design "Site v3". Nothing in groups 1 to 8
   - Requirement 24, the design section "Site v3" (with the components, motion and micro-copy rules, wireframes and the consistency pass) and this group, before any code.
   - _Requirements: 24.1 to 24.20_
 
-- [ ] 9.2 The v3 tokens and Stylesheet
+- [x] 9.2 The v3 tokens and Stylesheet
   - `tokens2.py` (palette, type, space, radius, motion, `PAIRS`) and `layout2.py` (the whole v3 Stylesheet: header bar, skip link, footer, ruled grids, stamps in five tones, code cards, charts and fills, tables that stack, drawers, toggles, focus rings, reduced motion). No `/` or `\`, no colour outside the tokens.
   - _Requirements: 24.2, 24.3, 24.17, 24.18_
 
-- [ ] 9.3 The shared components and the shell
+- [x] 9.3 The shared components and the shell
   - `ui.py` (stamp tones, code card with header, patch card, seconds and time ranges through the ledger, pin chip, metadata strip, KPI card, method box, chart rows and legend), `shell.py` (`SCRIPT_PAGES` with `line.html`, skip link, header bar, `<main id="main">`, footer) and `site2.py` (footer, scripts, bars).
   - _Requirements: 24.3, 24.4, 24.10, 24.14, 24.15, 24.19_
 
-- [ ] 9.4 The Play page
+- [x] 9.4 The Play page
   - `play.py` and `playscript.py`: hero with the two links, game deck with the progress rail and the seed, kept choice, red false alarm, method strip, results ledger, spoiler table, proof cards.
   - _Requirements: 24.5, 24.6, 24.7_
 
-- [ ] 9.5 The Line page and the gate-vs-gate compare view
+- [x] 9.5 The Line page and the gate-vs-gate compare view
   - `linepage.py` and `LINE_SCRIPT`: dossier header, metadata strip, KPI deck, gate chart with time ranges and method box, the compare table and its pickers, false-alarm ledger, gap line, drawers with patch cards.
   - _Requirements: 24.8, 24.9, 24.10, 24.16_
 
-- [ ] 9.6 The cachetools page
+- [x] 9.6 The cachetools page
   - `ctpage.py`: dossier header, metadata strip, KPI deck with time ranges, method box, per-change table with evidence links, heartbeat panel, gap line, drawers.
   - _Requirements: 24.12, 24.16_
 
-- [ ] 9.7 The Guard page
+- [x] 9.7 The Guard page
   - `guardsite.py`: dossier header and metadata strip from fixed tables, KPI deck, family chart, Crack the Hook toggles with Show all and Clear, pins of the two head commits.
   - _Requirements: 24.11, 24.16_
 
-- [ ] 9.8 The how page
+- [x] 9.8 The how page
   - `howpage2.py`: jump index, command box, placeholders list, method box, trail counter strip, proof table, pins with the guard head commits, records table with row anchors, versions, privacy, hashes.
   - _Requirements: 24.13, 24.15_
 
-- [ ] 9.9 Tests
+- [x] 9.9 Tests
   - `skeleton/tests/test_report_site3_parts.py` (token pairs, stamp tones, code and patch cards, seconds, pin chip, method box, escaping of record text through every component, the line script), `skeleton/tests/test_report_site3_scan.py` (the line page as a script page, no external request in any page or the Stylesheet), `apps/guarddrill/tests/test_report_site3.py` (the whole build: figures of every page equal the records, the compare table, chart widths, family table, anchors, footer, no record text in attributes). The v2 tests that pinned the v2 look follow the amended criteria.
   - _Requirements: 24.18, 24.19, 24.20_
 
-- [ ] 9.10 Rebuild `docs/`, check it and look at it
+- [x] 9.10 Rebuild `docs/`, check it and look at it
   - The CI `site` command without `--check` writes `docs/`; the `--check` form exits 0; headless Chrome screenshots of every page at 1440 and 390 px, and fixes for what looks wrong.
   - _Requirements: 24.1, 24.5, 24.18_
 ## Notes
