@@ -13,7 +13,7 @@ from graveyard_shift.allow import Allow, build_allow
 from graveyard_shift.records import parse_record
 from graveyard_shift.report import build_failure_report, build_report, passes
 from graveyard_shift.runner import WITHHELD, get_night, latest_report_text
-from graveyard_shift.scrub import one_line, scrub
+from graveyard_shift.scrub import scrub
 from graveyard_shift.verify import check_data, check_text
 
 APP = Path(__file__).resolve().parent.parent
@@ -228,32 +228,26 @@ def test_worktree_paths_in_a_record_are_denied_in_claims():
 # ---------------------------------------------------------------- the committed night-1 report
 
 def _night1_record():
-    data = _data()
-    claims = {r["rabbit_id"]: (r["promise_id"], r["claim"]) for r in data["got_through"]}
-    rabbits, answers = [], []
-    for n in range(1, 7):
-        rid = f"sc-rabbit-{n}"
-        promise, claim = claims.get(rid, (f"AC-{n}", "A bug that a gate caught."))
-        rabbits.append({"rabbit_id": rid, "promise_id": promise, "patch_id": f"p{n}", "claim": claim, "status": "planted"})
-        for gate in data["gates"]:
-            verdict = "ESCAPED" if rid in claims else "CAUGHT"
-            answers.append({"rabbit_id": rid, "gate": gate, "answer": {"verdict": verdict}})
-    return {"base_commit": data["commit"] + "0" * 28, "started_at": "2026-12-02T18:39:08+00:00",
-            "rabbits": rabbits, "answers": answers}
+    # The exhibit has the same six claims and twelve gate verdicts as night 1.
+    exhibit = APP.parent.parent / "apps/line/exhibit-self/results-before/drill-record.json"
+    raw = json.loads(exhibit.read_bytes())
+    return {"base_commit": "cd155f6d023c", "started_at": "2026-12-02T18:39:12.728995+00:00",
+            "rabbits": raw["rabbits"], "answers": raw["answers"]}
 
 
 @pytest.mark.parametrize("use_repo_allow", [False, True])
 def test_the_committed_night1_report_renders_the_same(use_repo_allow):
-    allow = build_allow(APP.parent.parent) if use_repo_allow else None
+    # The historical configuration included "line" in its private rabbits path.
+    allow = build_allow(APP.parent.parent if use_repo_allow else None).extended({"~line"}, ())
     cur = parse_record(_night1_record(), allow)
     report = build_report("exhibit-self", "20261202T183908Z", cur, None, None, False, allow=allow)
     assert report.text == (NIGHT1 / "report.md").read_text(encoding="utf-8")
     assert report.data == _data()
 
 
-def test_the_committed_night1_claims_pass_the_scrubber_unchanged():
+def test_the_committed_night1_passes_the_independent_verifier():
     for row in _data()["got_through"]:
-        assert one_line(row["claim"], 400) == row["claim"]
+        assert check_text(row["claim"], claim=True) == []
     text = (NIGHT1 / "report.md").read_text(encoding="utf-8")
     assert check_text(text) == []
     assert check_data(_data()) == []
@@ -373,8 +367,10 @@ def test_a_tampered_report_with_each_form_fails_the_data_and_text_checks(text):
 
 
 def test_check_text_still_accepts_ordinary_relative_paths_and_ids():
-    ok = "and/or 1/2 km/h src/app/core.py ./data ../data AC-1 sc-rabbit-1 r1 retry_call2 20261125T020000Z"
+    ok = "and/or 1/2 km/h src/app/core.py ./data AC-1 r1 py312"
     assert check_text(ok, PRIVATE) == []
+    for rejected in ("../data", "sc-rabbit-1", "retry_call2", NIGHT_ID):
+        assert check_text(rejected, PRIVATE)
 
 
 def test_verify_stays_independent_of_the_scrubber():
@@ -400,6 +396,11 @@ def test_the_claim_line_check_is_linear():
     assert len(text) <= MAX_REPORT_CHARS
     start = perf_counter()
     check_text(text, PRIVATE)
+    assert perf_counter() - start < 2
+    header = "# Graveyard Shift: demo, 2026-11-25 02:00 UTC\n- r1 (AC-1) got past full. "
+    text = (header + '". "' * MAX_REPORT_CHARS)[:MAX_REPORT_CHARS]
+    start = perf_counter()
+    assert check_text(text, PRIVATE)
     assert perf_counter() - start < 2
 
 

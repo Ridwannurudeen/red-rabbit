@@ -1,29 +1,7 @@
-"""Turn record text into a claim that is safe to post: an allowlist, not a list of bad patterns.
+"""Rewrite untrusted record text using a character and word allowlist.
 
-``claim`` is the only free-text field of a report. Text goes through these steps:
-
-1. The text is cut to ``MAX_SCAN`` characters (``one_line``) or ``MAX_SCAN`` characters per line and
-   ``MAX_TOTAL`` in all (``scrub``) before anything else runs. Every Unicode line break splits lines.
-2. A line is cut at the first credential cue (``authorization``, ``bearer``, ``digest``, ``cookie``,
-   a secret key name such as ``password``, ``BEGIN``, or a URL with credentials) and everything from
-   there to the end of the line is dropped. A cue with no value after it on its line (a folded header,
-   ``password:``) also drops the next line, and a line that starts with ``:`` or ``=`` is dropped whole.
-   The cue is looked for in a folded copy of the line (NFKD without accents, Cyrillic and Greek
-   look-alikes mapped to Latin, other non-ASCII characters removed). It is looked for three times: with
-   the whole-word marks blanked, with every bracketed piece deleted and with only the brackets deleted,
-   so a mark sentinel such as ``[x]`` put inside a cue cannot split it. A word that holds a non-ASCII
-   character or a backslash escape and is next to a separator (``:``, ``=``, or a look-alike of them) is
-   a cue as well. There are no look-aheads.
-3. Square brackets that are not a whole-word mark are deleted from a word, so a sentinel can never split a
-   name, a token or a path. A whole-word mark that was already in the text is kept.
-4. Runs of two or more capitalised words become ``[name]``.
-5. Each remaining word is kept only when it is printable ASCII and is a number, a builtin, a word of
-   the vendored wordlist, a tracked path or a name from the configured repository. A denied atom (the
-   user name, a folder name of a private path) is withheld even when it is an ordinary word. Anything
-   else, such as a long run that mixes letters and digits, becomes ``[x]``, and an absolute path, or a
-   path that starts after another character (``-/etc``, ``server1:/home``), becomes ``[path]``.
-
-Every step is linear in the text. The independent check of the result is in ``verify.py``.
+Only LF separates lines. A credential cue withholds its entire block. Square
+brackets belong to generated marks, never to words copied from the input.
 """
 
 from __future__ import annotations
@@ -37,35 +15,24 @@ from .words import BUILTINS, MAX_DIGITS, PIECES, SHORT3, is_word
 
 PATH_MARK = "[path]"
 SECRET_MARK = "[secret]"
-EMAIL_MARK = "[email]"
 NAME_MARK = "[name]"
 X_MARK = "[x]"
 FALLBACK = "[text withheld: it did not pass the privacy check]"
-MAX_SCAN = 4096  # characters of record text looked at; the rest is dropped unread
-MAX_TOTAL = 65_536  # characters looked at in all by scrub; the rest is dropped unread
-MAX_LINES = 600  # lines looked at; the rest is dropped unread
-MAX_CHUNK = 64  # a longer unbroken run of non-space characters is never a word
-MAX_CORE = 48
+MAX_SCAN = 4096  # maximum size of a line copied from the record
+MAX_TOTAL = 65_536  # total input budget for lines considered for copying
+MAX_LINES = 600  # retained lines; discarded credential continuations do not count
 MAX_SHORT = 2  # letter fragments of one or two characters allowed inside one word, as in r1 or sc-rabbit
 MAX_NUMBERS = 3
 MAX_MIXED = 2  # runs that mix letters and digits (r1, py312) in one word
-MIXED_LONG = 10  # a run of this many characters that mixes letters and digits is never a word
 MAX_SEGMENTS = 6
 
-_MARKS = frozenset({PATH_MARK, SECRET_MARK, EMAIL_MARK, NAME_MARK, X_MARK})
-_PUNCT = "\"'`()<>{},.;:!?*"  # punctuation around a word; square brackets are handled apart
-_EDGE = _PUNCT
-# A mark is a whole-word mark only at the start, after a space or one of _EDGE, and before the same.
-_MARK_WORD = re.compile(
-    r"(?<![^\s" + re.escape(_EDGE) + r"])\[(?:path|secret|email|name|x)\](?![^\s" + re.escape(_EDGE) + r"])"
-)
-_BRACKETED = re.compile(r"\[[^\[\]]{0,24}\]")
+_PUNCT = "'(),.;:"
+_BAD_CHAR = re.compile(r"[^a-zA-Z0-9 .,:;()/'_\[\]-]")
 _SEPS = re.compile(r"[-_.']+")
 _ID_CODE = re.compile(r"[A-Za-z]{1,3}-[0-9]{1,4}")
-_NUMBER = re.compile(r"[0-9]{1,5}(?:\.[0-9]{1,3}){0,2}")
 _DRIVE = re.compile(r"[A-Za-z]:")
-_BLANKS = re.compile(r"[\x00-\x20\x7f]+")
-_SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9])?")
+_SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+_PEM_BEGIN = re.compile(r"-----BEGIN ([A-Z0-9][A-Z0-9 -]*?)-----")
 
 # ---------------------------------------------------------------- credential cues
 
@@ -77,20 +44,6 @@ _URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
 _WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid")
 _RUN = re.compile(r"[a-z0-9_.-]+")
 _QUOTES = "\"' \t\\"
-_SPACELESS = re.compile(r"\S+")
-# A backslash escape in text: \uXXXX, \xNN, an octal \NNN, or an escaped quote (JSON and string literals).
-_ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2}|[0-7]{3}|[\"'])")
-_SCHEME_AT = re.compile(r"(?:basic|bearer|digest|negotiate|ntlm)\b", re.I)
-_TOKENS = re.compile(r"[a-z0-9]+")
-# Words that name a credential or its scheme. A cue line whose remaining words are all in this set holds no
-# value, so the value is on the next line.
-_VOCAB = frozenset(
-    """authorization authorisation proxy x basic bearer digest negotiate ntlm token api key apikey private public
-    secret password passwd passphrase pass pwd cookie set begin end rsa dsa ec openssh pgp encrypted certificate
-    credential credentials auth session sid sig signature response nonce opaque id hmac sha sha1 sha256 aws4
-    hawk oauth mutual scram vapid dpop hoba gnap is are was the a an my your our to of and or for with
-    secret""".split()
-)
 _CONFUSABLE = str.maketrans({
     "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0445": "x",
     "\u0443": "y", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u0501": "d", "\u04bb": "h",
@@ -102,127 +55,43 @@ _CONFUSABLE = str.maketrans({
 })
 
 
-def _is_sep(ch: str) -> bool:
-    """True for ``:`` and ``=`` and for any non-ASCII character that is one of them in disguise
-    (fullwidth, small form, ratio) or is a symbol or punctuation mark."""
-    if ch in ":=":
-        return True
-    if ch.isascii():
-        return False
-    return unicodedata.normalize("NFKC", ch) in (":", "=") or unicodedata.category(ch) in ("Po", "Sm", "Sk", "Lm")
-
-
-def _fold(line: str, drop: frozenset | None = None) -> tuple[str, str, list[int]]:
-    """A lowercase and a case-kept ASCII copy of line, and for each kept character its index in line.
-
-    Non-ASCII characters are decomposed (NFKD, so full-width letters become Latin and accents are
-    stripped) and look-alike letters are mapped; whatever is still not printable ASCII is dropped, so a
-    zero-width character or a control character inside a word cannot split a cue. Characters whose index
-    is in ``drop`` are skipped.
-    """
-    if drop is None and line.isascii():
-        if line.isprintable():
-            return line.lower(), line, list(range(len(line)))
-    low: list[str] = []
-    kept: list[str] = []
-    index: list[int] = []
-    for i, ch in enumerate(line):
-        if drop is not None and i in drop:
+def _has_cue(line: str) -> bool:
+    if line.isascii():
+        folded = line.lower()
+    else:
+        # Unordered combining marks need no canonical reordering for this view:
+        # every non-ASCII mark is discarded after folding.
+        folded = "".join(unicodedata.normalize("NFKD", ch) for ch in line).casefold().translate(_CONFUSABLE)
+    folded = " ".join(folded.encode("ascii", "ignore").decode("ascii").split())
+    views = [folded]
+    if "[" in folded or "]" in folded:
+        # Check both the bracket contents and the text surrounding them. A depth
+        # counter handles arbitrarily nested insertions in a single pass.
+        depth = 0
+        outside = []
+        for ch in folded:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth = max(0, depth - 1)
+            elif not depth:
+                outside.append(ch)
+        views.extend((folded.replace("[", "").replace("]", ""), " ".join("".join(outside).split())))
+    for view in views:
+        if _STRONG.search(view) or _URL_CREDENTIAL.search(view) or view.startswith((":", "=")):
+            return True
+        if view in _WEAK:
+            return True
+        if not any(w in view for w in _WEAK):
             continue
-        if ord(ch) < 128:
-            if 32 <= ord(ch) < 127:
-                low.append(ch.lower())
-                kept.append(ch)
-                index.append(i)
-            continue
-        for part in unicodedata.normalize("NFKD", ch):
-            if unicodedata.combining(part):
-                continue
-            for c in part.lower().translate(_CONFUSABLE):
-                if 32 <= ord(c) < 127:
-                    low.append(c)
-                    kept.append(c)
-                    index.append(i)
-    return "".join(low), "".join(kept), index
-
-
-def _hits(line: str, drop: frozenset | None) -> int | None:
-    """Index in line of the earliest cue found in the folded view of line, or None."""
-    low, kept, index = _fold(line, drop)
-    hits: list[int] = []
-    m = _STRONG.search(low)
-    if m:
-        hits.append(m.start())
-    k = kept.find("BEGIN")
-    if k >= 0:
-        hits.append(k)
-    m = _URL_CREDENTIAL.search(low)
-    if m:
-        hits.append(m.start())
-    for run in _RUN.finditer(low):
-        text = run.group()
-        if not any(w in text for w in _WEAK):
-            continue
-        j = run.end()
-        while j < len(low) and low[j] in _QUOTES:
-            j += 1
-        if j < len(low) and low[j] in ":=":
-            hits.append(run.start())
-            break
-    return index[min(hits)] if hits else None
-
-
-def _odd_word_hit(line: str) -> int | None:
-    """Start of the first word that holds a non-ASCII character or a backslash escape and is next to a
-    separator, or to a scheme word such as ``Basic``. Such a word may be a header or key name written
-    with look-alike letters or escapes. Words are found by scanning, never by backtracking."""
-    n = len(line)
-    for word in _SPACELESS.finditer(line):
-        text = word.group()
-        if text.isascii() and "\\" not in text:
-            continue
-        if not text.isascii() or _ESCAPE.search(text):
-            if any(_is_sep(ch) for ch in text if not ch.isascii() or ch in ":="):
-                return word.start()
-            k = word.end()
-            while k < n and line[k].isspace():
-                k += 1
-            if k < n and _is_sep(line[k]):
-                return word.start()
-            if k < n and _SCHEME_AT.match(line, k):
-                return word.start()
-    return None
-
-
-def _cue_index(line: str) -> int | None:
-    """Index in line of the earliest credential cue, or None."""
-    stripped = line.lstrip()
-    if stripped and _is_sep(stripped[0]):  # a value line whose key was on the line before
-        return len(line) - len(stripped)
-    blanked = _MARK_WORD.sub(lambda m: " " * len(m.group()), line) if "[" in line else line
-    found: list[int] = []
-    h = _hits(blanked, None)
-    if h is not None:
-        found.append(h)
-    if "[" in blanked or "]" in blanked:
-        # Our own marks are not cues; any other bracket is removed in two ways, so it cannot split a cue.
-        pieces = frozenset(i for m in _BRACKETED.finditer(blanked) for i in range(m.start(), m.end()))
-        for drop in (pieces, frozenset(i for i, ch in enumerate(blanked) if ch in "[]")):
-            h = _hits(blanked, drop)
-            if h is not None:
-                found.append(h)
-    h = _odd_word_hit(blanked)
-    if h is not None:
-        found.append(h)
-    return min(found) if found else None
-
-
-def _value_less(tail: str) -> bool:
-    """True when the cue line has no value after the cue word: every other word of the tail names a
-    credential or its scheme. The value is then on the next line."""
-    parts = tail.split(None, 1)
-    rest = parts[1] if len(parts) > 1 else ""
-    return all(t in _VOCAB for t in _TOKENS.findall(rest.lower()))
+        for run in _RUN.finditer(view):
+            if any(w in run.group() for w in _WEAK):
+                j = run.end()
+                while j < len(view) and view[j] in _QUOTES:
+                    j += 1
+                if j < len(view) and view[j] in ":=":
+                    return True
+    return "BEGIN" in line
 
 
 # ---------------------------------------------------------------- one word
@@ -233,7 +102,7 @@ def _is_mixed(text: str) -> bool:
 
 def _core_ok(core: str, allow: Allow) -> bool:
     """True when core (one word without surrounding punctuation) is wholly allowed."""
-    if len(core) > MAX_CORE or not core.isascii():
+    if len(core) >= 20 or (len(core) >= 8 and _is_mixed(core)) or not core.isascii():
         return False
     if allow.denied_claim(core):
         return False
@@ -251,8 +120,6 @@ def _core_ok(core: str, allow: Allow) -> bool:
             continue
         if _is_mixed(part):
             mixed += 1
-            if len(part) >= MIXED_LONG:
-                return False  # a long run of letters and digits is a token, never a word
         for piece in PIECES.findall(part):
             low = piece.lower()
             if allow.denied_claim(low):
@@ -283,48 +150,28 @@ def _split_punct(word: str) -> tuple[str, str, str]:
 
 def _word(word: str, allow: Allow) -> str:
     """The text that replaces one space-free word that holds no square bracket."""
-    if len(word) > MAX_CHUNK or not word.isascii():
+    if "../" in word or _DRIVE.search(word):
+        return PATH_MARK
+    if len(word) >= 20 or (len(word) >= 8 and _is_mixed(word)):
         return X_MARK
-    for rel in ("../", "./"):  # a relative path keeps its prefix; the rest is judged as a path
-        if word.startswith(rel) and len(word) > len(rel):
-            rest = _word(word[len(rel):], allow)
-            return rest if "[" in rest else rel + rest
+    if word.startswith("./"):
+        rest = _word(word[2:], allow)
+        return rest if "[" in rest else "./" + rest
     lead, core, trail = _split_punct(word)
-    if not core or (len(core) <= 3 and all(ch in "/-+=&|" for ch in core)):
+    if core.startswith("/"):
+        return PATH_MARK
+    if not core:
         return word
-    if core in allow.paths:
-        return word
-    if (
-        "\\" in core or core[0] in "/~$%" or _DRIVE.match(core) or core.lower().startswith("file:")
-        or "://" in core
-    ):
-        return lead + PATH_MARK + trail
-    if "@" in core[1:]:
-        return lead + EMAIL_MARK + trail
-    if core[0] == "@":
-        core_ok = _core_ok(core[1:], allow) if len(core) > 1 else False
-        return word if core_ok else lead + X_MARK + trail
     if "/" in core:
         # Only a plain relative path or a slash phrase is kept: every segment starts and ends with a letter
         # or digit and is allowed. A path that starts after another character (-/etc, server1:/home) is a path.
         segments = core.split("/")
-        if len(segments) <= MAX_SEGMENTS and all(_SEGMENT.fullmatch(s) and _core_ok(s, allow) for s in segments):
+        if len(segments) <= MAX_SEGMENTS and all(_SEGMENT.fullmatch(s) for s in segments) and (
+            core in allow.paths or all(_core_ok(s, allow) for s in segments)
+        ):
             return word
         return lead + PATH_MARK + trail
     return word if _core_ok(core, allow) else lead + X_MARK + trail
-
-
-def _chunk(word: str, allow: Allow) -> str:
-    """One space-free word of the line. A whole-word mark that is already in the text is kept; any other
-    square bracket is deleted, so a sentinel can never split a cue, a name or a token."""
-    if "[" in word or "]" in word:
-        lead, core, trail = _split_punct(word)
-        if core in _MARKS:
-            return word
-        word = word.replace("[", "").replace("]", "")
-        if not word:
-            return ""
-    return _word(word, allow)
 
 
 # ---------------------------------------------------------------- personal names
@@ -375,11 +222,10 @@ def _is_initial(core: str, tail: str) -> bool:
     return len(core) == 1 and core.isupper() and tail.startswith(".")
 
 
-def scrub_names(words: list[str]) -> list[str]:
+def scrub_names(words: list[str]) -> None:
     """Replace each run of two or more name tokens with ``[name]``. A run may hold capitalised words,
     all-caps words, initials (``J.``), honorifics (``Dr.``), particles (``van``, ``de``) and a comma
     between two names (``Lovelace, Ada``). A run of that shape may be a person's full name. Linear."""
-    out: list[str] = []
     i, n = 0, len(words)
     while i < n:
         parts, last, j = 0, -1, i
@@ -401,115 +247,90 @@ def scrub_names(words: list[str]) -> list[str]:
                 continue
             break
         if parts >= 2:
-            out.append(_split_word(words[i])[0] + NAME_MARK + _split_word(words[last])[2])
+            tail = _split_word(words[last])[2].removeprefix("'s")
+            words[i] = _split_word(words[i])[0] + NAME_MARK + tail
+            words[i + 1:last + 1] = [""] * (last - i)
             i = last + 1
         else:
-            out.append(words[i])
             i += 1
-    return out
 
 
 # ---------------------------------------------------------------- lines and text
 
-def _clean_line(line: str, allow: Allow) -> tuple[str, bool]:
-    """The cleaned text of one line, and whether a credential cue ended the line with no value after it."""
-    cut = _cue_index(line)
-    value_less = False
-    if cut is not None:
-        value_less = _value_less(line[cut:])
-        line = line[:cut]
-    words = [w for w in _BLANKS.split(line) if w]
-    out: list[str] = []
-    for word in (_chunk(w, allow) for w in scrub_names(words)):
-        if not word or (word == X_MARK and out and out[-1] == X_MARK):
+def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
+    """Withhold complete lines and blocks before allowing any word into the result."""
+    words: list[str] = []
+    ends: list[int] = []
+    blocked = clipped = False
+    pem_end = None
+    remaining = bound
+    pos = 0
+    while pos < len(text):
+        end = text.find("\n", pos)
+        if end == -1:
+            end = len(text)
+        raw = text[pos:end]
+        pos = end + 1
+        if raw.isascii():
+            line = raw
+        elif len(raw) <= MAX_SCAN:
+            line = unicodedata.normalize("NFKC", raw)
+        else:
+            # Whole-string normalization can reorder an unbounded run of combining
+            # marks. Only ASCII cues and block delimiters matter on an oversized line.
+            line = "".join(unicodedata.normalize("NFKC", ch) for ch in raw)
+        if blocked:
+            if not line.strip(" ") or (pem_end is not None and line.strip(" ") == pem_end):
+                blocked = False
+                pem_end = None
             continue
-        out.append(word)
-    text = " ".join(out)
-    if text and _is_sep(text[0]):  # deleting a bracket left a value line behind: drop it, as a value line is dropped
-        return SECRET_MARK, True
-    if cut is None:
-        return text, False
-    return (text + " " + SECRET_MARK if text else SECRET_MARK), value_less
+        if len(ends) >= MAX_LINES or remaining <= 0:
+            words.append(X_MARK)
+            ends.append(len(words))
+            clipped = True
+            break
+        if _has_cue(line):
+            begin = _PEM_BEGIN.fullmatch(line.strip(" "))
+            pem_end = "-----END " + begin[1] + "-----" if begin else None
+            blocked = True
+            words.append(SECRET_MARK)
+        elif len(raw) > min(MAX_SCAN, remaining):
+            words.append(X_MARK)
+            clipped = True
+        elif _BAD_CHAR.search(line):
+            words.append(X_MARK)
+        else:
+            words.extend(X_MARK if "[" in word or "]" in word else word for word in line.split())
+        ends.append(len(words))
+        if not blocked:
+            remaining -= min(len(raw), MAX_SCAN) + 1
 
-
-_FIXED_LINES = frozenset({
-    FALLBACK, "[text withheld]", "[report withheld: it did not pass the privacy check]",
-})
-
-
-def _continues(line: str) -> bool:
-    """True when a line dropped after a cue holds only credential or scheme words, so the value may be on
-    the line after it."""
-    return all(t in _VOCAB for t in _TOKENS.findall(line.lower()))
-
-
-def _clean_lines(lines: list[str], flags: list[bool], allow: Allow, keep_blank: bool) -> list[str]:
-    """Clean each line. A cue with no value drops the next non-blank line, and again after a dropped line
-    that holds only credential or scheme words. ``flags`` marks the lines that were cut short."""
-    out: list[str] = []
-    pending = False
-    for line, was_cut in zip(lines, flags):
-        if not line.strip():
-            if keep_blank:
-                out.append("")
-            continue
-        if line.strip() in _FIXED_LINES:  # the fixed notices of this app are kept as they are
-            out.append(line.strip())
-            pending = False
-            continue
-        if pending:
-            pending = _continues(line) and not was_cut
-            continue
-        text, pending = _clean_line(line, allow)
-        if was_cut:
-            text = (text + " " + X_MARK).strip()
-        if text or keep_blank is False:
-            out.append(text)
-    return out
-
-
-def _window(text: str, bound: int = MAX_SCAN) -> tuple[str, bool]:
-    """At most bound characters of text, and whether text was cut. A word the cut splits is dropped,
-    so no half of a secret or path is left behind."""
-    if len(text) <= bound:
-        return text, False
-    head = text[:bound]
-    if not text[bound].isspace():
-        k = len(head)
-        while k > 0 and not head[k - 1].isspace():
-            k -= 1
-        if k > 0:
-            head = head[:k]
-    return head, True
+    # Name runs may cross a newline. Keep word slots until lines are reassembled.
+    scrub_names(words)
+    out = []
+    start = 0
+    for end in ends:
+        clean = []
+        for word in words[start:end]:
+            if not word:
+                continue
+            if "[" not in word:  # Every bracket remaining here was generated by this scrubber.
+                word = _word(word, allow)
+            if word != X_MARK or not clean or clean[-1] != X_MARK:
+                clean.append(word)
+        out.append(" ".join(clean))
+        start = end
+    return out, clipped
 
 
 def scrub(text: object, allow: Allow | None = None) -> str:
-    """Return text rewritten by the allowlist rules. Lines are kept (every Unicode line break ends a
-    line); every line passes the check in ``verify.py``."""
+    """Rewrite free text, preserving LF line boundaries and withholding credential blocks."""
     if not isinstance(text, str):
         text = "" if text is None else str(text)
     allow = allow or default_allow()
-    lines: list[str] = []
-    flags: list[bool] = []
-    budget = MAX_TOTAL
-    more = False
-    for raw in text.splitlines():
-        if len(lines) >= MAX_LINES or budget <= 0:
-            more = True
-            break
-        head, was_cut = _window(raw)
-        budget -= len(head) + 1
-        lines.append(head)
-        flags.append(was_cut)
-    out = _clean_lines(lines, flags, allow, True)
-    if more:
-        out.append(X_MARK)
-    while out and not out[-1]:
-        out.pop()  # a trailing blank line would not survive a second pass
-    result = "\n".join(out)
-    if check_text(result, allow):
-        return FALLBACK
-    return result
+    lines, _ = _clean_lines(text, allow, MAX_TOTAL)
+    result = "\n".join(lines).rstrip("\n")
+    return FALLBACK if check_text(result, allow) else result
 
 
 def _cut(text: str, size: int) -> str:
@@ -522,14 +343,12 @@ def _cut(text: str, size: int) -> str:
 
 
 def one_line(text: object, limit: int = 160, allow: Allow | None = None) -> str:
-    """Record text for the report: cut to ``MAX_SCAN`` characters before anything else runs, rewritten
-    by the allowlist rules line by line, joined with single spaces, then cut to limit characters."""
+    """Rewrite record text, join the retained lines with spaces and cut to the report limit."""
     if not isinstance(text, str):
         text = "" if text is None else str(text)
     allow = allow or default_allow()
-    head, was_cut = _window(text)
-    lines = head.splitlines()[:MAX_LINES]
-    clean = " ".join(c for c in _clean_lines(lines, [False] * len(lines), allow, False) if c)
+    lines, was_cut = _clean_lines(text, allow, MAX_SCAN)
+    clean = " ".join(line for line in lines if line)
     if was_cut or len(clean) > limit:
         clean = _cut(clean, max(0, limit - 3)) + "..."
     if check_text(clean, allow, True):
@@ -552,6 +371,6 @@ def safe_id(value: object, fallback: str = "[id]", allow: Allow | None = None) -
     if not isinstance(value, str) or len(value) > MAX_ID or not _ID_GRAMMAR.fullmatch(value):
         return fallback
     allow = allow or default_allow()
-    if _cue_index(value) is not None or not _core_ok(value, allow):
+    if _has_cue(value) or not _core_ok(value, allow):
         return fallback
     return value

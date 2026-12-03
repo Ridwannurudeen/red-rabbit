@@ -346,7 +346,7 @@ def test_a_claim_with_a_lone_surrogate_does_not_crash_the_night(world, fake_rr, 
     result = run_nightly(cfg, now=T0)
     assert result.ok and result.stored
     assert lone not in result.report.text
-    assert "cache" in result.report.text, "the rest of the claim survives"
+    assert result.report.data["got_through"][0]["claim"] == "[x]"
 
 
 def test_list_nights_does_not_crash_on_a_hand_edited_count(world):
@@ -381,7 +381,12 @@ def test_list_nights_validates_tampered_stored_fields(world, value):
             assert row["commit"] == "unknown"  # a commit is hex or it is not shown
         else:
             assert row["category"] == "failed"
-        assert find_leaks(json.dumps(row)) == []
+        assert row["night"] == night.name
+        if status == "ok":
+            assert row == {"night": night.name, "status": "ok", "commit": "unknown",
+                           "got_through": 0, "fell_asleep": 0, "credits_used": False}
+        else:
+            assert row == {"night": night.name, "status": row["status"], "category": "failed"}
 
 
 @pytest.mark.parametrize("category", [

@@ -3,9 +3,8 @@
 Nothing here rewrites text. ``check_text`` answers one question: is every part of this text allowed?
 It does not use the scrubber's code, only the vendored wordlist data. Text passes only when
 
-* every character is printable ASCII or a newline (any other line break, such as a carriage return or U+2028, is a problem),
-* it holds no credential cue (the cue list below is written out again, not shared); a cue is looked for with
-  any mark sentinel or square bracket removed, so a sentinel cannot split it,
+* prose contains only the permitted ASCII characters. Generated Markdown syntax is checked separately,
+* any credential cue invalidates the entire report, including everything after the cue,
 * a mark sentinel such as ``[x]`` counts only as a whole word; one glued to other characters is a problem,
 * it holds no absolute path, e-mail address or URL credential,
 * every word is a number, a builtin, a listed word, or a name or path of the configured repository,
@@ -35,15 +34,16 @@ FAILURE_CATEGORIES = (
 MAX_COUNT = 10_000_000
 MAX_ROWS = 20
 
-_BAD_CHAR = re.compile(r"[^\n\x20-\x7e]")
-_EDGE = "\"'`(){}<>,.;:!?*"
+_BAD_CHAR = re.compile(r"[^A-Za-z0-9 .,:;()/'_\n-]")
 _MARK_NAMES = (
     r"(?:path|secret|email|name|x|id|none|text withheld"
     r"|(?:text|report) withheld: it did not pass the privacy check)"
 )
-# A mark is a mark only as a whole word: at the start, after a space or one of _EDGE, and before the same.
-_MARKS = re.compile(r"(?<![^\s" + re.escape(_EDGE) + r"])\[" + _MARK_NAMES + r"\](?![^\s" + re.escape(_EDGE) + r"])")
-_BRACKETED = re.compile(r"\[[^\[\]\n]{0,24}\]")
+# Generated marks occupy an entire word, possibly wrapped in ordinary punctuation.
+_MARKS = re.compile(r"(?<!\S)(['(),.;:]*)\[" + _MARK_NAMES + r"\](['(),.;:]*)(?!\S)")
+_NAME = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?=[ \n]+([A-Z][a-z]+)(?![A-Za-z0-9_]))")
+_DRIVE = re.compile(r"[a-zA-Z]:")
+_MULTIWORD_CUE = re.compile(r"(?:private|api) +key")
 _CUES = (
     "authoriz", "bearer", "digest", "cookie", "passw", "passphrase", "pwd", "secret", "apikey",
     "api-key", "api_key", "api key", "privatekey", "private-key", "private_key", "private key",
@@ -54,17 +54,37 @@ _URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
 _RUNS = re.compile(r"[a-z0-9_.-]+")
 _ALNUM = re.compile(r"[A-Za-z0-9]+")
 # The fixed lines of a report that carry a commit id, and the title line that carries the label.
-_COMMIT_LINE = re.compile(r"^Commit [0-9a-f]{7,40}\.", re.M)
-_COMPARED_LINE = re.compile(
-    r"^Compared with (?:the previous night|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC) \(commit [0-9a-f]{7,40}\)", re.M
+_GATE_LIST = r"(?:examples|full|reviewer)(?:, (?:examples|full|reviewer)){0,2}"
+_COMMIT_LINE = re.compile(
+    rf"Commit ([0-9a-f]{{4,12}}|unknown)\. Gates: (?:{_GATE_LIST}|none ran)\. Kiro credits: "
+    r"(?:none used\.|USED\. The reviewer gate ran with credit confirmation from the config\.)"
+    r"(?: Duration: [0-9]{1,8} seconds\.)?"
 )
-_TITLE_LINE = re.compile(r"^# Graveyard Shift: ([A-Za-z0-9][A-Za-z0-9 ._-]{0,39}),", re.M)
-_PUNCT = "\"'`()[]{}<>,.;:!?*"
+_COMPARED_LINE = re.compile(
+    r"Compared with (?:the previous night|unknown time|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)"
+    rf" \(commit ([0-9a-f]{{4,12}}|unknown)\): [0-9]+ rabbits paired, gates compared: (?:{_GATE_LIST}|none)\."
+)
+_REPORT_COLONS = frozenset({
+    "Gates:", "credits:", "Duration:", "night:", "compared:", "by:", "run:", "examples:", "full:",
+    "reviewer:", "FAILED:", "code:",
+})
+_TITLE_LINE = re.compile(
+    r"\A# Graveyard Shift: ([A-Za-z0-9][A-Za-z0-9 ._-]{0,39}), "
+    r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC|unknown time)$", re.M
+)
+_HEADING = re.compile(r"^## (?=Totals$|(?:Got through|Fell asleep|Woke up) \([0-9]+\)$)", re.M)
+_NOT_INSTALLED = "python -m redrabbit could not run. Is redrabbit installed for the configured python?"
+_REPORT_ID = r"(?:[a-zA-Z0-9.-]{1,40}|\[(?:id|none)\])"
+_CLAIM_PREFIX = re.compile(
+    rf"- (?:{_REPORT_ID} \({_REPORT_ID}\) got past {_GATE_LIST}"
+    rf"(?:\. Caught by: {_GATE_LIST})?(?:\. Did not run: {_GATE_LIST})?"
+    rf"|(?:examples|full|reviewer) caught {_REPORT_ID} \({_REPORT_ID}\) last night and now says escaped)"
+)
+_PUNCT = "'(),.;:"
 _SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9])?")
 MAX_SEGMENTS = 6
 MAX_MIXED = 2  # runs that mix letters and digits (r1, py312) in one word
 MAX_SHORTS = 2  # one- or two-letter fragments that are not words in one word
-MIXED_LONG = 10  # a run of this many characters that mixes letters and digits is never a word
 SEPARATORS = "\"' \t\n\\"
 
 
@@ -77,7 +97,7 @@ def _split_claims(text: str) -> tuple[str, list[str]]:
         if not line.startswith("- "):
             continue
         i = line.find('. "', 2)
-        if i < 0:
+        if i < 0 or not _CLAIM_PREFIX.fullmatch(line, 0, i):
             continue
         rest = line[i + 2:]
         if len(rest) >= 2 and rest.endswith('"'):
@@ -87,8 +107,14 @@ def _split_claims(text: str) -> tuple[str, list[str]]:
 
 
 def _has_cue(low: str) -> bool:
-    if any(cue in low for cue in _CUES) or _URL_CREDENTIAL.search(low):
+    if any(cue in low for cue in _CUES) or _MULTIWORD_CUE.search(low) or _URL_CREDENTIAL.search(low):
         return True
+    for line in low.split("\n"):
+        stripped = line.strip()
+        if stripped in _WEAK or stripped.startswith((":", "=")):
+            return True
+    if not any(w in low for w in _WEAK):
+        return False
     for run in _RUNS.finditer(low):
         if not any(w in run.group() for w in _WEAK):
             continue
@@ -104,6 +130,10 @@ def _is_mixed(run: str) -> bool:
     return any(c.isdigit() for c in run) and any(c.isalpha() for c in run)
 
 
+def _token_like(word: str) -> bool:
+    return len(word) >= 20 or (len(word) >= 8 and _is_mixed(word))
+
+
 def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
     """True when every alphanumeric run of one word is allowed. The limits on short fragments and on
     runs that mix letters and digits are counted over the whole word, so a chain such as ``a1b-c2d-e3f``
@@ -113,7 +143,7 @@ def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
     for run in _ALNUM.findall(core):
         if deny(run):
             return False
-        if NIGHT_ID.fullmatch(run) or run in BUILTINS or run in allow.names:
+        if run in BUILTINS or run in allow.names:
             continue
         if run.isdigit():
             if len(run) > 5:
@@ -123,8 +153,6 @@ def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
             continue
         if _is_mixed(run):
             mixed += 1
-            if len(run) >= MIXED_LONG:
-                return False
         for piece in PIECES.findall(run):
             low = piece.lower()
             if deny(low):
@@ -157,9 +185,11 @@ def check_label(label: object, allow: Allow | None = None) -> bool:
     low = label.lower()
     if _has_cue(low) or any(p in low.replace("\\", "/") for p in allow.private):
         return False
+    if any(_token_like(word) for word in label.split()):
+        return False
     mixed = 0
     for run in _ALNUM.findall(label):
-        if allow.denied(run) or len(run) > 24 or (len(run) >= MIXED_LONG and _is_mixed(run)):
+        if allow.denied(run):
             return False
         mixed += _is_mixed(run)
     return mixed <= MAX_MIXED
@@ -175,49 +205,55 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
     problems: set = set()
     if not isinstance(text, str):
         return ["charset"]
-    if not claim and "\"" in text:
-        text, quoted = _split_claims(text)
-        for part in quoted:
-            problems.update(check_text(part, allow, True))
+    title = None if claim else _TITLE_LINE.match(text)
+    if title:
+        if not check_label(title.group(1), allow):
+            problems.add("word")
+        lines = text[title.end():].split("\n", 3)
+        if len(lines) > 1 and (meta := _COMMIT_LINE.fullmatch(lines[1])):
+            lines[1] = lines[1][:meta.start(1)] + "unknown" + lines[1][meta.end(1):]
+            if len(lines) > 2 and (compared := _COMPARED_LINE.fullmatch(lines[2])):
+                lines[2] = lines[2][:compared.start(1)] + "unknown" + lines[2][compared.end(1):]
+        text = _HEADING.sub("", "\n".join(lines))
+        text = text.replace("\n" + _NOT_INSTALLED + "\n", "\n" + _NOT_INSTALLED[:-1] + "\n")
+        if '"' in text:
+            text, quoted = _split_claims(text)
+            for part in quoted:
+                problems.update(check_text(part, allow, True))
+    if any(a not in BUILTINS and b not in BUILTINS and not (title and (a, b) == ("Red", "Rabbit"))
+           for a, b in _NAME.findall(text)):
+        problems.add("private")
+    # Only complete generated markers are accepted. Every other bracket fails the alphabet.
+    if "[" in text:
+        text = _MARKS.sub(r"\1 \2", text)
     if _BAD_CHAR.search(text):
         problems.add("charset")
-        text = _BAD_CHAR.sub(" ", text)
-    title = _TITLE_LINE.search(text)
-    if title and check_label(title.group(1), allow):
-        text = text[: title.start(1)] + text[title.end(1):]
-    text = _COMMIT_LINE.sub(" ", text)
-    text = _COMPARED_LINE.sub(" ", text)
-    # Three views of the text for the cue and private-value checks: whole-word marks blanked, every
-    # remaining bracketed piece deleted, and only the remaining bracket characters deleted. A sentinel put
-    # inside a cue, a name or a path therefore cannot hide it. The word checks below use the first view.
-    text = _MARKS.sub(" ", text)
-    text_b = _BRACKETED.sub("", text).replace("[", "").replace("]", "")
-    text_c = text.replace("[", "").replace("]", "")
-    if "[" in text or "]" in text:
-        problems.add("word")  # a bracket that is not a whole-word mark: a sentinel glued to other text
-    for view in (text, text_b, text_c):
-        if _has_cue(view.lower()) or "BEGIN" in view:
-            problems.add("secret")
-        flat = view.lower().replace("\\", "/")
-        if any(p in flat for p in allow.private):
-            problems.add("private")
-    for chunk in text.split():
-        while len(chunk) <= 64 and chunk.startswith(("./", "../")) and len(chunk) > 2:  # a relative path is judged by its rest
-            chunk = chunk[chunk.index("/") + 1:]
-        core = chunk.strip(_PUNCT)
-        if not core or core in allow.paths or core in allow.names or (len(core) <= 3 and not core.strip("/-+=&|")):
+    if _has_cue(text.lower()) or "BEGIN" in text:
+        problems.add("secret")
+    flat = text.lower().replace("\\", "/")
+    if any(p in flat for p in allow.private):
+        problems.add("private")
+    # Word checks depend only on this word and the current claim context.
+    for chunk in set(text.split()):
+        if ("../" in chunk or "\\" in chunk or "~" in chunk or "file:" in chunk.lower()
+                or (_DRIVE.search(chunk) and not (title and chunk in _REPORT_COLONS))):
+            problems.add("path")
             continue
-        if core[0] in "/~$%" or "\\" in core or re.match(r"[A-Za-z]:", core) or "://" in core:
+        if _token_like(chunk):
+            problems.add("word")
+            continue
+        core = chunk.strip(_PUNCT)
+        if chunk.startswith("./"):
+            core = chunk[2:].rstrip(_PUNCT)
+        if not core:
+            continue
+        if core[0] in "/$%" or "://" in core or ("/" in core and not _plain_relative(core)):
             problems.add("path")
             continue
         if "@" in core[1:]:
             problems.add("email")
             continue
-        if len(core) > 64:
-            problems.add("word")
-            continue
-        if "/" in core and not _plain_relative(core):
-            problems.add("path")  # a path that starts after another character: -/etc, server1:/home, root=C:/x
+        if not claim and (core in allow.paths or core in allow.names):
             continue
         if not _words_ok(core, allow, claim):
             problems.add("word")

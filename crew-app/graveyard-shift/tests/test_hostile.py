@@ -155,22 +155,23 @@ def test_scrub_and_leak_scan_are_fast_on_hostile_text(shape):
     assert proc.returncode == 0 and proc.stdout.strip() == "ok", proc.stderr[-2000:]
 
 
-def test_one_line_cuts_record_text_before_any_pattern_runs(monkeypatch):
+def test_one_line_never_examines_an_oversized_line_with_the_word_rules(monkeypatch):
     seen = []
-    real = scrubmod._clean_line
+    real = scrubmod._word
 
-    def spy(line, allow):
-        seen.append(len(line))
-        return real(line, allow)
+    def spy(word, allow):
+        seen.append(word)
+        return real(word, allow)
 
-    monkeypatch.setattr(scrubmod, "_clean_line", spy)
-    out = scrubmod.one_line("word " * 100_000, 160)
-    assert seen and max(seen) <= scrubmod.MAX_SCAN
+    monkeypatch.setattr(scrubmod, "_word", spy)
+    out = scrubmod.one_line("before\n" + "word " * 100_000, 160)
+    assert seen == ["before"]
     assert len(out) <= 160 and out.endswith("...")
 
 
 def test_the_cut_drops_a_split_word_so_no_half_secret_is_left():
     token = "ghp_" + "A1b2" * 10
     text = "x " * ((scrubmod.MAX_SCAN - 10) // 2) + token
-    head, cut = scrubmod._window(text)
-    assert cut and "ghp_" not in head
+    out = scrubmod.one_line(text)
+    assert "ghp_" not in out and "A1b2" not in out
+    assert scrubmod.find_leaks(out) == []

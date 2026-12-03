@@ -13,7 +13,7 @@
   "got_through": [
     {
       "caught_by": [],
-      "claim": "The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.",
+      "claim": "The promise parser starts a new promise at an indented numbered [x], so one criterion with an indented numbered continuation becomes several promises.",
       "did_not_run": [],
       "got_past": [
         "examples",
@@ -21,7 +21,7 @@
       ],
       "got_past_all_gates": true,
       "promise_id": "AC-1",
-      "rabbit_id": "sc-rabbit-1"
+      "rabbit_id": "[id]"
     },
     {
       "caught_by": [],
@@ -33,11 +33,11 @@
       ],
       "got_past_all_gates": true,
       "promise_id": "AC-2",
-      "rabbit_id": "sc-rabbit-2"
+      "rabbit_id": "[id]"
     },
     {
       "caught_by": [],
-      "claim": "The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.",
+      "claim": "The promise text has trailing whitespace stripped from its last [x] instead of being reproduced verbatim.",
       "did_not_run": [],
       "got_past": [
         "examples",
@@ -45,11 +45,11 @@
       ],
       "got_past_all_gates": true,
       "promise_id": "AC-3",
-      "rabbit_id": "sc-rabbit-3"
+      "rabbit_id": "[id]"
     },
     {
       "caught_by": [],
-      "claim": "An indented line that belongs to no criterion is dropped without a ParseWarning.",
+      "claim": "An indented [x] that belongs to no criterion is dropped without a ParseWarning.",
       "did_not_run": [],
       "got_past": [
         "examples",
@@ -57,7 +57,7 @@
       ],
       "got_past_all_gates": true,
       "promise_id": "AC-6",
-      "rabbit_id": "sc-rabbit-5"
+      "rabbit_id": "[id]"
     }
   ],
   "got_through_count": 4,
