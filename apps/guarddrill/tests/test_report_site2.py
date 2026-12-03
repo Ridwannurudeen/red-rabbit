@@ -36,8 +36,8 @@ DRILLS = (
 )
 REPO_URL = "https://github.com/Ridwannurudeen/red-rabbit"
 PIN = json.loads((ROOT / SELF / "pin.json").read_text(encoding="utf-8"))["pin"]
-PAGES = ("index.html", "line.html", "guard.html", "cachetools.html", "how.html")
-NAV = ["Play", "Line", "Guard Drill", "cachetools", "How it's made", "Repo"]
+PAGES = ("index.html", "line.html", "drill.html", "guard.html", "cachetools.html", "how.html")
+NAV = ["Play", "Line", "Drill it", "Guard Drill", "cachetools", "How it's made", "Repo"]
 ARROW = "\u2192"
 
 
@@ -133,7 +133,7 @@ def links(html: str) -> Links:
 # -- pages, nav and links ---------------------------------------------------------------------
 
 
-def test_the_site_holds_exactly_the_five_pages_and_no_old_page(site):
+def test_the_site_holds_exactly_the_six_pages_and_no_old_page(site):
     assert set(site) == {*PAGES, "rr.css", "rr-site.json", ".nojekyll"}
     assert not any(name.startswith(("map-", "harden-", "guard-")) or name == "spot.html" for name in site)
     assert "CNAME" not in site
