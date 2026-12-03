@@ -223,7 +223,7 @@ def test_the_result_card_numbers_equal_the_records(site):
     card = visible(html[html.index('id="rr-result"'):html.index('id="rr-again"')])
     assert f"{guarded(before, 'full')}/{promises} promises guarded in all." in card
     assert f"{guarded(reviewer, 'reviewer')}/{promises} promises guarded in all." in card
-    assert f"{flagged} of {len(words)} clean changes flagged (CAUGHT). {escaped} answered ESCAPED" in card
+    assert f"{flagged} of {escaped + flagged} answered clean changes flagged (CAUGHT). {escaped} answered ESCAPED" in card
     assert f"{len(not_run)} answered DID_NOT_RUN" in card
     assert not_run[0]["reason"] in card
     assert re.search(r"Tests 1/3 caught on these rounds", card)
@@ -250,7 +250,7 @@ def test_the_line_page_holds_the_map_the_reviewer_the_controls_and_the_diffs(sit
     assert f"{full_tests(before)} {ARROW} {full_tests(after)}" in page
     assert f"2/6 {ARROW} 6/6" in page
     assert "140/141" in page
-    assert "0 of 8 clean changes flagged." in page
+    assert "0 of 7 answered clean changes flagged." in page
     html = text(site, "line.html")
     assert html.count('<details class="rr-drawer" id="') == len(before["rabbits"]) + len(controls["rabbits"])
 
@@ -291,13 +291,13 @@ def test_the_how_page_holds_the_trail_and_the_check_command(site):
     assert "--base-url" not in page
 
 
-def test_the_stylesheet_is_light_only(site):
+def test_the_stylesheet_is_dark_only(site):
     css = text(site, "rr.css")
-    assert "color-scheme: light;" in css
+    assert "color-scheme: dark;" in css
     assert "prefers-color-scheme" not in css
     assert "prefers-reduced-motion: reduce" in css
     assert "--rr-tilt: -1.5deg" in css and "--rr-settle: 160ms" in css
-    assert "--rr-max: 1120px" in css and "--rr-r-none: 0px" in css  # Requirement 24.2: square geometry
+    assert "--rr-max: 1200px" in css and "--rr-r-ctrl: 2px" in css  # Requirement 25.4: square geometry
 
 
 # -- the committed docs folder ------------------------------------------------------------------

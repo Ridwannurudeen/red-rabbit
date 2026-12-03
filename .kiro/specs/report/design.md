@@ -935,3 +935,36 @@ Header and nav (§4.1), the Play hero (§4.2A), the dossier header and metadata 
 - **D-v3-3 (chart widths as classes).** The hero bars keep exact classes written from two counts (`.rr-fill-<name>`, as in v2); every chart segment uses a whole-percent class `.rr-pct-0` to `.rr-pct-100` computed from two counts by `ui.width`, so no record word becomes a class and no provider has to reach the Stylesheet. No class or script name is a single letter: every string constant of the builder adds its words to the allowlist, and a one-letter word such as `c` would admit a drive letter.
 - **D-v3-4 (escapes as loud as catches).** Bad and good stamps share size, weight and border width; escaped bars share the height of caught bars and carry a hatch; the heartbeat refusal and the open holes are decks, not footnotes.
 - **D-v3-5 (gaps in words).** A missing record field is a sentence of the builder that names the missing record, never an empty slot that looks like data.
+
+## Design "Site v4" (visual pass, Requirement 25)
+
+Site v4 changes values and layers, not structure. `tokens2.py` keeps the token names of v3 and gives them dark values (`--rr-paper` is the panel, `--rr-surface` the raised surface, `--rr-surface-hover` the hover surface, `--rr-bad` the accent and escape red), and adds `--rr-faint`, the sizes of the type scale and the 1200 px container. `layout2.py` gets the new scale, the 128 px section rhythm, the hero chip, the number block, numbered cards, the verdict tile rows and the final band as appended rules. The mono voice, square corners and one red accent stay.
+
+| Pattern | Record object | Where |
+| --- | --- | --- |
+| Label chip, accent second line, two buttons | The v3 eyebrow, headline and two links | `play.py`, `layout2.py` |
+| Headline-number block | Coverage, promises before and after, five counts, all through the Number_Ledger | `play.py`, `ui.number_block` |
+| Numbered cards | Method strip and three proofs of v3 | `play.py` |
+| Verdict tile row | One row per planted change from the gate verdicts of the records | `ui.tile_row`, `linepage.py` |
+| Final band | Repo link and reproduce command text of the builder | `site2.py`, `ui.final_band` |
+
+### Decisions
+
+- **D-v4-1 (names kept).** Keeping the v3 token names keeps `tokens2.PAIRS` the one list that the contrast test reads, and no rule of v3 needs a rename.
+- **D-v4-2 (state is a word).** A tile prints ESCAPED, CAUGHT or DID NOT RUN beside its fill, and the fills differ in outline and hatch as well as hue.
+- **D-v4-3 (no reveal).** Nothing is hidden until a script runs; with scripts off every section shows.
+
+## Design "Site v5" (hero, Requirement 26)
+
+`play.py` splits the old hero in two. `rr-hero` becomes a full-height block that holds the text column (tagline with rule, H1, sub, two buttons), the decorative visual and the four-item strip. The Play card and the bars move into a `rr-stage` section below it, with the same markup. The visual is `ui.code_card` rows of round 1, rewritten as a plain `<div aria-hidden="true">` (no `role`, no `tabindex`, so it is not in the keyboard order) through the same ledger calls. `layout2.py` gets appended rules: the mask gradient, the glow on the escaped pair, the strip grid and the 860 and 520 px breakpoints. `tokens2.PAIRS` gets the hero text pairs; the visual's code text is decorative and sits at `--rr-faint` or darker, but the tests also compute it.
+
+| Pattern | Record object | Where |
+| --- | --- | --- |
+| Large faded diff | Round 1 card of the rounds | `play.py`, `layout2.py` |
+| Tagline and rule | The v4 eyebrow text | `play.py`, `layout2.py` |
+| Numbered strip | Planted, rule count, controls, records and seed, through the ledger | `play.py` |
+
+### Decisions
+
+- **D-v5-1 (decorative copy).** The visual repeats the Play card's diff and nothing depends on it, so `aria-hidden` loses no fact.
+- **D-v5-2 (no new script).** The fade-in is a CSS animation and is switched off under `prefers-reduced-motion`.

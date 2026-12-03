@@ -763,6 +763,36 @@ def _no_paths(text: str) -> str:
     return _PATH_TEXT.sub("<path>", text)
 
 
+_TAIL_WINDOW = 4000
+# Known interpreter start-up messages (Requirement 23.3). The hint of a failed self-test is one of these
+# phrases as written here, never text copied from standard error: free text may hold paths and names.
+_STDERR_HINTS = (
+    "No pyvenv.cfg file",
+    "Fatal Python error: init_fs_encoding",
+    "ModuleNotFoundError: No module named 'encodings'",
+    "Access is denied",
+    "The system cannot find the path specified",
+)
+
+
+def _stderr_tail(stderr: object) -> str:
+    """``"; stderr: <phrase>"`` for a self-test reason, or ``""`` (Requirement 23.3).
+
+    ``<phrase>`` is the phrase of ``_STDERR_HINTS`` whose occurrence ends last in the last 4000
+    characters of the probe's standard error. When no phrase occurs the hint is left out. No character
+    of standard error is copied into the hint.
+    """
+    if not isinstance(stderr, str):
+        return ""
+    window = stderr[-_TAIL_WINDOW:]
+    best, best_end = "", -1
+    for phrase in _STDERR_HINTS:
+        at = window.rfind(phrase)
+        if at >= 0 and at + len(phrase) > best_end:
+            best, best_end = phrase, at + len(phrase)
+    return "; stderr: " + best if best else ""
+
+
 def _drop_name(name: str) -> bool:
     upper = name.upper()
     return (upper in _ENV_DROP_EXACT or upper.startswith(_ENV_DROP_PREFIX)
@@ -1700,7 +1730,8 @@ class OsBoundary:
             if not isinstance(held_found, dict):
                 raise ValueError("held")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            return _SelfTest(f"failed: the probe did not report (exit status {done.returncode})",
+            return _SelfTest(f"failed: the probe did not report (exit status {done.returncode})"
+                             + _stderr_tail(getattr(done, "stderr", "")),
                              mechanism=mechanism, platform=platform_text)
         read_leaks = [name for name, ok in reads_found.items() if ok]
         write_leaks = [name for name, ok in writes_found.items() if ok]

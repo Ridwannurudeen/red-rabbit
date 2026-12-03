@@ -388,35 +388,72 @@ Rules for every task:
   - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
-## 7. Pre-live fixes (before task 6.5)
+### 7. A venv interpreter inside the Windows boundary
 
-- [x] 7.1 Redact unsafe proof identifiers instead of refusing the record
-  - In `skeleton/redrabbit/hardener/output.py`, replace the refusal of `check_id` for proof identifiers by one stable redacted form (Requirement 23.2), used in every id field, in the junit spellings of `failing_test_ids` and inside the display text. Promise ids, rabbit ids and run labels stay refused. Tests first, each failing on 4934036: the four ids `test_u[http://x]`, `test_p[/etc/x]`, `test_m[a@example.com]` and `test_k[key=/v]`, an id that holds the user name, and `cli._report` writing and loading the record.
-  - _Requirements: 23.1, 23.2, 23.3_
+- [x] 7.1 Write the failing tests for the grant decision and the self-test reason
+  - Create `skeleton/tests/test_harden_win_venv.py`. Fakes only: `NativeLayer._icacls` is replaced by canned `icacls` text, and the self-test runs with a fake runner. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
+  - A venv root whose ACL holds stale `S-1-15-2-1…` package entries and no `ALL APPLICATION PACKAGES` entry is not readable by all packages, and `grant_list` grants it, its site-packages and the base root read and execute, and grants nothing above a root. Deny, inherit-only, no-propagate and read-only entries do not count. The standard `Program Files` entries (`(RX)` and `(OI)(CI)(IO)(GR,GE)`) and an inherited `(I)(OI)(CI)(RX)` still count.
+  - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that fixed phrase, and no home path, absolute path or user name.
+  - _Requirements: 23.1, 23.2, 23.3, 23.5_
 
-- [x] 7.2 Make every field of the written record public
-  - In `output.py`, scrub the keys that the site never reads: locations become `<private>` unless they are relative and safe, free text is scrubbed when it holds a private part, a scrubbed prompt gets its own sha256 and length, and a home path left anywhere refuses the record. No private copy is written. `.gitignore` matches `apps/line/acceptance-hardener-cachetools/private/`, and the acceptance README says that raw transcripts go there. The checker and the site loader read none of these keys, so they do not change. Test first: a full pipeline run (stub boundary) whose repo, temp folder and `kiro-cli` stand-in sit under a home path with a synthetic user name, with no absolute path, home path or user name anywhere in the written record bytes.
-  - _Requirements: 23.4, 23.5_
+- [x] 7.2 Make the grant decision exact
+  - In `isolation_windows.py`, add a pure `app_packages_can_read_text(text, is_dir)` and have `NativeLayer.app_packages_can_read` use it.
+  - _Requirements: 23.1, 23.2, 23.4_
 
-- [x] 7.3 Scrub the whole path below the home path
-  - `scrub_text` replaces the home path and the rest of the path chunk by one `<path>`. Test first.
+- [x] 7.3 Put a stderr hint in the self-test reason
+  - In `isolation.py`, `_self_test_in` appends the hint of `_stderr_tail` when the probe did not report (since task 7.6 a fixed phrase from an allowlist, never text from standard error).
+  - _Requirements: 23.3, 23.4_
+
+- [x] 7.4 Gate the real-boundary tests on Windows
+  - In `skeleton/tests/_harden_world.py`, add `real_windows_boundary_skipped(platform, env)` and the mark `needs_native_windows` (skip on Windows unless `RR_NATIVE_WINDOWS_ISOLATION=1`, never on Linux). Put it on every test of `test_harden_isolation_malicious.py` (`pytestmark`) and on `test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test`.
+  - A test in `test_harden_win_venv.py` checks the condition and reads both files with `ast` (it imports neither and runs neither). No Kiro session runs either file on Windows before the gate is committed.
   - _Requirements: 23.6_
 
-- [x] 7.4 Run the acceptance checker on a pipeline-written record
-  - A test runs `apps/line/acceptance-hardener-cachetools/check_acceptance.py` on the record of the pipeline run of 7.2 (stub boundary, a sealed test with an unsafe parameter) and expects `VERDICT: PASS`.
-  - _Requirements: 23.7, 20.7_
+- [x] 7.5 Close the round 3 review findings (hostile icacls entries, spaced paths in the tail)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`, every hostile input of the review: `(DENY,RX)`, `(RX,DENY)`, `(DENY)`, an unknown word or group, `EVIL\`, `DOM\x` and `xAPPLICATION PACKAGE AUTHORITY\` before the name, on the first line and indented, alone and next to a good entry, and a first line that does not start with the path; stderr tails with a quoted and an unquoted path with spaces (home, cloud-sync name, drive, UNC, POSIX, relative, `~`), a bracket or semicolon inside a path, an unclosed quote, a word between two path parts, a window cut inside a line, and a property test that no word of a path with spaces reaches the tail.
+  - `isolation_windows.app_packages_can_read_text(text, is_dir, path)`: the entry must start with the exact name or `APPLICATION PACKAGE AUTHORITY\` and the name; a look-alike line, a group with `DENY` or an unknown word gives `False`.
+  - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts. (Replaced by task 7.6: the path scrub is gone.)
+  - _Requirements: 23.1, 23.3, 23.4, 23.5_
 
-- [x] 7.5 Catch an absolute path wherever it starts, in the scrub and in a final guard
+- [x] 7.6 Replace the scrubbed stderr tail with a fixed allowlist of start-up messages (round 4 review)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`: every hostile stderr input of both reviews (a quote that closes inside a path, `\'` in the path-config dump, mixed quotes, spaced paths quoted and unquoted, UNC, `file:///`, an unclosed quote, NBSP, em space and zero-width space, brackets and `;` inside a path, multi-line input, `%USERPROFILE%`, `~\`, the home path, a window cut inside a line) gives either exactly one allowlist phrase or no hint, and no character of the input outside that phrase; a property test over random text and paths around the phrases says the same.
+  - `isolation._stderr_tail`: return `"; stderr: " + phrase` for the allowlist phrase whose occurrence ends last in the last 4000 characters, else `""`. Remove `_QUOTED`, `_BETWEEN`, `_PATH_END`, `_SEPARATED`, `_HOME_REST`, `_CONTROL`, `_quoted_path` and `_TAIL_LIMIT`, and `output.scrub_identity` and `output.holds_private`, which nothing else uses.
+  - _Requirements: 23.3, 23.4, 23.5_
+
+- [ ] 7.7 Driver task: the real Windows run
+  - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
+  - _Requirements: 23.5, 23.6_
+
+### 8. Pre-live fixes (before task 6.5)
+
+- [x] 8.1 Redact unsafe proof identifiers instead of refusing the record
+  - In `skeleton/redrabbit/hardener/output.py`, replace the refusal of `check_id` for proof identifiers by one stable redacted form (Requirement 24.2), used in every id field, in the junit spellings of `failing_test_ids` and inside the display text. Promise ids, rabbit ids and run labels stay refused. Tests first, each failing on 4934036: the four ids `test_u[http://x]`, `test_p[/etc/x]`, `test_m[a@example.com]` and `test_k[key=/v]`, an id that holds the user name, and `cli._report` writing and loading the record.
+  - _Requirements: 24.1, 24.2, 24.3_
+
+- [x] 8.2 Make every field of the written record public
+  - In `output.py`, scrub the keys that the site never reads: locations become `<private>` unless they are relative and safe, free text is scrubbed when it holds a private part, a scrubbed prompt gets its own sha256 and length, and a home path left anywhere refuses the record. No private copy is written. `.gitignore` matches `apps/line/acceptance-hardener-cachetools/private/`, and the acceptance README says that raw transcripts go there. The checker and the site loader read none of these keys, so they do not change. Test first: a full pipeline run (stub boundary) whose repo, temp folder and `kiro-cli` stand-in sit under a home path with a synthetic user name, with no absolute path, home path or user name anywhere in the written record bytes.
+  - _Requirements: 24.4, 24.5_
+
+- [x] 8.3 Scrub the whole path below the home path
+  - `scrub_text` replaces the home path and the rest of the path chunk by one `<path>`. Test first.
+  - _Requirements: 24.6_
+
+- [x] 8.4 Run the acceptance checker on a pipeline-written record
+  - A test runs `apps/line/acceptance-hardener-cachetools/check_acceptance.py` on the record of the pipeline run of 8.2 (stub boundary, a sealed test with an unsafe parameter) and expects `VERDICT: PASS`.
+  - _Requirements: 24.7, 20.7_
+
+- [x] 8.5 Catch an absolute path wherever it starts, in the scrub and in a final guard
   - In `output.py`, add `_ABS_START` (a separator after any character that is not a path-name character, an option word that runs into a separator, `~/`, `/mnt/<drive>/Users/` anywhere, and the URL-encoded separators), use it in `outside` and `unsafe_text`, let `scrub_text` replace such chunks before `report.redact`, and add the final guard over every value and key of the serialised record. Tests first in `skeleton/tests/test_harden_prelive_paths.py`, each failing on the branch before the fix: every probe value of the review (`` `/mnt/c/Users/bob/proj` ``, `` `/srv/data/secret.txt` ``, `-C/srv/repo`, `@/srv/args.txt`, `-C/srv/kiro`, `` `/opt/bob/notes` ``, `` x`/srv/wt ``, `` `/etc/shadow` ``) and one per separator and encoded form, in `prompt_text`, `launch_args`, `kiro_cli_prefix`, `isolation_notes`, worktree `path`, `escapes`, `headcount.message`, `session.reason` and the other free-text fields; the guard refusing a record when the scrub is disabled, with no file written and `cli._report` exiting 1.
-  - _Requirements: 23.8, 23.9, 23.10_
+  - _Requirements: 24.8, 24.9, 24.10_
 
-- [x] 7.6 Make the identifier swap near linear
+- [x] 8.6 Make the identifier swap near linear
   - Replace the identifiers x texts loop of `_Ids.swap` by a compressed trie with one left-to-right pass (`_Prefixes`). Tests first: 100 000 unsafe ids over 20 000 texts through `_Ids` within 20 s, a record with 100 000 unsafe ids and 20 000 judge errors written within 60 s, and the longest id replaced at each place.
-  - _Requirements: 23.11_
+  - _Requirements: 24.11_
 
-- [x] 7.7 Run the record tests on the merged tree
+- [x] 8.7 Run the record tests on the merged tree
   - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
-  - _Requirements: 23.8, 23.9, 23.10, 23.11, 19.8_
+  - _Requirements: 24.8, 24.9, 24.10, 24.11, 19.8_
+
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -424,7 +461,7 @@ Rules for every task:
 - Required example and scenario tests: the stand-in session modes (3.7), the pipeline, reconciled-rule and fresh tests (4.8), the hostile-read tests (4.10), the malicious-test regressions (3.11), the fail-closed tests (4.11), the Unselected_Hole tests (4.6, 5.7), the pin tests (5.5), the checker tests (6.3), the H14 bypass regressions against real pytest collection (3.17), the judge plugin and per-id tests (3.18), the forge regressions (2.16, `test_harden_forges.py`) and the review regressions of fix round 1 (`test_harden_review_fixes.py`).
 - Each task lists the requirement ids it covers. A task claims only criteria that it implements or verifies. Property tasks carry their property number and a Validates line.
 - Checkpoints close groups 3, 4 and 5, and the plan ends with the driver task. Tasks 1.11, 1.12 and 2.11 to 2.14 come before checkpoint 3.9. Tasks 3.10 to 3.18 follow checkpoint 3.9 and are covered by checkpoint 4.9. Task 4.12 runs before checkpoint 4.9, and tasks 4.10 and 4.11 follow it and are covered by checkpoint 5.6.
-- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable.
+- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable. On Windows the tests that drive the real AppContainer boundary skip unless `RR_NATIVE_WINDOWS_ISOLATION=1` (Requirement 23.6).
 - Requirement 22.11 and 19.8 need the required tests to pass on both Windows 11 and Linux. No single task run can show both platforms; run the suite on each.
 - No task applies a Proposed_Diff to a repository, and none touches an Off_Limits file.
 
@@ -453,12 +490,13 @@ Rules for every task:
     { "id": 17, "tasks": ["5.7", "6.1", "6.2"] },
     { "id": 18, "tasks": ["6.3"] },
     { "id": 19, "tasks": ["6.4"] },
-    { "id": 20, "tasks": ["7.1", "7.3"] },
-    { "id": 21, "tasks": ["7.2"] },
-    { "id": 22, "tasks": ["7.4"] },
-    { "id": 23, "tasks": ["7.5", "7.6"] },
-    { "id": 24, "tasks": ["7.7"] },
-    { "id": 25, "tasks": ["6.5"] }
+    { "id": 20, "tasks": ["7.1", "8.1", "8.3"] },
+    { "id": 21, "tasks": ["7.2", "7.3", "7.4", "8.2"] },
+    { "id": 22, "tasks": ["7.5", "8.4"] },
+    { "id": 23, "tasks": ["7.6", "8.5", "8.6"] },
+    { "id": 24, "tasks": ["8.7"] },
+    { "id": 25, "tasks": ["6.5"] },
+    { "id": 26, "tasks": ["7.7"] }
   ]
 }
 ```

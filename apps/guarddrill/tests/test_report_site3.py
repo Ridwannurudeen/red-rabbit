@@ -227,7 +227,7 @@ def test_a_blocked_clean_round_is_a_red_false_alarm_and_a_shipped_one_is_blue(si
 
 def test_the_method_strip_and_proof_cards(site):
     html = site["index.html"]
-    assert html.count('<div class="rr-protocol-cell">') == 3
+    assert html.count('<article class="rr-protocol-cell">') == 3
     for label in ("Inspect the Line dossier", "Inspect the Guard Drill dossier", "Inspect the cachetools dossier"):
         assert label in html
     assert [m for m in re.findall(r'<span class="rr-card-n">(\d+)</span>', html)] == ["01", "02", "03"]

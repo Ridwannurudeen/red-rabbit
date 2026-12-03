@@ -17,13 +17,16 @@ from redrabbit.report.facts import Facts, ledger_n, number_word
 from redrabbit.report.index import card_date
 from redrabbit.report.plan import Card, DrillSource
 from redrabbit.report.rounds import promise_parts
-from redrabbit.report.shell import HOW_NAME, LINE_NAME, Page, link
+from redrabbit.report.shell import GUARD_NAME, HOW_NAME, LINE_NAME, Page, link
 from redrabbit.report.text import NumberLedger, criterion, h
 from redrabbit.report.ui import (
     DOT, DOWN, cell, chart, chart_row, gap, kpi, kpis, meta_strip, method_box, next_link, patch_card, percent, pin, ratio,
-    stamp, table, time_range, width,
+    stamp, table, tile, tile_row, tile_rows, time_range, width,
 )
 
+GUARD_NOTE_1 = "The guard hook is drilled on the"
+GUARD_NOTE_2 = "Guard Drill page"
+GUARD_NOTE_3 = "with attack probes, so it has no tile for each planted change."
 ARROW = " \u2192 "
 CONTROL_PREFIX = "control clean (verified): "
 INTRO_1 = "Red Rabbit drilled its own parser."
@@ -132,7 +135,7 @@ def card(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> Card:
              + ledger.count(facts.tests_after, "card tests after")),
             (h("Coverage"), ratio(hits, lines, ledger, "card coverage before") + h(ARROW) + ratio(hits, lines, ledger, "card coverage after")),
             (h("False alarms"), ledger.count(facts.controls_flagged, "card controls flagged") + " " + h("of") + " "
-             + ledger.count(facts.controls_total, "card controls")),
+             + ledger.count(facts.controls_flagged + facts.controls_escaped, "card controls answered") + " " + h("answered")),
         ),
         link_name=LINE_NAME,
     )
@@ -301,16 +304,16 @@ def _controls(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> str:
             + cell("Evidence", evidence, cls="rr-evidence") + "</tr>"
         )
     flagged = ledger.count(facts.controls_flagged, "controls flagged")
-    total = ledger.count(facts.controls_total, "controls")
     escaped = ledger.count(facts.controls_escaped, "controls ESCAPED")
     not_run = ledger.count(len(facts.controls_not_run), "controls DID_NOT_RUN")
     summary = kpis([
-        kpi(h("Flagged (false alarms)"), flagged + " " + h("of") + " " + total, h("clean changes flagged.")),
+        kpi(h("Flagged (false alarms)"), flagged + " " + h("of") + " " + ledger.count(facts.controls_flagged + facts.controls_escaped, "controls answered"),
+            h("answered") + (", " + not_run + " " + h("did not run") if facts.controls_not_run else "") + "."),
         kpi(h("Answered ESCAPED"), escaped, stamp("ESCAPED", clean=True) + " " + h("the right answer for a clean change")),
         kpi(h("Answered DID_NOT_RUN"), not_run, stamp("DID_NOT_RUN") + " " + h("not counted as an answer")),
     ], "False alarms")
     return (
-        "<p><strong>" + flagged + " " + h("of") + " " + total + " " + h("clean changes flagged.") + "</strong> " + escaped + " "
+        "<p><strong>" + flagged + " " + h("of") + " " + ledger.count(facts.controls_flagged + facts.controls_escaped, "controls answered, the base of the flagged count") + " " + h("answered clean changes flagged.") + "</strong> " + escaped + " "
         + h("answered ESCAPED and") + " " + not_run + " " + h("answered DID_NOT_RUN. The gate did not count that reply as an answer.") + "</p>"
         + summary
         + '<div class="rr-table-wrap">' + table(("Clean change", "Promise", "Kiro reviewer", "Evidence"), rows, "Every clean change") + "</div>"
@@ -355,6 +358,29 @@ def _drawers(exhibit: Exhibit, source: DrillSource, label: str, fragment: str, l
     return "\n".join(out)
 
 
+def _tiles(exhibit: Exhibit, ledger: NumberLedger) -> str:
+    """One row per planted change with a verdict tile per gate (Requirement 25.8)."""
+    before, after, reviewer = exhibit.before, exhibit.after, exhibit.reviewer
+    rows = []
+    for k, rabbit in enumerate(before.record.rabbits, start=1):
+        title, _clause = _title(before, rabbit.promise_id)
+        rid = rabbit.rabbit_id
+        position = ledger.count(k, "position of a planted change")
+        tiles = (
+            tile("Tests before", _verdict(before, rid, "full")),
+            tile("Tests after", _verdict(after, rid, "full")),
+            tile("Kiro reviewer", _verdict(reviewer, rid, "reviewer")),
+        )
+        rows.append(tile_row("<b>" + h(rabbit.promise_id) + "</b> " + h(title), h("Planted change") + " " + position, tiles))
+    return "\n".join([
+        '<section class="rr-section" id="rabbits" aria-labelledby="rabbits-h">',
+        '<h2 id="rabbits-h">' + h("Every planted change") + "</h2>",
+        tile_rows(rows, "Every planted change, every gate"),
+        '<p class="rr-muted">' + h(GUARD_NOTE_1) + " <a href=\"" + link("", GUARD_NAME) + "\">" + h(GUARD_NOTE_2) + "</a> " + h(GUARD_NOTE_3) + "</p>",
+        "</section>",
+    ])
+
+
 def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple[str, str] | None = None) -> Page:
     body = "\n".join([
         _head(exhibit, facts, ledger),
@@ -363,11 +389,12 @@ def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple
         _compare(facts, ledger),
         _chart(exhibit, facts, ledger),
         "</section>",
+        _tiles(exhibit, ledger),
         _compare_view(exhibit, ledger),
         '<section class="rr-section" aria-labelledby="rv-h">',
         '<h2 id="rv-h">' + h("The reviewer column") + "</h2>",
         "<p>" + h(REVIEWER_NOTE) + " " + ratio(facts.reviewer_caught, facts.promises, ledger, "reviewer caught") + " "
-        + h("promises guarded.") + " " + stamp(facts.rating_reviewer, tilt=True) + "</p>",
+        + h("promises caught.") + " " + stamp(facts.rating_reviewer, tilt=True) + "</p>",
         "</section>",
         '<section class="rr-section" id="false-alarms" aria-labelledby="fa-h">',
         '<h2 id="fa-h">' + h("False alarms") + "</h2>",
