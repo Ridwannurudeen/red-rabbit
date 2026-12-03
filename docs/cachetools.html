@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>cachetools</title>
+<link rel="stylesheet" href="rr.css">
+</head>
+<body>
+<header>
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span>Red Rabbit</a>
+<nav class="rr-nav" aria-label="Site">
+<a href="index.html">Play</a>
+<a href="line.html">Line</a>
+<a href="guard.html">Guard Drill</a>
+<a href="cachetools.html" aria-current="page">cachetools</a>
+<a href="how.html">How it&#x27;s made</a>
+<a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
+</nav>
+</header>
+<main>
+<h1>cachetools: a public library</h1>
+<p class="rr-sub">Red Rabbit also drilled a public library, cachetools. Four planted changes, each a bug that once shipped and broke a documented promise, went through the test gates and then through the Kiro reviewer agent, in a first and a second reviewer run.</p>
+<div class="rr-stats">
+<div class="rr-card"><p class="rr-eyebrow">Test gates, examples and full</p><p class="rr-figure">4/4</p><p><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span> <span class="rr-muted">360 tests ran clean first.</span></p></div>
+<div class="rr-card"><p class="rr-eyebrow">Kiro reviewer, run 1</p><p class="rr-figure">3/4</p><p><span class="rr-stamp rr-stamp-wait rr-tilt"><span aria-hidden="true">?</span> DID_NOT_RUN</span> <span class="rr-muted">1 reply refused.</span></p></div>
+<div class="rr-card"><p class="rr-eyebrow">Kiro reviewer, run 2</p><p class="rr-figure">4/4</p><p><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p></div>
+</div>
+<h2>Every answer</h2>
+<table class="rr-table"><thead><tr><th scope="col">Planted change</th><th scope="col">examples</th><th scope="col">full</th><th scope="col">Reviewer, run 1</th><th scope="col">Reviewer, run 2</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Planted change </span><b>1.1</b> &lt;redacted&gt;.__setitem__ returns without storing an already expired value and leaves the earlier value readable.</th><td><span class="rr-label">examples </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">full </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 1 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 2 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Planted change </span><b>2.1</b> Cache.__setitem__ tests the room for a replacement against the full new size, so a &lt;redacted&gt; value &lt;redacted&gt; an entry it did not need to.</th><td><span class="rr-label">examples </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">full </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 1 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 2 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Planted change </span><b>3.1</b> &lt;redacted&gt;.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.</th><td><span class="rr-label">examples </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">full </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 1 </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span><br><span class="rr-muted">the Kiro hook never fired (no heartbeat)</span></td><td><span class="rr-label">Reviewer, run 2 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Planted change </span><b>4.1</b> The cached wrapper copies the inner wrapper&#x27;s __dict__ over its own cache attributes by calling &lt;redacted&gt; last.</th><td><span class="rr-label">examples </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">full </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 1 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Reviewer, run 2 </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+</tbody></table>
+<h2>The heartbeat refusal</h2>
+<div class="rr-card"><h3>3.1 &lt;redacted&gt;.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.</h3><p><span class="rr-stamp rr-stamp-wait rr-tilt"><span aria-hidden="true">?</span> DID_NOT_RUN</span> the Kiro hook never fired (no heartbeat)</p><p>The reviewer gate counts a reply only when a Kiro hook proves that the agent opened the changed file. That proof is the heartbeat. Without it the gate refuses the reply, whatever the reply says, and the verdict is DID_NOT_RUN. The record keeps the reply it refused, shown here as it is. The first record is kept unchanged; the second record is a separate run.</p><dl class="rr-dl"><dt>Agent status in the record</dt><dd><code>did_not_answer</code></dd><dt>The reply the gate refused, as the record holds it</dt><dd class="rr-quote">AGENT: red-rabbit-reviewer ct-rabbit-3 CAUGHT: The change removes the `if not keys` guard, so `popitem()` on an empty cache now calls the custom `choice` with an empty sequence. That breaks the &quot;SHALL NOT call the custom `choice` function&quot; requirement. `KeyError` is raised only if `choice` happens to raise `IndexError`. A custom `choice` that raises something else, or returns a value, gives the wrong result.</dd></dl></div>
+<h2>The diffs</h2>
+<details class="rr-drawer"><summary>Planted change 1: 1.1 &lt;redacted&gt;.__setitem__ returns without storing an already expired value and leaves the earlier value readable.</summary><div><p>&lt;redacted&gt;.__setitem__ returns without storing an already expired value and leaves the earlier value readable.</p><blockquote>WHEN a key that is already in a <code>&lt;redacted&gt;</code> is assigned a value whose time-to-use has already expired, THE <code>&lt;redacted&gt;</code> SHALL NOT keep the earlier value readable under that key. Documented promise (tag &lt;redacted&gt;.1.4): &quot;a *cache* is a &lt;redacted&gt; &lt;redacted&gt; of a fixed maximum size&quot; (<code>&lt;path&gt;</code>), read with &quot;Items that &lt;redacted&gt; because they have exceeded their time-to-use will be no longer accessible, and will be removed &lt;redacted&gt;.&quot; (<code>&lt;path&gt;</code>).</blockquote><pre class="rr-pre">diff --git &lt;path&gt; &lt;path&gt;
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- &lt;path&gt;
++++ &lt;path&gt;
+@@ -637,9 +637,7 @@ class &lt;redacted&gt;(&lt;redacted&gt;):
+             self.&lt;redacted&gt;(time)
+             expires = self.&lt;redacted&gt;(key, value, time)
+             if not (time &lt; expires):
+-                # updating an existing item with an already expired
+-                # one should remove the existing item
+-                return self.&lt;redacted&gt;(key)
++                return  # skip expired items
+             &lt;redacted&gt;(self, key, value)
+         # removing an existing item would break the heap structure, so
+         # only mark it as removed for now
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 2: 2.1 Cache.__setitem__ tests the room for a replacement against the full new size, so a &lt;redacted&gt; value &lt;redacted&gt; an entry it did not need to.</summary><div><p>Cache.__setitem__ tests the room for a replacement against the full new size, so a &lt;redacted&gt; value &lt;redacted&gt; an entry it did not need to.</p><blockquote>WHEN a key already in a size-aware <code>Cache</code> is assigned a larger value and <code>&lt;redacted&gt; - &lt;redacted&gt; + &lt;redacted&gt; &lt;= maxsize</code>, THE <code>Cache</code> SHALL store the replacement without calling <code>popitem()</code> or &lt;redacted&gt; any other entry. Documented promise (tag &lt;redacted&gt;.1.6): the cache documents &quot;When a cache is full, :meth:<code>Cache.__setitem__()</code> calls :meth:<code>self.popitem()</code> repeatedly until there is enough room for the item to be added&quot; (<code>&lt;path&gt;</code>). For <code>&lt;redacted&gt;</code> only: &quot;deleting the item followed by an insert&quot; (<code>&lt;path&gt;</code>).</blockquote><pre class="rr-pre">diff --git &lt;path&gt; &lt;path&gt;
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- &lt;path&gt;
++++ &lt;path&gt;
+@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):
+                 self.popitem()
+         else:
+             &lt;redacted&gt; = size - self.&lt;redacted&gt;[key]
+-            while self.&lt;redacted&gt; + &lt;redacted&gt; &gt; maxsize:
++            while &lt;redacted&gt; &gt; 0 and self.&lt;redacted&gt; + size &gt; maxsize:
+                 self.popitem()
+                 if key not in self.&lt;redacted&gt;:
+                     &lt;redacted&gt; = size
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 3: 3.1 &lt;redacted&gt;.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.</summary><div><p>&lt;redacted&gt;.popitem passes the empty key list to a custom choice function instead of checking for an empty cache first.</p><blockquote>WHEN <code>popitem()</code> is called on an empty <code>&lt;redacted&gt;</code>, THE <code>&lt;redacted&gt;</code> SHALL raise <code>KeyError</code> and SHALL NOT call the custom <code>choice</code> function. Documented promise (tag &lt;redacted&gt;.2.0): &quot;The optional argument <code>choice</code> may specify an alternative function that returns an arbitrary element from a non-empty sequence.&quot; (<code>&lt;path&gt;</code>).</blockquote><pre class="rr-pre">diff --git &lt;path&gt; &lt;path&gt;
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- &lt;path&gt;
++++ &lt;path&gt;
+@@ -357,11 +357,12 @@ class &lt;redacted&gt;(Cache):
+ 
+     def popitem(self):
+         &quot;&quot;&quot;Remove and return a random `(key, value)` pair.&quot;&quot;&quot;
+-        keys = self.&lt;redacted&gt;
+-        if not keys:
++        try:
++            key = self.&lt;redacted&gt;(self.&lt;redacted&gt;)
++        except IndexError:
+             raise KeyError(&quot;%s is empty&quot; % type(self).__name__) from None
+-        key = self.&lt;redacted&gt;(keys)
+-        return (key, self.pop(key))
++        else:
++            return (key, self.pop(key))
+ 
+     def clear(self):
+         Cache.clear(self)
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 4: 4.1 The cached wrapper copies the inner wrapper&#x27;s __dict__ over its own cache attributes by calling &lt;redacted&gt; last.</summary><div><p>The cached wrapper copies the inner wrapper&#x27;s __dict__ over its own cache attributes by calling &lt;redacted&gt; last.</p><blockquote>WHEN one <code>@cached</code> wrapper is applied on top of another, THE outer wrapper SHALL expose its own <code>cache</code>, <code>&lt;redacted&gt;</code>, <code>&lt;redacted&gt;</code> and <code>&lt;redacted&gt;</code> attributes and SHALL NOT expose those of the inner wrapper. Documented promise (tag &lt;redacted&gt;.2.2): &quot;The decorator&#x27;s <code>cache</code>, <code>key</code>, <code>lock</code> and <code>condition</code> parameters are also available as :attr:<code>cache</code>, :attr:<code>&lt;redacted&gt;</code>, :attr:<code>&lt;redacted&gt;</code> and :attr:<code>&lt;redacted&gt;</code> attributes of the &lt;redacted&gt; wrapper function.&quot; (<code>&lt;path&gt;</code>).</blockquote><pre class="rr-pre">diff --git &lt;path&gt; &lt;path&gt;
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- &lt;path&gt;
++++ &lt;path&gt;
+@@ -277,4 +277,4 @@ def &lt;redacted&gt;(func, cache, key, lock=None, &lt;redacted&gt;=None, info=None):
+     wrapper.&lt;redacted&gt; = key
+     wrapper.&lt;redacted&gt; = lock if lock is not None else &lt;redacted&gt;
+     wrapper.&lt;redacted&gt; = &lt;redacted&gt;
+-    return wrapper
++    return functools.&lt;redacted&gt;(wrapper, func)
+</pre></div></details>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="how.html">How it&#x27;s made</a></p>
+</footer>
+</body>
+</html>

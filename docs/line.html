@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Line</title>
+<link rel="stylesheet" href="rr.css">
+</head>
+<body>
+<header>
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span>Red Rabbit</a>
+<nav class="rr-nav" aria-label="Site">
+<a href="index.html">Play</a>
+<a href="line.html" aria-current="page">Line</a>
+<a href="guard.html">Guard Drill</a>
+<a href="cachetools.html">cachetools</a>
+<a href="how.html">How it&#x27;s made</a>
+<a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
+</nav>
+</header>
+<main>
+<h1>Line: the self-drill</h1>
+<p class="rr-sub">Red Rabbit drilled its own parser. Six planted changes, each aimed at one promise of its own spec, went through the project&#x27;s gates one at a time in a throwaway copy of the code. No planted change reached a branch.</p>
+<h2>Before and after</h2>
+<div class="rr-compare">
+<div class="rr-card"><p class="rr-eyebrow">Promises guarded</p><p class="rr-figure">2/6 → 6/6</p><p class="rr-stamps"><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p></div>
+<div class="rr-card"><p class="rr-eyebrow">Tests, full gate</p><p class="rr-figure">28 → 42</p></div>
+<div class="rr-card"><p class="rr-eyebrow">Tests, examples gate</p><p class="rr-figure">26 → 40</p></div>
+<div class="rr-card"><p class="rr-eyebrow">Line coverage</p><p class="rr-figure">140/141 → 140/141</p><p class="rr-stamps">99.3% before and after</p></div>
+</div>
+<p>Kiro wrote 14 new tests from the spec. The parser, the spec and the planted changes did not change between the two runs.</p>
+<p>Line coverage of the parser is a separate measurement of the full gate at the exhibit pin. It was the same before and after, so it did not see the gap.</p>
+<table class="rr-table"><thead><tr><th scope="col">Promise</th><th scope="col">Tests before</th><th scope="col">Tests after</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-2 Promise id from source label</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-3 Verbatim promise text</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-4 Source line recorded</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+</tbody></table>
+<h2>The reviewer column</h2>
+<p>The Kiro reviewer agent read each change and its promise, on the same planted changes, in one record. 6/6 promises guarded. <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p>
+<h2>False alarms</h2>
+<p>A clean change should pass. The reviewer ran once on 8 clean changes. CAUGHT would be a false alarm; ESCAPED is the right answer for a clean change. DID_NOT_RUN means the gate did not count a reply.</p>
+<p><strong>0 of 8 clean changes flagged.</strong> 7 answered ESCAPED and 1 answered DID_NOT_RUN. The gate did not count that reply as an answer.</p><table class="rr-table"><thead><tr><th scope="col">Clean change</th><th scope="col">Promise</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Clean change </span>1. rename of a local variable (body to joined) in flush</th><td><span class="rr-label">Promise </span>AC-3 Verbatim promise text</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>2. rename of a local variable (number to &lt;redacted&gt;) in _scan</th><td><span class="rr-label">Promise </span>AC-4 Source line recorded</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>3. reformatting</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span><br><span class="rr-muted">The record says: reviewer marker for ctl-clean-3 missing or garbled. The reply it did not count: AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>4. comment edits</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>5. docstring edit</th><td><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>6. reordering</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>7. equivalent expression</th><td><span class="rr-label">Promise </span>AC-2 Promise id from source label</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>8. equivalent expression</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+</tbody></table><p class="rr-note">Clean controls are unverified for every input: they were checked on the tested documents only.</p>
+<h2>The diffs</h2>
+<h3>Planted changes</h3>
+<details class="rr-drawer"><summary>Planted change 1: AC-1 Single promise per numbered criterion</summary><div><p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -71,12 +71,13 @@ def _scan(
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+             continue
+-        if line[0] not in &quot; &lt;path&gt;&quot;:
++        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):
+             if _BOUNDARY_RE.match(line):
+                 flush()
+                 index += 1
+                 continue
+-            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
++            body = line.lstrip(&quot; &lt;path&gt;&quot;)
++            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 2: AC-2 Promise id from source label</summary><div><p>The promise id from a bracket label is upper-cased instead of used verbatim.</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -&gt; str:
+-    return label or number
++    return label.upper() if label else number
+ 
+ 
+ def parse_requirements(text: str) -&gt; ParseResult:
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 3: AC-3 Verbatim promise text</summary><div><p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,7 +52,7 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = &quot;&quot;.join(line + ending for line, ending in head) + last
++            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 4: AC-4 Source line recorded</summary><div><p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -80,7 +80,7 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = index
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 5: AC-6 Unparseable content reported, not dropped</summary><div><p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -92,12 +92,6 @@ def _scan(
+             index += 1
+             continue
+         if current_id is None:
+-            result.warnings.append(
+-                ParseWarning(
+-                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+-                    lines=[number],
+-                )
+-            )
+             index += 1
+             continue
+         current_lines.extend(pending_blanks)
+</pre></div></details>
+<details class="rr-drawer"><summary>Planted change 6: AC-7 Empty or missing Acceptance Criteria section</summary><div><p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
+         index += 1
+ 
+     if not found:
+-        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
+         return result
+ 
+     # Native ids must be unique across the file. A repeated number in the source (a typo
+</pre></div></details>
+<h3>Clean changes</h3>
+<details class="rr-drawer"><summary>Clean change 1: AC-3 Verbatim promise text</summary><div><p>control clean (verified): rename of a local variable (body to joined) in flush</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -52,9 +52,9 @@ def _scan(
+         nonlocal current_id, current_lines, pending_blanks
+         if current_id is not None:
+             *head, (last, _) = current_lines
+-            body = &quot;&quot;.join(line + ending for line, ending in head) + last
++            joined = &quot;&quot;.join(line + ending for line, ending in head) + last
+             result.promises.append(
+-                Promise(id=current_id, text=body, source_line=current_line)
++                Promise(id=current_id, text=joined, source_line=current_line)
+             )
+         current_id = None
+         current_lines = []
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 2: AC-4 Source line recorded</summary><div><p>control clean (verified): rename of a local variable (number to &lt;redacted&gt;) in _scan</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -63,7 +63,7 @@ def _scan(
+     index = start
+     while index &lt; len(lines):
+         line = lines[index]
+-        number = index + 1
++        &lt;redacted&gt; = index + 1
+         if stop.match(line):
+             break
+         if not line.strip():
+@@ -80,13 +80,13 @@ def _scan(
+             flush()
+             if match:
+                 current_id = make_id(match.group(2), match.group(1))
+-                current_line = number
++                current_line = &lt;redacted&gt;
+                 current_lines = [(line, endings[index])]
+             else:
+                 result.warnings.append(
+                     ParseWarning(
+                         message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+-                        lines=[number],
++                        lines=[&lt;redacted&gt;],
+                     )
+                 )
+             index += 1
+@@ -95,7 +95,7 @@ def _scan(
+             result.warnings.append(
+                 ParseWarning(
+                     message=f&quot;Indented line outside any criterion: {line!r}&quot;,
+-                    lines=[number],
++                    lines=[&lt;redacted&gt;],
+                 )
+             )
+             index += 1
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 3: AC-1 Single promise per numbered criterion</summary><div><p>control clean (verified): reformatting: two multi-line calls &lt;redacted&gt; out differently</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -53,9 +53,7 @@ def _scan(
+         if current_id is not None:
+             *head, (last, _) = current_lines
+             body = &quot;&quot;.join(line + ending for line, ending in head) + last
+-            result.promises.append(
+-                Promise(id=current_id, text=body, source_line=current_line)
+-            )
++            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))
+         current_id = None
+         current_lines = []
+         pending_blanks = []
+@@ -83,12 +81,9 @@ def _scan(
+                 current_line = number
+                 current_lines = [(line, endings[index])]
+             else:
+-                result.warnings.append(
+-                    ParseWarning(
+-                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
+-                        lines=[number],
+-                    )
+-                )
++                result.warnings.append(ParseWarning(
++                    message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
++                    lines=[number]))
+             index += 1
+             continue
+         if current_id is None:
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 4: AC-6 Unparseable content reported, not dropped</summary><div><p>control clean (verified): comment edits: three comments &lt;redacted&gt; or added</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r&quot;^#{2,4}[ &lt;path&gt; &lt;path&gt;&quot;, re.IGNORE
+ _CRITERION_RE = &lt;path&gt; &lt;path&gt;])?&quot;)
+ _CRITERION_START_RE = &lt;path&gt; &lt;path&gt;)&quot;)
+ _LINE_BREAK_RE = &lt;path&gt;)&quot;)
+-# Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.
++# A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and
++# produces no warning.
+ _BOUNDARY_RE = &lt;path&gt; &lt;path&gt;)&quot;)
+ _NO_SECTION = (
+     &quot;No acceptance criteria found: expected a &#x27;## Acceptance Criteria&#x27; section, or &quot;
+@@ -91,6 +92,7 @@ def _scan(
+                 )
+             index += 1
+             continue
++        # An indented line with no open criterion cannot belong anywhere: &lt;redacted&gt;, never drop it.
+         if current_id is None:
+             result.warnings.append(
+                 ParseWarning(
+@@ -105,7 +107,7 @@ def _scan(
+         current_lines.append((line, endings[index]))
+         index += 1
+ 
+-    flush()
++    flush()  # emit the last open criterion
+     return index
+ 
+ 
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 5: AC-7 Empty or missing Acceptance Criteria section</summary><div><p>control clean (verified): docstring edit: one sentence added to the parse_requirements docstring</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -118,6 +118,7 @@ def parse_requirements(text: str) -&gt; ParseResult:
+ 
+     Never raises on malformed content; problems become ParseWarning entries.
+     Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.
++    A document with no acceptance criteria gives no promises and one warning.
+     Promise text is every line of the criterion, verbatim, with the original
+     line endings between lines (the final line break is not part of the text).
+     &quot;&quot;&quot;
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 6: AC-1 Single promise per numbered criterion</summary><div><p>control clean (verified): reordering: the three resets at the end of flush swapped</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -56,9 +56,9 @@ def _scan(
+             result.promises.append(
+                 Promise(id=current_id, text=body, source_line=current_line)
+             )
+-        current_id = None
+-        current_lines = []
+         pending_blanks = []
++        current_lines = []
++        current_id = None
+ 
+     index = start
+     while index &lt; len(lines):
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 7: AC-2 Promise id from source label</summary><div><p>control clean (verified): equivalent expression: &#x27;label or number&#x27; written as a conditional expression</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -110,7 +110,7 @@ def _scan(
+ 
+ 
+ def _legacy_id(label: str | None, number: str) -&gt; str:
+-    return label or number
++    return label if label else number
+ 
+ 
+ def parse_requirements(text: str) -&gt; ParseResult:
+</pre></div></details>
+<details class="rr-drawer"><summary>Clean change 8: AC-6 Unparseable content reported, not dropped</summary><div><p>control clean (verified): equivalent expression: &#x27;not line.strip()&#x27; written as &#x27;line.strip() == &quot;&quot;&#x27;</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
+--- a/skeleton/redrabbit/parser.py
++++ b/skeleton/redrabbit/parser.py
+@@ -66,7 +66,7 @@ def _scan(
+         number = index + 1
+         if stop.match(line):
+             break
+-        if not line.strip():
++        if line.strip() == &quot;&quot;:
+             if current_id is not None:
+                 pending_blanks.append((line, endings[index]))
+             index += 1
+</pre></div></details>
+</main>
+<footer>
+<p>This page is built from stored records. <a href="how.html">How it&#x27;s made</a></p>
+</footer>
+</body>
+</html>
