@@ -16,6 +16,15 @@ REPO = Path(__file__).resolve().parents[3]
 PIN = json.loads((REPO / "apps" / "line" / "exhibit-self" / "pin.json").read_text(encoding="utf-8"))
 
 
+@pytest.fixture(scope="module")
+def history() -> None:
+    """Skip where this tree has no git history holding the pin (a ``git archive`` copy)."""
+    try:
+        context.pinned_blobs(REPO, PIN["pin"])
+    except context.ContextError as exc:
+        pytest.skip(f"the repository has no history that holds the pin ({exc})")
+
+
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -125,7 +134,7 @@ def test_the_loader_refuses_a_diff_that_changes_two_functions(ctx_dir, tmp_path)
         load_pin(copy)
 
 
-def test_the_builder_refuses_a_blob_that_differs_from_pin_json(tmp_path, monkeypatch) -> None:
+def test_the_builder_refuses_a_blob_that_differs_from_pin_json(history, tmp_path, monkeypatch) -> None:
     real = context.pinned_blobs
 
     def altered(repo, pin):
@@ -139,7 +148,7 @@ def test_the_builder_refuses_a_blob_that_differs_from_pin_json(tmp_path, monkeyp
     assert not (tmp_path / "out").exists() and not (tmp_path / "out.partial").exists()
 
 
-def test_the_builder_refuses_a_hardened_test_that_differs(tmp_path, monkeypatch) -> None:
+def test_the_builder_refuses_a_hardened_test_that_differs(history, tmp_path, monkeypatch) -> None:
     exhibit = tmp_path / "repo" / "apps" / "line" / "exhibit-self"
     shutil.copytree(REPO / "apps" / "line" / "exhibit-self", exhibit, ignore=shutil.ignore_patterns("results-*", "controls", "coverage"))
     (exhibit / "setup-after" / "test_parser.py.after").write_bytes(b"def test_x():\n    pass\n")
