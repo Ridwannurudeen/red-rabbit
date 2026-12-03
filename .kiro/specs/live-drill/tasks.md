@@ -1,0 +1,86 @@
+# Implementation Plan: live-drill
+
+## Overview
+
+Implementation language: Python 3.12. Standard library, `pytest` and `hypothesis==6.150.0` only. The existing `.venv` is used and nothing is installed.
+
+Rules for every task:
+
+- Every `open()` and every file write passes `encoding="utf-8"`. Files are UTF-8 with LF line endings. Subprocesses use argument lists, never `shell=True`, with `encoding="utf-8", errors="replace"` unless the output is bytes.
+- No test starts `kiro-cli`, contacts a network host or touches the production host. Throwaway folders go under `tempfile.mkdtemp()`.
+- The skeleton never imports from `apps/`. `apps/livedrill` imports `redrabbit.livespan`.
+- Any Hypothesis test that calls git or pytest uses `@settings(max_examples=10, deadline=None)`.
+- Every task is required.
+
+## Tasks
+
+### 1. The shared span code
+
+- [ ] 1.1 Implement `skeleton/redrabbit/livespan.py`
+  - `top_level_function`, `replace_span`, `apply_unified_diff`, `promise_functions`, `signature_key`.
+  - _Requirements: 1.1, 1.2, 3.1, 3.2_
+
+- [ ] 1.2 Test the span code in `skeleton/tests/test_livespan.py`
+  - The result differs from the pinned file only inside the span; each of the six recorded diffs maps to its function; a diff that changes two functions is refused.
+  - _Requirements: 1.1, 3.2_
+
+### 2. The service
+
+- [ ] 2.1 Create `apps/livedrill/` with `config.py`, `pin.py` and `context.py`
+  - The Context_Dir builder verifies every pinned file against `pin.json`.
+  - _Requirements: 1.3, 9.2_
+
+- [ ] 2.2 Implement `validator.py` and test every rejection path
+  - _Requirements: 2.1 to 2.8, 3.3_
+
+- [ ] 2.3 Implement `runner.py` and test the exact argument list
+  - Includes the timeout kill, the output cap and the startup sweep, with a fake process.
+  - _Requirements: 4.1 to 4.7_
+
+- [ ] 2.4 Implement `scrub.py` and `service.py` and test with a fake runner
+  - The queue limit, 503, timeouts, the result shape and the log content.
+  - _Requirements: 3.4, 7.1 to 7.6, 8.1_
+
+### 3. The gate entry script and the image
+
+- [ ] 3.1 Implement `entry.py` (the Entry_Script) with the two layers
+  - _Requirements: 5.1 to 5.7, 6.1 to 6.3_
+
+- [ ] 3.2 Write the `Dockerfile` and `requirements-image.txt`
+  - _Requirements: 9.1, 9.2_
+
+- [ ] 3.3 Test the Entry_Script on Linux for the six recorded rabbits
+  - The live answer of each gate equals the record.
+  - _Requirements: 5.6, 14.2_
+
+### 4. The deploy files
+
+- [ ] 4.1 Write `deploy/livedrill.service`, `deploy/nginx-snippet.conf` and `deploy/README.md`, and test them
+  - _Requirements: 10.1 to 10.4_
+
+### 5. The page
+
+- [ ] 5.1 Add the `connect-src` option and `drill.html` to the shell and the nav
+  - _Requirements: 11.1, 12.1_
+
+- [ ] 5.2 Implement `report/livepage.py` and its script, and load its inputs in the command
+  - _Requirements: 1.4, 11.2 to 11.9, 12.2_
+
+- [ ] 5.3 Add the styles to the Stylesheet and check contrast and widths
+  - _Requirements: 11.8_
+
+- [ ] 5.4 Rebuild `docs/` and check `--check` exits 0
+  - _Requirements: 12.3, 12.4_
+
+- [ ] 5.5 Test the page in `skeleton/tests/test_report_drill.py`
+  - _Requirements: 14.3_
+
+### 6. Codespaces
+
+- [ ] 6.1 Add `.devcontainer/devcontainer.json`, the README section and the how page section
+  - _Requirements: 13.1 to 13.3_
+
+### 7. The Driver's task
+
+- [ ] 7.1 Run every test file, one process each, and write `REPORT.md`
+  - _Requirements: 14.1 to 14.3_
