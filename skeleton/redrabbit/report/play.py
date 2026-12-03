@@ -228,11 +228,10 @@ def result_lines(rounds: Sequence[Round2], exhibit: Exhibit, facts: Facts, ledge
         + "</span> " + stamp(facts.rating_reviewer, tilt=True) + "</li>"
     )
     flagged = ledger.count(facts.controls_flagged, "controls flagged by the reviewer")
-    total = ledger.count(facts.controls_total, "clean controls")
     escaped = ledger.count(facts.controls_escaped, "controls answered ESCAPED")
     sentence = (
-        "<li><b>" + h("False alarms") + "</b> <span>" + flagged + " " + h("of") + " " + total + " "
-        + h("clean changes flagged (CAUGHT).") + " " + escaped + " " + h("answered ESCAPED, which is the right answer for a clean change.")
+        "<li><b>" + h("False alarms") + "</b> <span>" + flagged + " " + h("of") + " " + ledger.count(facts.controls_flagged + facts.controls_escaped, "controls answered, the base of the flagged count") + " "
+        + h("answered clean changes flagged (CAUGHT).") + " " + escaped + " " + h("answered ESCAPED, which is the right answer for a clean change.")
     )
     not_run = ledger.count(len(facts.controls_not_run), "controls answered DID_NOT_RUN")
     sentence += " " + not_run + " " + h("answered DID_NOT_RUN, so it is not counted as an answer.") + "</span></li>"

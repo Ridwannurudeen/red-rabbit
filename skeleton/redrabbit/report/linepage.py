@@ -135,7 +135,7 @@ def card(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> Card:
              + ledger.count(facts.tests_after, "card tests after")),
             (h("Coverage"), ratio(hits, lines, ledger, "card coverage before") + h(ARROW) + ratio(hits, lines, ledger, "card coverage after")),
             (h("False alarms"), ledger.count(facts.controls_flagged, "card controls flagged") + " " + h("of") + " "
-             + ledger.count(facts.controls_total, "card controls")),
+             + ledger.count(facts.controls_flagged + facts.controls_escaped, "card controls answered") + " " + h("answered")),
         ),
         link_name=LINE_NAME,
     )
@@ -304,7 +304,6 @@ def _controls(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> str:
             + cell("Evidence", evidence, cls="rr-evidence") + "</tr>"
         )
     flagged = ledger.count(facts.controls_flagged, "controls flagged")
-    total = ledger.count(facts.controls_total, "controls")
     escaped = ledger.count(facts.controls_escaped, "controls ESCAPED")
     not_run = ledger.count(len(facts.controls_not_run), "controls DID_NOT_RUN")
     summary = kpis([
@@ -314,7 +313,7 @@ def _controls(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> str:
         kpi(h("Answered DID_NOT_RUN"), not_run, stamp("DID_NOT_RUN") + " " + h("not counted as an answer")),
     ], "False alarms")
     return (
-        "<p><strong>" + flagged + " " + h("of") + " " + total + " " + h("clean changes flagged.") + "</strong> " + escaped + " "
+        "<p><strong>" + flagged + " " + h("of") + " " + ledger.count(facts.controls_flagged + facts.controls_escaped, "controls answered, the base of the flagged count") + " " + h("answered clean changes flagged.") + "</strong> " + escaped + " "
         + h("answered ESCAPED and") + " " + not_run + " " + h("answered DID_NOT_RUN. The gate did not count that reply as an answer.") + "</p>"
         + summary
         + '<div class="rr-table-wrap">' + table(("Clean change", "Promise", "Kiro reviewer", "Evidence"), rows, "Every clean change") + "</div>"
