@@ -1,4 +1,4 @@
-"""The service with a fake runner (task 2.4; requirements 3.4, 7 and 8): limits, 503, timeouts,
+﻿"""The service with a fake runner (task 2.4; requirements 3.4, 7 and 8): limits, 503, timeouts,
 the shape of the answer and the content of the log. The server runs on a free loopback port."""
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def start(pin):
     servers = []
 
     def make(runner, gate: Gate | None = None):
-        service = Service(pin, runner, gate)
+        service = Service(pin, runner, gate, fatal=lambda: None)  # never the real os._exit
         server = make_server(service, 0)
         thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True)
         thread.start()
@@ -251,14 +251,6 @@ def test_a_bad_container_line_is_502_with_a_fixed_message(start, pin, line: byte
     port, _ = start(FakeRunner(Outcome(data=line)))
     status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
     assert status == 502 and data == {"ok": False, "error": config.MESSAGES["failed"]}
-
-
-def test_a_runner_that_raises_is_did_not_run_and_shows_nothing(start, pin) -> None:
-    port, _ = start(FakeRunner(boom=True))
-    status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
-    assert status == 200  # the runner's failure becomes DID_NOT_RUN, never a detail
-    assert data["gates"][0]["reason"] == "the container did not report"
-    assert "secret" not in json.dumps(data) and "/home/" not in json.dumps(data)
 
 
 # --- the queue ------------------------------------------------------------------------------------
@@ -533,3 +525,12 @@ def test_at_most_two_validations_at_once_and_the_permits_recover(pin, monkeypatc
     for _ in range(3):  # the permits came back after the rejections
         assert service.drill(b"{}")[0] == 400
     assert service.drill(drill_body(pin))[0] == 200
+
+def test_an_unexpected_runner_exception_closes_admission_and_ends_the_service(pin) -> None:
+    ended: list[bool] = []
+    gate = Gate()
+    runner = FakeRunner(boom=True)
+    service = Service(pin, runner, gate, fatal=lambda: ended.append(True))
+    assert service.drill(drill_body(pin))[0] == 503
+    assert ended == [True] and service.closed.is_set() and gate.counts() == (1, 0)
+    assert service.drill(drill_body(pin))[0] == 503 and len(runner.calls) == 1

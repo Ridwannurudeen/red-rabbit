@@ -1,4 +1,4 @@
-"""The container Runner (task 2.3; requirement 4): the exact argument list and the process handling."""
+﻿"""The container Runner (task 2.3; requirement 4): the exact argument list and the process handling."""
 
 from __future__ import annotations
 
@@ -371,3 +371,69 @@ def test_the_slots_survive_a_restart(tmp_path) -> None:
 def test_recovery_needs_a_sweep_and_an_empty_relist(label_ps, ok: bool) -> None:
     fake = Docker(label_ps=label_ps)
     assert DockerRunner(run=fake.run).recover() is ok
+
+# --- admission held through confirmed cleanup (fix round R2, item 2) --------------------------
+
+class StubbornProc(FakeProc):
+    """A child that never reports an exit, even after kill()."""
+
+    def wait(self, timeout: float | None = None) -> int:
+        raise subprocess.TimeoutExpired("x", timeout or 0)
+
+
+class FailingGraderStart(Recorder):
+    def popen(self, argv, **kwargs):
+        if argv[0] != "docker":
+            self.popens.append((list(argv), kwargs))
+            raise OSError("no python")
+        return super().popen(argv, **kwargs)
+
+
+def test_a_grader_that_fails_to_start_kills_the_candidate_and_frees_the_slot_when_confirmed() -> None:
+    run, rec = slot_runner(Docker(), FailingGraderStart())
+    assert run.run(b"x") == Outcome(reason="the container did not report")
+    assert all(p.killed for p in rec.procs) and rec.procs
+    assert sorted(run._free) == sorted(SLOTS)  # noqa: SLF001
+
+
+def test_a_second_relay_thread_that_fails_to_start_is_cleaned_up(monkeypatch) -> None:
+    from livedrill import runner as module
+
+    real = threading.Thread
+    starts: list[int] = []
+
+    class Flaky(real):
+        def start(self) -> None:
+            starts.append(1)
+            if len(starts) % 2 == 0:
+                raise RuntimeError("can't start new thread")
+            super().start()
+
+    monkeypatch.setattr(module.threading, "Thread", Flaky)
+    run, rec = slot_runner(Docker())
+    assert run.run(b"x") == Outcome(reason="the container did not report")
+    assert all(p.killed for p in rec.procs)
+    assert sorted(run._free) == sorted(SLOTS)  # noqa: SLF001
+
+
+def test_a_child_that_cannot_be_reaped_holds_the_slot_and_starts_no_after_gate() -> None:
+    rec = Recorder(lambda gate: StubbornProc(verdict_line(gate)))
+    run, rec = slot_runner(Docker(), rec)
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    assert len(rec.docker()) == 1 and run._free == [SLOTS[1]]  # noqa: SLF001
+    assert ["docker", "rm", "-f", SLOTS[0]] in run._run.__self__.calls  # removal was still attempted
+
+
+def test_a_final_listing_that_passes_the_deadline_discards_the_verdicts() -> None:
+    class Slow(Docker):
+        def run(self, argv, **kwargs):
+            if argv[1] == "ps":
+                time.sleep(0.5)
+            return super().run(argv, **kwargs)
+
+    run, rec = slot_runner(Slow())
+    run.timeout = 0.3
+    data = json.loads(run.run(b"x").data)
+    assert [(g["verdict"], g["reason"]) for g in data["gates"]] == [("DID_NOT_RUN", "timeout")] * 2
+    assert sorted(run._free) == sorted(SLOTS)  # noqa: SLF001  (cleanup was confirmed)

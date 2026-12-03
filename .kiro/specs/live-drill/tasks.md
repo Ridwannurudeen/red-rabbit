@@ -125,3 +125,15 @@ Rules for every task:
 
 - [x] 8.11 Run every test file, one process each, on Windows and in WSL, and write `REPORT.md`
   - _Requirements: 14.1 to 14.3_
+
+- [x] 9.1 Hold admission through confirmed cleanup (R2 item 2)
+
+- [ ] 9.2 Make the supervisor own grader scratch (R2 item 1)
+
+- [ ] 9.3 Reject malformed replies before awarding a verdict (R2 item 3)
+
+- [ ] 9.4 Keep health bodies and AST warnings out of storage (R2 item 4)
+
+- [ ] 9.5 Prove the two nginx limits independently (R2 item 5)
+
+- [ ] 9.6 Keep the forgery test inside pytest scratch (R2 note)

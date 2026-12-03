@@ -200,11 +200,17 @@ class DockerRunner:
                 "first_error": "", "selected": 0, "executed": 0, "exit_code": None, "seconds": 0.0,
                 "layers": {"landlock": "", "seccomp": ""}}
 
-    def _gate(self, gid: str, name: str, source: str, budget: float, container: str) -> dict:
-        """One gate: a fresh candidate container named ``container`` and a fresh grader."""
+    def _gate(self, gid: str, name: str, source: str, budget: float, container: str) -> tuple[dict, bool]:
+        """One gate: a fresh candidate container named ``container`` and a fresh grader.
+
+        The second value is True only when every started child was reaped and every started thread
+        stopped (the caller still confirms the container's absence)."""
         argv = docker_argv(container, self.image, self.docker)
         grader_argv = [self.grader_python, str(GRADER), "--ctx", self.context, "--gate", gid]
         procs: list[subprocess.Popen] = []
+        threads: list[threading.Thread] = []
+        verdict: list[bytes] = []
+        reason, code, failed = "", None, False
         try:
             cand = self._popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, env=dict(_ENV))
@@ -212,57 +218,68 @@ class DockerRunner:
             grader = self._popen(grader_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, env=self._grader_env())
             procs.append(grader)
-        except OSError:
-            for proc in procs:
-                self._kill(proc)
-            return self._dnr(gid, name, config.REASONS["failed"])
-        relay = _Relay(wire.MAX_TOTAL + (1 << 20))
-        verdict: list[bytes] = []
+            relay = _Relay(wire.MAX_TOTAL + (1 << 20))
 
-        def feed() -> None:
-            try:
-                wire.write_frame(cand.stdin, {"source": source})
-            except wire.WireError:
-                return
-            relay.pump(grader.stdout, cand.stdin)
+            def feed() -> None:
+                try:
+                    wire.write_frame(cand.stdin, {"source": source})
+                except wire.WireError:
+                    return
+                relay.pump(grader.stdout, cand.stdin)
 
-        def collect() -> None:
-            try:
-                verdict.append(grader.stderr.read(_VERDICT_LIMIT + 1))
-            except (OSError, ValueError):
-                verdict.append(b"")
+            def collect() -> None:
+                try:
+                    verdict.append(grader.stderr.read(_VERDICT_LIMIT + 1))
+                except (OSError, ValueError):
+                    verdict.append(b"")
 
-        threads = [threading.Thread(target=feed, daemon=True),
-                   threading.Thread(target=relay.pump, args=(cand.stdout, grader.stdin), daemon=True),
-                   threading.Thread(target=collect, daemon=True)]
-        for thread in threads:
-            thread.start()
-        reason, code = "", None
-        try:
-            code = grader.wait(timeout=budget)
-        except subprocess.TimeoutExpired:
-            reason = config.REASONS["timeout"]
-        for proc in procs:
-            self._kill(proc)
-        for thread in threads:
-            thread.join(timeout=2.0)
-        for proc in procs:
+            for target, args in ((feed, ()), (relay.pump, (cand.stdout, grader.stdin)), (collect, ())):
+                thread = threading.Thread(target=target, args=args, daemon=True)
+                thread.start()
+                threads.append(thread)  # recorded only after a successful start
             try:
-                proc.wait(timeout=config.RM_TIMEOUT_SECONDS)
+                code = grader.wait(timeout=budget)
             except subprocess.TimeoutExpired:
-                pass
+                reason = config.REASONS["timeout"]
+        except (OSError, RuntimeError):
+            failed = True
+        finally:
+            confirmed = self._reap(procs, threads)
+        if failed:
+            return self._dnr(gid, name, config.REASONS["failed"]), confirmed
         if reason:
-            return self._dnr(gid, name, reason)
+            return self._dnr(gid, name, reason), confirmed
         raw = verdict[0] if verdict else b""
         try:
             lines = raw.decode("utf-8").splitlines()
             data = json.loads(lines[0], object_pairs_hook=wire._no_duplicates)
             if code != 0 or len(lines) != 1 or len(raw) > _VERDICT_LIMIT or data["ok"] is not True or data["gate"]["id"] != gid:
                 raise ValueError
-            return data["gate"]
+            return data["gate"], confirmed
         except (ValueError, KeyError, IndexError, TypeError):
-            return self._dnr(gid, name, config.REASONS["noreport"])
+            return self._dnr(gid, name, config.REASONS["noreport"]), confirmed
 
+    def _reap(self, procs: list, threads: list) -> bool:
+        """Kill and reap every started child, close owned pipe ends, stop every started thread."""
+        for proc in procs:
+            self._kill(proc)
+        ok = True
+        for proc in procs:
+            try:
+                proc.wait(timeout=config.RM_TIMEOUT_SECONDS)
+            except (subprocess.TimeoutExpired, OSError):
+                ok = False
+            for pipe in (getattr(proc, "stdin", None), getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+                try:
+                    if pipe is not None and hasattr(pipe, "close"):
+                        pipe.close()
+                except (OSError, ValueError):
+                    pass
+        for thread in threads:
+            thread.join(timeout=2.0)
+            if thread.is_alive():
+                ok = False
+        return ok
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:
         try:
@@ -287,22 +304,32 @@ class DockerRunner:
             if left <= 0:
                 gates.append(self._dnr(gid, name, config.REASONS["timeout"]))
                 continue
-            gates.append(self._gate(gid, name, source, min(self.gate_timeout, left), slot))
-            if not self.release(slot):  # the slot is held; neither the next gate nor another run may use it
+            gate, reaped = self._gate(gid, name, source, min(self.gate_timeout, left), slot)
+            gates.append(gate)
+            gone = self.release(slot)  # attempted even if the reap was not confirmed
+            if not (reaped and gone):  # the slot is held; neither the next gate nor another run may use it
                 raise CleanupUncertain("the container of a slot may still exist")
         with self._slots_lock:
             self._free.append(slot)
+        if time.monotonic() > deadline:  # cleanup is confirmed, but the run overran: no verdict is shown
+            return Outcome(data=self._line([self._dnr(g, n, config.REASONS["timeout"]) for g, n in config.GATES]))
         if all(g["reason"] == config.REASONS["failed"] for g in gates):
             return Outcome(reason=config.REASONS["failed"])
         layers = next((g["layers"] for g in gates if g.get("layers", {}).get("landlock") or g.get("layers", {}).get("seccomp")),
                       {"landlock": "", "seccomp": ""})
         try:
-            line = json.dumps({"ok": True, "layers": layers,
-                               "gates": [{k: v for k, v in g.items() if k != "layers"} for g in gates]},
-                              separators=(",", ":")) + "\n"
+            return Outcome(data=self._line(gates, layers))
         except (TypeError, ValueError):
             return Outcome(reason=config.REASONS["failed"])
-        return Outcome(data=line.encode("utf-8"))
+
+    @staticmethod
+    def _line(gates: list[dict], layers: dict | None = None) -> bytes:
+        layers = layers or {"landlock": "", "seccomp": ""}
+        line = json.dumps({"ok": True, "layers": layers,
+                           "gates": [{k: v for k, v in g.items() if k != "layers"} for g in gates]},
+                          separators=(",", ":")) + "\n"
+        return line.encode("utf-8")
+
     def recover(self) -> bool:
         """The start-up sweep, then a successful relist with empty output. False: do not bind."""
         if self._listing("label=" + config.LABEL) is None:

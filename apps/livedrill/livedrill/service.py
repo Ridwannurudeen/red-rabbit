@@ -114,15 +114,13 @@ class Service:
             return 503, {"ok": False, "error": config.MESSAGES["busy"]}, {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
         try:
             outcome = self.runner.run(request.parser_text.encode("utf-8"))
-        except CleanupUncertain:
+        except Exception as exc:
             # A container may still exist: its slot stays taken, admission closes now, and the
             # service ends nonzero so that systemd restarts it through the start-up recovery.
             self.closed.set()
-            LOG.info("%s", self._line(request.promise, "cleanup-uncertain", 0.0, request.source_bytes))
+            LOG.info("%s", self._line(request.promise, "cleanup-uncertain" if isinstance(exc, CleanupUncertain) else "runner-error", 0.0, request.source_bytes))
             self.fatal()
             return 503, {"ok": False, "error": config.MESSAGES["failed"]}, {}
-        except Exception:  # the runner failed; nothing of the failure is shown
-            outcome = Outcome(reason=config.REASONS["failed"])
         self.gate.leave()  # the runner confirmed that the slot is empty
         seconds = round(self.clock() - started, 1)
         try:
