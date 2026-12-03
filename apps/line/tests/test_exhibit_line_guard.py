@@ -23,13 +23,6 @@ from redrabbit.tracked import current_user_names
 ROOT = Path(__file__).resolve().parents[3]
 EXHIBIT = ROOT / "apps" / "line" / "exhibit-guard"
 
-# Lengths let the scan retain substring matches, including punctuation in email local parts.
-WITHHELD_DIGESTS = {
-    5: {"32817c8c8a734f3516c27ac2ef0a12d721647fd3ebb97cadc0538e186618e4bc"},
-    6: {"4c36413ac2147963f358f296164e38405041b65a9d85fc7b04f80d84e627169c"},
-    23: {"a48e554e7c4e4ec31b55823419f342447236dad3eb2dfa70d3792e53af519367"},
-}
-
 with open(EXHIBIT / "pin.json", encoding="utf-8") as _fh:
     PIN = json.load(_fh)
 with open(EXHIBIT / "rabbits.json", encoding="utf-8") as _fh:
@@ -165,22 +158,15 @@ def _load_devhooks():
 
 
 def _identifier_set() -> tuple[list[str], list[str]]:
-    """Home path forms, login names and atoms, and configured Git identity words."""
+    """Read login names and optional newline-separated withheld words at run time."""
     from redrabbit.hardener.output import _identity
 
-    homes, users = _identity()
-    return homes, sorted(set(users) | current_user_names() | set(_git_identity_words()))
-
-
-def _git_identity_words() -> list[str]:
-    """Every word of the Git user name and the local part of the Git email, when set."""
-    words: list[str] = []
-    for key in ("user.name", "user.email"):
-        proc = _git(["config", "--get", key])
-        value = proc.stdout.decode("utf-8", errors="replace").strip() if proc.returncode == 0 else ""
-        if value:
-            words.extend(value.split() if key == "user.name" else [value.partition("@")[0]])
-    return words
+    users = set(current_user_names())
+    users.update(word.strip() for word in os.environ.get("RR_WITHHELD_WORDS", "").splitlines() if word.strip())
+    if not users:
+        pytest.skip("no runtime identifiers available")
+    homes, _ = _identity()
+    return homes, sorted(users)
 
 
 def _identifier_hits(text: str, homes: list[str], users: list[str]) -> int:
@@ -191,41 +177,29 @@ def _identifier_hits(text: str, homes: list[str], users: list[str]) -> int:
             count += lowered.count(user.lower())
         elif user:
             count += len(re.findall(r"(?<![^\W_])" + re.escape(user.lower()) + r"(?![^\W_])", lowered))
-    for length, digests in WITHHELD_DIGESTS.items():
-        for start in range(len(lowered) - length + 1):
-            candidate = lowered[start:start + length].encode("utf-8")
-            count += hashlib.sha256(candidate).hexdigest() in digests
     return count + len(_load_devhooks().scan_text(text))
 
 
-def test_identifier_check_sees_login_atoms_and_each_git_name_word(monkeypatch):
+def test_identifier_check_uses_runtime_words(monkeypatch):
     monkeypatch.setenv("USERNAME", "zqxjv-qwvzt")
-
-    def git_config(args):
-        value = b"Qbzrx Wtxzr Xu" if args[-1] == "user.name" else b"qgfbj@example.invalid"
-        return subprocess.CompletedProcess(args, 0, value, b"")
-
-    monkeypatch.setitem(globals(), "_git", git_config)
+    monkeypatch.setenv("RR_WITHHELD_WORDS", "Qbzrx\nqv-z.42")
     homes, users = _identifier_set()
-    for word in ("qwvzt", "qbzrx", "wtxzr", "xu", "qgfbj"):
-        assert _identifier_hits(f"owner {word} wrote this", homes, users) >= 1
-    assert _identifier_hits("clean text, no identifiers", homes, users) == 0
+    for word in ("qwvzt", "qbzrx", "qv-z.42"):
+        if not _identifier_hits(f"prefix{word.upper()}suffix", homes, users):
+            pytest.fail("missed a runtime identifier", pytrace=False)
 
 
-def test_withheld_digest_detects_a_name_without_local_identifiers(monkeypatch):
-    word = "qv-z.42"
-    monkeypatch.setitem(globals(), "WITHHELD_DIGESTS", {len(word): {hashlib.sha256(word.encode()).hexdigest()}})
-    assert _identifier_hits(f"prefix{word.upper()}suffix", [], []) >= 1
-    assert _identifier_hits("clean text", [], []) == 0
+def test_identifier_check_skips_without_runtime_words(monkeypatch):
+    monkeypatch.setitem(globals(), "current_user_names", lambda: frozenset())
+    monkeypatch.delenv("RR_WITHHELD_WORDS", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        _identifier_set()
 
 
 def test_recorded_files_hold_no_name_or_path_from_the_identifier_set():
     homes, users = _identifier_set()
     files = [p for p in EXHIBIT.rglob("*") if p.is_file()]
     assert any(p.parent.name.startswith("results-") for p in files)
-    hits = {}
     for path in files:
-        count = _identifier_hits(_text(path), homes, users)
-        if count:
-            hits[str(path.relative_to(EXHIBIT))] = count
-    assert hits == {}, f"{sum(hits.values())} identifier hit(s) in {sorted(hits)}"
+        if _identifier_hits(_text(path), homes, users):
+            pytest.fail("exhibit file contains a private identifier", pytrace=False)

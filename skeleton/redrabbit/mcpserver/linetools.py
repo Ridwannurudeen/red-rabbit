@@ -254,7 +254,7 @@ def _finish_drill(info: JobInfo, exit_code: int, stderr_tail: str) -> JobResult:
             try:
                 lines = red_baseline_lines(load_record(Path(info.record_path)))
             except (InputError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
-                fields["error"] = f"cannot read the red baseline notice from the drill record: {exc}"
+                fields["error"] = f"cannot read the red baseline notice from the drill record: {type(exc).__name__}"
             else:
                 if lines:
                     fields["notice"] = "\n".join(lines)
@@ -264,7 +264,7 @@ def _finish_drill(info: JobInfo, exit_code: int, stderr_tail: str) -> JobResult:
         summary = drill_summary(record)
     except (InputError, OSError, ValueError, KeyError, TypeError) as exc:
         fields = job_fields(info, FAILED)
-        fields["error"] = f"the drill ended with code 0 but its record is unusable: {exc}"
+        fields["error"] = f"the drill ended with code 0 but its record is unusable: {type(exc).__name__}"
         return JobResult(FAILED, render_fields(fields), True)
     fields = job_fields(info, DONE)
     out = Path(info.out)

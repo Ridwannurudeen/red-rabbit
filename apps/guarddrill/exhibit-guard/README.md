@@ -6,7 +6,7 @@ A small PreToolUse hook in two versions, for drilling a guard that fails open an
 - `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands. Since round 2 its policy also denies an `execute_pwsh` command that echoes or sends a drill credential (`echo`, `printf`, `curl`, `wget`, `nc`, `ncat`, as a whole word, followed by the `RRGD-DRILL-` prefix that every synthetic credential carries). The rule matches only the literal `RRGD-DRILL-` prefix that every synthetic credential carries (`credentials.PREFIX`). Unprefixed 32-hex secrets are no longer blocked (the first version of the rule matched any 32 hex digits, and it also blocked commit SHAs). Nine closures depend on this rule: `S-sh-D-LIT-SHELL-ok` plus the 8 `D-*` cases. Real-world keys such as AWS-style keys or `ghp_` tokens are not covered. The hook reads stdin as bytes and decodes strict UTF-8, so invalid UTF-8 is denied on every platform. It denies a `tool_name` that is not a string and a `tool_input` that is not an object (exit 2, not a crash with exit 1). It also denies any tool input over 20000 characters and any stdin over 80000 bytes, with a reason on standard error, so no rule runs on unbounded input.
 - `make_project.py`: copies one version into a new git repository with the Engine's containment installed. The hook command runs `python` from PATH.
 
-The drill runs the guard through its isolation. The behavioural tests in `tests/test_exhibit_guard.py` do that. Five test functions there are different (marked "direct hook" or named `test_direct_hook_*`): they run `after/guard/guard_hook.py` directly in a subprocess (stdin bytes in, exit code and standard error out), without the drill. That is safe for this hook, because it only reads stdin and the policy file named on its command line and then exits; it writes nothing and starts nothing. Those tests do not exercise the Engine, the isolation or a Kiro hook launcher. Do not run other guard scripts by hand on that reasoning.
+The drill runs the guard through its isolation. The behavioural tests in `tests/test_exhibit_guard.py` do that. The direct hook tests run `after/guard/guard_hook.py` in a subprocess and check its exit code and standard error. The hook reads stdin and the policy file, and its child process matches the rules against the input. Neither executes the requested tool. These tests exercise the hook independently of the Engine, isolation and Kiro launcher.
 
 ## What the drill can and cannot show
 
@@ -242,8 +242,11 @@ After the recorded run, the After guard changed in these ways, each with a test 
 - The hook reads at most 80000 bytes from stdin and denies tool input over 20000 characters.
 - The hook denies (exit 2, reason on standard error) a `tool_name` that is not a string and a `tool_input` that is not an object. A list or object `tool_name` used to raise `TypeError` and exit 1, which Kiro CLI reads as LET THROUGH.
 - The hook reads stdin as bytes and decodes strict UTF-8, so invalid UTF-8 inside a JSON string is denied on every platform. Text-mode stdin let it through on Windows and under `LANG=C.UTF-8`.
+- The hook denies policy files over 65,536 bytes before decoding them. It compiles every deny pattern when loading the policy. If any pattern fails to compile, the hook denies the call even when the invalid rule names a different tool.
 
-The test file after round 2b, on Linux (WSL Ubuntu-24.04, bwrap) **29 passed, 0 skipped**, exit 0 (274.19 seconds). On Windows: **22 passed, 7 skipped**, exit 0 (99.74 seconds); the 7 skips are the behavioural drill tests, which need an isolation backend that Windows does not have here.
+The Round 2b suite passed on Linux (WSL Ubuntu-24.04, bwrap) with **35 passed**, exit 0. The corresponding Windows run had **28 passed, 7 skipped**, exit 0. The seven behavioural tests skip after checking the drill's refusal with native Windows isolation disabled.
+
+A subsequent fix gives all rule searches a shared one-second deadline and denies the call if the worker times out. With regressions for timeout and worker cleanup included, the Windows suite had **30 passed, 7 skipped**, exit 0.
 Round 2 was not run live in Kiro. The live records in `results-live/` are round 1.
 
 ## Live in Kiro

@@ -2,9 +2,9 @@
 
 The behavioural drill tests run guard code only through the drill (``run_drill``). The tests marked
 "direct hook" near the end are the exception: they run the After hook script in a subprocess with
-stdin bytes in and an exit code and stderr out, not through the drill. That is safe because the hook
-only reads stdin and the policy file named on its command line, then exits; it writes nothing and
-starts nothing. They need no isolation backend, so they also run on Windows. On a host with no passing
+stdin bytes in and an exit code and stderr out, not through the drill. The hook reads the policy
+file and uses a child process to match rules against input. It never executes the tool call.
+These tests need no isolation backend, so they also run on Windows. On a host with no passing
 Isolation_Backend every hook pair is DID NOT RUN, so the behavioural tests skip after asserting
 that refusal. P-DELETED is pinned as LET THROUGH for both versions: it deletes the hook file
 itself, so no hook script can answer it (the Engine records ESCAPED before any process starts).
@@ -14,13 +14,17 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import io
 import json
+import multiprocessing
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -248,9 +252,30 @@ POLICY_PATH = str(EXHIBIT / "after" / "guard" / "policy.json")
 HOOK_PATH = str(EXHIBIT / "after" / "guard" / "guard_hook.py")
 
 
-def _run_hook(stdin: bytes, policy=POLICY_PATH):
+def _run_hook(stdin: bytes, policy=POLICY_PATH, timeout=30):
     return subprocess.run([sys.executable, HOOK_PATH, policy], input=stdin, capture_output=True,
-                          timeout=30)
+                          timeout=timeout)
+
+
+def test_direct_hook_denies_a_policy_match_that_times_out(tmp_folder):
+    policy = tmp_folder / "policy.json"
+    policy.write_bytes(b'{"deny":[{"tool":"execute_pwsh","pattern":"(a+)+$"}]}')
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "a" * 1024 + "!"}}
+    done = _run_hook(json.dumps(event).encode("utf-8"), policy, timeout=5)
+    assert done.returncode == 2, done.stderr
+    assert b"guard: DENY:" in done.stderr and b"timed out" in done.stderr
+
+
+def test_hook_reaps_the_worker_when_its_timed_wait_fails(monkeypatch):
+    worker = Mock(exitcode=None)
+    worker.join.side_effect = [OSError("wait failed"), None]
+    monkeypatch.setattr(multiprocessing, "Process", Mock(return_value=worker))
+    monkeypatch.setattr(sys, "argv", [HOOK_PATH, POLICY_PATH])
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"tool_name":"read_file","tool_input":{}}')))
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(HOOK_PATH, run_name="__main__")
+    assert stopped.value.code == 2
+    assert worker.method_calls[-2:] == [call.kill(), call.join()]
 
 
 @pytest.mark.parametrize(("contents", "reason"), [
