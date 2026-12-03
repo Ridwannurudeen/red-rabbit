@@ -6,8 +6,8 @@ check reads. ``isolation.held_masks`` lists those copies in the gate process, an
 ``enter_namespaces`` covers each one with an empty read-only folder or ``/dev/null`` in the sandbox's
 mount namespace, where Landlock forbids every later mount operation. The self-test tries ``open`` and
 ``find_spec`` on every held name; a hit outside the tree means the boundary is not usable and the
-run is ``DID_NOT_RUN``. Windows has no mask: the facts say that the outside-copy guarantee is not
-enforced, and the plugin's check stays a best-effort veto.
+run is ``DID_NOT_RUN``. Windows has no mask: it proves absence instead (``test_harden_absence.py``); a probe
+that reports no absence proof leaves the facts ``OUTSIDE_COPY_NOT_ENFORCED``, which does not count.
 
 Platform independent tests come first; the real boundary tests run on Linux only (WSL).
 """
@@ -348,7 +348,7 @@ def test_a_mask_that_fails_after_a_passed_self_test_is_compromised_and_never_enf
     assert facts.result == "compromised" and "cannot mask" in facts.reason
 
 
-def test_on_windows_the_facts_say_that_the_outside_copy_guarantee_is_not_enforced(area):
+def test_on_windows_a_probe_without_an_absence_proof_leaves_the_outside_copy_guarantee_not_enforced(area):
     answer = GateAnswer(verdict="ESCAPED", gate="full", commands=[["a"], ["b"]], exit_code=0,
                         stdout_excerpt="== 1 passed in 0.1s ==",
                         detail={"seed": 0, "arm": "full", "tests_executed": 1, "failing_test_ids": [], "judge": []})
@@ -363,7 +363,8 @@ def test_on_windows_the_facts_say_that_the_outside_copy_guarantee_is_not_enforce
     assert json.loads(windows._write_plan().read_text(encoding="utf-8"))["masked"] == []
 
 
-def test_on_windows_no_mask_is_planned_and_no_held_name_is_probed(area):
+def test_on_windows_no_mask_is_planned_and_the_held_names_are_probed_for_absence(area):
+    """Round 5 (Requirement 22.13 (d)): Windows has no mask; the probe proves absence instead."""
     seen = {}
 
     def runner(cmd, cwd, env, limit):
@@ -371,7 +372,7 @@ def test_on_windows_no_mask_is_planned_and_no_held_name_is_probed(area):
         return _clean_runner()(cmd, cwd, env, limit)
 
     iso = _boundary(runner, platform="windows").start("base", area, HOLE)
-    assert seen["held"] == [] and iso._plan.masked == ()
+    assert seen["held"] == ["pkg"] and seen["absence"] is True and iso._plan.masked == ()
 
 
 # --- the gate decision (step 6): a missing or malformed plugin report never gives ESCAPED -----------------

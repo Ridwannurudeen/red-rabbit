@@ -86,6 +86,11 @@ Rules for every task:
   - Tests: `test_harden_masks.py` (kitchen-sink attacker directly and in a subprocess on Linux, `umount2` of a mask is `EPERM`, a fake layer whose mask fails gives DID_NOT_RUN, the honest suite and the base proof still give ESCAPED), `test_harden_bodycheck.py` (every R2 and R3 proof of concept, the N1 probe and `exec(EMBEDDED)` are refused; honest suites pass).
   - _Requirements: 22.2, 22.5, 22.7, 22.13_
 
+- [x] 1.14 Prove absence of an outside copy on Windows (round 5 of the N1 re-rule)
+  - Windows has one layer (proved absence plus the body allowlist); Linux keeps its two (OS mask and body allowlist) as in task 1.13. No Windows ACL, no `icacls`, no AppContainer change, `RR_NATIVE_WINDOWS_ISOLATION` never set. `judge_boot.py`: `--rr-judge-clean` limits `sys.path` to the standard library, the folders of the modules imported before the tree (pytest, Hypothesis and their dependencies), the judge folder and the tree, and drops every non-standard `sys.meta_path` finder; `--rr-judge-bind=<digest>` compares the bootstrapper's start state with the probe's and exits 98 (with `judge-bind-fault.txt` in the scratch) when it differs. `isolation.py`: held names on Windows, `_absence_roots` and `_absence_hits` (gate side), the probe's `absence` section (start state, listing, `open`, `PathFinder.find_spec`, `.pth`/`.egg-link` folders, `__editable__*` entries, every start `sys.meta_path` finder, case-insensitively and through links), the self-test check of it, the launch-time binding in `wrap_command`, `NO_OUTSIDE_COPY`, `counts_for_merge`, and the meta-path finder check of the probe on Linux too (review follow-up 1).
+  - Tests: `skeleton/tests/test_harden_absence.py` (an outside copy in site-packages, the user site, a `.pth` folder, an editable finder and a case-variant name each give DID_NOT_RUN on Windows; a clean environment gives `enforced`/`no-outside-copy` and the honest suite an ESCAPED that counts; a changed `sys.path` or finder list between self-test and run gives DID_NOT_RUN; the kitchen-sink attacker of task 1.13 cannot import an outside copy on Windows).
+  - _Requirements: 22.2, 22.5, 22.7, 22.13_
+
 ### 2. Pure judges, the Attempt_Check and the prompt
 
 - [x] 2.1 Implement `states.py` and the `GateRunRecord` dataclass
