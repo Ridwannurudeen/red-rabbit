@@ -72,7 +72,7 @@ Rules for every task:
 - [ ] 5.4 Rebuild `docs/` and check `--check` exits 0
   - _Requirements: 12.3, 12.4_
 
-- [ ] 5.5 Test the page in `skeleton/tests/test_report_drill.py`
+- [x] 5.5 Test the page in `skeleton/tests/test_report_drill.py`
   - _Requirements: 14.3_
 
 ### 6. Codespaces

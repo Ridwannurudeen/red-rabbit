@@ -316,7 +316,9 @@ def _load_v2(args: argparse.Namespace, drills: Sequence[DrillSource], privacy: P
     if found.pin != SELF_PIN:
         raise InputError("--repo: pin.json names another exhibit pin than the one of the records")
     try:
-        live = livepage.load_input(shown, read_blob, found.pin, _read_text(Path(args.repo) / trail.PIN, "--repo"))
+        # A reader of its own: the spot reader's deadline runs from when it was made, before the rounds.
+        live = livepage.load_input(shown, gitblob.BlobReader(Path(args.repo), found.pin), found.pin,
+                                   _read_text(Path(args.repo) / trail.PIN, "--repo"))
     except livepage.LiveInputError as exc:
         raise InputError(f"--site-v2: the live drill: {exc}") from exc
     extra = livepage.privacy_of(live)
