@@ -10,7 +10,7 @@ Containment: nothing is written outside the Out_Folder. The write is refused, be
 created, when the Out_Folder, a promise folder or a target file is a symlink, a Windows junction or
 another reparse point, or when the resolved folder of a target is outside the resolved Out_Folder.
 
-Privacy (Requirement 23): the written record is the one that may be committed, so every field is made
+Privacy (Requirement 24): the written record is the one that may be committed, so every field is made
 public, the keys that ``report/hardenread.py`` never reads (``PRIVATE_KEYS``) included. Display text
 of the evidence is scrubbed with the site's own ``redrabbit.report.redact`` (local paths, e-mail
 addresses, credit figures), after each home path of the running process and the rest of its path is
@@ -24,7 +24,7 @@ compare equal ids. Promise ids, rabbit ids and generated diff names are kept exa
 private. A private judge file is represented by its digest so two different files remain different.
 A home path left anywhere after this refuses the record, and so does an absolute path in any form
 (``_ABS_START``: after any separator character, ``-C/srv``, ``%2F``, ``/mnt/<drive>/Users/``) in any value
-or key of the serialised record (Requirement 23.10). No private copy is written (Requirement
+or key of the serialised record (Requirement 24.10). No private copy is written (Requirement
 17.1); the console output is where the absolute paths are. A diff file is applied byte for byte, so a
 diff with the home path or user name is refused.
 
@@ -59,7 +59,7 @@ DIFF_NAME = "proposed-tests.diff"
 NO_DIFF_PROOFS = ("attempt check", "hardener session")
 
 # Keys of the record that the report site never reads (``report/hardenread.py`` skips them by design).
-# They are made public like every other field before the record is written (Requirement 23.4).
+# They are made public like every other field before the record is written (Requirement 24.4).
 PRIVATE_KEYS = (
     "repo", "planter_out", "record_file", "usage", "session", "isolation", "guard_refusals",
     "escapes", "kiro_cli_prefix", "remote_snapshot",
@@ -75,7 +75,7 @@ _ABS_IN_TEXT = re.compile(r"""(?:^|[\s\[\](){}<>"'=:;,|])(?:[A-Za-z]:/|/|~/)""")
 # A path separator, also URL-encoded (``%2F``, ``%5C``, ``%252F`` and further ``%25`` levels).
 _SEP = r"(?:[/\\]|%(?:25)*(?:2[fF]|5[cC]))"
 _NAME = r"A-Za-z0-9_.+"  # characters of a path name; a separator after one of them continues a relative path
-# Where an absolute path starts (Requirement 23.8), wherever it is in a text:
+# Where an absolute path starts (Requirement 24.8), wherever it is in a text:
 # * a separator that does not follow a name character: at the start, after white space, a backtick, a
 #   quote, ``-``, ``@``, ``*``, ``=``, ``:``, ``(`` or another separator (``/srv``, ```/srv``, ``-/srv``,
 #   ``@/srv``, ``key=/srv``, ``C:\srv``, ``\\host``, ``%2Fsrv``);
@@ -102,13 +102,13 @@ _FIXED_KEYS = frozenset({
     "result", "cause", "arm", "verdict", "answer", "state", "failing_proof", "per_id_form", "role",
     "old_verdict", "new_verdict", "ran",
 })
-# Proof identifiers: kept when safe, else one redacted form (Requirement 23.2).
+# Proof identifiers: kept when safe, else one redacted form (Requirement 24.2).
 _ID_LIST_KEYS = ("added_test_ids", "selected_test_ids", "executed_test_ids", "failing_test_ids", "started")
 # Names that are not test ids: refused when they hold a private part.
 _NAME_KEYS = ("rabbit_id", "planter_rabbit_id", "label")
 # Display text of the evidence: always scrubbed.
 _DISPLAY_KEYS = ("reason", "detail", "bug_shape", "quote", "diff", "fault")
-# Locations: kept when relative and safe, else ``<private>`` (Requirement 23.4).
+# Locations: kept when relative and safe, else ``<private>`` (Requirement 24.4).
 _LOCATION_KEYS = frozenset({"repo", "planter_out", "record_file", "path"})
 _LOCATION_LIST_KEYS = frozenset({
     "kiro_cli_prefix", "launch_args", "files_written", "paths", "deleted_paths", "readable_forbidden_paths",
@@ -288,7 +288,7 @@ def _mask_absolute(text: str) -> str:
 def scrub_text(text: str) -> str:
     """``text`` with each home path and the rest of the path after it replaced by one ``<path>``, each
     chunk that holds another absolute path (``_ABS_START``) replaced the way ``report.redact`` replaces a
-    path, then ``report.redact`` applied, then the user name replaced (Requirement 23.6 and 23.8)."""
+    path, then ``report.redact`` applied, then the user name replaced (Requirement 24.6 and 24.8)."""
     from redrabbit.report.allow import current, fold
     from redrabbit.report.redact import PATH_TOKEN, REDACTED_TOKEN, redact
 
@@ -311,7 +311,7 @@ def _holds_identity(data: bytes) -> bool:
 
 
 def _scrub_tree(node: Any, context: str = "record") -> Any:
-    """The record with every field made public (Requirement 23). Raises ``ValueError`` when it cannot be.
+    """The record with every field made public (Requirement 24). Raises ``ValueError`` when it cannot be.
 
     Proof identifiers that hold a private part get one redacted form (``_Ids``); promise ids, rabbit ids
     and run labels that hold one are refused. Locations become ``<private>`` unless relative and safe.
@@ -511,7 +511,7 @@ def _texts(node: Any):
 
 
 class _Ids:
-    """The public form of each proof identifier of one record (Requirement 23.2).
+    """The public form of each proof identifier of one record (Requirement 24.2).
 
     A safe identifier is kept. An unsafe one keeps its safe parts: the file part (or the ``<private>``
     mask that a judge ``file`` of the same file gets), each ``::`` name (or ``<redacted>:<16 hex>``),
@@ -576,7 +576,7 @@ class _Ids:
     def swap(self, text: str) -> str:
         """``text`` with each unsafe identifier replaced by its form (before the display scrub). One pass
         from left to right: at each place the longest identifier that starts there is replaced, so the cost
-        does not grow with the number of identifiers (Requirement 23.11)."""
+        does not grow with the number of identifiers (Requirement 24.11)."""
         return self._swaps.replace(text)
 
 
@@ -697,7 +697,7 @@ def _record_text(record: Any) -> str:
 
 
 def _refuse_absolute(data: Any) -> None:
-    """The final guard (Requirement 23.10): every value and key of the serialised record, the
+    """The final guard (Requirement 24.10): every value and key of the serialised record, the
     ``PRIVATE_KEYS`` included, is read again, and an absolute path in any form refuses the record."""
     for text in _texts(data):
         if _has_absolute(text):

@@ -1,5 +1,5 @@
 """Pre-live fixes, round 2: no absolute path in the written record, and a record write that cannot hang
-(Requirement 23.8 to 23.11, tasks 7.5 to 7.7).
+(Requirement 24.8 to 24.11, tasks 8.5 to 8.7).
 
 * An absolute path is found wherever it starts: after a backtick, a quote, ``-``, ``@``, ``*``, ``=``,
   ``:``, ``(`` or a letter, and in its URL-encoded (``%2F``) form. ``/mnt/<drive>/Users/<name>/`` is
@@ -276,7 +276,7 @@ def test_scrub_text_removes_a_windows_home_under_wsl_and_an_encoded_path(value):
 
 
 # ---------------------------------------------------------------------------------------------
-# 7.6 the swap of raw ids in display text is near linear
+# 8.6 the swap of raw ids in display text is near linear
 # ---------------------------------------------------------------------------------------------
 
 N_IDS = 100_000

@@ -1,4 +1,4 @@
-"""Pre-live fixes of the written Harden_Record (Requirement 23, tasks 7.1 to 7.4).
+"""Pre-live fixes of the written Harden_Record (Requirement 24, tasks 8.1 to 8.4).
 
 * A parametrized test id with a path, an address, an e-mail address or the user name in it no longer
   refuses the record: it gets one stable redacted form in every field, and the proofs, the judge
@@ -78,7 +78,7 @@ def short(text: str) -> str:
 
 
 def redacted(prefix: str, params: str) -> str:
-    """The redacted form of ``<prefix>[<params>]`` (Requirement 23.2)."""
+    """The redacted form of ``<prefix>[<params>]`` (Requirement 24.2)."""
     return f"{prefix}[<redacted>:{short(params)}]"
 
 
@@ -130,7 +130,7 @@ def node_ids(data) -> set[str]:
 
 
 # ---------------------------------------------------------------------------------------------
-# 7.1 unsafe parametrized ids: one redacted form, the checker still passes
+# 8.1 unsafe parametrized ids: one redacted form, the checker still passes
 # ---------------------------------------------------------------------------------------------
 
 
@@ -256,7 +256,7 @@ def test_the_cli_writes_loads_and_prints_a_record_with_unsafe_parametrized_ids(o
 
 
 # ---------------------------------------------------------------------------------------------
-# 7.2 every field of the written record is public
+# 8.2 every field of the written record is public
 # ---------------------------------------------------------------------------------------------
 
 
@@ -326,7 +326,7 @@ def test_the_acceptance_private_folder_is_ignored_by_git():
 
 
 # ---------------------------------------------------------------------------------------------
-# 7.3 the whole path below the home path
+# 8.3 the whole path below the home path
 # ---------------------------------------------------------------------------------------------
 
 
@@ -343,7 +343,7 @@ def test_scrub_text_replaces_the_whole_path_below_the_home_path(synthetic_user, 
 
 
 # ---------------------------------------------------------------------------------------------
-# 7.2 and 7.4 a pipeline run under a home path, checked by check_acceptance.py
+# 8.2 and 8.4 a pipeline run under a home path, checked by check_acceptance.py
 # ---------------------------------------------------------------------------------------------
 
 PERSON = "zqxperson"
