@@ -23,9 +23,9 @@ SPOT_NAME = "spot.html"  # the Page of a v1 site that may carry the inline scrip
 GUARD_NAME = "guard.html"
 LINE_NAME = "line.html"
 CACHETOOLS_NAME = "cachetools.html"
-# The Pages that may carry one inline script: the v1 spot Page and, in a v2 site (Requirement 23.5),
-# the Play Page and the Guard Page.
-SCRIPT_PAGES = frozenset({SPOT_NAME, INDEX_NAME, GUARD_NAME})
+# The Pages that may carry one inline script: the v1 spot Page and, in a v2 site (Requirement 23.5 as
+# amended by 24.10), the Play Page, the Line Page and the Guard Page.
+SCRIPT_PAGES = frozenset({SPOT_NAME, INDEX_NAME, LINE_NAME, GUARD_NAME})
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _FRAGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -116,11 +116,21 @@ REPO_LABEL = "Repo"
 ARROW = "\u2192"  # the Stylesheet turns it to read as an outward arrow
 
 
-def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None) -> str:
+FOOTER_LINKS = (("How it's made", ""), ("Verify with --check", "rebuild"))
+
+
+def footer_v2(colophon: str) -> str:
+    """The footer of a v3 page (Requirement 24.4): the colophon (markup with ledgered counts) and two links."""
+    links = " ".join('<a href="' + link("", HOW_NAME, fragment) + '">' + h(label) + "</a>" for label, fragment in FOOTER_LINKS)
+    return '<p class="rr-colophon">' + colophon + '</p><p class="rr-foot-links">' + links + "</p>"
+
+
+def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: str | None = None) -> str:
     """The whole HTML document of ``page`` in the frame of a v2 site (links are bare file names).
 
     The header holds the brand, one link for each ``NavItem`` and, last, the one absolute anchor
-    of the Site: ``Repo``, whose only attribute is the ``href`` that equals ``repo_url``.
+    of the Site: ``Repo``, whose only attribute is the ``href`` that equals ``repo_url``. A skip
+    link leads to ``<main id="main">``; ``footer`` is the colophon markup of ``footer_v2``.
     """
     check_name(page.name)
     if page.script is not None:
@@ -151,20 +161,21 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None) -> str:
         '<link rel="stylesheet" href="' + link("", STYLESHEET_NAME) + '">',
         "</head>",
         "<body>",
-        "<header>",
+        '<a class="rr-skip" href="' + link("", page.name, "main") + '">' + h("Skip to main content") + "</a>",
+        '<header class="rr-top"><div class="rr-wrap rr-top-in">',
         '<a class="rr-brand" href="' + link("", INDEX_NAME) + '"><span class="rr-mark" aria-hidden="true"></span>'
-        + h("Red Rabbit") + "</a>",
+        '<span class="rr-brand-text">' + h("Red Rabbit") + "</span></a>",
         '<nav class="rr-nav" aria-label="Site">',
         *items,
         "</nav>",
-        "</header>",
-        "<main>",
+        "</div></header>",
+        '<main id="main" class="rr-wrap">',
         page.body,
         "</main>",
-        "<footer>",
-        "<p>" + h("This page is built from stored records.") + ' <a href="' + link("", HOW_NAME) + '">'
-        + h("How it's made") + "</a></p>",
-        "</footer>",
+        '<footer class="rr-foot"><div class="rr-wrap rr-foot-in">',
+        footer if footer is not None else "<p>" + h("This page is built from stored records.") + ' <a href="'
+        + link("", HOW_NAME) + '">' + h("How it's made") + "</a></p>",
+        "</div></footer>",
     ]
     if page.script is not None:
         # Byte for byte between the tags: no newline or indentation is added.

@@ -252,7 +252,7 @@ def test_the_line_page_holds_the_map_the_reviewer_the_controls_and_the_diffs(sit
     assert "140/141" in page
     assert "0 of 8 clean changes flagged." in page
     html = text(site, "line.html")
-    assert html.count('<details class="rr-drawer">') == len(before["rabbits"]) + len(controls["rabbits"])
+    assert html.count('<details class="rr-drawer" id="') == len(before["rabbits"]) + len(controls["rabbits"])
 
 
 def test_the_guard_page_shows_exactly_the_recorded_outcome(site):
@@ -297,7 +297,7 @@ def test_the_stylesheet_is_light_only(site):
     assert "prefers-color-scheme" not in css
     assert "prefers-reduced-motion: reduce" in css
     assert "--rr-tilt: -1.5deg" in css and "--rr-settle: 160ms" in css
-    assert "--rr-max: 1120px" in css and "--rr-radius: 12px" in css
+    assert "--rr-max: 1120px" in css and "--rr-r-none: 0px" in css  # Requirement 24.2: square geometry
 
 
 # -- the committed docs folder ------------------------------------------------------------------

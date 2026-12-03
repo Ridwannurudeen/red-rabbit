@@ -42,11 +42,14 @@ def test_every_token_pair_meets_its_contrast():
 
 
 def test_the_palette_is_the_decided_one():
-    assert tokens2.COLOURS["--rr-paper"] == "#F8F6F0"
-    assert tokens2.COLOURS["--rr-red"] == "#C8102E"
-    assert tokens2.COLOURS["--rr-green"] == "#2E7D32"
-    assert tokens2.COLOURS["--rr-amber"] == "#7A5600"
-    assert tokens2.COLOURS["--rr-code"] == "#1A1A1A"
+    # Requirement 24.2 amends the v2 palette of Requirement 23.6: the calibration ledger.
+    assert tokens2.COLOURS["--rr-canvas"] == "#F5F6F8"
+    assert tokens2.COLOURS["--rr-paper"] == "#FFFFFF"
+    assert tokens2.COLOURS["--rr-bad"] == "#B81424"
+    assert tokens2.COLOURS["--rr-good"] == "#0B6648"
+    assert tokens2.COLOURS["--rr-wait"] == "#854D00"
+    assert tokens2.COLOURS["--rr-clean"] == "#1D4B7A"
+    assert tokens2.COLOURS["--rr-code-bg"] == "#0E131A"
 
 
 def test_the_stylesheet_names_colours_only_through_tokens():
@@ -64,7 +67,9 @@ def test_red_green_and_amber_belong_to_their_words_only():
         assert tone(word) == "good"
     for word in ("DID_NOT_RUN", "OPEN"):
         assert tone(word) == "wait"
-    for word in ("ALLOWED", "BLOCKED ELSEWHERE", "unchanged"):
+    assert tone("ALLOWED") == "clean"  # Requirement 24.3: the blue of a clean answer
+    assert tone("ESCAPED", clean=True) == "clean" and tone("CAUGHT", clean=True) == "bad"
+    for word in ("BLOCKED ELSEWHERE", "unchanged"):
         assert tone(word) == "plain"
     assert "rr-stamp-bad" not in stamp("ESCAPED", neutral=True)
     assert "rr-tilt" in stamp("CAUGHT", tilt=True)

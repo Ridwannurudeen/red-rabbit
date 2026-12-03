@@ -26,9 +26,16 @@ unmount it), and the Attempt_Check refuses before any run a test that could writ
 (``hardener/bodycheck.py``: ``exec``, ``eval``, ``compile``, ``__import__``, ``importlib``, writes to
 ``sys.path`` and ``sys.modules``, file writes and the rest).
 
-KNOWN GAP (Windows): there is no mask on Windows, so the guarantee that no copy outside the tree is
-imported is NOT enforced there. This check is then a best-effort veto, the facts of the run say so
-(``isolation.OUTSIDE_COPY_NOT_ENFORCED``), and the answer of such a run does not count for the merge rule.
+Layers (Requirement 22.13): Linux has two layers against a copy of a held module outside the tree, the OS
+mask and the body allowlist. Windows has one layer, proved absence plus the body allowlist: there is no mask,
+no ACL change and no AppContainer change for this. The judged pytest runs in isolated mode with its import
+roots limited to the standard library, the tree, the judge folder and the folders of pytest, Hypothesis and
+their dependencies (``judge_boot.py --rr-judge-clean``); the self-test probe proves that no held name is
+reachable from any import root, ``.pth`` folder, editable finder or ``sys.meta_path`` finder the interpreter
+starts with (a hit is DID_NOT_RUN); and the self-test is bound to the run (``--rr-judge-bind``). Only then do
+the facts say ``enforced`` with the reason ``no-outside-copy`` (``isolation.NO_OUTSIDE_COPY``). A Windows run
+whose absence was not proven carries ``isolation.OUTSIDE_COPY_NOT_ENFORCED``; there this check is a
+best-effort veto and the answer does not count for the merge rule (``isolation.counts_for_merge``).
 
 Limit: Python code in the same interpreter has no security boundary from this plugin.
 Direct global replacement cannot clear the private history, but reflective modification
