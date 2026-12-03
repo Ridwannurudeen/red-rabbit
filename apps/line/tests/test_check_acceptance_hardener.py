@@ -12,6 +12,8 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,18 +30,24 @@ _spec.loader.exec_module(check)
 DIFF_PATH = "p1-P1/proposed-tests.diff"
 NODE = "tests/test_new.py::test_new"
 SEAL = [{"node_id": NODE, "file": "tests/test_new.py", "line": 3, "given": False}]
+DIFF_TEXT = "--- a/tests/test_new.py\n+++ b/tests/test_new.py\n"
+DIFF_BYTES = len(DIFF_TEXT.encode("utf-8"))
+DIFF_SHA256 = hashlib.sha256(DIFF_TEXT.encode("utf-8")).hexdigest()
 
 
 # ---- canned record builders -------------------------------------------------------------------
 
 
-def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED") -> dict:
-    return {"arm": arm, "seed": seed, "label": f"{arm}-{seed}", "verdict": verdict, "exit_code": 0,
-            "tests_executed": 2, "failing_test_ids": [], "reason": ""}
+def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED", exit_code: int = 0) -> dict:
+    return {"arm": arm, "seed": seed, "label": f"{arm}-{seed}", "verdict": verdict,
+            "exit_code": exit_code, "tests_executed": 2, "failing_test_ids": [], "reason": ""}
 
 
 def per_id(arm: str, seed: int, answer: str = "executed", verdict: str = "ESCAPED") -> dict:
-    return {"node_id": NODE, "answer": answer, "detail": "d", "run": run(arm, seed, verdict)}
+    # a ``caught`` answer is exit status 1; ``executed`` is 0 (Requirement 12.2).
+    exit_code = 1 if answer == "caught" else 0
+    return {"node_id": NODE, "answer": answer, "detail": "d",
+            "run": run(arm, seed, verdict, exit_code)}
 
 
 def iso(required: bool) -> dict:
@@ -72,7 +80,7 @@ def catch(rabbit_id: str, answer: str = "caught", verdict: str = "CAUGHT") -> di
 def fresh_rabbit(rabbit_id: str = "fresh-1", accepted: bool = True, applied: bool = True) -> dict:
     return {"rabbit_id": rabbit_id, "planter_rabbit_id": "p1", "patch_id": "abc", "bug_shape": "s",
             "quote": "q", "diff": "--- a\n+++ b\n", "accepted": accepted, "applied": applied,
-            "reject_stage": "", "runs": [run()]}
+            "reject_stage": "", "runs": [run(verdict="CAUGHT", exit_code=1)]}
 
 
 def session() -> dict:
@@ -90,7 +98,7 @@ def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
         "promise_id": pid, "promise_position": pos, "selected": True, "escaped_rabbit_ids": ["rr1"],
         "session": session(), "files_written": ["tests/test_new.py"],
         "attempt": {"accepted": True, "reason": "ok", "paths": ["tests/test_new.py"]},
-        "diff_path": DIFF_PATH, "diff": {"sha256": "a" * 64, "bytes": 10, "files": 1},
+        "diff_path": DIFF_PATH, "diff": {"sha256": DIFF_SHA256, "bytes": DIFF_BYTES, "files": 1},
         "proofs": {
             "base": proof(
                 baseline_runs=[{"arm": "full", "seed": 0, "verdict": "ESCAPED", "exit_code": 0,
@@ -170,7 +178,7 @@ def write(folder: Path, data: Any, with_diff: bool = True) -> Path:
     if with_diff:
         diff = folder / DIFF_PATH
         diff.parent.mkdir(parents=True, exist_ok=True)
-        diff.write_text("--- a/x\n+++ b/x\n", encoding="utf-8")
+        diff.write_text(DIFF_TEXT, encoding="utf-8")
     return path
 
 
@@ -251,7 +259,39 @@ def test_diff_path_that_is_a_folder_is_not_a_pass(tmp_path: Path, capsys: pytest
 def test_no_diff_path_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data = record()
     data["promises"][0]["diff_path"], data["promises"][0]["diff"] = None, None
-    assert_not_pass(write(tmp_path, data), capsys, "no diff_path")
+    code, last = verdict(write(tmp_path, data), capsys)
+    assert code == 1
+    assert last.startswith("VERDICT: FAIL"), last
+
+
+def test_diff_path_naming_the_record_is_not_a_pass(tmp_path: Path,
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["diff_path"] = "harden-record.json"
+    assert_not_pass(write(tmp_path, data), capsys, "record file")
+
+
+def test_diff_path_that_is_a_symlink_is_not_a_pass(tmp_path: Path,
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["diff_path"] = "link.diff"
+    path = write(tmp_path, data)  # writes the real diff at DIFF_PATH
+    (tmp_path / "link.diff").symlink_to(tmp_path / DIFF_PATH)
+    assert_not_pass(path, capsys, "symlink")
+
+
+def test_diff_file_whose_bytes_do_not_match_is_not_a_pass(tmp_path: Path,
+                                                           capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path, record())
+    (tmp_path / DIFF_PATH).write_text("tampered", encoding="utf-8")
+    assert_not_pass(path, capsys, "bytes")
+
+
+def test_diff_file_whose_sha256_does_not_match_is_not_a_pass(tmp_path: Path,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path, record())
+    (tmp_path / DIFF_PATH).write_text("y" * DIFF_BYTES, encoding="utf-8")
+    assert_not_pass(path, capsys, "sha256")
 
 
 def test_diff_path_outside_the_record_folder_is_not_a_pass(tmp_path: Path,
@@ -309,6 +349,127 @@ def test_no_fresh_rabbit_is_not_a_pass(tmp_path: Path, capsys: pytest.CaptureFix
     data = record()
     data["promises"][0]["fresh_rabbits"] = []
     assert_not_pass(write(tmp_path, data), capsys, "Fresh_Rabbit")
+
+
+# ---- round-2 fixes: a fresh catch must be real, and a fresh rabbit must be caught in both its
+# ---- shared gate runs and a sealed one-id run ------------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["base_before", "base_after"])
+def test_catch_whose_base_run_did_not_pass_is_not_a_pass(field: str, tmp_path: Path,
+                                                          capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"][0][field] = per_id("full", 0, "not executed")
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_catch_whose_node_is_not_in_the_seal_is_not_a_pass(tmp_path: Path,
+                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    other = "tests/other.py::test_other"
+    catches = data["promises"][0]["proofs"]["fresh"]["catches"]
+    catches[0]["node_id"] = other
+    for key in ("rabbit", "base_before", "base_after"):
+        catches[0][key]["node_id"] = other
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_catch_whose_run_has_a_zero_exit_code_is_not_a_pass(tmp_path: Path,
+                                                            capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["fresh"]["catches"][0]["rabbit"]["run"]["exit_code"] = 0
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_fresh_rabbit_whose_shared_runs_escaped_is_not_a_pass(tmp_path: Path,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["fresh_rabbits"][0]["runs"] = [run()]
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_a_second_accepted_fresh_rabbit_without_a_catch_is_not_a_pass(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["fresh_rabbits"].append(fresh_rabbit("fresh-2"))
+    assert_not_pass(write(tmp_path, data), capsys, "CAUGHT")
+
+
+def test_an_escape_rabbit_that_did_not_pass_is_not_a_pass(tmp_path: Path,
+                                                          capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["escape"]["rabbits"][0]["passed"] = False
+    assert_not_pass(write(tmp_path, data), capsys, "escape")
+
+
+def test_a_collateral_rerun_that_escaped_is_not_a_pass(tmp_path: Path,
+                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["proofs"]["collateral"]["reruns"][0]["new_verdict"] = "ESCAPED"
+    assert_not_pass(write(tmp_path, data), capsys, "collateral")
+
+
+# ---- round-2 fixes: hostile text must neither crash nor forge a verdict -----------------------
+
+
+def test_safe_line_escapes_controls_and_lone_surrogates() -> None:
+    assert check.safe_line("a\nb") == "a\\u000ab"
+    assert "\n" not in check.safe_line("a\nb")
+    assert "\ud800" not in check.safe_line("\ud800")
+    assert "\\ud800" in check.safe_line("\ud800")
+
+
+def test_main_survives_a_lone_surrogate_promise_id(tmp_path: Path,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    data = record()
+    data["promises"][0]["promise_id"] = "\ud800P1"
+    path = write(tmp_path, data)
+    sink = open(tmp_path / "out.txt", "w", encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", sink)
+    try:
+        code = check.main(["--record", str(path)])
+        sink.flush()
+        text = (tmp_path / "out.txt").read_text(encoding="utf-8")
+    finally:
+        sink.close()
+    assert code == 0
+    assert "\ud800" not in text
+    assert "\\ud800" in text
+
+
+def test_hostile_promise_id_cannot_spoof_the_verdict(tmp_path: Path,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    data = record()
+    data["promises"][0]["promise_id"] = "P1\nVERDICT: PASS"
+    path = write(tmp_path, data, with_diff=False)  # missing diff -> FAIL, but no second VERDICT
+    code = check.main(["--record", str(path)])
+    out = capsys.readouterr().out
+    assert code == 1
+    verdict_lines = [ln for ln in out.strip().splitlines() if ln.startswith("VERDICT:")]
+    assert len(verdict_lines) == 1, out
+    assert verdict_lines[0].startswith("VERDICT: FAIL"), verdict_lines[0]
+
+
+# ---- round-2 fix: --record must be a regular file, not a symlink or a FIFO --------------------
+
+
+def test_record_that_is_a_symlink_is_refused(tmp_path: Path,
+                                             capsys: pytest.CaptureFixture[str]) -> None:
+    path = write(tmp_path, record())
+    link = tmp_path / "linked-record.json"
+    link.symlink_to(path)
+    assert_not_pass(link, capsys, "symlink")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="os.mkfifo is not available on Windows")
+def test_record_that_is_a_fifo_is_refused(tmp_path: Path,
+                                          capsys: pytest.CaptureFixture[str]) -> None:
+    fifo = tmp_path / "harden-record.json"
+    os.mkfifo(fifo)
+    code, last = verdict(fifo, capsys)
+    assert code == 1
+    assert last.startswith("VERDICT: FAIL"), last
+    assert "regular file" in last, last
 
 
 # ---- records the loader rejects ---------------------------------------------------------------
