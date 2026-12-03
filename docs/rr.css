@@ -104,6 +104,7 @@ body {
   flex-direction: column;
   min-height: 100vh;
   margin: 0;
+  overflow-x: clip;
   color: var(--rr-ink);
   background: var(--rr-canvas);
   font-family: var(--rr-font);
@@ -409,11 +410,6 @@ blockquote {
 
 .rr-h1-a, .rr-h1-b {
   display: block;
-}
-
-.rr-hero .rr-sub {
-  max-width: 600px;
-  margin-bottom: var(--rr-s6);
 }
 
 .rr-hero-links {
@@ -2699,10 +2695,6 @@ a.rr-pin:hover {
     line-height: 1.05;
   }
 
-  .rr-hero .rr-sub {
-    font-size: var(--rr-t-body);
-  }
-
   .rr-big {
     font-size: var(--rr-t-big-small);
   }
@@ -2782,7 +2774,7 @@ a.rr-pin:hover {
 .rr-cine .rr-head {
   position: relative;
   z-index: 1;
-  max-width: 48%;
+  max-width: 44%;
   margin: auto 0;
 }
 
@@ -2812,16 +2804,16 @@ a.rr-pin:hover {
 .rr-vis {
   position: absolute;
   top: 0;
-  right: 0;
+  right: calc(50% - 50vw);
   bottom: 0;
   z-index: 0;
-  width: 54%;
+  width: calc(50vw + 6%);
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  -webkit-mask-image: linear-gradient(to right, transparent, var(--rr-ink) 32%), linear-gradient(to bottom, var(--rr-ink) 72%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--rr-ink) 45%), linear-gradient(to bottom, var(--rr-ink) 50%, transparent 92%);
   -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent, var(--rr-ink) 32%), linear-gradient(to bottom, var(--rr-ink) 72%, transparent);
+  mask-image: linear-gradient(to right, transparent 0, var(--rr-ink) 45%), linear-gradient(to bottom, var(--rr-ink) 50%, transparent 92%);
   mask-composite: intersect;
   animation: rr-vis-in var(--rr-fade) ease-out both;
 }
@@ -2837,11 +2829,16 @@ a.rr-pin:hover {
 }
 
 .rr-vis-code {
-  padding: calc(var(--rr-s8) * 2) 0 0 var(--rr-s6);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0 0 64px;
   color: var(--rr-faint);
   font-family: var(--rr-mono);
-  font-size: var(--rr-t-lead);
-  line-height: 1.7;
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 2.4;
 }
 
 .rr-vis .rr-cl {
@@ -2860,7 +2857,16 @@ a.rr-pin:hover {
 
 .rr-vis .rr-cl-add .rr-tag, .rr-vis .rr-cl-add .rr-tx, .rr-vis .rr-cl-del .rr-tag, .rr-vis .rr-cl-del .rr-tx {
   color: var(--rr-bad);
-  text-shadow: 0 0 var(--rr-s4) color-mix(in srgb, var(--rr-bad) 16%, transparent), 0 0 var(--rr-s6) color-mix(in srgb, var(--rr-bad) 10%, transparent);
+  text-shadow: 0 0 8px color-mix(in srgb, var(--rr-bad) 70%, transparent), 0 0 24px color-mix(in srgb, var(--rr-bad) 40%, transparent);
+}
+
+.rr-vis .rr-cl-del, .rr-vis .rr-cl-add {
+  background: linear-gradient(to right, color-mix(in srgb, var(--rr-bad) 14%, transparent), transparent 80%);
+  box-shadow: inset 3px 0 0 var(--rr-bad);
+}
+
+.rr-vis .rr-cl:not(.rr-cl-del):not(.rr-cl-add) {
+  opacity: 0.45;
 }
 
 .rr-strip {
@@ -2880,7 +2886,7 @@ a.rr-pin:hover {
 }
 
 .rr-strip-n {
-  color: var(--rr-bad);
+  color: var(--rr-muted);
   font-family: var(--rr-mono);
   font-size: var(--rr-t-ui);
 }
