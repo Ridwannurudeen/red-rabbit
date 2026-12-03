@@ -546,3 +546,44 @@ def test_an_unexpected_runner_exception_closes_admission_and_ends_the_service(pi
     assert service.drill(drill_body(pin))[0] == 503
     assert ended == [True] and service.closed.is_set() and gate.counts() == (1, 0)
     assert service.drill(drill_body(pin))[0] == 503 and len(runner.calls) == 1
+
+
+# --- AST warnings stay out of stderr (fix round R2, item 4) -----------------------------------
+
+_CHILD = r"""
+import http.client, json, sys, threading
+from livedrill.pin import load_pin
+from livedrill.runner import Outcome
+from livedrill.service import Service, make_server
+
+class Quick:
+    def run(self, parser_bytes):
+        return Outcome(reason="timeout")
+
+pin = load_pin(sys.argv[1])
+text = pin.function_texts[pin.functions["AC-2"]].replace("label or number", "'\\777' and number")
+body = json.dumps({"promise": "AC-2", "source": text}).encode("utf-8")
+server = make_server(Service(pin, Quick(), fatal=lambda: None), 0)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20)
+conn.request("POST", "/api/drill", body=body, headers={"Content-Type": "application/json"})
+answer = conn.getresponse()
+sys.stdout.write(str(answer.status) + " " + answer.read().decode("utf-8"))
+server.shutdown()
+"""
+
+
+def test_a_visitor_ast_warning_never_reaches_raw_stderr(ctx_dir) -> None:
+    import os
+    import subprocess
+    import sys
+
+    token = "\\777"
+    control = subprocess.run([sys.executable, "-c", "import ast; ast.parse(\"x = '\\\\777'\")"], capture_output=True,
+                             encoding="utf-8", errors="replace", check=False)
+    assert token in control.stderr  # the control parse emits the exact token
+    env = {**os.environ, "PYTHONWARNINGS": "default"}
+    done = subprocess.run([sys.executable, "-c", _CHILD, str(ctx_dir)], capture_output=True, encoding="utf-8",
+                          errors="replace", check=False, env=env, timeout=120)
+    assert done.stdout.startswith("200 "), (done.stdout, done.stderr[-500:])
+    assert token not in done.stderr and token not in done.stdout

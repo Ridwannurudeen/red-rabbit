@@ -17,6 +17,7 @@ import logging
 import os
 import socketserver
 import threading
+import warnings
 import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -265,8 +266,15 @@ class Server(ThreadingHTTPServer):
         return  # an error of one connection is not logged: it could hold an address
 
 
+def quiet_visitor_ast_warnings() -> None:
+    """One process-wide filter: a SyntaxWarning of a parse with the default AST filename ``<unknown>``
+    (every visitor parse) is dropped, so no fragment of a submission reaches stderr or the journal."""
+    warnings.filterwarnings("ignore", category=SyntaxWarning, module=r"<unknown>\Z")
+
+
 def make_server(service: Service, port: int = config.PORT, host: str = config.HOST) -> Server:
     """A server for ``service`` on 127.0.0.1 (port 0 picks a free port, for the tests)."""
+    quiet_visitor_ast_warnings()  # before any HTTP thread starts
     handler = type("BoundHandler", (Handler,), {"service": service})
     return Server((check_host(host), port), handler)
 

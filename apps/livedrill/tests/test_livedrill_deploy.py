@@ -117,3 +117,11 @@ def test_the_image_requirements_pin_every_package() -> None:
     lines = [ln for ln in read(APP / "requirements-image.txt").splitlines() if ln.strip()]
     assert lines[:2] == ["pytest==9.2.0", "hypothesis==6.150.0"]
     assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*", ln) for ln in lines)
+
+
+def test_nginx_health_refuses_any_request_body() -> None:
+    text = read(DEPLOY / "nginx-snippet.conf")
+    health = text[text.index("location = /api/health"):]
+    assert 'if ($http_transfer_encoding != "") {' in health and "return 413;" in health
+    assert 'if ($http_content_length ~ "^0*[1-9]") {' in health
+    assert health.index("return 413;") < health.index("proxy_pass")

@@ -194,6 +194,23 @@ def test_nginx_caps_held_uploads_and_still_serves_health_and_static(nginx) -> No
             sock.close()
 
 
+def _health_status(port: int, head: bytes) -> bytes:
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall(head)  # headers only: a body is never sent
+        return sock.recv(12)
+
+
+@pytest.mark.parametrize("extra,status", [(b"", b"200"), (b"Content-Length: 0\r\n", b"200"),
+                                          (b"Content-Length: 5\r\n", b"413"),
+                                          (b"Transfer-Encoding: chunked\r\n", b"413")])
+def test_nginx_health_takes_no_body(nginx, extra: bytes, status: bytes) -> None:
+    _, port = nginx
+    head = b"GET /api/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + extra + b"\r\n"
+    assert _health_status(port, head) == b"HTTP/1.1 " + status
+
+
 def test_the_real_container_has_no_log_driver(docker) -> None:
     argv = list(docker_argv("rrdrill-" + "b" * 32, config.DEFAULT_IMAGE, docker))
     argv[argv.index("--rm")] = "-d"
