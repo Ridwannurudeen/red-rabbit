@@ -1,6 +1,6 @@
 """The harden record codec: dataclasses, ``dumps``, ``loads``, ``load_file`` and ``validate`` (tasks 4.1, 4.12).
 
-``harden-record.json`` (version 1) is UTF-8, no BOM, LF, ``json.dumps(indent=2)`` plus a final newline
+``harden-record.json`` (version 2) is UTF-8, no BOM, LF, ``json.dumps(indent=2)`` plus a final newline
 with a fixed key order, so ``dumps(loads(dumps(r))) == dumps(r)`` (Req 16.6, 16.8).
 
 The loader fails closed. Every refusal is a ``RecordError`` whose message starts with the dotted
@@ -18,7 +18,7 @@ A record that the loader rejects is never printed as CLOSED. ``validate`` is the
 decides what a valid record is, and ``dumps`` runs it too, so a record that cannot be loaded back
 cannot be written.
 
-Imports only the standard library, so the pure judges and the tests load it without git or a gate.
+Uses the pure judge record types and loads without git or a gate.
 """
 
 from __future__ import annotations
@@ -34,13 +34,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .collection import OUTCOMES, PHASES, JudgeItem, JudgeRecord
+from .gateruns import GateRunRecord
+
 __all__ = [
     "MAX_RECORD_BYTES", "PER_ID_FORM", "RecordError", "HardenRecord", "PromiseEntry",
     "IsolationEntry", "WorktreeEntry", "ProofIsolationEntry", "dumps", "loads", "load_file",
-    "validate", "to_dict",
+    "validate", "to_dict", "gate_run_from_dict",
 ]
 
-VERSION = "1"
+VERSION = "2"
 MAX_RECORD_BYTES = 16 * 1024 * 1024
 PER_ID_FORM = "each sealed id, each round, each arm that selects it"
 
@@ -297,17 +300,35 @@ def _rel_path(value: Any, path: str) -> str:
 
 # ---- leaf object schemas ---------------------------------------------------------------------
 
+def _pair(first: Check, second: Check) -> Check:
+    def check(value: Any, path: str) -> list[Any]:
+        if not isinstance(value, (tuple, list)) or len(value) != 2:
+            _fail(path, "expected a pair")
+        return [first(value[0], f"{path}[0]"), second(value[1], f"{path}[1]")]
+    return check
+
+
+def _judge_item(line: Check) -> Check:
+    return _obj(
+        ("node_id", _str), ("file", _str), ("line", line), ("given", _bool),
+        ("selected", _bool), ("location_agrees", _bool),
+    )
+
+
+_JUDGE = _obj(
+    ("complete", _bool), ("items", _list(_judge_item(_int))), ("errors", _strs()), ("started", _strs()),
+    ("exit_code", _opt(_int)), ("ended", _list(_int)),
+    ("outcomes", _list(_pair(_str, _lit(*OUTCOMES)))),
+    ("phase_errors", _list(_pair(_lit(*PHASES), _str))), ("fault", _str),
+)
 _RUN = _obj(
     ("arm", _lit(*ARMS)), ("seed", _nat), ("label", _str), ("verdict", _lit(*VERDICTS)),
     ("exit_code", _opt(_int)), ("tests_executed", _nat), ("failing_test_ids", _strs()),
-    ("reason", _str),
+    ("reason", _str), ("executed_test_ids", _strs()), ("selected_test_ids", _strs()),
+    ("judge", _opt(_obj(("collect", _JUDGE), ("run", _JUDGE)))),
 )
-_BASELINE_RUN = _obj(
-    ("arm", _lit(*ARMS)), ("seed", _nat), ("verdict", _lit(*VERDICTS)),
-    ("exit_code", _opt(_int)), ("tests_executed", _nat),
-)
-_PER_ID = _obj(("node_id", _str), ("answer", _lit(*PER_ID_ANSWERS)), ("detail", _str), ("run", _RUN))
-_SEAL_ITEM = _obj(("node_id", _str), ("file", _str), ("line", _nat), ("given", _bool))
+_PER_ID = _obj(("node_id", _str), ("arm", _lit(*ARMS)), ("seed", _nat),
+               ("answer", _lit(*PER_ID_ANSWERS)), ("detail", _str), ("run", _RUN))
 _CATCH = _obj(
     ("rabbit_id", _str), ("node_id", _str), ("arm", _lit(*ARMS)), ("rabbit", _PER_ID),
     ("base_before", _PER_ID), ("base_after", _PER_ID),
@@ -324,15 +345,15 @@ def _proof(*extra: tuple[str, Check]) -> Check:
 
 _PROOFS = _obj(
     ("base", _proof(
-        ("baseline_runs", _list(_BASELINE_RUN)),
+        ("baseline_runs", _list(_RUN)),
         ("arm_floor", _obj(("full", _FLOOR), ("examples", _FLOOR))),
-        ("added_test_ids", _strs()), ("seal", _list(_SEAL_ITEM)),
+        ("added_test_ids", _strs()), ("seal", _list(_judge_item(_nat))),
         ("collect_run", _opt(_RUN)), ("per_id_runs", _list(_PER_ID)),
         ("per_id_form", _lit("", PER_ID_FORM)),
     )),
     ("escape", _proof(
         ("rabbits", _list(_obj(("rabbit_id", _str), ("passed", _bool), ("reason", _str),
-                               ("runs", _list(_RUN))))),
+                               ("runs", _list(_RUN)), ("existing_runs", _list(_RUN))))),
         ("catches", _list(_CATCH)),
     )),
     ("fresh", _proof(
@@ -365,7 +386,7 @@ _DIFF = _obj(("sha256", _hex(_HEX64, "64 lowercase hex digits")), ("bytes", _nat
 _FRESH_RABBIT = _obj(
     ("rabbit_id", _str), ("planter_rabbit_id", _str), ("patch_id", _str), ("bug_shape", _str),
     ("quote", _str), ("diff", _str), ("accepted", _bool), ("applied", _bool),
-    ("reject_stage", _str), ("runs", _list(_RUN)),
+    ("reject_stage", _str), ("runs", _list(_RUN)), ("existing_runs", _list(_RUN)),
 )
 _GUARD = _obj(
     ("count", _nat), ("first", _strs(_MAX_GUARD_LINES)), ("hardener", _nat), ("planter", _nat),
@@ -683,6 +704,19 @@ def _check_record(r: dict[str, Any]) -> None:
 
 
 def _plain(value: Any) -> Any:
+    if isinstance(value, GateRunRecord):
+        run = {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)
+               if f.name not in ("isolation", "judge")}
+        judge = value.judge
+        if judge is None:
+            run["judge"] = None
+        else:
+            if (not isinstance(judge, tuple) or len(judge) != 2
+                    or not all(isinstance(phase, JudgeRecord) for phase in judge)):
+                _fail("judge", "expected collect and run JudgeRecords")
+            collect, ran = judge
+            run["judge"] = {"collect": _plain(collect), "run": _plain(ran)}
+        return run
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
     if isinstance(value, (list, tuple)):
@@ -692,9 +726,30 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def to_dict(record: HardenRecord) -> dict[str, Any]:
+def to_dict(record: HardenRecord | dict[str, Any]) -> dict[str, Any]:
     """The record as plain JSON data, in the fixed key order. Does not validate."""
     return _plain(record)
+
+
+def _judge_from_dict(judge: dict[str, Any]) -> JudgeRecord:
+    return JudgeRecord(
+        complete=judge["complete"], items=tuple(JudgeItem(**item) for item in judge["items"]),
+        errors=tuple(judge["errors"]), started=tuple(judge["started"]), exit_code=judge["exit_code"],
+        ended=tuple(judge["ended"]), outcomes=tuple((a, b) for a, b in judge["outcomes"]),
+        phase_errors=tuple((a, b) for a, b in judge["phase_errors"]), fault=judge["fault"],
+    )
+
+
+def gate_run_from_dict(run: dict[str, Any]) -> GateRunRecord:
+    """Rebuild the proof input from a validated v2 gate run."""
+    judge = run["judge"]
+    return GateRunRecord(
+        arm=run["arm"], seed=run["seed"], label=run["label"], verdict=run["verdict"],
+        exit_code=run["exit_code"], tests_executed=run["tests_executed"],
+        failing_test_ids=tuple(run["failing_test_ids"]), reason=run["reason"],
+        executed_test_ids=tuple(run["executed_test_ids"]), selected_test_ids=tuple(run["selected_test_ids"]),
+        judge=None if judge is None else (_judge_from_dict(judge["collect"]), _judge_from_dict(judge["run"])),
+    )
 
 
 def _build(n: dict[str, Any]) -> HardenRecord:
@@ -713,6 +768,8 @@ def validate(data: Any) -> HardenRecord:
     """
     try:
         plain = _plain(data) if isinstance(data, HardenRecord) else data
+        if isinstance(plain, dict) and plain.get("version") == "1":
+            _fail("version", "this record predates v2 and must be re-exported")
         norm = _RECORD(plain, "")
         _check_record(norm)
         return _build(norm)

@@ -1,6 +1,6 @@
 """Shared helpers for the report tests (feature: report).
 
-Builders for a valid Drill_Record and a Harden_Record dict, a temporary-folder
+Builders for a valid Drill_Record and the report view of a Harden_Record, a temporary-folder
 fixture that refuses a path under OneDrive, a page parser built on
 ``html.parser``, and ``make_repo`` for tests that need a real git repository.
 
@@ -303,7 +303,7 @@ def make_drill_record(**kwargs: Any) -> DrillRecord:
 
 
 # ---------------------------------------------------------------------------
-# Harden_Record builder (keys of the hardener data model, version 1)
+# Harden_Record v2 fixtures for the report view. Codec tests use the fixtures in test_harden_record.
 # ---------------------------------------------------------------------------
 
 PROOF_NAMES = ("base", "escape", "fresh", "collateral")
@@ -336,6 +336,9 @@ def fresh_run_dict(
         "exit_code": 1 if verdict == "CAUGHT" else 0,
         "tests_executed": 3,
         "failing_test_ids": [],
+        "selected_test_ids": [],
+        "executed_test_ids": [],
+        "judge": None,
         "reason": reason,
     }
 
@@ -361,6 +364,7 @@ def fresh_rabbit_dict(
         "applied": applied,
         "reject_stage": "",
         "runs": [fresh_run_dict()] if runs is None else runs,
+        "existing_runs": [],
     }
 
 
@@ -427,9 +431,9 @@ def make_harden_dict(
     promises: list[dict] | None = None,
     **overrides: Any,
 ) -> dict:
-    """A small valid harden-record dict (version 1) with its private keys filled in."""
+    """A v2 report-view fixture with marker values in its private fields."""
     d: dict[str, Any] = {
-        "version": "1",
+        "version": "2",
         "repo": "PRIVATE-REPO-PATH",
         "base_commit": BASE_COMMIT,
         "spec_folder": ".kiro/specs/retry-backoff",

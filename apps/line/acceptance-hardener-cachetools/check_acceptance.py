@@ -14,11 +14,7 @@ PASS needs one promise that is all of these:
 * ``CLOSED`` and selected, with its four proofs (base, escape, fresh, collateral) ``passed``;
 * a ``diff_path`` that names a regular, non-symlink file inside the record's folder, not the
   record itself, whose sha256 and byte count equal ``promise.diff``;
-* a Fresh_Rabbit (accepted, applied) whose shared runs are all CAUGHT and whose catch in the
-  fresh proof is real: the caught run answers ``caught`` with a ``CAUGHT``, non-zero-exit run, the
-  ``base_before`` and ``base_after`` runs both answer ``executed`` with an ``ESCAPED`` run, and
-  the caught node is in the base seal;
-* every escaped rabbit ``passed``, and no collateral re-run went CAUGHT -> ESCAPED.
+* the recorded evidence passes the base, fresh, escape and collateral judges on replay.
 
 A record that the loader rejects, a record with no promise, a missing record file and every
 missing piece give a FAIL verdict. CLOSED here means machine-proved. The person sign-off is
@@ -36,11 +32,13 @@ from pathlib import Path
 
 try:
     from redrabbit.hardener import hardenrecord, proofs
-    from redrabbit.hardener.gateruns import GateRunRecord
+    from redrabbit.hardener.collection import JudgeItem, Seal
+    from redrabbit.hardener.gateruns import CatchRuns, GateRunRecord, PerIdRun
 except ImportError:  # run from a checkout without PYTHONPATH
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skeleton"))
     from redrabbit.hardener import hardenrecord, proofs
-    from redrabbit.hardener.gateruns import GateRunRecord
+    from redrabbit.hardener.collection import JudgeItem, Seal
+    from redrabbit.hardener.gateruns import CatchRuns, GateRunRecord, PerIdRun
 
 __all__ = ["check_record", "main", "verdict_of"]
 
@@ -117,86 +115,95 @@ def _diff_problem(record_path: Path, promise: hardenrecord.PromiseEntry) -> str:
     return ""
 
 
-def _is_real_catch(catch: dict, seal_nodes: set[str]) -> tuple[bool, str]:
-    """``(real, why)`` for one fresh catch, by the rule of Requirement 12.2.
-
-    A catch counts only when its sealed id is in the seal, its rabbit run answers ``caught`` with
-    a ``CAUGHT``, non-zero-exit run, and its ``base_before`` and ``base_after`` runs both answer
-    ``executed`` with an ``ESCAPED`` run (the test failed alone on the rabbit tree, before and
-    after, and passed alone on the base tree).
-    """
-    rabbit = catch["rabbit"]
-    before = catch["base_before"]
-    after = catch["base_after"]
-    if rabbit["answer"] != "caught":
-        return False, "the rabbit run does not answer caught"
-    if rabbit["run"]["verdict"] != "CAUGHT":
-        return False, "the caught run verdict is not CAUGHT"
-    exit_code = rabbit["run"]["exit_code"]
-    if not isinstance(exit_code, int) or exit_code == 0:
-        return False, "the caught run has a zero or missing exit code"
-    if before["answer"] != "executed" or before["run"]["verdict"] != "ESCAPED":
-        return False, "the base_before run did not pass"
-    if after["answer"] != "executed" or after["run"]["verdict"] != "ESCAPED":
-        return False, "the base_after run did not pass"
-    if catch["node_id"] not in seal_nodes:
-        return False, "the caught node is not in the base seal"
-    ids = {rabbit["node_id"], before["node_id"], after["node_id"]}
-    if ids != {catch["node_id"]}:
-        return False, "the rabbit, base_before and base_after runs name different nodes"
-    return True, ""
+def _runs(rows: list[dict]) -> tuple[GateRunRecord, ...]:
+    return tuple(hardenrecord.gate_run_from_dict(row) for row in rows)
 
 
-def _fresh_problem(promise: object) -> str:
-    """Empty when every accepted, applied Fresh_Rabbit is really caught, else the first reason."""
-    usable = [r for r in promise.fresh_rabbits if r["accepted"] and r["applied"]]
-    if not usable:
-        return "no accepted, applied Fresh_Rabbit"
-    seal_nodes = {item["node_id"] for item in promise.proofs["base"]["seal"]}
-    catches = promise.proofs["fresh"]["catches"]
-    by_id: dict[str, list[dict]] = {}
-    for catch in catches:
-        by_id.setdefault(catch["rabbit_id"], []).append(catch)
-    for rabbit in usable:
-        rid = rabbit["rabbit_id"]
-        for run in rabbit["runs"]:
-            if run["verdict"] != "CAUGHT":
-                return f"fresh rabbit {rid!r} has a {run['verdict']} run, not CAUGHT"
-        detail = "no catch"
-        for catch in by_id.get(rid, []):
-            ok, why = _is_real_catch(catch, seal_nodes)
-            if ok:
-                break
-            detail = why
-        else:
-            return f"fresh rabbit {rid!r} is not CAUGHT: {detail}"
+def _per_id(row: dict) -> PerIdRun:
+    return PerIdRun(row["node_id"], row["arm"], row["seed"], row["answer"], row["detail"],
+                    hardenrecord.gate_run_from_dict(row["run"]))
+
+
+def _catches(rows: list[dict]) -> list[CatchRuns]:
+    return [CatchRuns(row["rabbit_id"], row["node_id"], row["arm"], _per_id(row["rabbit"]),
+                      _per_id(row["base_before"]), _per_id(row["base_after"])) for row in rows]
+
+
+def _fresh_problem(promise: hardenrecord.PromiseEntry, seal: Seal) -> str:
+    fresh = promise.proofs["fresh"]
+    apply_errors = {row["rabbit_id"]: row["reason"] for row in fresh["not_applied"]}
+    if len(apply_errors) != len(fresh["not_applied"]):
+        return "Fresh_Rabbit application evidence names a rabbit twice"
+    ids = {row["rabbit_id"] for row in promise.fresh_rabbits}
+    if len(ids) != len(promise.fresh_rabbits):
+        return "Fresh_Rabbit candidate IDs are repeated"
+    if apply_errors.keys() - ids:
+        return "Fresh_Rabbit application evidence names an unknown rabbit"
+    candidates = []
+    for row in promise.fresh_rabbits:
+        rid = row["rabbit_id"]
+        if row["accepted"] and not row["applied"]:
+            return f"Fresh_Rabbit {rid!r} did not apply"
+        if row["applied"] and rid in apply_errors:
+            return f"Fresh_Rabbit {rid!r} has contradictory application evidence"
+        candidates.append(proofs.FreshOutcome(rid, row["accepted"], _runs(row["runs"]),
+                                              apply_errors.get(rid, ""), _runs(row["existing_runs"])))
+    result = proofs.judge_fresh(candidates, seal, _catches(fresh["catches"]))
+    if result.result != "passed":
+        return f"Fresh_Rabbit CAUGHT proof: {result.reason}"
+    if result.runs != _runs(fresh["runs"]):
+        return "Fresh_Rabbit CAUGHT proof runs differ from the candidate runs"
     return ""
 
 
-def _cross_problem(promise: object) -> str:
-    """Empty when the escape and collateral answers back their ``passed`` results, else a reason."""
-    for rabbit in promise.proofs["escape"]["rabbits"]:
-        if not rabbit["passed"]:
-            return f"an escape rabbit {rabbit['rabbit_id']!r} did not pass"
-    escape_ids = [r["rabbit_id"] for r in promise.proofs["escape"]["rabbits"]]
-    if sorted(escape_ids) != sorted(promise.escaped_rabbit_ids):
+def _escape_problem(promise: hardenrecord.PromiseEntry, seal: Seal) -> str:
+    escape = promise.proofs["escape"]
+    shared = {}
+    existing = {}
+    for row in escape["rabbits"]:
+        rid = row["rabbit_id"]
+        if not row["passed"]:
+            return f"an escape rabbit {rid!r} did not pass"
+        if rid in shared:
+            return f"escape rabbit {rid!r} appears twice"
+        shared[rid] = _runs(row["runs"])
+        existing[rid] = _runs(row["existing_runs"])
+    if sorted(shared) != sorted(promise.escaped_rabbit_ids):
         return "escape proof does not cover the recorded rabbits"
+    result = proofs.judge_escape(shared, seal, _catches(escape["catches"]), existing)
+    if result.result != "passed":
+        return f"escape proof: {result.reason}"
+    if result.runs != _runs(escape["runs"]):
+        return "escape proof runs differ from the recorded rabbit runs"
+    return ""
+
+
+def _proof_problem(promise: hardenrecord.PromiseEntry) -> str:
+    base = promise.proofs["base"]
+    seal = Seal(tuple(JudgeItem(**item) for item in base["seal"]))
+    result = proofs.judge_base(_runs(base["runs"]), _runs(base["baseline_runs"]), seal,
+                               [_per_id(row) for row in base["per_id_runs"]])
+    if result.result != "passed":
+        return f"base proof: {result.reason}"
+    problem = _fresh_problem(promise, seal) or _escape_problem(promise, seal)
+    if problem:
+        return problem
     collateral = promise.proofs["collateral"]
     if len(collateral["runs"]) != len(collateral["reruns"]):
         return "collateral rerun count differs from the recorded runs"
     reruns = []
-    for row, run in zip(collateral["reruns"], collateral["runs"]):
-        if row["new_verdict"] != run["verdict"]:
+    for row, run in zip(collateral["reruns"], _runs(collateral["runs"])):
+        if row["new_verdict"] != run.verdict:
             return "collateral verdict differs from the recorded run"
         reruns.append(proofs.Rerun(row["rabbit_id"], row["arm"], row["seed"],
-                                   row["old_verdict"], GateRunRecord(**run)))
+                                   row["old_verdict"], run))
     result = proofs.judge_collateral(reruns)
     if result.result != "passed":
         return f"collateral proof: {result.reason}"
     return ""
 
 
-def _promise_problem(promise: object, base: Path) -> str:
+def _promise_problem(promise: hardenrecord.PromiseEntry, base: Path) -> str:
     """Empty when ``promise`` passes the acceptance check, else the first reason it does not."""
     if not promise.selected:
         return "not selected"
@@ -206,8 +213,7 @@ def _promise_problem(promise: object, base: Path) -> str:
         result = promise.proofs[name]["result"]
         if result != "passed":
             return f"{name} proof is {result}"
-    return (_diff_problem(base, promise) or _fresh_problem(promise)
-            or _cross_problem(promise))
+    return _diff_problem(base, promise) or _proof_problem(promise)
 
 
 def check_record(record_path: Path) -> tuple[bool, list[str]]:

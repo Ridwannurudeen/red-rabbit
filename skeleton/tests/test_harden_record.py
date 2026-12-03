@@ -32,7 +32,8 @@ SEEDS = (0, 1, 2)
 
 def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED", label: str = "l1") -> dict:
     return {"arm": arm, "seed": seed, "label": label, "verdict": verdict, "exit_code": 0,
-            "tests_executed": 3, "failing_test_ids": [], "reason": ""}
+            "tests_executed": 3, "failing_test_ids": [], "reason": "",
+            "executed_test_ids": [], "selected_test_ids": [], "judge": None}
 
 
 def iso(result: str = "enforced") -> dict:
@@ -52,12 +53,12 @@ def worktree(role: str) -> dict:
 
 
 def per_id(node_id: str, arm: str, seed: int, answer: str = "executed") -> dict:
-    return {"node_id": node_id, "answer": answer, "detail": "d",
+    return {"node_id": node_id, "arm": arm, "seed": seed, "answer": answer, "detail": "d",
             "run": run(arm, seed, "ESCAPED", f"{node_id}-{arm}-{seed}")}
 
 
-SEAL = [{"node_id": "t/test_a.py::test_a", "file": "t/test_a.py", "line": 3, "given": False},
-        {"node_id": "t/test_a.py::test_b", "file": "t/test_a.py", "line": 9, "given": True}]
+SEAL = [{"node_id": "t/test_a.py::test_a", "file": "t/test_a.py", "line": 3, "given": False, "selected": True, "location_agrees": True},
+        {"node_id": "t/test_a.py::test_b", "file": "t/test_a.py", "line": 9, "given": True, "selected": True, "location_agrees": True}]
 
 
 def per_id_runs(seal=SEAL) -> list:
@@ -95,13 +96,13 @@ def proofs_closed(seal=SEAL) -> dict:
              "base_after": per_id(seal[0]["node_id"], "examples", 0)}
     plain = any(not i["given"] for i in seal)
     return {
-        "base": proof(baseline_runs=[{"arm": "full", "seed": 0, "verdict": "ESCAPED",
-                                      "exit_code": 0, "tests_executed": 2}],
+        "base": proof(baseline_runs=[run()],
                       arm_floor={"full": "above", "examples": "above" if plain else "equal"},
                       added_test_ids=[i["node_id"] for i in seal], seal=copy.deepcopy(seal),
                       collect_run=run(), per_id_runs=per_id_runs(seal),
                       per_id_form=hr.PER_ID_FORM),
-        "escape": proof(rabbits=[{"rabbit_id": "rr1", "passed": True, "reason": "", "runs": [run()]}],
+        "escape": proof(rabbits=[{"rabbit_id": "rr1", "passed": True, "reason": "", "runs": [run()],
+                                  "existing_runs": []}],
                         catches=[catch]),
         "fresh": proof(catches=[copy.deepcopy(catch)],
                        not_applied=[{"rabbit_id": "fresh-1", "reason": "no apply"}]),
@@ -124,7 +125,7 @@ def proofs_empty(result: str = "did not run", reason: str = "not selected") -> d
 
 FRESH_RABBIT = {"rabbit_id": "fresh-1", "planter_rabbit_id": "p1", "patch_id": "abc",
                 "bug_shape": "off by one", "quote": "q", "diff": "--- a\n+++ b\n", "accepted": True,
-                "applied": True, "reject_stage": "", "runs": [run()]}
+                "applied": True, "reject_stage": "", "runs": [run()], "existing_runs": []}
 
 
 def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
@@ -174,7 +175,7 @@ def attempt_refused_promise(pid: str = "P4", pos: int = 4) -> dict:
 
 def record(promises: list | None = None) -> dict:
     return {
-        "version": "1", "repo": "/work/repo", "base_commit": "0123456789abcdef" * 2 + "01234567",
+        "version": "2", "repo": "/work/repo", "base_commit": "0123456789abcdef" * 2 + "01234567",
         "spec_folder": ".kiro/specs/x", "record_file": "/work/drill.json",
         "record_sha256": "b" * 64, "planter_out": "/work/planter", "fresh_requested": 2,
         "tests_path": "tests",
@@ -225,6 +226,12 @@ def test_key_order_is_fixed_whatever_the_input_order() -> None:
     assert dumps(loads(text_of(shuffled))) == dumps(loads(text_of(data)))
     keys = list(json.loads(dumps(loads(text_of(data)))))
     assert keys[:3] == ["version", "repo", "base_commit"] and keys[-2:] == ["stopped", "promises"]
+
+
+def test_v1_requires_reexport() -> None:
+    data = record()
+    data["version"] = "1"
+    reject(data, "predates v2", "re-export")
 
 
 def test_empty_promise_list_is_valid() -> None:
@@ -442,7 +449,7 @@ def test_arm_floor_equal_when_every_sealed_item_is_given() -> None:
 def test_baseline_entry_list_round_trips() -> None:
     p = closed_promise()
     p["proofs"]["base"]["baseline_runs"] = [
-        {"arm": a, "seed": s, "verdict": "ESCAPED", "exit_code": 0, "tests_executed": 4 + s}
+        {**run(a, s), "tests_executed": 4 + s}
         for a in ("examples", "full") for s in SEEDS]
     text = dumps(loads(text_of(record([p]))))
     assert json.loads(text)["promises"][0]["proofs"]["base"]["baseline_runs"] == \
@@ -487,7 +494,7 @@ def test_wrong_types() -> None:
         (["promises", 0, "proofs", "base", "runs", 0, "seed"], -1),
         (["promises", 0, "proofs", "base", "runs", 0, "verdict"], "caught"),
         (["promises", 0, "proofs", "base", "runs", 0, "tests_executed"], 1.5),
-        (["version"], 1), (["version"], "2"), (["base_commit"], "abc"), (["record_sha256"], "G" * 64),
+        (["version"], 1), (["version"], "3"), (["base_commit"], "abc"), (["record_sha256"], "G" * 64),
         (["started_at"], "yesterday"), (["started_at"], "2025-01-02T03:04:05"),
         (["started_at"], "2025-01-02T03:04:05+02:00"), (["usage", "credits_used"], "3"),
         (["usage", "by_name", "credits"], "x"), (["headcount", "result"], "ok"),
@@ -593,7 +600,7 @@ def test_load_file_limits_and_errors(tmp_path, monkeypatch: pytest.MonkeyPatch) 
     good = tmp_path / "harden-record.json"
     good.write_bytes(dumps(loads(text_of(record()))).encode("utf-8"))
     assert load_file(good).promises[0].promise_id == "P1"
-    assert load_file(str(good)).version == "1"
+    assert load_file(str(good)).version == "2"
     with pytest.raises(RecordError, match="cannot read"):
         load_file(tmp_path / "missing.json")
     with pytest.raises(RecordError, match="cannot read"):
@@ -669,7 +676,8 @@ def valid_records(draw) -> dict:
             p["escaped_rabbit_ids"] = draw(st.lists(TEXT, max_size=3))
             seal = draw(st.lists(st.tuples(st.integers(0, 50), st.booleans()), min_size=1, max_size=3,
                                  unique_by=lambda t: t[0]))
-            items = [{"node_id": f"t.py::t{i}", "file": "t.py", "line": i, "given": g}
+            items = [{"node_id": f"t.py::t{i}", "file": "t.py", "line": i, "given": g,
+                      "selected": True, "location_agrees": True}
                      for i, g in seal]
             p["proofs"] = proofs_closed(items)
             for w in p["isolation"]["worktrees"]:

@@ -209,12 +209,16 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
         "record": ("spec_folder",),
         "promise": ("promise_id", "reason", "diff_path"),
         "proof": ("reason",),
+        "fresh_proof": ("reason",),
+        "fresh_reference": ("rabbit_id",),
         "fresh": ("rabbit_id", "bug_shape", "quote", "diff"),
         "run": ("reason",),
     }
     children = {
         ("record", "promises"): "promise", ("promise", "proofs"): "proofs",
         ("promise", "fresh_rabbits"): "fresh", ("fresh", "runs"): "run",
+        ("fresh", "existing_runs"): "run", ("fresh_proof", "runs"): "run",
+        ("fresh_proof", "catches"): "fresh_reference", ("fresh_proof", "not_applied"): "fresh_reference",
     }
     if isinstance(node, list):
         return [_scrub_tree(item, context) for item in node]
@@ -224,7 +228,7 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
             if key in display.get(context, ()) and isinstance(value, str):
                 scrubbed[key] = scrub_text(value)
             elif context == "proofs":
-                scrubbed[key] = _scrub_tree(value, "proof")
+                scrubbed[key] = _scrub_tree(value, "fresh_proof" if key == "fresh" else "proof")
             elif (context, key) in children:
                 scrubbed[key] = _scrub_tree(value, children[context, key])
         return scrubbed
@@ -234,8 +238,7 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
 def _record_text(record: Any) -> str:
     from redrabbit.hardener import hardenrecord
 
-    text = json.dumps(dict(record)) if isinstance(record, Mapping) else hardenrecord.dumps(record)
-    parsed = json.loads(text)
+    parsed = hardenrecord.to_dict(dict(record) if isinstance(record, Mapping) else record)
     scrubbed = _scrub_tree(parsed)
     text = json.dumps(scrubbed, indent=2) + "\n"
     hardenrecord.loads(text)

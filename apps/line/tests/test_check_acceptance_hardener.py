@@ -29,7 +29,9 @@ _spec.loader.exec_module(check)
 
 DIFF_PATH = "p1-P1/proposed-tests.diff"
 NODE = "tests/test_new.py::test_new"
-SEAL = [{"node_id": NODE, "file": "tests/test_new.py", "line": 3, "given": False}]
+SEAL = [{"node_id": NODE, "file": "tests/test_new.py", "line": 3, "given": False,
+         "selected": True, "location_agrees": True}]
+EXISTING = {**SEAL[0], "node_id": "tests/test_old.py::test_old", "file": "tests/test_old.py"}
 DIFF_TEXT = "--- a/tests/test_new.py\n+++ b/tests/test_new.py\n"
 DIFF_BYTES = len(DIFF_TEXT.encode("utf-8"))
 DIFF_SHA256 = hashlib.sha256(DIFF_TEXT.encode("utf-8")).hexdigest()
@@ -38,16 +40,27 @@ DIFF_SHA256 = hashlib.sha256(DIFF_TEXT.encode("utf-8")).hexdigest()
 # ---- canned record builders -------------------------------------------------------------------
 
 
-def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED", exit_code: int = 0) -> dict:
-    return {"arm": arm, "seed": seed, "label": f"{arm}-{seed}", "verdict": verdict,
-            "exit_code": exit_code, "tests_executed": 2, "failing_test_ids": [], "reason": ""}
+def run(arm: str = "full", seed: int = 0, verdict: str = "ESCAPED", exit_code: int = 0,
+        *, group: str = "shared", label: str = "") -> dict:
+    items = {"shared": [EXISTING, *SEAL], "existing": [EXISTING], "one": SEAL}[group]
+    ids = [item["node_id"] for item in items]
+    failures = [NODE] if exit_code == 1 else []
+    collect = {"complete": True, "items": copy.deepcopy(items), "errors": [], "started": [],
+               "exit_code": 0, "ended": [0], "outcomes": [], "phase_errors": [], "fault": ""}
+    events = [[node, "failed" if node in failures else "passed"] for node in ids]
+    observed = {**copy.deepcopy(collect), "exit_code": exit_code, "ended": [exit_code],
+                "started": ids, "outcomes": events}
+    return {"arm": arm, "seed": seed, "label": f"{label or group}-{arm}-{seed}", "verdict": verdict,
+            "exit_code": exit_code, "tests_executed": len(ids), "failing_test_ids": failures,
+            "reason": "", "executed_test_ids": ids, "selected_test_ids": ids,
+            "judge": {"collect": collect, "run": observed}}
 
 
-def per_id(arm: str, seed: int, answer: str = "executed", verdict: str = "ESCAPED") -> dict:
-    # a ``caught`` answer is exit status 1; ``executed`` is 0 (Requirement 12.2).
+def per_id(arm: str, seed: int, answer: str = "executed", verdict: str = "ESCAPED",
+           label: str = "base-one") -> dict:
     exit_code = 1 if answer == "caught" else 0
-    return {"node_id": NODE, "answer": answer, "detail": "d",
-            "run": run(arm, seed, verdict, exit_code)}
+    return {"node_id": NODE, "arm": arm, "seed": seed, "answer": answer, "detail": "d",
+            "run": run(arm, seed, verdict, exit_code, group="one", label=label)}
 
 
 def iso(required: bool) -> dict:
@@ -73,14 +86,16 @@ def proof(**extra: Any) -> dict:
 
 def catch(rabbit_id: str, answer: str = "caught", verdict: str = "CAUGHT") -> dict:
     return {"rabbit_id": rabbit_id, "node_id": NODE, "arm": "full",
-            "rabbit": per_id("full", 0, answer, verdict),
-            "base_before": per_id("full", 0), "base_after": per_id("full", 0)}
+            "rabbit": per_id("full", 0, answer, verdict, rabbit_id),
+            "base_before": per_id("full", 0, label="before"), "base_after": per_id("full", 0, label="after")}
 
 
 def fresh_rabbit(rabbit_id: str = "fresh-1", accepted: bool = True, applied: bool = True) -> dict:
     return {"rabbit_id": rabbit_id, "planter_rabbit_id": "p1", "patch_id": "abc", "bug_shape": "s",
             "quote": "q", "diff": "--- a\n+++ b\n", "accepted": accepted, "applied": applied,
-            "reject_stage": "", "runs": [run(verdict="CAUGHT", exit_code=1)]}
+            "reject_stage": "",
+            "runs": [run(arm, verdict="CAUGHT", exit_code=1) for arm in ("full", "examples")],
+            "existing_runs": [run(arm, group="existing") for arm in ("full", "examples")]}
 
 
 def session() -> dict:
@@ -94,6 +109,10 @@ def session() -> dict:
 
 def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
     per_id_runs = [per_id(arm, seed) for seed in (0, 1, 2) for arm in ("examples", "full")]
+    fresh = fresh_rabbit()
+    escaped = {"rabbit_id": "rr1", "passed": True, "reason": "",
+               "runs": [run(verdict="CAUGHT", exit_code=1), run("examples")],
+               "existing_runs": [run(arm, group="existing") for arm in ("full", "examples")]}
     return {
         "promise_id": pid, "promise_position": pos, "selected": True, "escaped_rabbit_ids": ["rr1"],
         "session": session(), "files_written": ["tests/test_new.py"],
@@ -101,18 +120,20 @@ def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
         "diff_path": DIFF_PATH, "diff": {"sha256": DIFF_SHA256, "bytes": DIFF_BYTES, "files": 1},
         "proofs": {
             "base": proof(
-                baseline_runs=[{"arm": "full", "seed": 0, "verdict": "ESCAPED", "exit_code": 0,
-                                "tests_executed": 2}],
+                runs=[run(arm, seed) for seed in (0, 1, 2) for arm in ("examples", "full")],
+                baseline_runs=[run(arm, seed, group="existing") for seed in (0, 1, 2)
+                               for arm in ("examples", "full")],
                 arm_floor={"full": "above", "examples": "above"}, added_test_ids=[NODE],
                 seal=copy.deepcopy(SEAL), collect_run=run(), per_id_runs=per_id_runs,
                 per_id_form=hardenrecord.PER_ID_FORM),
-            "escape": proof(rabbits=[{"rabbit_id": "rr1", "passed": True, "reason": "",
-                                      "runs": [run()]}], catches=[catch("rr1")]),
-            "fresh": proof(catches=[catch("fresh-1")], not_applied=[]),
+            "escape": proof(runs=escaped["runs"] + escaped["existing_runs"], rabbits=[escaped],
+                            catches=[catch("rr1")]),
+            "fresh": proof(runs=fresh["runs"] + fresh["existing_runs"], catches=[catch("fresh-1")],
+                           not_applied=[]),
             "collateral": proof(runs=[run(verdict="CAUGHT", exit_code=1)], reruns=[{"rabbit_id": "rr1", "arm": "full", "seed": 0,
                                          "old_verdict": "CAUGHT", "new_verdict": "CAUGHT"}]),
         },
-        "fresh_rabbits": [fresh_rabbit()],
+        "fresh_rabbits": [fresh],
         "guard_refusals": {"count": 0, "first": [], "hardener": 0, "planter": 0},
         "isolation": {"worktrees": [worktree(r) for r in
                                     ("agent", "apply-check", "base", "escape", "fresh", "collateral")]},
@@ -154,7 +175,7 @@ def not_closed_promise(failing: str = "fresh") -> dict:
 
 def record(promises: list[dict] | None = None, **top: Any) -> dict:
     data = {
-        "version": "1", "repo": "repo", "base_commit": "0123456789abcdef" * 2 + "01234567",
+        "version": "2", "repo": "repo", "base_commit": "0123456789abcdef" * 2 + "01234567",
         "spec_folder": ".kiro/specs/x", "record_file": "drill-record.json",
         "record_sha256": "b" * 64, "planter_out": "planter", "fresh_requested": 1,
         "tests_path": "tests", "started_at": "2025-01-02T03:04:05+00:00",
@@ -521,7 +542,7 @@ def test_record_that_is_not_json_is_rejected(tmp_path: Path, capsys: pytest.Capt
 
 
 def test_record_with_duplicate_keys_is_rejected(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    text = json.dumps(record()).replace('"version": "1"', '"version": "1", "version": "1"', 1)
+    text = json.dumps(record()).replace('"version": "2"', '"version": "2", "version": "2"', 1)
     assert_not_pass(write(tmp_path, text), capsys, "rejected by the loader")
 
 
@@ -546,7 +567,9 @@ def test_check_uses_the_loader_of_the_engine() -> None:
 
 def test_full_only_catch(tmp_path, capsys):
     p = closed_promise()
-    p["fresh_rabbits"][0]["runs"].insert(0, run("examples"))
+    fresh = p["fresh_rabbits"][0]
+    fresh["runs"][1] = run("examples")
+    p["proofs"]["fresh"]["runs"] = fresh["runs"] + fresh["existing_runs"]
     assert verdict(write(tmp_path, record([p])), capsys) == (0, "VERDICT: PASS")
 
 
@@ -584,7 +607,48 @@ def test_reviewed_proof_contradiction(case, tmp_path, capsys):
     else:
         p["proofs"]["collateral"]["reruns"][0]["new_verdict"] = case
         p["proofs"]["collateral"]["runs"][0]["verdict"] = case
+    p["proofs"]["fresh"]["runs"] = [
+        gate for rabbit in p["fresh_rabbits"] for gate in rabbit["runs"] + rabbit["existing_runs"]
+    ]
     assert_not_pass(write(tmp_path, record([p])), capsys)
+
+
+def test_duplicate_fresh_candidate_cannot_reuse_one_catch(tmp_path, capsys):
+    p = closed_promise()
+    twin = copy.deepcopy(p["fresh_rabbits"][0])
+    p["fresh_rabbits"].append(twin)
+    p["proofs"]["fresh"]["runs"].extend(twin["runs"] + twin["existing_runs"])
+    assert_not_pass(write(tmp_path, record([p], fresh_requested=2)), capsys)
+
+
+@pytest.mark.parametrize("case", ["duplicate", "orphan"])
+def test_not_applied_requires_a_unique_matching_fresh_rabbit(case, tmp_path, capsys):
+    p = closed_promise()
+    failure = {"rabbit_id": "fresh-2", "reason": "patch did not apply"}
+    p["proofs"]["fresh"]["not_applied"] = [failure]
+    if case == "duplicate":
+        refused = fresh_rabbit("fresh-2", accepted=False, applied=False)
+        refused.update(runs=[], existing_runs=[])
+        p["fresh_rabbits"].append(refused)
+        p["proofs"]["fresh"]["not_applied"].append(failure.copy())
+    assert_not_pass(write(tmp_path, record([p], fresh_requested=2)), capsys)
+
+
+def test_one_process_cannot_supply_both_base_catch_observations(tmp_path, capsys):
+    p = closed_promise()
+    c = p["proofs"]["fresh"]["catches"][0]
+    c["base_after"]["run"]["label"] = c["base_before"]["run"]["label"]
+    assert_not_pass(write(tmp_path, record([p])), capsys, "CAUGHT")
+
+
+@pytest.mark.parametrize("role", ["escape", "fresh"])
+def test_missing_existing_test_judge_refuses_closure(role, tmp_path, capsys):
+    p = closed_promise()
+    proof = p["proofs"][role]
+    rabbit = (proof["rabbits"] if role == "escape" else p["fresh_rabbits"])[0]
+    rabbit["existing_runs"][0]["judge"] = None
+    proof["runs"] = rabbit["runs"] + rabbit["existing_runs"]
+    assert_not_pass(write(tmp_path, record([p])), capsys, role)
 
 
 def test_diff_parent_symlink(tmp_path, capsys):

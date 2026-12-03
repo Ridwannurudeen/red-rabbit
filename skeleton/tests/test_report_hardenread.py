@@ -2,9 +2,7 @@
 
 The reader checks the keys of the hardener data model that the hardener page uses and names the
 first fault as a key path. The records here are built by ``_report_support`` from the hardener
-data model, version 1 (``hardenrecord`` itself is not in this workspace, so the reader is built
-against that format and these stored dicts; a conditional test compares it with the hardener's
-loader once that module exists).
+data model, version 2. A compatibility test checks the fixture with both readers.
 """
 
 from __future__ import annotations
@@ -190,7 +188,7 @@ def test_a_bool_is_not_an_integer_and_an_integer_is_not_a_bool():
         assert caught.value.path == path_text(path)
 
 
-@pytest.mark.parametrize("version", ["2", "", "1.0", 1, None, ["1"]])
+@pytest.mark.parametrize("version", ["1", "3", "", "1.0", 1, None, ["1"]])
 def test_a_wrong_version_is_named(version):
     d = full_record()
     d["version"] = version
@@ -297,7 +295,7 @@ def test_a_stored_record_file_loads():
     with temp_folder("rr-hread-") as tmp:
         path = tmp / "harden-record.json"
         path.write_bytes(harden_record_bytes(full_record()))
-        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "1"
+        assert json.loads(path.read_text(encoding="utf-8"))["version"] == "2"
         assert len(load_harden(path.read_bytes()).holes) == 3
 
 
@@ -306,15 +304,14 @@ def test_every_record_that_the_hardener_loader_accepts_is_accepted_here():
     spec = importlib.util.find_spec("redrabbit.hardener.hardenrecord")
     if spec is None:
         pytest.skip("hardener not merged: no hardenrecord module")
-    module = importlib.import_module("redrabbit.hardener.hardenrecord")
-    loader = getattr(module, "load_file", None)
-    assert callable(loader), "hardenrecord has no callable load_file"
+    from redrabbit.hardener import hardenrecord
+    from test_harden_record import record
+
     with temp_folder("rr-hread-") as tmp:
-        for d in (full_record(), make_harden_dict(promises=[])):
+        for d in (record(), record([])):
             path = tmp / "harden-record.json"
-            path.write_bytes(harden_record_bytes(d))
-            loader(path)
-            load_harden(path.read_bytes())
+            path.write_bytes(hardenrecord.dumps(hardenrecord.validate(d)).encode("utf-8"))
+            assert_view_matches(load_harden(path.read_bytes()), d)
 
 
 # ---------------------------------------------------------------------------
