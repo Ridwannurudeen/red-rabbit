@@ -19,7 +19,13 @@ from redrabbit.report.text import h
 STYLESHEET_NAME = "rr.css"
 INDEX_NAME = "index.html"
 HOW_NAME = "how.html"
-SPOT_NAME = "spot.html"  # the one Page that may carry the inline script
+SPOT_NAME = "spot.html"  # the Page of a v1 site that may carry the inline script
+GUARD_NAME = "guard.html"
+LINE_NAME = "line.html"
+CACHETOOLS_NAME = "cachetools.html"
+# The Pages that may carry one inline script: the v1 spot Page and, in a v2 site (Requirement 23.5),
+# the Play Page and the Guard Page.
+SCRIPT_PAGES = frozenset({SPOT_NAME, INDEX_NAME, GUARD_NAME})
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _FRAGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -104,6 +110,67 @@ def csp(script: str | None = None) -> str:
     if script is None:
         return _CSP_BASE
     return _CSP_BASE + "; script-src " + script_source(script)
+
+
+REPO_LABEL = "Repo"
+ARROW = "\u2192"  # the Stylesheet turns it to read as an outward arrow
+
+
+def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None) -> str:
+    """The whole HTML document of ``page`` in the frame of a v2 site (links are bare file names).
+
+    The header holds the brand, one link for each ``NavItem`` and, last, the one absolute anchor
+    of the Site: ``Repo``, whose only attribute is the ``href`` that equals ``repo_url``.
+    """
+    check_name(page.name)
+    if page.script is not None:
+        if page.name not in SCRIPT_PAGES:
+            raise ValueError(f"only {sorted(SCRIPT_PAGES)} may carry the inline script, not {page.name}")
+        if "</script" in page.script.lower():
+            raise ValueError("the inline script holds a closing script tag")
+    items = [
+        '<a href="' + link("", item.name) + '"' + (' aria-current="page"' if item.name == page.name else "")
+        + ">" + h(item.label) + "</a>"
+        for item in nav
+    ]
+    if repo_url is not None:
+        readme_url(repo_url)  # the Repo_Url is validated before it is written
+        items.append(
+            '<a href="' + repo_url + '">' + h(REPO_LABEL)
+            + '<span class="rr-ext" aria-hidden="true"> ' + ARROW + "</span></a>"
+        )
+    lines = [
+        "<!DOCTYPE html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="color-scheme" content="light">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script) + '">',
+        "<title>" + page.title + "</title>",
+        '<link rel="stylesheet" href="' + link("", STYLESHEET_NAME) + '">',
+        "</head>",
+        "<body>",
+        "<header>",
+        '<a class="rr-brand" href="' + link("", INDEX_NAME) + '"><span class="rr-mark" aria-hidden="true"></span>'
+        + h("Red Rabbit") + "</a>",
+        '<nav class="rr-nav" aria-label="Site">',
+        *items,
+        "</nav>",
+        "</header>",
+        "<main>",
+        page.body,
+        "</main>",
+        "<footer>",
+        "<p>" + h("This page is built from stored records.") + ' <a href="' + link("", HOW_NAME) + '">'
+        + h("How it's made") + "</a></p>",
+        "</footer>",
+    ]
+    if page.script is not None:
+        # Byte for byte between the tags: no newline or indentation is added.
+        lines.append("<script>" + page.script + "</script>")
+    lines.extend(["</body>", "</html>"])
+    return "\n".join(lines) + "\n"
 
 
 def render(page: Page, nav: Sequence[NavItem], base_url: str) -> str:

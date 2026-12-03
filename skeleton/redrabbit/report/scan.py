@@ -403,13 +403,16 @@ class _PageScan(HTMLParser):
     """Collects the constructs of one Page from the tokens of the HTML tokenizer."""
 
     def __init__(
-        self, readme_href: str | None, site_links: frozenset[str], stylesheet_href: str | None, privacy: Privacy
+        self, readme_href: str | None, site_links: frozenset[str], stylesheet_href: str | None, privacy: Privacy,
+        repo_href: str | None = None,
     ) -> None:
         super().__init__(convert_charrefs=True)
         self.found: set[str] = set()
         self._privacy = privacy
         self.readme_anchors = 0  # README anchors accepted so far (at most one)
+        self.repo_anchors = 0  # Repo anchors accepted so far (at most one; v2 sites only)
         self._readme_href = readme_href
+        self._repo_href = repo_href
         self._site_links = site_links
         self._stylesheet_href = stylesheet_href
         self._in_style = False
@@ -441,6 +444,14 @@ class _PageScan(HTMLParser):
             and self.readme_anchors == 0
             and attrs == [("href", self._readme_href)]
         )
+        repo = (
+            tag == "a"
+            and self._repo_href is not None
+            and self.repo_anchors == 0
+            and attrs == [("href", self._repo_href)]
+        )
+        if repo:
+            self.repo_anchors += 1
         if readme:
             self.readme_anchors += 1
         for key, value in attrs:
@@ -455,11 +466,11 @@ class _PageScan(HTMLParser):
                 self.found.add("data-* attribute")
             if _colour_in_attribute(tag, attrs, key, text):
                 self.found.add(COLOUR)
-            if not (readme and key == "href"):
+            if not ((readme or repo) and key == "href"):
                 self.found |= _url_constructs(text, attribute=True)
             # The sanctioned links of the site, each in its own element and attribute only.
             exempt = key == "href" and (
-                readme or stylesheet or (tag == "a" and text in self._site_links)
+                readme or repo or stylesheet or (tag == "a" and text in self._site_links)
             )
             self.found |= _node_checked(key, self._privacy)
             if not exempt:
@@ -516,6 +527,8 @@ def violations(
     *,
     base_url: str | None = None,
     privacy: Privacy | None = None,
+    scripts: Mapping[str, str] | None = None,
+    repo_anchor: bool = False,
 ) -> list[Violation]:
     """Every forbidden construct of ``files``, sorted by file name then construct.
 
@@ -528,6 +541,11 @@ def violations(
     it is not given; the command gives ``build.site_privacy`` of its plan); the scan adds the sha256 of
     each file of ``files`` to its digests and asserts, on its own, that all text is allowed, that no
     Known_Private_Value occurs and that no credit figure stands near the word credit (Requirement 15.8).
+
+    ``scripts`` maps a Page name to the one inline script that the build holds for it (Requirement
+    23.5): the scan removes exactly one ``<script>`` of that exact text from that Page and refuses
+    every other ``<script``. ``repo_anchor`` (v2 sites) allows, on each Page, exactly one ``<a>`` whose
+    only attribute is the ``href`` that equals the validated Repo_Url (Requirement 23.4).
     """
     privacy = allow.current() if privacy is None else privacy
     # The sha256 of each generated file is a digest that the site computes itself: the how Page and
@@ -540,11 +558,17 @@ def violations(
         except ValueError:
             readme_href = None
     spot_script = _spot_script()
+    page_scripts: dict[str, str] = {}
+    if spot_script is not None:
+        page_scripts[SPOT_PAGE_NAME] = spot_script
+    for page_name, script in (scripts or {}).items():
+        if isinstance(script, str) and script:
+            page_scripts[page_name] = script
 
     def decoded(name: str) -> str:
         text = files[name].decode("utf-8", errors="replace")
-        if name == SPOT_PAGE_NAME and spot_script is not None:
-            allowed = "<script>" + spot_script + "</script>"
+        if name in page_scripts:
+            allowed = "<script>" + page_scripts[name] + "</script>"
             if text.count(allowed) == 1:
                 text = text.replace(allowed, "")  # the allowed script is not a violation
         return text
@@ -568,9 +592,9 @@ def violations(
             text = data.decode("utf-8", errors="replace")
         is_page = name.endswith(".html")
 
-        # The one inline script of the spot Page, byte for byte.
-        if is_page and name == SPOT_PAGE_NAME and spot_script is not None:
-            allowed = "<script>" + spot_script + "</script>"
+        # The one inline script of a script Page, byte for byte.
+        if is_page and name in page_scripts:
+            allowed = "<script>" + page_scripts[name] + "</script>"
             if text.count(allowed) == 1:
                 text = text.replace(allowed, "")  # the allowed script is not a violation
 
@@ -579,13 +603,16 @@ def violations(
 
         raw = text
         if is_page:
-            scanner = _PageScan(readme_href if name == HOW_NAME else None, site_links, stylesheet_href, privacy)
+            scanner = _PageScan(readme_href if name == HOW_NAME else None, site_links, stylesheet_href, privacy,
+                                repo_url if repo_anchor and repo_url is not None and readme_href is not None else None)
             scanner.feed(text)
             scanner.close()
             found |= scanner.found
             if scanner.readme_anchors == 1 and readme_href is not None:
                 # The one accepted anchor holds the URL once; any other copy stays visible.
                 raw = text.replace(readme_href, "", 1)
+            if scanner.repo_anchors == 1 and repo_url is not None:
+                raw = raw.replace(repo_url, "", 1)
         lowered = raw.lower()
         for construct in _URL_CONSTRUCTS:
             if construct in lowered:
