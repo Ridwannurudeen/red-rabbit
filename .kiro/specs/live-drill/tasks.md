@@ -82,5 +82,5 @@ Rules for every task:
 
 ### 7. The Driver's task
 
-- [ ] 7.1 Run every test file, one process each, and write `REPORT.md`
+- [x] 7.1 Run every test file, one process each, and write `REPORT.md`
   - _Requirements: 14.1 to 14.3_
