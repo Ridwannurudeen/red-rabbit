@@ -172,3 +172,28 @@ def test_the_builder_refuses_an_existing_output_and_a_bad_pin(tmp_path) -> None:
 def test_an_unsafe_tree_path_is_refused(path: str) -> None:
     with pytest.raises(context.ContextError):
         context._safe(path)
+
+
+def test_the_documented_preflight_and_build_work_from_a_local_branch_bundle(history, tmp_path) -> None:
+    """Fix round R1, item 8: ``git bundle create``, ``git clone --branch <bundle>``, the pin preflight,
+    then a fresh Context_Dir from the clone."""
+    import subprocess
+
+    def git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.fsmonitor=", *args], cwd=str(cwd),
+                              capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=300)
+
+    branch = git("symbolic-ref", "--short", "HEAD", cwd=REPO).stdout.strip()
+    if not branch:
+        pytest.skip("the repository is on a detached HEAD")
+    bundle, clone = tmp_path / "rrdrill.bundle", tmp_path / "app"
+    assert git("bundle", "create", str(bundle), branch, cwd=REPO).returncode == 0
+    assert git("clone", "-q", "--branch", branch, str(bundle), str(clone), cwd=tmp_path).returncode == 0
+    pinned = json.loads((REPO / "apps" / "line" / "exhibit-self" / "pin.json").read_text(encoding="utf-8"))["pin"]
+    assert git("-C", str(clone), "cat-file", "-e", pinned + "^{commit}", cwd=tmp_path).returncode == 0
+    manifest = context.build(clone, tmp_path / "ctx")
+    assert manifest["pin"] == pinned and (tmp_path / "ctx" / "wire.py").is_file()
+    readme = (REPO / "apps" / "livedrill" / "deploy" / "README.md").read_text(encoding="utf-8")
+    assert "git bundle create rrdrill.bundle kiro-live-drill" in readme
+    assert "git clone --branch kiro-live-drill /path/to/rrdrill.bundle /opt/rrdrill/app" in readme
+    assert "git -C /opt/rrdrill/app cat-file -e '" + pinned + "^{commit}'" in readme

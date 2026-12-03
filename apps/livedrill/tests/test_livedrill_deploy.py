@@ -39,6 +39,10 @@ def test_the_unit_has_the_required_hardening() -> None:
 def test_the_unit_starts_the_module_with_no_host_option_and_a_loopback_only_service() -> None:
     exec_start = unit()["ExecStart"][0]
     assert "-m livedrill" in exec_start and "--context /opt/rrdrill/ctx" in exec_start
+    for part in ("--slots /var/lib/rrdrill/slots.json", "--scratch /run/rrdrill", "--grader-python /opt/rrdrill/venv/bin/python"):
+        assert part in exec_start, part
+    text = read(DEPLOY / "livedrill.service")
+    assert "StateDirectory=rrdrill" in text and "RuntimeDirectory=rrdrill" in text
     assert "--host" not in exec_start and "0.0.0.0" not in read(DEPLOY / "livedrill.service")
 
 

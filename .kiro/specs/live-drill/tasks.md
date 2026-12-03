@@ -119,3 +119,9 @@ Rules for every task:
 
 - [x] 8.9 Remove the band beneath the stats on drill.html and rebuild `docs/` (item 7)
   - _Requirements: 11.8, 12.3, 12.4_
+
+- [x] 8.10 Document the deployment prerequisites and test them from a local branch bundle (item 8)
+  - _Requirements: 10.3, 10.4_
+
+- [x] 8.11 Run every test file, one process each, on Windows and in WSL, and write `REPORT.md`
+  - _Requirements: 14.1 to 14.3_

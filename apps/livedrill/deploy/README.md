@@ -24,18 +24,40 @@ nothing in the repository contacts a host.
 ```sh
 sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin rrdrill
 sudo mkdir -p /opt/rrdrill
-sudo git clone <the repository url> /opt/rrdrill/app          # or: git -C /opt/rrdrill/app fetch --all
-sudo git -C /opt/rrdrill/app checkout <the commit to deploy>
+# Either a full clone of the fixed branch (not --depth, not --single-branch of another branch) ...
+sudo git clone --branch kiro-live-drill <the repository url> /opt/rrdrill/app
+# ... or a self-contained bundle, made where the branch is and moved for the approved deployment:
+#   git bundle create rrdrill.bundle kiro-live-drill
+sudo git clone --branch kiro-live-drill /path/to/rrdrill.bundle /opt/rrdrill/app
 ```
 
-The history must be present: the Context_Dir is built from the pinned commit
-`51296d916ca671e0e1fbe711e9657ae0b956eec3`, and every pinned file is checked against `pin.json`.
+Preflight: the history must hold the pinned commit (an ancestor of the branch). The Context_Dir is
+built from its commit, trees and blobs, and every pinned file is checked against `pin.json`. Stop
+here if this fails:
+
+```sh
+git -C /opt/rrdrill/app cat-file -e '51296d916ca671e0e1fbe711e9657ae0b956eec3^{commit}'
+```
+
+The trusted grader runs pytest and Hypothesis outside the container, in its own Python 3.12
+environment with exactly the pinned packages:
+
+```sh
+sudo python3.12 -m venv /opt/rrdrill/venv
+sudo /opt/rrdrill/venv/bin/python -m pip install --no-deps -r /opt/rrdrill/app/apps/livedrill/requirements-image.txt
+/opt/rrdrill/venv/bin/python -c "import pytest, hypothesis; assert (pytest.__version__, hypothesis.__version__) == ('9.2.0', '6.150.0')"
+```
+
+The unit gives the grader a memory-backed scratch folder (`RuntimeDirectory=rrdrill`, `/run/rrdrill`,
+a tmpfs) and keeps the two slot names in `/var/lib/rrdrill/slots.json` (`StateDirectory=rrdrill`),
+which the service creates on its first start and keeps across restarts. The host must have swap off
+or encrypted, so that tmpfs pages never reach a disk in clear.
 
 ## 2. The Context_Dir and the image
 
 ```sh
 cd /opt/rrdrill/app
-sudo rm -rf /opt/rrdrill/ctx
+sudo rm -rf /opt/rrdrill/ctx   # always a fresh context folder
 sudo env PYTHONPATH=skeleton:apps/livedrill python3 -m livedrill.context --repo . --out /opt/rrdrill/ctx
 sudo chmod -R a+rX /opt/rrdrill/ctx
 

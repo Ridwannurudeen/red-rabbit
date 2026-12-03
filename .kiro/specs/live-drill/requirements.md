@@ -141,7 +141,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 1. `apps/livedrill/deploy/livedrill.service` SHALL be a systemd unit for the dedicated user `rrdrill` with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes` and `SupplementaryGroups=docker`.
 2. `apps/livedrill/deploy/nginx-snippet.conf` SHALL proxy `location = /api/drill` to `127.0.0.1:8787`, allow `POST` only, set `client_max_body_size 16k`, `client_body_buffer_size 32k`, `client_body_in_file_only off`, a memory-backed `client_body_temp_path`, `proxy_buffering off` and `proxy_cache off`, and rate-limit at 6 requests per minute per address with a burst of 3; `/api/health` SHALL allow `GET` only; both locations SHALL set `access_log off` and `error_log /dev/null crit`.
-3. `apps/livedrill/deploy/README.md` SHALL give the exact commands for the Driver and the CSP change.
+3. `apps/livedrill/deploy/README.md` SHALL give the exact commands for the Driver and the CSP change. It SHALL require a full clone of the branch or a branch bundle, the preflight `git cat-file -e` of the pinned commit before a fresh Context_Dir is built, the grader's Python 3.12 environment from `requirements-image.txt`, its memory-backed scratch and the slot file.
 4. THE deploy README SHALL state that the `docker` group is root-equivalent.
 
 ### Requirement 11: The page
