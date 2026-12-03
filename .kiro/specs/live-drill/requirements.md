@@ -59,7 +59,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 3. IF `promise` is not one of the six ids, THEN THE Validator SHALL reject the request with 400 and a fixed message.
 4. IF `source` is not valid UTF-8, holds a NUL byte, is longer than 8192 bytes or has more than 200 lines, THEN THE Validator SHALL reject it with 400 and a fixed message.
 5. IF `source` does not parse with `ast.parse` as exactly one function definition (no other statement, no decorator, no `async def`, no class), THEN THE Validator SHALL reject it.
-6. IF the function's name, its arguments (names, kinds, defaults, annotations) or its return annotation differ from the pinned function's, THEN THE Validator SHALL reject it.
+6. IF the function's name, its type parameters (names, order, bounds), its arguments (names, kinds, defaults, annotations) or its return annotation differ from the pinned function's, THEN THE Validator SHALL reject it.
 7. IF the request is not `POST` with `Content-Type: application/json`, THEN THE Service SHALL answer 405 or 415 with a fixed message.
 8. THE Validator SHALL return one fixed message for each rejection class, and no message SHALL repeat any part of the request.
 

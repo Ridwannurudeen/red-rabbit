@@ -73,10 +73,12 @@ def top_level_function(source: str, name: str) -> Span:
 
 def signature_key(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     """What must stay equal between the pinned function and an edit: kind, name, arguments
-    (names, kinds, defaults, annotations), return annotation and decorators."""
+    (names, kinds, defaults, annotations), return annotation, decorators and the Python 3.12 type
+    parameters (names, order and bounds)."""
     return "|".join((
         type(node).__name__,
         node.name,
+        ",".join(ast.dump(t, include_attributes=False) for t in getattr(node, "type_params", ())),
         ast.dump(node.args, annotate_fields=True, include_attributes=False),
         ast.dump(node.returns, include_attributes=False) if node.returns is not None else "",
         ",".join(ast.dump(d, include_attributes=False) for d in node.decorator_list),

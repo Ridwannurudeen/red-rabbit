@@ -113,3 +113,6 @@ Rules for every task:
 
 - [x] 8.7 Start the candidate container with `--log-driver none` (item 5)
   - _Requirements: 4.1_
+
+- [x] 8.8 Include the Python 3.12 type parameters in the signature key (item 6)
+  - _Requirements: 2.6_

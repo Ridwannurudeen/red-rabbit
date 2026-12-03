@@ -138,6 +138,22 @@ def test_signature_key_ignores_the_body_only() -> None:
     assert key("def f(a, /, b):\n    pass\n") != key("def f(a, b):\n    pass\n")
 
 
+def test_signature_key_covers_type_parameters() -> None:
+    import ast
+
+    def key(src: str) -> str:
+        return livespan.signature_key(ast.parse(src).body[0])  # type: ignore[arg-type]
+
+    plain = key("def f(x):\n    return x\n")
+    generic = key("def f[T](x):\n    return x\n")
+    assert plain != generic
+    assert generic == key("def f[T](x):\n    return 1\n")  # the body only
+    assert generic != key("def f[U](x):\n    return x\n")  # a renamed parameter
+    assert key("def f[T, U](x):\n    pass\n") != key("def f[U, T](x):\n    pass\n")  # the order
+    assert key("def f[T: int](x):\n    pass\n") != key("def f[T: str](x):\n    pass\n")  # the bound
+    assert key("def f[T: int](x):\n    pass\n") != generic
+
+
 def test_apply_unified_diff_small() -> None:
     diff = "@@ -6,2 +6,2 @@ def a(x):\n def a(x):\n-    return x\n+    return x + 5\n"
     assert livespan.apply_unified_diff(SMALL, diff) == SMALL.replace("return x\n", "return x + 5\n", 1)

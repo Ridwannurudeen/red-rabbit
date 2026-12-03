@@ -198,9 +198,18 @@ def test_a_non_function_or_unparsable_text_is_refused(pin, source: str) -> None:
     "def _legacy_id(label: str | None, /, number: str) -> str:\n    return number\n",
     "def _legacy_id(label: str | None, *, number: str) -> str:\n    return number\n",
     "def _legacy_id(*label: str, number: str) -> str:\n    return number\n",
+    "def _legacy_id[T](label: str | None, number: str) -> str:\n    return number\n",  # a generic version
 ])
 def test_a_changed_name_or_signature_is_refused(pin, source: str) -> None:
     reject(pin, body("AC-2", source), 400, "bad_signature")
+
+
+def test_a_generic_version_of_the_pinned_function_is_bad_signature_but_a_body_edit_is_fine(pin) -> None:
+    pinned = good(pin)
+    generic = pinned.replace("def _legacy_id(", "def _legacy_id[T](", 1)
+    assert generic != pinned
+    reject(pin, body("AC-2", generic), 400, "bad_signature")
+    assert validate(body("AC-2", pinned.replace("return label or number", "return number")), pin).function == "_legacy_id"
 
 
 def test_a_function_of_another_promise_is_refused(pin) -> None:
