@@ -301,8 +301,8 @@ The six open points at the end of the design are implemented where they appear b
 
 - [ ] 6. Acceptance sample B folder and acceptance run
   - [x] 6.1 Write the `rabbits.json` manifest and README in `apps/line/acceptance-sample-b/`
-    - Copy `C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-spike/tools/b-rabbit-1.diff` to `b-rabbit-5.diff` byte for byte into `apps/line/acceptance-sample-b/`, keeping LF line endings
-    - Read each `b-rabbit-*.diff` and the `retry-backoff` spec in `red-rabbit-sample-b` (`C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b/.kiro/specs/retry-backoff/requirements.md`) before writing the manifest
+    - Copy `<home>/OneDrive/Desktop/GITHUB-FILES/red-rabbit-spike/tools/b-rabbit-1.diff` to `b-rabbit-5.diff` byte for byte into `apps/line/acceptance-sample-b/`, keeping LF line endings
+    - Read each `b-rabbit-*.diff` and the `retry-backoff` spec in `red-rabbit-sample-b` (`<home>/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b/.kiro/specs/retry-backoff/requirements.md`) before writing the manifest
     - Write `rabbits.json` as UTF-8 without BOM: one entry per diff with exactly the string keys `diff`, `criterion` (the id of the Criterion that the diff breaks, chosen from that reading) and a one-line non-empty `description`
     - Write `apps/line/acceptance-sample-b/README.md` stating what the folder holds, how each criterion was chosen, that the same folder serves as `--rabbits` and `--out`, and that the acceptance run is started by the driver, starts real `kiro-cli` and costs credits
     - Do not run the command; check the manifest only by reading it against Requirement 3 (every diff has one entry, ids exist in the spec)
@@ -310,7 +310,7 @@ The six open points at the end of the design are implemented where they appear b
 
   - [ ] 6.2 Acceptance run (driver action, not part of the test suite)
     - The driver runs this in a terminal, with the Red Rabbit `.venv` Python and containment installed. The Kiro session does not run it, no test runs it, it starts the real `kiro-cli` and it costs credits:
-      `python -m redrabbit drill --repo C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out C:/Users/gudma/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --confirm-credits`
+      `python -m redrabbit drill --repo <home>/OneDrive/Desktop/GITHUB-FILES/red-rabbit-sample-b --spec .kiro/specs/retry-backoff --rabbits <home>/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --reviewer-agent .kiro/agents/rr-reviewer.json --out <home>/OneDrive/Desktop/GITHUB-FILES/red-rabbit/apps/line/acceptance-sample-b --confirm-credits`
     - The command needs `--confirm-credits` because the default gates include `reviewer`; without it the drill prints the Credit_Plan and exits 2 (Requirement 17). Run this task only after group 7.
     - Expected: exit code 0, and the Out_Folder holds `drill-record.json`, `promise-map.txt` and `promise-map.html`
     - _Requirements: 16.1, 16.4, 16.5, 16.6, 16.7, 17.11_

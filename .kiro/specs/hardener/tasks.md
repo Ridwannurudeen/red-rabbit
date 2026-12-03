@@ -358,7 +358,7 @@ Rules for every task:
   - _Requirements: 16.1, 20.3, 20.7, 21.3_
 
 - [ ] 6.2 Create the `signoff.md` template
-  - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
+  - Create `apps/line/acceptance-hardener-sample-b/signoff.md`: names the maintainer, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`). The decision line is left empty.
   - _Requirements: 21.1, 21.2_
 
 - [ ] 6.3 Write tests for the checker
@@ -376,7 +376,7 @@ Rules for every task:
   - Step 3, the harden run: `python -m redrabbit harden --repo <sample B> --spec .kiro/specs/retry-backoff --record <drill-record.json> --planter-out <planter out> --out <new folder> --confirm-credits --promise <hole id> --fresh 1`. Record this run for the video. The run needs a working proof boundary (Landlock ABI 3 or higher on Linux, AppContainer on Windows 11); with none, every proof is `did not run` and the result is recorded as it is.
   - Step 4: store the output under `apps/line/acceptance-hardener-sample-b/` (`harden-record.json`, the Proposed_Diff, the recordings or transcripts of both runs). Fill in the README with the commands, dates, Credit_Readings and result. Run `check_acceptance.py`.
   - Expected result: at least one promise shown as `CLOSED (machine-proved, person sign-off pending)` with its Escape_Proof passed and one fresh rabbit CAUGHT by a New_Test_File. If no promise is CLOSED, record the result as it is with each failing proof named, and do not edit the record.
-  - Separate step, not part of this task: Ridwan reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
+  - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
 ## Notes

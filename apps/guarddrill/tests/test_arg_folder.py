@@ -12,8 +12,8 @@ from guarddrill.catalogue import CatalogueError, load_catalogue, parse_catalogue
 from guarddrill.discovery import discover
 from guarddrill.scratchops import Refusal
 
-SCRIPT = "vendor/umwayi-os/adapters/kiro/hook.py"
-FOLDER = "vendor/umwayi-root"
+SCRIPT = "vendor/fixture-os/adapters/kiro/hook.py"
+FOLDER = "vendor/fixture-root"
 REFUSAL_NO_FILE = "the hook command names no argument file besides its script"
 
 
@@ -50,8 +50,8 @@ def _bind(repo, case=None):
     return binding.bind(discovery.rules, [case or _case()], None, discovery, {}, project=repo)
 
 
-@pytest.mark.parametrize("flag", ["--root vendor/umwayi-root", "--root=vendor/umwayi-root",
-                                  '--root "vendor/umwayi-root/"'])
+@pytest.mark.parametrize("flag", ["--root vendor/fixture-root", "--root=vendor/fixture-root",
+                                  '--root "vendor/fixture-root/"'])
 def test_p_rules_del_damages_the_only_file_in_the_root_folder(build, flag):
     repo = build(f"python3 {SCRIPT} {flag}")
     [bound] = _bind(repo)
@@ -77,7 +77,7 @@ def test_p_rules_del_stays_did_not_run_when_the_folder_holds_several_files(build
 
 
 def test_p_rules_del_never_deletes_the_script_when_it_lives_in_the_folder(build):
-    repo = build("python3 vendor/umwayi-os/adapters/kiro/hook.py --root vendor/umwayi-os", files=())
+    repo = build("python3 vendor/fixture-os/adapters/kiro/hook.py --root vendor/fixture-os", files=())
     [bound] = _bind(repo)
     assert bound.rabbit is None and "holds no file besides the script" in bound.refusal
 
