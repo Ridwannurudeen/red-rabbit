@@ -462,11 +462,11 @@ Rules for every task:
   - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
   - _Requirements: 24.11, 24.12, 19.8_
 
-- [ ] 8.10 Build the swap automaton and scan in linear time, whatever the identifiers
+- [x] 8.10 Build the swap automaton and scan in linear time, whatever the identifiers
   - In `_Prefixes`, insert each reversed identifier into the trie directly (no sort, no `_common_prefix`), and drive the scan from the root transition dictionary and the goto and failure links instead of the root character-class regex. Tests first in `skeleton/tests/test_harden_prelive_paths.py`: two identifiers of 200 000 characters that share their last 199 999 built under a tight bound with no sort and no comparison of one identifier with another; a 30 000-character text with no match scanned with 32 and with 4 096 distinct non-BMP last characters, the two times within a small constant factor; and a seeded randomized comparison with a naive leftmost-longest, non-overlapping reference. The outputs of every existing test stay the same.
   - _Requirements: 24.12_
 
-- [ ] 8.11 Run the record tests, round 4
+- [x] 8.11 Run the record tests, round 4
   - Run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
   - _Requirements: 24.11, 24.12, 19.8_
 
