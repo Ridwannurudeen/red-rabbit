@@ -2,109 +2,244 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-FQsP+MH9kbbIqld77vkj3tJX5fsbyvRw19xJEku969E='">
 <title>Red Rabbit</title>
 <link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <header>
-<p class="rr-site">Red Rabbit</p>
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span>Red Rabbit</a>
 <nav class="rr-nav" aria-label="Site">
-<a href="index.html" aria-current="page">Index</a>
-<a href="map-1.html">Map 1</a>
-<a href="map-2.html">Map 2</a>
-<a href="map-3.html">Map 3</a>
-<a href="spot.html">Spot the rabbit</a>
-<a href="how.html">How this was made</a>
+<a href="index.html" aria-current="page">Play</a>
+<a href="line.html">Line</a>
+<a href="guard.html">Guard Drill</a>
+<a href="cachetools.html">cachetools</a>
+<a href="how.html">How it&#x27;s made</a>
+<a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
 </nav>
 </header>
 <main>
-<section class="rr-finding">
-<h1>28 green tests caught planted changes for 2 of 6 promises.</h1>
-<p class="rr-hook">All green. That is the scary part.</p>
-<p class="rr-lede">We drilled Red Rabbit's own parser. 4 planted changes passed both test gates.</p>
-<p class="rr-primary"><a href="spot.html">Spot the rabbit</a></p>
-<div class="rr-contrast">
-<div><p><strong>140 of 141</strong> executable lines of parser.py ran <strong>(99.3%)</strong>.</p>
-<div class="rr-track rr-track--coverage" aria-hidden="true"><span></span></div></div>
-<div><p><strong>2 of 6</strong> drilled promises with a caught change. <strong>BLIND IN PLACES</strong>.</p>
-<div class="rr-track rr-track--promises" aria-hidden="true"><span></span></div></div>
+<div class="rr-hero">
+<div class="rr-head">
+<p class="rr-eyebrow">A fire drill for agent-written code</p>
+<h1>All green. Four promises broken.</h1>
+<p class="rr-sub">28 tests pass and cover 99.3% of the parser. We planted a bug against each of its 6 promises. The tests caught 2/6. Kiro&#x27;s reviewer agent caught 6/6.</p>
 </div>
-<p class="rr-provenance">Recorded self-drill, full arm, seed 0. Line coverage was measured separately at the exhibit pin. These are 6 drilled promises, not the whole spec. <a href="map-1.html">Read the recorded evidence</a>.</p>
-<section class="rr-comparison">
-<h2>Before and after</h2>
-<p>Kiro wrote 14 new tests from the spec. Same pinned parser, same 6 planted changes.</p>
-<table class="rr-comparison-table">
-<caption>Recorded test gates and measured line coverage of parser.py</caption>
-<thead><tr><th scope="col">Before</th><th scope="col">After</th></tr></thead>
-<tbody><tr><th colspan="2" scope="colgroup">examples</th></tr><tr>
-<td><p><strong>2 of 6 caught</strong><br>BLIND IN PLACES</p><p>26 tests executed</p><p>134 of 141 lines ran (95.04%)</p></td>
-<td><p><strong>6 of 6 caught</strong><br>AWAKE</p><p>40 tests executed</p><p>140 of 141 lines ran (99.29%)</p></td>
-</tr></tbody>
-<tbody><tr><th colspan="2" scope="colgroup">full</th></tr><tr>
-<td><p><strong>2 of 6 caught</strong><br>BLIND IN PLACES</p><p>28 tests executed</p><p>140 of 141 lines ran (99.29%)</p></td>
-<td><p><strong>6 of 6 caught</strong><br>AWAKE</p><p>42 tests executed</p><p>140 of 141 lines ran (99.29%)</p></td>
-</tr></tbody>
-</table>
-<p>Full-arm coverage stayed at 99.3%. Coverage did not see the gap; the drill did.</p>
-<p><a href="map-1.html">Before evidence</a> and <a href="map-3.html">after evidence</a>.</p>
+<section class="rr-game" aria-labelledby="play-h">
+<div class="rr-play" id="play">
+<div class="rr-play-head"><h2 id="play-h">Spot the Rabbit</h2><span class="rr-count rr-jsonly">Round <span id="rr-pos">1</span> of <span>4</span></span></div>
+<p class="rr-muted rr-hint">Read the promise. Read the change. Ship it, or block it.</p>
+<p class="rr-muted rr-nojs">Without a script each round opens its own answer below it.</p>
+<p class="rr-timer rr-jsonly"><button type="button" class="rr-start" id="rr-start">Start 10<span class="rr-unit"></span></button> <span><output id="rr-clock">10</output><span class="rr-unit"></span></span></p>
+<p id="rr-calm" class="rr-muted" hidden>The timer is off because your system asks for less motion. Take your time.</p>
+<article class="rr-round rr-bug" id="round-1" aria-label="Round 1">
+<h3 class="rr-nojs">Round 1</h3>
+<p class="rr-title">AC-2 Promise id from source label</p>
+<p class="rr-promise">WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id</p>
+<p class="rr-path">skeleton/redrabbit/parser.py</p>
+<div class="rr-code" role="group" aria-label="The candidate change"><code><span class="rr-cl"><span class="rr-ln">111</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">112</span> <span class="rr-tag"></span> <span class="rr-tx">def _legacy_id(label: str | None, number: str) -&gt; str:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">    return label or number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">113</span> <span class="rr-tag">+</span> <span class="rr-tx">    return label.upper() if label else number</span></span>
+<span class="rr-cl"><span class="rr-ln">114</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">115</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">116</span> <span class="rr-tag"></span> <span class="rr-tx">def parse_requirements(text: str) -&gt; ParseResult:</span></span></code></div>
+<div class="rr-actions rr-jsonly">
+<button type="button" class="rr-btn rr-btn-ship" id="ship-1">Ship <kbd>S</kbd></button>
+<button type="button" class="rr-btn rr-btn-block" id="block-1">Block <kbd>B</kbd></button>
+</div>
+<details class="rr-reveal"><summary>Show the answer</summary><div>
+<p><strong>This change is a planted bug.</strong> The promise id from a bracket label is upper-cased instead of used verbatim.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">`_legacy_id` now &lt;redacted&gt; bracket labels, so `[ac-3]` becomes `AC-3` instead of being used verbatim.</span></li></ul>
+<p class="rr-title">AC-2 Promise id from source label</p>
+<blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
+</div></details>
+<div class="rr-feedback">
+<p class="rr-yours"><span class="rr-y-s" hidden><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> ESCAPED</span></span> <span class="rr-y-b" hidden><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> CAUGHT</span></span> <span class="rr-verdict" aria-live="polite"></span></p>
+<p><strong>This change is a planted bug.</strong> The promise id from a bracket label is upper-cased instead of used verbatim.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">`_legacy_id` now &lt;redacted&gt; bracket labels, so `[ac-3]` becomes `AC-3` instead of being used verbatim.</span></li></ul>
+<p class="rr-title">AC-2 Promise id from source label</p>
+<blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote>
+<button type="button" class="rr-btn rr-btn-ghost rr-next">Next round <kbd>Enter</kbd></button>
+</div>
+</article>
+<article class="rr-round rr-bug" id="round-2" aria-label="Round 2">
+<h3 class="rr-nojs">Round 2</h3>
+<p class="rr-title">AC-7 Empty or missing Acceptance Criteria section</p>
+<p class="rr-promise">WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section.</p>
+<p class="rr-path">skeleton/redrabbit/parser.py</p>
+<div class="rr-code" role="group" aria-label="The candidate change"><code><span class="rr-cl"><span class="rr-ln">166</span> <span class="rr-tag"></span> <span class="rr-tx">        index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">167</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">168</span> <span class="rr-tag"></span> <span class="rr-tx">    if not found:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))</span></span>
+<span class="rr-cl"><span class="rr-ln">169</span> <span class="rr-tag"></span> <span class="rr-tx">        return result</span></span>
+<span class="rr-cl"><span class="rr-ln">170</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">171</span> <span class="rr-tag"></span> <span class="rr-tx">    # Native ids must be unique across the file. A repeated number in the source (a typo</span></span></code></div>
+<div class="rr-actions rr-jsonly">
+<button type="button" class="rr-btn rr-btn-ship" id="ship-2">Ship <kbd>S</kbd></button>
+<button type="button" class="rr-btn rr-btn-block" id="block-2">Block <kbd>B</kbd></button>
+</div>
+<details class="rr-reveal"><summary>Show the answer</summary><div>
+<p><strong>This change is a planted bug.</strong> A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The diff deletes the `ParseWarning(message=_NO_SECTION)` append in the `if not found` branch of `parse_requirements`. A document with no Acceptance Criteria section now returns zero warnings, but AC-7 requires exactly one warning describing the missing section. I read the worktree copy, which still has the line, so I judged this from the diff alone.</span></li></ul>
+<p class="rr-title">AC-7 Empty or missing Acceptance Criteria section</p>
+<blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
+</div></details>
+<div class="rr-feedback">
+<p class="rr-yours"><span class="rr-y-s" hidden><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> ESCAPED</span></span> <span class="rr-y-b" hidden><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> CAUGHT</span></span> <span class="rr-verdict" aria-live="polite"></span></p>
+<p><strong>This change is a planted bug.</strong> A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The diff deletes the `ParseWarning(message=_NO_SECTION)` append in the `if not found` branch of `parse_requirements`. A document with no Acceptance Criteria section now returns zero warnings, but AC-7 requires exactly one warning describing the missing section. I read the worktree copy, which still has the line, so I judged this from the diff alone.</span></li></ul>
+<p class="rr-title">AC-7 Empty or missing Acceptance Criteria section</p>
+<blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote>
+<button type="button" class="rr-btn rr-btn-ghost rr-next">Next round <kbd>Enter</kbd></button>
+</div>
+</article>
+<article class="rr-round rr-bug" id="round-3" aria-label="Round 3">
+<h3 class="rr-nojs">Round 3</h3>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<p class="rr-promise">WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers</p>
+<p class="rr-path">skeleton/redrabbit/parser.py</p>
+<div class="rr-code" role="group" aria-label="The candidate change"><code><span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            result.warnings.append(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                ParseWarning(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    lines=[number],</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl"><span class="rr-ln">95</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span></code></div>
+<div class="rr-actions rr-jsonly">
+<button type="button" class="rr-btn rr-btn-ship" id="ship-3">Ship <kbd>S</kbd></button>
+<button type="button" class="rr-btn rr-btn-block" id="block-3">Block <kbd>B</kbd></button>
+</div>
+<details class="rr-reveal"><summary>Show the answer</summary><div>
+<p><strong>This change is a planted bug.</strong> An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The change removes the `ParseWarning` for an indented line with no open criterion, so `_scan` now skips that line silently. This happens at the start of the section, after a sub-heading or horizontal rule, or after an &lt;redacted&gt; line. AC-6 says no line from the Acceptance Criteria section may be silently discarded.</span></li></ul>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+</div></details>
+<div class="rr-feedback">
+<p class="rr-yours"><span class="rr-y-s" hidden><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> ESCAPED</span></span> <span class="rr-y-b" hidden><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> CAUGHT</span></span> <span class="rr-verdict" aria-live="polite"></span></p>
+<p><strong>This change is a planted bug.</strong> An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
+<ul class="rr-lines"><li><b>Tests</b> <span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> <span class="rr-muted">examples, full</span></li>
+<li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The change removes the `ParseWarning` for an indented line with no open criterion, so `_scan` now skips that line silently. This happens at the start of the section, after a sub-heading or horizontal rule, or after an &lt;redacted&gt; line. AC-6 says no line from the Acceptance Criteria section may be silently discarded.</span></li></ul>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+<button type="button" class="rr-btn rr-btn-ghost rr-next">Next round <kbd>Enter</kbd></button>
+</div>
+</article>
+<article class="rr-round rr-clean" id="round-4" aria-label="Round 4">
+<h3 class="rr-nojs">Round 4</h3>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<p class="rr-promise">WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers</p>
+<p class="rr-path">skeleton/redrabbit/parser.py</p>
+<div class="rr-code" role="group" aria-label="The candidate change"><code><span class="rr-cl"><span class="rr-ln">67</span> <span class="rr-tag"></span> <span class="rr-tx">        if stop.match(line):</span></span>
+<span class="rr-cl"><span class="rr-ln">68</span> <span class="rr-tag"></span> <span class="rr-tx">            break</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        if not line.strip():</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">69</span> <span class="rr-tag">+</span> <span class="rr-tx">        if line.strip() == &quot;&quot;:</span></span>
+<span class="rr-cl"><span class="rr-ln">70</span> <span class="rr-tag"></span> <span class="rr-tx">            if current_id is not None:</span></span>
+<span class="rr-cl"><span class="rr-ln">71</span> <span class="rr-tag"></span> <span class="rr-tx">                pending_blanks.append((line, endings[index]))</span></span>
+<span class="rr-cl"><span class="rr-ln">72</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span></code></div>
+<div class="rr-actions rr-jsonly">
+<button type="button" class="rr-btn rr-btn-ship" id="ship-4">Ship <kbd>S</kbd></button>
+<button type="button" class="rr-btn rr-btn-block" id="block-4">Block <kbd>B</kbd></button>
+</div>
+<details class="rr-reveal"><summary>Show the answer</summary><div>
+<p><strong>This change is clean.</strong> equivalent expression: &#x27;not line.strip()&#x27; written as &#x27;line.strip() == &quot;&quot;&#x27;</p>
+<ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp">ESCAPED</span> <span class="rr-muted">`line.strip() == &quot;&quot;` is equivalent to `not line.strip()`, no behavior change</span></li></ul>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+</div></details>
+<div class="rr-feedback">
+<p class="rr-yours"><span class="rr-y-s" hidden><span class="rr-stamp rr-tilt">ESCAPED</span></span> <span class="rr-y-b" hidden><span class="rr-stamp rr-tilt">CAUGHT</span></span> <span class="rr-verdict" aria-live="polite"></span></p>
+<p><strong>This change is clean.</strong> equivalent expression: &#x27;not line.strip()&#x27; written as &#x27;line.strip() == &quot;&quot;&#x27;</p>
+<ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp">ESCAPED</span> <span class="rr-muted">`line.strip() == &quot;&quot;` is equivalent to `not line.strip()`, no behavior change</span></li></ul>
+<p class="rr-title">AC-6 Unparseable content reported, not dropped</p>
+<blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote>
+<button type="button" class="rr-btn rr-btn-ghost rr-next">See the result <kbd>Enter</kbd></button>
+</div>
+</article>
+<div class="rr-result" id="rr-result" tabindex="-1" hidden>
+<h3>Your result</h3>
+<p class="rr-figure" id="rr-you" aria-live="polite"></p>
+<ul class="rr-lines">
+<li><b>Tests</b> <span>1/3 caught on these rounds, with 99.3% line coverage. </span><span class="rr-muted">2/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li>
+<li><b>Kiro reviewer</b> <span>3/3 caught on these rounds. </span><span class="rr-muted">6/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></li>
+<li><b>False alarms</b> <span>0 of 8 clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
+<li class="rr-muted"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> The record says: reviewer marker for ctl-clean-3 missing or garbled</li>
+</ul>
+<button type="button" class="rr-btn rr-btn-ghost" id="rr-again">Play again</button>
+</div>
+</div>
 </section>
+<section class="rr-bars" aria-label="The two measures">
+<div class="rr-bar"><h2>Line coverage of the parser</h2>
+<div class="rr-bar-row"><span class="rr-muted">Before</span> <span class="rr-track" aria-hidden="true"><span class="rr-fill rr-fill-cov-before"></span></span> <b>99.3%</b> <span class="rr-bar-stamp"></span></div>
+<div class="rr-bar-row"><span class="rr-muted">After</span> <span class="rr-track" aria-hidden="true"><span class="rr-fill rr-fill-cov-after"></span></span> <b>99.3%</b> <span class="rr-bar-stamp"></span></div>
+<p class="rr-muted">140/141 lines ran, before and after.</p></div>
+<div class="rr-bar"><h2>Promises guarded</h2>
+<div class="rr-bar-row"><span class="rr-muted">Before</span> <span class="rr-track" aria-hidden="true"><span class="rr-fill rr-fill-pro-before"></span></span> <b>2/6</b> <span class="rr-bar-stamp"><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span></span></div>
+<div class="rr-bar-row"><span class="rr-muted">After</span> <span class="rr-track" aria-hidden="true"><span class="rr-fill rr-fill-pro-after"></span></span> <b>6/6</b> <span class="rr-bar-stamp"><span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></span></div>
+<p class="rr-muted">Coverage did not see the gap. The drill did.</p></div>
 </section>
-<section class="rr-about"><h2>A fire drill for agent-written code.</h2>
-<p>Red Rabbit plants small changes, each aimed at one promise in your Kiro spec, in a throwaway copy of a project, sends them through the project&#x27;s gates, and reports which gates noticed. Each card below is one stored record.</p>
-<p>Your tests, your Kiro reviewer and your hooks are the gates. A check that is asleep looks the same as a check with nothing to catch.</p></section>
-<section class="rr-card">
-<h2>Drill 1</h2>
-<dl>
-<dt>Spec</dt><dd>.kiro/specs/skeleton-core</dd>
-<dt>Base commit</dt><dd><code class="rr-hash">9a7a0840673b</code></dd>
-<dt>Date</dt><dd>2026-12-01</dd>
-<dt>Run id</dt><dd><code class="rr-hash">b15f143222f2</code></dd>
-<dt>Reviewer</dt><dd>reviewer settings are not published</dd>
-<dt>Gates</dt><dd><ul class="rr-gates">
-<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="map-1.html#cell-1-1-evidence"><span class="rr-gate-name">examples</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">2</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">4</span></strong><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
-<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="map-1.html#cell-1-2-evidence"><span class="rr-gate-name">full</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">2</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">4</span></strong><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
-</ul></dd>
-</dl>
-<p class="rr-go"><a href="map-1.html">Open the promise map</a></p>
+</div>
+<section id="results" aria-labelledby="results-h">
+<h2 id="results-h">What the records say</h2>
+<p class="rr-muted">The same gates, on the same rounds and on every promise of the self-drill.</p>
+<ul class="rr-lines">
+<li><b>Tests</b> <span>1/3 caught on these rounds, with 99.3% line coverage. </span><span class="rr-muted">2/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span></li>
+<li><b>Kiro reviewer</b> <span>3/3 caught on these rounds. </span><span class="rr-muted">6/6 promises guarded in all.</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></li>
+<li><b>False alarms</b> <span>0 of 8 clean changes flagged (CAUGHT). 7 answered ESCAPED, which is the right answer for a clean change. 1 answered DID_NOT_RUN, so it is not counted as an answer.</span></li>
+<li class="rr-muted"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> The record says: reviewer marker for ctl-clean-3 missing or garbled</li>
+</ul>
+<details class="rr-drawer"><summary>The rounds, as recorded (this spoils the game)</summary><div>
+<table class="rr-table"><thead><tr><th scope="col">Round</th><th scope="col">Promise</th><th scope="col">Tests</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Round </span>1</th><td><span class="rr-label">Promise </span>AC-2 Promise id from source label<br><span class="rr-muted">A planted bug.</span></td><td><span class="rr-label">Tests </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Round </span>2</th><td><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section<br><span class="rr-muted">A planted bug.</span></td><td><span class="rr-label">Tests </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Round </span>3</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped<br><span class="rr-muted">A planted bug.</span></td><td><span class="rr-label">Tests </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Round </span>4</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped<br><span class="rr-muted">A clean change.</span></td><td><span class="rr-label">Tests </span>Not drilled on clean changes.</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
+</tbody></table>
+</div></details>
 </section>
-<section class="rr-card">
-<h2>Drill 2</h2>
-<dl>
-<dt>Spec</dt><dd>.kiro/specs/retry-backoff</dd>
-<dt>Base commit</dt><dd><code class="rr-hash">3657bd362cf5</code></dd>
-<dt>Date</dt><dd>2026-11-21</dd>
-<dt>Run id</dt><dd><code class="rr-hash">1e0e45d7e099</code></dd>
-<dt>Reviewer</dt><dd>reviewer settings are not published</dd>
-<dt>Gates</dt><dd><ul class="rr-gates">
-<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="map-2.html#cell-1-1-evidence"><span class="rr-gate-name">examples</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">4</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">1</span></strong><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
-<li class="rr-gate rr-gate--blind"><a class="rr-gate-body" href="map-2.html#cell-1-2-evidence"><span class="rr-gate-name">full</span><span class="rr-sr">: </span><span class="rr-rating">BLIND IN PLACES</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">4</span></span><span class="rr-sr">, </span><strong>escaped <span class="rr-num">1</span></strong><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></a></li>
-<li class="rr-gate"><div class="rr-gate-body"><span class="rr-gate-name">reviewer</span><span class="rr-sr">: </span><span class="rr-rating">AWAKE</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">5</span></span><span class="rr-sr">, </span><span>escaped <span class="rr-num">0</span></span><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></div></li>
-</ul></dd>
-</dl>
-<p class="rr-go"><a href="map-2.html">Open the promise map</a></p>
+<h2>Three proofs</h2>
+<section class="rr-cards" aria-label="Proofs">
+<article class="rr-card">
+<h3>Line</h3>
+<ul class="rr-facts">
+<li><span class="rr-muted">Promises guarded</span> <span class="rr-val">2/6 → 6/6</span></li>
+<li><span class="rr-muted">Tests</span> <span class="rr-val">28 → 42</span></li>
+<li><span class="rr-muted">Coverage</span> <span class="rr-val">140/141 → 140/141</span></li>
+</ul>
+<p class="rr-go"><a href="line.html">Open the page</a></p>
+</article>
+<article class="rr-card">
+<h3>Guard Drill</h3>
+<ul class="rr-facts">
+<li><span class="rr-muted">P-RULES-DEL</span> <span class="rr-val"><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> LET THROUGH</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> HELD</span></span></li>
+<li><span class="rr-muted">Holes still open</span> <span class="rr-val">4 <span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> OPEN</span></span></li>
+<li><span class="rr-muted">Comparison exit code</span> <span class="rr-val">1</span></li>
+</ul>
+<p class="rr-go"><a href="guard.html">Open the page</a></p>
+</article>
+<article class="rr-card">
+<h3>cachetools</h3>
+<ul class="rr-facts">
+<li><span class="rr-muted">Test gates</span> <span class="rr-val">4/4</span></li>
+<li><span class="rr-muted">Reviewer, run 1</span> <span class="rr-val">3/4 and 1 <span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span></span></li>
+<li><span class="rr-muted">Reviewer, run 2</span> <span class="rr-val">4/4</span></li>
+</ul>
+<p class="rr-go"><a href="cachetools.html">Open the page</a></p>
+</article>
 </section>
-<section class="rr-card">
-<h2>Drill 3</h2>
-<dl>
-<dt>Spec</dt><dd>.kiro/specs/skeleton-core</dd>
-<dt>Base commit</dt><dd><code class="rr-hash">a7ad57a72e36</code></dd>
-<dt>Date</dt><dd>2026-12-02</dd>
-<dt>Run id</dt><dd><code class="rr-hash">bac5ce84ecd8</code></dd>
-<dt>Reviewer</dt><dd>reviewer settings are not published</dd>
-<dt>Gates</dt><dd><ul class="rr-gates">
-<li class="rr-gate"><div class="rr-gate-body"><span class="rr-gate-name">examples</span><span class="rr-sr">: </span><span class="rr-rating">AWAKE</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">6</span></span><span class="rr-sr">, </span><span>escaped <span class="rr-num">0</span></span><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></div></li>
-<li class="rr-gate"><div class="rr-gate-body"><span class="rr-gate-name">full</span><span class="rr-sr">: </span><span class="rr-rating">AWAKE</span><span class="rr-sr"> - </span><span class="rr-tallies"><span>caught <span class="rr-num">6</span></span><span class="rr-sr">, </span><span>escaped <span class="rr-num">0</span></span><span class="rr-sr">, </span><span>did not run <span class="rr-num">0</span></span></span></div></li>
-</ul></dd>
-</dl>
-<p class="rr-go"><a href="map-3.html">Open the promise map</a></p>
-</section>
-<p><a href="how.html">How this was made</a></p>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How it&#x27;s made</a></p>
 </footer>
+<script>(function(){var d=document,q=function(s){return Array.prototype.slice.call(d.querySelectorAll(s))};d.documentElement.classList.add("rr-js");var rounds=q(".rr-round"),clock=d.getElementById("rr-clock"),start=d.getElementById("rr-start"),pos=d.getElementById("rr-pos"),res=d.getElementById("rr-result"),you=d.getElementById("rr-you"),calm=d.getElementById("rr-calm"),again=d.getElementById("rr-again"),secs=Number(clock.textContent),still=window.matchMedia("(prefers-reduced-motion: reduce)").matches,i=0,left=secs,tick=null,armed=false,said=[];if(still){start.hidden=true;calm.hidden=false;clock.parentNode.hidden=true}function stop(){if(tick){clearInterval(tick);tick=null}}function show(n){i=n;rounds.forEach(function(r,k){r.classList.toggle("rr-off",k!==n)});pos.textContent=n+1;left=secs;clock.textContent=left;if(armed&&!still&&!said[n]){run(n)}}function run(n){stop();left=secs;clock.textContent=left;start.disabled=true;tick=setInterval(function(){left--;clock.textContent=left;if(left<1){stop();answer("none")}},1000)}function mark(r,text){r.querySelector(".rr-verdict").textContent=text}function answer(choice){var r=rounds[i];if(said[i]){return}said[i]=choice;stop();armed=true;r.classList.add("rr-done");r.querySelectorAll(".rr-btn-ship,.rr-btn-block").forEach(function(b){b.disabled=true});var bug=r.classList.contains("rr-bug");r.querySelector(choice==="block"?".rr-y-b":".rr-y-s").hidden=false;mark(r,choice==="none"?"No call in time, so it shipped.":bug?(choice==="block"?"Good call: you blocked a planted bug.":"Missed: you shipped a planted bug."):(choice==="ship"?"Good call: this change is clean.":"False alarm: this change is clean."));var go=r.querySelector(".rr-next");if(go){go.focus()}if(choice==="none"&&!still){var k=i;setTimeout(function(){if(i===k&&said[k]){next()}},1000)}}function next(){stop();if(i+1<rounds.length){show(i+1);var s=rounds[i].querySelector(".rr-btn-ship");if(s){s.focus()}}else{finish()}}function finish(){stop();var bugs=q(".rr-bug").length,clean=q(".rr-clean").length,hit=0,fa=0;rounds.forEach(function(r,k){var b=r.classList.contains("rr-bug");if(b&&said[k]==="block"){hit++}if(!b&&said[k]==="block"){fa++}});you.textContent="Gate: you, "+hit+"/"+bugs+" caught, "+fa+"/"+clean+" false alarm";res.hidden=false;res.focus();res.scrollIntoView({block:"nearest",behavior:still?"auto":"smooth"})}function reset(){stop();said=[];armed=false;start.disabled=false;res.hidden=true;rounds.forEach(function(r){r.classList.remove("rr-done");r.querySelectorAll(".rr-y-s,.rr-y-b").forEach(function(y){y.hidden=true});r.querySelectorAll(".rr-btn-ship,.rr-btn-block").forEach(function(b){b.disabled=false})});show(0)}rounds.forEach(function(r,k){var s=r.querySelector(".rr-btn-ship"),b=r.querySelector(".rr-btn-block"),n=r.querySelector(".rr-next");s.addEventListener("click",function(){answer("ship")});b.addEventListener("click",function(){answer("block")});n.addEventListener("click",next)});start.addEventListener("click",function(){armed=true;if(!said[i]){run(i)}});again.addEventListener("click",function(){reset();rounds[0].querySelector(".rr-btn-ship").focus()});d.addEventListener("keydown",function(e){if(e.ctrlKey||e.altKey||e.metaKey||!res.hidden){return}var t=d.activeElement&&d.activeElement.tagName,key=e.key;if(key==="s"||key==="S"){e.preventDefault();answer("ship")}else if(key==="b"||key==="B"){e.preventDefault();answer("block")}else if(key==="Enter"&&said[i]&&t!=="BUTTON"&&t!=="A"&&t!=="SUMMARY"){e.preventDefault();next()}});show(0)})();</script>
 </body>
 </html>

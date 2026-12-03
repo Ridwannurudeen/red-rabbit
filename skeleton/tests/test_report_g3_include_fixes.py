@@ -380,35 +380,22 @@ def test_ordinary_includes_stay_readable(tmp):
     assert _default(repo, 30).stdout == "commit\n"
 
 
-def test_spot_reads_no_more_than_the_largest_drill_record(tmp, monkeypatch, capsys):
-    repo = make_repo(tmp / "repo", {OPS_PATH: ops_text()})
-    huge = tmp / "huge.json"
+def test_spot_reads_no_more_than_the_largest_drill_record(tmp_path, monkeypatch, capsys):
+    repo = make_repo(tmp_path / "repo", {OPS_PATH: ops_text()})
+    huge = tmp_path / "huge.json"
     huge.write_bytes(b"{" + b" " * 4_000_000 + b"}")
     asked = []
-    real_open = open
+    real_read = cli.read_regular
 
-    class Counted:
-        def __init__(self, handle):
-            self.handle = handle
+    def bounded_read(path, limit):
+        if path == huge:
+            asked.append(limit)
+        return real_read(path, limit)
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            self.handle.close()
-
-        def read(self, size=-1):
-            asked.append(size)
-            return self.handle.read(size)
-
-    def counted_open(path, *args, **kwargs):
-        handle = real_open(path, *args, **kwargs)
-        return Counted(handle) if os.path.normcase(str(path)) == os.path.normcase(str(huge)) else handle
-
-    monkeypatch.setattr(cli, "open", counted_open, raising=False)
-    code, _elapsed, out = _spot(tmp, repo, monkeypatch, spot=huge)
+    monkeypatch.setattr(cli, "read_regular", bounded_read)
+    code, _elapsed, out = _spot(tmp_path, repo, monkeypatch, spot=huge)
     assert code == 2
     largest = len(drill_record_bytes(spot_drill_dict(repo.base_commit)))
-    assert asked and all(0 <= size <= largest + 1 for size in asked), asked
-    assert "is not byte-identical to any --drill record" in capsys.readouterr().err
+    assert asked == [largest]
+    assert "byte-identical" in capsys.readouterr().err
     assert not out.exists()

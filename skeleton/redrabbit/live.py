@@ -56,13 +56,18 @@ def read_regular(path: Path | str, limit: int = FILE_LIMIT_BYTES) -> bytes:
     of what was opened). Raises ValueError for anything but a small regular file and
     OSError (FileNotFoundError when it is missing) when it cannot be read.
     """
-    if not stat.S_ISREG(os.lstat(path).st_mode):
+    before = os.lstat(path)
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError(f"{path} is not a regular file")
+    if before.st_size > limit:
+        raise ValueError(f"{path} is larger than {limit} bytes")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as fh:
         info = os.fstat(fh.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError(f"{path} is not a regular file")
+        if not os.path.samestat(before, info):
+            raise ValueError(f"{path} changed while opening")
         if info.st_size > limit:
             raise ValueError(f"{path} is larger than {limit} bytes")
         data = fh.read(limit + 1)

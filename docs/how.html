@@ -2,34 +2,74 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
-<title>How this was made</title>
+<title>How it&#x27;s made</title>
 <link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <header>
-<p class="rr-site">Red Rabbit</p>
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span>Red Rabbit</a>
 <nav class="rr-nav" aria-label="Site">
-<a href="index.html">Index</a>
-<a href="map-1.html">Map 1</a>
-<a href="map-2.html">Map 2</a>
-<a href="map-3.html">Map 3</a>
-<a href="spot.html">Spot the rabbit</a>
-<a href="how.html" aria-current="page">How this was made</a>
+<a href="index.html">Play</a>
+<a href="line.html">Line</a>
+<a href="guard.html">Guard Drill</a>
+<a href="cachetools.html">cachetools</a>
+<a href="how.html" aria-current="page">How it&#x27;s made</a>
+<a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
 </nav>
 </header>
 <main>
-<h1>How this was made</h1>
-<p>Gate results come from the listed record files. Spot the rabbit also shows unchanged code excerpts read from --repo at the drill&#x27;s base_commit. Numbers inside those excerpts come from that committed file. The records are listed below.</p>
-<p>Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, with seed 0. Its line hits were intersected with executable lines using Python trace. Coverage is not a field of the listed drill records.</p>
-<p>Before record: apps/line/exhibit-self/results-before/drill-record.json. Before setup commit: 9a7a0840673ba3d344ffc907c61659979ddcf814. After record: apps/line/exhibit-self/results-after/drill-record.json. After setup commit: a7ad57a72e36268c6f9e391475a6788f0d576124. Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. The after setup adds the spec-derived tests in &lt;path&gt;, whose source commit and byte digest are in pin.json, after_setup. Before and after coverage measurements are documented in the exhibit Results and Results after Kiro&#x27;s tests.</p>
+<h1>How it&#x27;s made</h1>
+<p class="rr-sub">This site is built from stored records by one command. Every figure, verdict word, line of code and count on it comes from a committed record, a diff of the exhibit or a file of the repository.</p>
 <h2>Rebuild it</h2>
-<p>Run this command in PowerShell from the root of the repository. It writes the site folder again from the records listed below, with the options this site was built with. Each value is in single quotes, so PowerShell passes it as it is.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27;</pre>
+<p>This command is a template for PowerShell, not the exact command: this page does not show every value that the site was built with. Replace each placeholder in angle brackets with its value, in single quotes, and run the command from the root of the repository.</p>
+<pre class="rr-pre">python -m guarddrill.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-reviewer/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-controls/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results-reviewer/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json&#x27; --guard &#x27;apps/guarddrill/exhibit-guard/results/before-record.json&#x27; --guard &#x27;apps/guarddrill/exhibit-guard/results/after-record.json&#x27; --repo-url &lt;repo-url&gt; --site-v2 --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --controls &#x27;apps/line/exhibit-self/controls&#x27; --spot-ref &#x27;51296d916ca671e0e1fbe711e9657ae0b956eec3&#x27;</pre>
 <p>The same command with --check writes nothing and says which file differs.</p>
-<pre class="rr-pre">python -m redrabbit.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/acceptance-sample-b/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --title &#x27;Red Rabbit&#x27; --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --after &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --check</pre>
+<pre class="rr-pre">python -m guarddrill.report --out docs --drill &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-after/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-reviewer/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-self/results-controls/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results-reviewer/drill-record.json&#x27; --drill &#x27;apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json&#x27; --guard &#x27;apps/guarddrill/exhibit-guard/results/before-record.json&#x27; --guard &#x27;apps/guarddrill/exhibit-guard/results/after-record.json&#x27; --repo-url &lt;repo-url&gt; --site-v2 --spot &#x27;apps/line/exhibit-self/results-before/drill-record.json&#x27; --rabbits &#x27;apps/line/exhibit-self&#x27; --repo &#x27;.&#x27; --controls &#x27;apps/line/exhibit-self/controls&#x27; --spot-ref &#x27;51296d916ca671e0e1fbe711e9657ae0b956eec3&#x27; --check</pre>
+<h3>The placeholders of the command</h3><ul>
+<li>&lt;repo-url&gt;: the address of the repository: the start of the README link on this page, up to the repository name.</li>
+</ul>
+<p>The rounds of the game are a function of one fixed seed and of the ids of the records: planted changes that both test gates let ESCAPE, planted changes that both CAUGHT and clean changes, chosen and ordered by a sha256 key. Nothing is random. The seed is 7.</p>
+<p>The Guard Drill page is built from two Guard Drill records, a before run and an after run.</p>
+<h2>The Kiro trail</h2>
+<p>Red Rabbit is built with Kiro. This is the trail it left in the repository.</p>
+<h3>13 specs</h3>
+<ul class="rr-facts rr-cols"><li><code>.kiro/specs/census</code></li><li><code>.kiro/specs/containment</code></li><li><code>.kiro/specs/gates</code></li><li><code>.kiro/specs/guard-drill</code></li><li><code>.kiro/specs/hardener</code></li><li><code>.kiro/specs/line-app</code></li><li><code>.kiro/specs/linux-isolation</code></li><li><code>.kiro/specs/planter</code></li><li><code>.kiro/specs/report</code></li><li><code>.kiro/specs/reviewer-block-location-scoring</code></li><li><code>.kiro/specs/skeleton-core</code></li><li><code>.kiro/specs/slice</code></li><li><code>.kiro/specs/wiring</code></li></ul>
+<h3>3 steering files</h3>
+<ul class="rr-facts rr-cols"><li><code>.kiro/steering/product.md</code></li><li><code>.kiro/steering/structure.md</code></li><li><code>.kiro/steering/tech.md</code></li></ul>
+<h3>4 hooks</h3>
+<ul class="rr-facts rr-cols"><li><code>.kiro/hooks/dev-focused-tests.json</code></li><li><code>.kiro/hooks/dev-privacy-check.json</code></li><li><code>.kiro/hooks/dev-spec-links.json</code></li><li><code>.kiro/hooks/dev-task-done-reminder.json</code></li></ul>
+<h3>1 custom agent</h3>
+<ul class="rr-facts rr-cols"><li><code>.kiro/agents/red-rabbit-reviewer.json</code></li></ul>
+<h3>The powers</h3>
+<p>Both powers, the Line power and the Guard Drill power, loaded in kiro-cli 3.8.1. The trial notes say: <q>passed on headless CLI V3 (kiro-cli 3.8.1, 2026-12-02, round 2) for the shipped files of both powers</q></p>
+<h2>The Kiro proof table</h2><table class="rr-table"><thead><tr><th scope="col">Kiro feature</th><th scope="col">How it is used</th><th scope="col">Evidence</th><th scope="col">Status</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Specs</th><td><span class="rr-label">How it is used </span>Each build promises its acceptance criteria, so a rabbit can aim at one criterion. &lt;redacted&gt; specs: `census`, `containment`, `gates`, `guard-drill`, `hardener`, `line-app`, `linux-isolation`, `planter`, `report`, `reviewer-block-location-scoring`, `skeleton-core`, `slice`, `wiring`.</td><td><span class="rr-label">Evidence </span><code>&lt;path&gt;</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Steering</th><td><span class="rr-label">How it is used </span>&lt;redacted&gt; the product, structure and technology rules that every agent session follows.</td><td><span class="rr-label">Evidence </span><code>&lt;path&gt;</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Hooks</th><td><span class="rr-label">How it is used </span>Four Kiro hooks in `&lt;path&gt;` run on a save, a finished task or the end of a turn: the right tests, a spec-link check, and a privacy scan of new lines.</td><td><span class="rr-label">Evidence </span><code>&lt;path&gt;</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Dev hooks</th><td><span class="rr-label">How it is used </span>One stdlib-only helper that three of the four hooks call, so none needs a shell or a package.</td><td><span class="rr-label">Evidence </span><code>.kiro/dev-hooks/devhooks.py</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Guard hook</th><td><span class="rr-label">How it is used </span>A `PreToolUse` hook that allows every valid tool call with no rabbit live, and while a drill is live allows only `read_file` of an existing path inside the workspace.</td><td><span class="rr-label">Evidence </span><code>skeleton/redrabbit/kirohook.py</code> <code>skeleton/tests/test_kirohook_portable.py</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Custom agent</th><td><span class="rr-label">How it is used </span>Runs the headless reviewer that the reviewer gate asks.</td><td><span class="rr-label">Evidence </span><code>.kiro/agents/red-rabbit-reviewer.json</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Powers</th><td><span class="rr-label">How it is used </span>Package each application&#x27;s server, skills and wake words, so one install adds one application.</td><td><span class="rr-label">Evidence </span><code>&lt;path&gt;</code> <code>&lt;path&gt;</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>MCP</th><td><span class="rr-label">How it is used </span>Lets an agent start a drill and read its map without a shell.</td><td><span class="rr-label">Evidence </span><code>&lt;path&gt;</code> <code>apps/guarddrill/guarddrill/mcpserver.py</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Property-based tests</th><td><span class="rr-label">How it is used </span>Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked.</td><td><span class="rr-label">Evidence </span><code>skeleton/tests/test_properties.py</code> <code>skeleton/tests/test_mcp_properties.py</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Kiro CLI headless</th><td><span class="rr-label">How it is used </span>The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3.</td><td><span class="rr-label">Evidence </span><code>skeleton/redrabbit/agents.py</code></td><td><span class="rr-label">Status </span><span class="rr-stamp">in the repository</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Kiro IDE</th><td><span class="rr-label">How it is used </span>Not yet run in a live session.</td><td><span class="rr-label">Evidence </span>none yet</td><td><span class="rr-label">Status </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> OPEN</span></td></tr>
+<tr><th scope="row"><span class="rr-label">Kiro feature </span>Kiro &lt;redacted&gt;</th><td><span class="rr-label">How it is used </span>Not built yet.</td><td><span class="rr-label">Evidence </span>none yet</td><td><span class="rr-label">Status </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> OPEN</span></td></tr>
+</tbody></table>
+<h2>Commit pins</h2><p>The drill checks out one pinned commit of this repository and adds one setup commit on top of it. The records name the setup commit.</p><table class="rr-table"><thead><tr><th scope="col">What</th><th scope="col">Commit</th></tr></thead><tbody>
+<tr><th scope="row">Exhibit pin</th><td><code class="rr-hash">51296d916ca671e0e1fbe711e9657ae0b956eec3</code></td></tr>
+<tr><th scope="row">Source of the after tests</th><td><code class="rr-hash">8cef2dd430a332d240baed686675eb6031003761</code></td></tr>
+<tr><th scope="row">self before</th><td><code class="rr-hash">9a7a0840673ba3d344ffc907c61659979ddcf814</code></td></tr>
+<tr><th scope="row">self after</th><td><code class="rr-hash">a7ad57a72e36268c6f9e391475a6788f0d576124</code></td></tr>
+<tr><th scope="row">self reviewer</th><td><code class="rr-hash">637aad0382611c714b7b3050ef53ae597b0cd44c</code></td></tr>
+<tr><th scope="row">self controls</th><td><code class="rr-hash">e28aa302f7e92c84242b928c2cba0c9d7cf5a1b3</code></td></tr>
+<tr><th scope="row">cachetools tests</th><td><code class="rr-hash">b1805df504b2dd67f96580e63423400e90f8cfa9</code></td></tr>
+<tr><th scope="row">cachetools reviewer 1</th><td><code class="rr-hash">a10ee5d31aa6872caec4fe29712ee3d5a3efd632</code></td></tr>
+<tr><th scope="row">cachetools reviewer 2</th><td><code class="rr-hash">5fcac8bd0bddcdf1c600340ec718caec85e6252a</code></td></tr>
+</tbody></table>
 <h2>The records</h2>
 <table class="rr-table">
 <thead><tr><th scope="col">Kind</th><th scope="col">Run id</th><th scope="col">Hash</th><th scope="col">File</th></tr></thead>
@@ -41,48 +81,55 @@ b15f143222f2</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Has
 apps/line/exhibit-self/results-before/drill-record.json</td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
 drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
-1e0e45d7e099</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">1e0e45d7e0996d7699629daa21bb168467a7b7000f0591baf658da85532ba69b</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
-apps/line/acceptance-sample-b/drill-record.json</td></tr>
-<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
-drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
 bac5ce84ecd8</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
 <code class="rr-hash">bac5ce84ecd8142b11fa933349d6b3f26c12fa4eaac9092ff6b7ba5e4937f360</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 apps/line/exhibit-self/results-after/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+0f7921f9b30c</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">0f7921f9b30ce871c99831796aa9a083c0004128a8dca938139c5fb2daf9c02d</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-self/results-reviewer/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+249ed7e7f4d4</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">249ed7e7f4d422c6f5a16b46b52b6a3082d39bc430e51daae86a4d4a35288c22</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-self/results-controls/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+99c2b425d4dd</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">99c2b425d4dd27c29a1586d1995e451a1301905cbcc407d9653e3f3fd8725286</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-cachetools/results/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+5c78f56ef6e6</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">5c78f56ef6e683cd8badc09922f81af80449695702b2138c59c260693376f7b6</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-cachetools/results-reviewer/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+drill</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+edb21d73f7fa</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">edb21d73f7faa081e2231770b5072a0e58432dec3a780a52c2b3f6aee2efd011</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+guard</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+adcdec885b71</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">adcdec885b71ef5f950a7ecf45f8c9a6611862ea4f5acbea1002c702fb599436</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/guarddrill/exhibit-guard/results/before-record.json</td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">Kind</span>
+guard</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Run id</span>
+4b464f8636ee</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">4b464f8636ee741bb75d9abe7e464280cefacdce8744f4897df6072b30936466</code></td><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+apps/guarddrill/exhibit-guard/results/after-record.json</td></tr>
 </tbody>
 </table>
-<h2>What each record is</h2>
-<ul>
-<li>A drill record is the stored result of one drill. It holds the candidate changes (rabbits), the diff of each rabbit and the answer of each gate. The map page is built from it.</li>
-</ul>
-<h2>Versions</h2>
-<h3>Drill 1</h3>
-<dl>
-<dt>Python</dt><dd>3.12.3</dd>
-<dt>pytest</dt><dd>9.2.0</dd>
-<dt>Hypothesis</dt><dd>6.150.0</dd>
-<dt>Git</dt><dd>git version 2.43.0</dd>
-</dl>
-<h3>Drill 2</h3>
-<dl>
-<dt>Python</dt><dd>3.12.10</dd>
-<dt>pytest</dt><dd>9.2.0</dd>
-<dt>Hypothesis</dt><dd>6.150.0</dd>
-<dt>Git</dt><dd>git version 2.54.0.windows.1</dd>
-</dl>
-<h3>Drill 3</h3>
-<dl>
-<dt>Python</dt><dd>3.12.3</dd>
-<dt>pytest</dt><dd>9.2.0</dd>
-<dt>Hypothesis</dt><dd>6.150.0</dd>
-<dt>Git</dt><dd>git version 2.43.0</dd>
-</dl>
+<h2>Versions</h2><table class="rr-table"><thead><tr><th scope="col">Python</th><th scope="col">pytest</th><th scope="col">Hypothesis</th><th scope="col">Git</th></tr></thead><tbody>
+<tr><td>3.12.3</td><td>9.2.0</td><td>6.150.0</td><td>git version 2.43.0</td></tr>
+<tr><td>3.12.10</td><td>9.2.0</td><td>6.150.0</td><td>git version 2.54.0.windows.1</td></tr>
+</tbody></table>
 <h2>Kiro features</h2>
-<p>A drill uses Kiro specs (the acceptance criteria of a spec are the promises) and a headless Kiro reviewer agent as one of its gates. A Guard Drill also drills hooks and agent permission rules.</p>
-<p>The Kiro feature table is in README.md at the root of the repository.</p>
+<p>The Kiro feature table is in the repository: <a href="https://github.com/Ridwannurudeen/red-rabbit/blob/main/README.md">README.md</a></p>
 <h2>Privacy</h2>
 <p>Record text is filtered through an allowlist before publication. It admits numbers, the commit ids that the records hold, the hashes of the record files and of the files of this site, the names that the source of the drilled repository and the patches of the drill hold, Python and pytest words, a list of common English words, and the fixed words of these pages. Numbered labels pass only as the exact guard rule labels generated for this build. Every other word was replaced by &lt;redacted&gt;. A hexadecimal atom of twelve or more characters passes only as one of the recorded or computed hashes, even if it is all digits or all letters, or occurs in a tracked path. A chunk of text with a slash, a backslash or a tilde passes only as a repository-relative path recorded for this build; any other became &lt;path&gt;, so a web address with a slash is shown as &lt;path&gt; and is never a link. A chunk with an @ that has a letter, a digit or an underscore anywhere before it, or a character that an e-mail address may end with right before it, became &lt;email&gt;, and so did any dotted name after an @. A line that holds the letters credit in any atom, or a character that this site does not show, is a credit line: on it and on the lines next to it every word or number with a digit became &lt;credits&gt;, and every path with a digit became &lt;path&gt;. A chunk of text with a character outside printable ASCII, other than a dash, an arrow, a tick and a cross, was replaced whole. Login names are inferred from the path segment after Users or home in recorded worktree paths and commands; their atoms never pass, even inside a tracked path. Before publication the scan independently checks allowed decoded text, known private paths and login atoms. It checks credit figures within each text node, comment, attribute, JSON string and other text file. The limits: names that are allowed words or source identifiers can pass unless inferred as logins; a chunk that holds a path is replaced whole, so text between two paths on one line can be swallowed; a real word that no list holds is shown as &lt;redacted&gt;; a web address without a slash is read as words; and a figure two lines away from a credit line is not read as a credit.</p>
-<p>The settings of the reviewer agent are not published.</p>
+<p class="rr-note">The authorship ledger of the project is private and is not a committed record, so it is not shown here.</p>
 <h2>The files of this site</h2>
 <p>Each hash is the checksum of a whole file, in lower-case hexadecimal. The manifest rr-site.json lists every file of the site, and how.html is the one file whose hash this page cannot hold.</p>
 <table class="rr-table">
@@ -92,28 +139,25 @@ apps/line/exhibit-self/results-after/drill-record.json</td></tr>
 .nojekyll</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
 <code class="rr-hash">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+cachetools.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">a96d15d51cbe3cfd66b11df9aa9f6e9e54185fe746ad9a216cc8c5ce9f80b5e8</code></td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
+guard.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">085e79264ba6d49f50efa6c84ea05cdff4c4cfe617dd37ec3cb242a958278315</code></td></tr>
+<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 index.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">02e531e801967c4d158b6a675a086f5fe84dc510c903397e004f78b51cd6203e</code></td></tr>
+<code class="rr-hash">717c67c7d6f19626095ac7f91e0cacf7511fa3cfe53f90c63631dcb3770cda2b</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
-map-1.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">c4bc7b0fdf098e7057dbcae3cf904361d675ed59baab8f4e8a91cf10d840b966</code></td></tr>
-<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
-map-2.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">24f31c965eae616ea04c602f010948b24a4ccde64a23c032a32d4fb828405c21</code></td></tr>
-<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
-map-3.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">0990cf3b7feff6a7f04ec12368f390a518178aac87eafb03bbf5c43783c7a66b</code></td></tr>
+line.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
+<code class="rr-hash">7bdd6a1ed09ff6dc198d6b34e17f5ebe5767093eadaaf56b6abd014bcab86985</code></td></tr>
 <tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
 rr.css</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">a35ea139e163eae14f2b4ee6f13fe9ce02567c2470c69f5bf9c0e7c221c532ae</code></td></tr>
-<tr><td class="rr-cell rr-cell--neutral"><span class="rr-label">File</span>
-spot.html</td><td class="rr-cell rr-cell--neutral"><span class="rr-label">Hash</span>
-<code class="rr-hash">a1affb6ef57b8b42598009a67bc44114d11702ceb362c9b07a8539802ec4d74d</code></td></tr>
+<code class="rr-hash">93002bc86f0ce54c40dedfe7fcd3da6c25b93e206e8380933da3bbec4b0dcc61</code></td></tr>
 </tbody>
 </table>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How it&#x27;s made</a></p>
 </footer>
 </body>
 </html>

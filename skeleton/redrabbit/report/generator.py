@@ -15,6 +15,8 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
+from redrabbit.report.sources import read_text_file
+
 ATOM_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
 
 _REPORT = Path(__file__).resolve().parent
@@ -66,7 +68,7 @@ def _strings_of(files: list[Path]) -> tuple[frozenset[str], frozenset[str]]:
     characters: set[str] = set()
     for path in files:
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = ast.parse(read_text_file(path, 2_000_000, f"generator source {path.name}"))
         except (OSError, SyntaxError, UnicodeDecodeError) as exc:  # fail closed: no source, no allowed words
             raise RuntimeError(f"cannot read the generator strings of {path.name}: {exc}") from exc
         skipped = _docstring_nodes(tree)

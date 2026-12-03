@@ -17,8 +17,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from redrabbit.inputs import InputError
+from redrabbit.live import read_regular
 from redrabbit.report import gitblob
 from redrabbit.report.allow import MAX_VALUE_CHARS, Privacy, clean_tracked, commit_digests, fold, split_atoms
+from redrabbit.report.sources import MAX_SOURCE_BYTES
 
 SIDECAR_FORMAT = "rr-privacy/1"
 SIDECAR_KEYS = frozenset({"format", "record_sha256", "tracked_paths", "identifiers"})
@@ -233,10 +235,14 @@ def load_sidecar(record_path: Path, record_sha256: str, run_id: str, *, argument
     """
     path = sidecar_path(record_path, run_id)
     label = f"{argument} {Path(record_path).name}: privacy sidecar {path.name}"
-    if not path.is_file():
-        return [], []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = read_regular(path, MAX_SOURCE_BYTES)
+    except FileNotFoundError:
+        return [], []
+    except (OSError, ValueError) as exc:
+        raise InputError(f"{label}: expected a regular file of at most {MAX_SOURCE_BYTES} bytes") from exc
+    try:
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise InputError(f"{label}: cannot be read as UTF-8 JSON: {exc}") from exc
     if not isinstance(data, dict) or set(data) != SIDECAR_KEYS:

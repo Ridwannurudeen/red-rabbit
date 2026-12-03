@@ -21,14 +21,14 @@ def test_oversized_source_is_refused_before_open(tmp_path, monkeypatch, kind):
     path = tmp_path / "large.json"
     with path.open("wb") as stream:
         stream.truncate(64 * 1024 * 1024 + 1)
-    original = Path.open
+    original = os.open
 
     def no_read(self, *args, **kwargs):
         if self == path:
             raise AssertionError("an oversized source was opened")
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", no_read)
+    monkeypatch.setattr(os, "open", no_read)
     with pytest.raises(InputError, match=rf"--{kind} large.json: .*67108864"):
         sources.read_source(kind, path)
 
@@ -37,7 +37,7 @@ def test_source_that_grows_after_stat_has_a_bounded_read(tmp_path, monkeypatch):
     path = tmp_path / "growing.json"
     path.write_bytes(b"{}")
     monkeypatch.setattr(sources, "MAX_SOURCE_BYTES", 16, raising=False)
-    original_open = Path.open
+    original_fdopen = os.fdopen
     reads = []
 
     class Reader:
@@ -50,19 +50,19 @@ def test_source_that_grows_after_stat_has_a_bounded_read(tmp_path, monkeypatch):
         def __exit__(self, *args):
             self.stream.close()
 
+        def fileno(self):
+            return self.stream.fileno()
+
         def read(self, size=-1):
+            path.write_bytes(b"x" * 64)
             reads.append(size)
             assert size == 17
             return self.stream.read(size)
 
-    def grow_before_read(self, mode="r", *args, **kwargs):
-        if self == path and mode == "rb":
-            with original_open(path, "wb") as stream:
-                stream.write(b"x" * 64)
-            return Reader(original_open(self, mode, *args, **kwargs))
-        return original_open(self, mode, *args, **kwargs)
+    def grow_before_read(fd, *args, **kwargs):
+        return Reader(original_fdopen(fd, *args, **kwargs))
 
-    monkeypatch.setattr(Path, "open", grow_before_read)
+    monkeypatch.setattr(os, "fdopen", grow_before_read)
     with pytest.raises(InputError, match="--guard growing.json: .*16"):
         sources.read_source("guard", path)
     assert reads == [17]
@@ -109,6 +109,10 @@ def test_aliased_source_never_claims_a_foreign_repository_path(tmp_path, monkeyp
         (local / "alias").symlink_to(foreign, target_is_directory=True)
     else:
         path.symlink_to(record)
+        with pytest.raises(InputError, match="regular file"):
+            sources.read_source("guard", path)
+        assert sources.repo_relative(path) is None
+        return
     source = sources.read_source("guard", path)
     assert source.location == sources.OUTSIDE
     assert sources.repo_relative(path) is None
@@ -160,6 +164,10 @@ def test_same_repository_alias_keeps_the_resolved_repository_path(tmp_path, monk
         (tmp_path / "repo-link").symlink_to(tree, target_is_directory=True)
     else:
         path.symlink_to(record)
+        with pytest.raises(InputError, match="regular file"):
+            sources.read_source("guard", path)
+        assert sources.repo_relative(path) == "records/original.json"
+        return
     source = sources.read_source("guard", path)
     assert source.location == "records/original.json"
     assert sources.repo_relative(path) == "records/original.json"
@@ -206,12 +214,12 @@ def test_link_with_parent_component_uses_the_actual_record_location(tmp_path, mo
     path = alias.joinpath(*(".." for _ in range(parents)), "record.json")
     if os.name == "nt":
         alias.mkdir()
-        original_open = Path.open
+        original_read = sources.read_regular
         original_resolve = Path.resolve
         original_stat = Path.stat
 
-        def open_link(self, *args, **kwargs):
-            return original_open(record if self == path else self, *args, **kwargs)
+        def read_link(source, limit):
+            return original_read(record if source == path else source, limit)
 
         def resolve_link(self, *args, **kwargs):
             return original_resolve(record if self == path else self, *args, **kwargs)
@@ -219,7 +227,7 @@ def test_link_with_parent_component_uses_the_actual_record_location(tmp_path, mo
         def stat_link(self, *args, **kwargs):
             return original_stat(record if self == path else self, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "open", open_link)
+        monkeypatch.setattr(sources, "read_regular", read_link)
         monkeypatch.setattr(Path, "resolve", resolve_link)
         monkeypatch.setattr(Path, "stat", stat_link)
     else:

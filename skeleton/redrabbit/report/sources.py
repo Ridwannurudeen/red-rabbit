@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from redrabbit.inputs import InputError
+from redrabbit.live import read_regular
 
 KINDS = ("drill", "harden", "guard")
 OUTSIDE = "held outside the repository"
@@ -62,18 +63,22 @@ def repo_relative(path: Path) -> str | None:
         return None
 
 
+def read_text_file(path: Path, limit: int, label: str) -> str:
+    try:
+        return read_regular(path, limit).decode("utf-8")
+    except (ValueError, OSError) as exc:
+        raise InputError(f"{label}: expected a regular file of at most {limit} bytes containing UTF-8") from exc
+
+
 def read_source(kind: str, path: Path) -> SourceFile:
     """Read ``path`` as bytes. Raises InputError that names the argument and the file."""
     if kind not in KINDS:
         raise ValueError(f"unknown source kind {kind!r}")
     path = Path(path)
     try:
-        if path.stat().st_size > MAX_SOURCE_BYTES:
-            raise InputError(f"--{kind} {path.name}: exceeds {MAX_SOURCE_BYTES} byte source limit")
-        with path.open("rb") as stream:
-            data = stream.read(MAX_SOURCE_BYTES + 1)
-        if len(data) > MAX_SOURCE_BYTES:
-            raise InputError(f"--{kind} {path.name}: exceeds {MAX_SOURCE_BYTES} byte source limit")
+        data = read_regular(path, MAX_SOURCE_BYTES)
+    except ValueError as exc:
+        raise InputError(f"--{kind} {path.name}: expected a regular file of at most {MAX_SOURCE_BYTES} bytes") from exc
     except OSError as exc:
         raise InputError(f"--{kind} {path.name}: cannot read: {exc.strerror or exc}") from exc
     relative = repo_relative(path)
