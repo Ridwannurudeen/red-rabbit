@@ -143,13 +143,45 @@ def split_atoms(text: str) -> list[str]:
 CREDIT = "credit"
 
 
+def _credit_lower(text: str) -> str:
+    # These three letters also matched the original case-insensitive spelling of "credits".
+    if not text.isascii():
+        text = text.replace("\u0130", "i").replace("\u0131", "i").replace("\u017f", "s")
+    return text.lower()
+
+
 def credit_word(line: str) -> bool:
     """Whether an atom of ``line`` holds the letters ``credit`` in any letter case (``credits``,
     ``credits_used``, ``creditsUsed``, ``remainingCredits``). The token ``<credits>`` is the
     Redaction's own output and does not count (Requirement 15.3)."""
-    if CREDIT not in line.lower():
-        return False
-    return any(not wrapped and CREDIT in line[a:b].lower() for a, b, wrapped in atom_spans(line))
+    return CREDIT in _credit_lower(line.replace(CREDITS_TOKEN, " "))
+
+
+def multiline_plan_lines(lines: list[str]) -> Iterator[int]:
+    """Lines inside a closed numeric credit plan, including figures beyond the label's neighbours."""
+    if len(lines) < 3:
+        return
+    text = _credit_lower("\n".join(lines))
+    start = first_line = 0
+    while (close := text.find(")", start)) >= 0:
+        section = text[start:close]
+        last_line = first_line + section.count("\n")
+        if last_line > first_line and "credits" in section:
+            parts = section.split("(")
+            for index in range(1, len(parts)):
+                before = parts[index - 1]
+                first_line += before.count("\n")
+                if not before.rstrip().endswith("credits"):
+                    continue
+                fields = parts[index].split(None, 2)
+                if len(fields) != 3 or fields[1] != "of" or not fields[2][0].isdecimal():
+                    continue
+                whole, dot, fraction = fields[0].partition(".")
+                if whole.isdecimal() and (not dot or fraction.isdecimal()):
+                    yield from range(first_line, last_line + 1)
+                    break
+        start = close + 1
+        first_line = last_line
 
 
 _HOST_CHARS = ATOM_CHARS | frozenset(".-")

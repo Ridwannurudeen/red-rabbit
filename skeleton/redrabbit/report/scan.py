@@ -187,15 +187,23 @@ def _without_csp_hashes(value: str) -> str:
     return "".join(out)
 
 
+def _unwrapped_atoms(text: str) -> set[str]:
+    """Distinct atoms outside fixed tokens. Token edges are themselves atom separators."""
+    for token in allow.TOKENS:
+        text = text.replace(token, " ")
+    separators = {ord(ch): " " for ch in set(text) - allow.ATOM_CHARS}
+    return set(text.translate(separators).split())
+
+
 def _unlisted(text: str, privacy: Privacy) -> bool:
     """Assertion (a): a character or an atom of ``text`` that is not allowed."""
     extra = allow.extra_characters()
     fixed = privacy.fixed_characters
-    for ch in text:
+    for ch in set(text):
         if ch not in allow.TEXT_CHARS and ch not in allow.WHITESPACE and ch not in extra and ch not in fixed:
             return True
-    for start, end, wrapped in allow.atom_spans(text):
-        if not wrapped and not privacy.scan_allowed(text[start:end]):
+    for atom in _unwrapped_atoms(text):
+        if not privacy.scan_allowed(atom):
             return True
     # The e-mail rule of the Redaction, checked again on the finished text: an address whose
     # atoms all happen to be words is still not allowed text.
@@ -215,8 +223,8 @@ def _private_value(text: str, privacy: Privacy) -> bool:
     if privacy.private_values and privacy.private_matcher.any_in(allow.fold(text)):
         return True
     if privacy.logins:
-        for start, end, wrapped in allow.atom_spans(text):
-            if not wrapped and privacy.is_login(text[start:end]):
+        for atom in _unwrapped_atoms(text):
+            if privacy.is_login(atom):
                 return True
     return False
 
@@ -224,16 +232,16 @@ def _private_value(text: str, privacy: Privacy) -> bool:
 def _credit_figure(text: str) -> bool:
     """Assertion (c): a digit on a line that holds the letters ``credit`` in an atom (any letter
     case; the token ``<credits>`` does not count), or on a line next to one (Requirement 15.3)."""
-    if "credit" not in text.lower():
+    if text.isascii() and "credit" not in text.lower():
         return False
     lines = text.split("\n")
     marked = [allow.credit_word(line) for line in lines]
     last = len(lines) - 1
     for index, line in enumerate(lines):
         near = marked[index] or (index > 0 and marked[index - 1]) or (index < last and marked[index + 1])
-        if near and any(ch in allow.DIGITS for ch in line):
+        if near and any(digit in line for digit in allow.DIGITS):
             return True
-    return False
+    return any(any(digit in lines[index] for digit in allow.DIGITS) for index in allow.multiline_plan_lines(lines))
 
 
 def _checked(text: str, privacy: Privacy) -> set[str]:
@@ -499,11 +507,11 @@ class _PageScan(HTMLParser):
 
     def _flush_text(self) -> None:
         # Each node enters one chunk only, even when block elements nest deeply.
-        if self._block_text:
+        if len(self._block_text) > 1:
             joined = "".join(self._block_text)
-            self._block_text.clear()
             self.found |= _checked(joined, self._privacy)
             self.found |= _url_constructs(joined, attribute=False)
+        self._block_text.clear()
 
     def _text(self, text: str) -> None:
         self.found |= _node_checked(text, self._privacy)

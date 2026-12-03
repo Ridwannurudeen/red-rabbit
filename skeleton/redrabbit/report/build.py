@@ -203,7 +203,12 @@ def site_privacy(plan: SitePlan) -> Privacy:
 def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
     """Build every file of the Site from ``plan``. Pure. It renders with ``site_privacy(plan)``."""
     with using(site_privacy(plan)):
-        return _build_site(plan, spot_paths=spot_paths)
+        try:
+            return _build_site(plan, spot_paths=spot_paths)
+        except UnicodeEncodeError as exc:
+            if exc.encoding != "utf-8":
+                raise
+            raise ValueError("site text contains an unpaired surrogate") from exc
 
 
 def _build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
