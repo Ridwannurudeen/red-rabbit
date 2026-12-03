@@ -499,3 +499,37 @@ def test_main_refuses_to_bind_when_recovery_is_not_confirmed(monkeypatch, tmp_pa
     monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("must not bind"))
     code = entry.main(["--context", str(ctx_dir), "--slots", str(tmp_path / "slots.json")])
     assert code == 3
+
+# --- bounded validation (fix round R1, item 4) ------------------------------------------------
+
+def test_at_most_two_validations_at_once_and_the_permits_recover(pin, monkeypatch) -> None:
+    from livedrill import service as service_module
+    from livedrill.validator import Rejected
+
+    real = service_module.validate
+    entered: list[int] = []
+    hold = threading.Event()
+    inside = threading.Semaphore(0)
+
+    def slow(body, p):
+        entered.append(1)
+        inside.release()
+        hold.wait(30)
+        raise Rejected(400, "bad_json")
+
+    monkeypatch.setattr(service_module, "validate", slow)
+    service = Service(pin, FakeRunner())
+    threads = [threading.Thread(target=service.drill, args=(b"{}",), daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    assert inside.acquire(timeout=10) and inside.acquire(timeout=10)
+    status, _, extra = service.drill(b"{}")
+    assert status == 503 and extra == {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
+    assert len(entered) == 2  # the third request never entered validate
+    hold.set()
+    for thread in threads:
+        thread.join(10)
+    monkeypatch.setattr(service_module, "validate", real)
+    for _ in range(3):  # the permits came back after the rejections
+        assert service.drill(b"{}")[0] == 400
+    assert service.drill(drill_body(pin))[0] == 200

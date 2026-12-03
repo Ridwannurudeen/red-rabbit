@@ -106,3 +106,7 @@ Rules for every task:
 - [x] 8.5 Hold capacity until container absence is established (item 3)
   - Two persistent slot names, confirmed release, closed admission and exit 3 on uncertainty, confirmed start-up recovery.
   - _Requirements: 4.3, 4.7_
+
+- [x] 8.6 Bound slow uploads and validation (item 4)
+  - nginx aggregate upload cap and body timeout; two validation permits; the nginx cases are in `test_livedrill_acceptance.py`.
+  - _Requirements: 7.3, 10.2_

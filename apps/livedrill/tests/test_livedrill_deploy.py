@@ -72,6 +72,17 @@ def test_nginx_writes_no_submission_anywhere() -> None:
         assert line in drill, line
 
 
+def test_nginx_bounds_slow_uploads() -> None:
+    text = read(DEPLOY / "nginx-snippet.conf")
+    drill = text[text.index("location = /api/drill"):text.index("location = /api/health")]
+    health = text[text.index("location = /api/health"):]
+    for line in ("limit_conn rrdrill_uploads 12;", "limit_conn_status 429;", "client_body_timeout 10s;",
+                 "limit_req zone=rrdrill burst=3"):
+        assert line in drill, line
+    assert "limit_conn" not in health and "limit_req" not in health
+    assert "limit_conn_zone $server_name zone=rrdrill_uploads:1m;" in read(DEPLOY / "nginx-zone.conf")
+
+
 def test_nginx_proxies_nothing_else() -> None:
     text = read(DEPLOY / "nginx-snippet.conf")
     assert re.findall(r"^location (.*) \{$", text, re.M) == ["= /api/drill", "= /api/health"]

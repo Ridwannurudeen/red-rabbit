@@ -116,7 +116,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 1. THE Service SHALL use only the Python 3.12 standard library, SHALL listen on `127.0.0.1:8787` only, and SHALL refuse to bind another address.
 2. THE Service SHALL answer `GET /api/health` with `{"ok": true}` and `POST /api/drill` as in Requirement 2, and any other path with 404.
-3. THE Service SHALL run at most 2 runs at once and hold at most 8 waiting requests, and WHEN both limits are full, it SHALL answer 503 with a fixed retry message and a `Retry-After` header.
+3. THE Service SHALL run at most 2 runs at once and hold at most 8 waiting requests, and WHEN both limits are full, it SHALL answer 503 with a fixed retry message and a `Retry-After` header. THE Service SHALL decode and validate at most 2 requests at once, before the run limits, and SHALL answer 503 with the same fixed message and `Retry-After` beyond that. nginx SHALL hold at most 12 drill uploads at once across all clients (`limit_conn`, status 429) and SHALL end a body that is idle for 10 seconds.
 4. THE Service SHALL never store a submission, and it SHALL log one line for each run with only the time, the promise, the verdicts, the duration and the number of bytes of the source, with no address, no header and no source.
 5. THE Service SHALL set a read timeout on each connection, SHALL answer every request with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, and SHALL send no CORS header.
 6. IF the Runner raises or the container's output is not one valid result line, THEN THE Service SHALL answer 502 with a fixed message and no detail of the failure.

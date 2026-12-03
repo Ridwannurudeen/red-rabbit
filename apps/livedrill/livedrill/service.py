@@ -92,13 +92,19 @@ class Service:
         self.pin, self.runner, self.gate, self.clock = pin, runner, gate or Gate(), clock
         self.fatal = fatal or _exit_nonzero
         self.closed = threading.Event()  # set when a cleanup is uncertain: no request is admitted again
+        # JSON decoding and AST validation: at most two at once, before the run gate (fix round R1, item 4).
+        self.validating = threading.BoundedSemaphore(config.MAX_VALIDATING)
 
     def drill(self, body: bytes) -> tuple[int, dict, dict[str, str]]:
         """(status, JSON answer, extra headers) for one POST body."""
+        if not self.validating.acquire(blocking=False):
+            return 503, {"ok": False, "error": config.MESSAGES["busy"]}, {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
         try:
             request = validate(body, self.pin)
         except Rejected as exc:
             return exc.status, {"ok": False, "error": exc.message}, {}
+        finally:
+            self.validating.release()
         if self.closed.is_set() or not self.gate.enter():
             LOG.info("%s", self._line(request.promise, "busy", 0.0, request.source_bytes))
             return 503, {"ok": False, "error": config.MESSAGES["busy"]}, {"Retry-After": str(config.RETRY_AFTER_SECONDS)}
