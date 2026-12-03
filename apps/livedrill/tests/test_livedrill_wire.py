@@ -18,8 +18,8 @@ def _frame(obj: object) -> bytes:
 
 
 def test_a_frame_round_trips() -> None:
-    stream = io.BytesIO(_frame({"n": 1, "text": "a\r\nb é"}))
-    assert wire.check_request(wire.read_frame(stream)) == (1, "a\r\nb é")
+    stream = io.BytesIO(_frame({"n": 1, "text": "a\r\nb Ã©"}))
+    assert wire.check_request(wire.read_frame(stream)) == (1, "a\r\nb Ã©")
 
 
 @pytest.mark.parametrize("raw", [
@@ -148,3 +148,65 @@ def test_the_worker_ends_on_a_bad_frame(ctx_dir, pin) -> None:
     worker.proc.stdin.write(struct.pack(">I", wire.MAX_FRAME + 1))
     worker.proc.stdin.flush()
     assert worker.close() == 0
+
+
+# --- bounded structure and exact numbers (fix round R2, item 3) --------------------------------
+
+def _raw_frame(data: bytes) -> io.BytesIO:
+    return io.BytesIO(struct.pack(">I", len(data)) + data)
+
+
+@pytest.mark.parametrize("raw", [b'{"n":1.0,"ok":true,"promises":[],"warnings":[]}',
+                                 b'{"n":1.0,"ok":false,"error":"parser_exception"}',
+                                 b'{"n":true,"ok":false,"error":"parser_exception"}'])
+def test_a_non_integer_request_number_is_refused(raw: bytes) -> None:
+    with pytest.raises(wire.WireError):
+        wire.check_reply(wire.read_frame(_raw_frame(raw)), 1)
+
+
+@pytest.mark.parametrize("raw", [b'{"n":1,"text":"\\ud800"}', b'{"\\udc00":1,"text":"x"}',
+                                 b'{"n":1,"text":"a\\udbffb"}'])
+def test_a_lone_surrogate_is_refused_in_values_and_keys(raw: bytes) -> None:
+    with pytest.raises(wire.WireError):
+        wire.read_frame(_raw_frame(raw))
+
+
+@pytest.mark.parametrize("text", ["\U0001F600", "[[[[[", "]}{\"", 'a\\"b[', "\\u005b"])
+def test_pairs_brackets_and_escaped_quotes_inside_strings_are_fine(text: str) -> None:
+    assert wire.check_request(wire.read_frame(io.BytesIO(_frame({"n": 1, "text": text})))) == (1, text)
+    raw = b'{"n":1,"text":"\\ud83d\\ude00 \\"[{"}'
+    assert wire.check_request(wire.read_frame(_raw_frame(raw))) == (1, "\U0001F600 \"[{")
+
+
+def _reply(promises: int = 0, lines: int = 0, members: int = 4) -> bytes:
+    body = {"n": 1, "ok": True, "promises": [{"id": "a", "text": "t", "source_line": 1}] * promises,
+            "warnings": [{"message": "m", "lines": [1] * lines}]}
+    raw = json.dumps(body, separators=(",", ":")).encode()
+    if members == 5:
+        raw = raw[:-1] + b',"x":1}'
+    return raw
+
+
+@pytest.mark.parametrize("raw,ok", [
+    (_reply(promises=wire.MAX_ITEMS), True), (_reply(promises=wire.MAX_ITEMS + 1), False),
+    (_reply(lines=wire.MAX_LINES), True), (_reply(lines=wire.MAX_LINES + 1), False),
+    (_reply(members=5), False),
+    (b'{"n":1,"text":[[[["x"]]]]}', False),  # five container levels
+    (b'[' * 50000 + b']' * 50000, False),
+])
+def test_the_structure_is_bounded_before_any_collection_is_built(monkeypatch, raw: bytes, ok: bool) -> None:
+    calls: list[int] = []
+    real = wire.json.loads
+
+    def spy(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(wire.json, "loads", spy)
+    if ok:
+        wire.check_reply(wire.loads_strict(raw), 1)
+        assert calls == [1]
+    else:
+        with pytest.raises(wire.WireError):
+            wire.loads_strict(raw)
+        assert calls == []  # refused by the structural pass, before json.loads built anything

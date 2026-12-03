@@ -130,7 +130,7 @@ Rules for every task:
 
 - [x] 9.2 Make the supervisor own grader scratch (R2 item 1)
 
-- [ ] 9.3 Reject malformed replies before awarding a verdict (R2 item 3)
+- [x] 9.3 Reject malformed replies before awarding a verdict (R2 item 3)
 
 - [ ] 9.4 Keep health bodies and AST warnings out of storage (R2 item 4)
 

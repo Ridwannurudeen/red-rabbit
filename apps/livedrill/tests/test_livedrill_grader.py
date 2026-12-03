@@ -16,17 +16,18 @@ def _phases(ids, call="passed", **override):
 
 
 IDS = ["t.py::t%d" % i for i in range(28)]
+FP = grader.fingerprint(IDS)
 
 
 def test_all_calls_passing_is_escaped() -> None:
-    got = grader.evaluate(28, IDS, _phases(IDS), 0, False)
+    got = grader.evaluate(28, IDS, _phases(IDS), 0, False, FP)
     assert (got["verdict"], got["selected"], got["executed"], got["failing"]) == ("ESCAPED", 28, 28, [])
 
 
 def test_a_failing_call_is_caught_with_its_id() -> None:
     phases = _phases(IDS)
     phases[IDS[3]]["call"] = "failed"
-    got = grader.evaluate(28, IDS, phases, 1, False)
+    got = grader.evaluate(28, IDS, phases, 1, False, FP)
     assert got["verdict"] == "CAUGHT" and got["failing"] == [IDS[3]]
 
 
@@ -55,7 +56,7 @@ def test_an_incomplete_gate_did_not_run(case: str) -> None:
         code = None
     elif case == "inconsistent_exit":
         code = 1
-    got = grader.evaluate(28, ids, phases, code, fault)
+    got = grader.evaluate(28, ids, phases, code, fault, FP)
     assert got["verdict"] == "DID_NOT_RUN"
 
 
@@ -91,7 +92,7 @@ def test_a_transport_failure_is_sticky(reply) -> None:
         with pytest.raises(grader.ParserFailure):
             transport.parse("x")
     assert transport.fault is True
-    assert grader.evaluate(28, IDS, _phases(IDS), 0, transport.fault)["verdict"] == "DID_NOT_RUN"
+    assert grader.evaluate(28, IDS, _phases(IDS), 0, transport.fault, FP)["verdict"] == "DID_NOT_RUN"
 
 
 def test_an_oversized_reply_frame_is_a_fault() -> None:
@@ -108,3 +109,30 @@ def test_the_shim_is_valid_and_exports_parse_requirements() -> None:
     compile(grader.SHIM, "shim", "exec")
     assert "def parse_requirements(text)" in grader.SHIM and json.dumps(grader.COUNTS) == '{"before": 28, "after": 42}'
     del namespace
+
+
+# --- exact gate membership (fix round R2, item 3) ---------------------------------------------
+
+def test_a_substituted_id_with_matching_reports_did_not_run() -> None:
+    ids = IDS[:-1] + ["t.py::impostor"]
+    assert grader.evaluate(28, ids, _phases(ids), 0, False, FP)["verdict"] == "DID_NOT_RUN"
+
+
+def test_an_extra_report_only_id_did_not_run() -> None:
+    phases = _phases(IDS + ["t.py::ghost"])
+    assert grader.evaluate(28, IDS, phases, 0, False, FP)["verdict"] == "DID_NOT_RUN"
+
+
+def test_a_malformed_reply_then_a_passing_gate_did_not_run() -> None:
+    raw = b'{"n":1.0,"ok":true,"promises":[],"warnings":[]}'
+    inp = io.BytesIO(wire.encode({"status": {"landlock": "a", "seccomp": "b"}}) + struct.pack(">I", len(raw)) + raw)
+    transport = grader.Transport(inp, io.BytesIO())
+    transport.start()
+    with pytest.raises(grader.ParserFailure):
+        transport.parse("x")
+    assert grader.evaluate(28, IDS, _phases(IDS), 0, transport.fault, FP)["verdict"] == "DID_NOT_RUN"
+
+
+def test_the_pinned_fingerprints_are_fixed() -> None:
+    assert set(grader.FINGERPRINTS) == {"before", "after"}
+    assert all(len(v) == 64 for v in grader.FINGERPRINTS.values())

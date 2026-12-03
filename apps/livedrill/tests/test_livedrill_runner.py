@@ -127,7 +127,7 @@ class FakeStdin:
 class FakeProc:
     """A ``Popen`` stand-in. ``stderr`` is the grader's verdict pipe; ``hang`` keeps it from ending."""
 
-    def __init__(self, stderr: bytes = b"", code: int = 0, hang: bool = False) -> None:
+    def __init__(self, stderr: bytes = b"", code: int = 0, hang: bool = False, stdout: bytes = b"") -> None:
         self.stdin = FakeStdin()
         self._release = threading.Event()
         self.killed = False
@@ -145,7 +145,7 @@ class FakeProc:
                     return b""
                 return self.buf.read(n)
 
-        self.stdout = Out(b"")
+        self.stdout = Out(stdout)
         self.stderr = Out(stderr)
 
     def wait(self, timeout: float | None = None) -> int:
@@ -553,3 +553,30 @@ def test_tmpfs_check_reads_the_mount_table(tmp_path) -> None:
     assert on_tmpfs("/run/disk/x", str(table)) is False
     assert on_tmpfs("/var/lib", str(table)) is False
     assert on_tmpfs("/run", str(tmp_path / "missing")) is False
+
+# --- one sticky wire budget for each gate (fix round R2, item 3) -------------------------------
+
+class Talking(Recorder):
+    """The candidate sends ``up`` bytes and the grader sends ``down`` bytes over the relay."""
+
+    def __init__(self, up: bytes, down: bytes) -> None:
+        super().__init__(lambda gate: FakeProc(verdict_line(gate), stdout=down))
+        self.up = up
+
+    def popen(self, argv, **kwargs):
+        if argv[0] == "docker":
+            self.popens.append((list(argv), kwargs))
+            proc = FakeProc(stdout=self.up)
+            self.procs.append(proc)
+            return proc
+        return super().popen(argv, **kwargs)
+
+
+@pytest.mark.parametrize("extra,verdict", [(0, "ESCAPED"), (1, "DID_NOT_RUN")])
+def test_the_source_frame_and_both_directions_share_one_budget(extra: int, verdict: str) -> None:
+    up, down = b"u" * 300, b"d" * 200
+    frame = wire.encode({"source": "x"})
+    limit = len(frame) + len(up) + len(down)
+    rec = Talking(up + b"u" * extra, down)
+    data = json.loads(runner(rec, max_wire=limit).run(b"x").data)
+    assert [g["verdict"] for g in data["gates"]] == [verdict] * 2

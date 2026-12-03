@@ -163,7 +163,7 @@ class DockerRunner:
                  token: Callable[[int], str] = secrets.token_hex,
                  timeout: float = config.RUN_TIMEOUT_SECONDS,
                  gate_timeout: float = config.GATE_TIMEOUT_SECONDS,
-                 max_output: int = config.MAX_OUTPUT_BYTES) -> None:
+                 max_output: int = config.MAX_OUTPUT_BYTES, max_wire: int = wire.MAX_TOTAL) -> None:
         docker_argv(container_name(token), image, docker)  # refuse a bad image at start-up
         self.image, self.docker = image, docker
         self.context = str(context) if context is not None else ""
@@ -176,6 +176,7 @@ class DockerRunner:
         self._free = list(names)
         self._slots_lock = threading.Lock()
         self.timeout, self.gate_timeout, self.max_output = timeout, gate_timeout, max_output
+        self.max_wire = max_wire
 
     def _remove(self, name: str) -> None:
         try:
@@ -255,12 +256,20 @@ class DockerRunner:
             grader = self._popen(grader_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, env=self._grader_env(work))
             procs.append(grader)
-            relay = _Relay(wire.MAX_TOTAL + (1 << 20))
+            relay = _Relay(self.max_wire)  # one sticky budget: the source frame and both directions
+            frame = wire.encode({"source": source})
 
             def feed() -> None:
+                if not relay.add(len(frame)):  # charged with its four-byte prefix, before it is written
+                    try:
+                        cand.stdin.close()
+                    except (OSError, ValueError):
+                        pass
+                    return
                 try:
-                    wire.write_frame(cand.stdin, {"source": source})
-                except wire.WireError:
+                    cand.stdin.write(frame)
+                    cand.stdin.flush()
+                except (OSError, ValueError):
                     return
                 relay.pump(grader.stdout, cand.stdin)
 
@@ -286,6 +295,8 @@ class DockerRunner:
                 confirmed = self._drop(work)  # a folder that stays holds the slot
         if failed:
             return self._dnr(gid, name, config.REASONS["failed"]), confirmed
+        if relay.over:  # checked after the pumps stopped; the private verdict pipe is not wire traffic
+            return self._dnr(gid, name, config.REASONS["noreport"]), confirmed
         if reason:
             return self._dnr(gid, name, reason), confirmed
         raw = verdict[0] if verdict else b""

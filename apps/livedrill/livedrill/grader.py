@@ -21,6 +21,7 @@ pytest and Hypothesis only.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -35,6 +36,10 @@ except ImportError:  # started as a script: the file next to it
     import wire  # noqa: E402
 
 COUNTS = {"before": 28, "after": 42}
+# SHA-256 of the sorted collected node ids, one per line, from a clean ``pytest --collect-only`` of
+# each verified tree with this grader's root and selection settings (fix round R2, item 3).
+FINGERPRINTS = {"before": "7426a8b4ab98aae2ae2d23ff37a2498201b17c32060ba1d19690ed7a8edee072",
+                "after": "73549d6701d5bd152f7b318a578cddf8d2da8b310e176debbcf35b9a51d03f75"}
 NAMES = {"before": "Tests before", "after": "Tests after"}
 FIXED_ERROR = "The test failed on this submission."
 SHIM = '''"""The grader's stand-in for redrabbit.parser."""
@@ -107,12 +112,17 @@ class Observer:
             phase[key] = report.outcome
 
 
+def fingerprint(ids) -> str:
+    return hashlib.sha256("\n".join(sorted(set(ids))).encode("utf-8")).hexdigest()
+
+
 def evaluate(expected: int, ids: list[str], phases: dict[str, dict[str, str]], exit_code: int | None,
-             fault: bool) -> dict:
+             fault: bool, expected_print: str) -> dict:
     """The gate's verdict from what was observed. Pure, so the rules can be tested one by one."""
     out = {"verdict": "DID_NOT_RUN", "reason": "the run did not report", "failing": [], "selected": len(ids),
            "executed": 0}
-    if fault or exit_code is None or len(set(ids)) != len(ids) or len(ids) != expected:
+    if fault or exit_code is None or len(set(ids)) != len(ids) or len(ids) != expected \
+            or fingerprint(ids) != expected_print or set(phases) != set(ids):
         return out
     failing: list[str] = []
     for ident in ids:
@@ -166,7 +176,7 @@ def grade(ctx: str, gate: str, work: str, inp, out) -> dict:
                                 "-q", tree], plugins=[observer]))
     except BaseException:
         code = None
-    result = evaluate(COUNTS[gate], observer.ids, observer.phases, code, transport.fault)
+    result = evaluate(COUNTS[gate], observer.ids, observer.phases, code, transport.fault, FINGERPRINTS[gate])
     return {"id": gate, "name": NAMES[gate], "verdict": result["verdict"], "reason": result["reason"],
             "failing": result["failing"], "first_error": FIXED_ERROR if result["failing"] else "",
             "selected": result["selected"], "executed": result["executed"], "exit_code": code,
