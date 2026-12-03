@@ -6,19 +6,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
 <title>Promise map 3</title>
-<link rel="stylesheet" href="/red-rabbit/rr.css">
+<link rel="stylesheet" href="rr.css">
 </head>
 <body>
 <a class="rr-skip" href="#map">Skip to Map</a>
 <header>
 <p class="rr-site">Red Rabbit</p>
 <nav class="rr-nav" aria-label="Site">
-<a href="/red-rabbit/index.html">Index</a>
-<a href="/red-rabbit/map-1.html">Map 1</a>
-<a href="/red-rabbit/map-2.html">Map 2</a>
-<a href="/red-rabbit/map-3.html" aria-current="page">Map 3</a>
-<a href="/red-rabbit/spot.html">Spot the rabbit</a>
-<a href="/red-rabbit/how.html">How this was made</a>
+<a href="index.html">Index</a>
+<a href="map-1.html">Map 1</a>
+<a href="map-2.html">Map 2</a>
+<a href="map-3.html" aria-current="page">Map 3</a>
+<a href="spot.html">Spot the rabbit</a>
+<a href="how.html">How this was made</a>
 </nav>
 </header>
 <main>
@@ -59,21 +59,21 @@
 <p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, examples, sc-rabbit-1 , cell 1-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..acd50cf 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
                  pending_blanks.append((line, endings[index]))
              index += 1
              continue
--        if line[0] not in &quot; \t&quot;:
-+        if line[0] not in &quot; \t&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; \t&quot;)):
+-        if line[0] not in &quot; &lt;path&gt;&quot;:
++        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):
              if _BOUNDARY_RE.match(line):
                  flush()
                  index += 1
                  continue
 -            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
-+            body = line.lstrip(&quot; \t&quot;)
++            body = line.lstrip(&quot; &lt;path&gt;&quot;)
 +            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
              flush()
              if match:
@@ -95,25 +95,25 @@ E         Use -v to get more diff
 
 skeleton/tests/test_parser.py:247: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-01&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise
 FAILED skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion
 FAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria
-============ 3 failed, 37 passed, 9 deselected, 3 warnings in 0.21s ============
+============ 3 failed, 37 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -134,21 +134,21 @@ FAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_cri
 <p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-1, full, sc-rabbit-1 , cell 1-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..acd50cf 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -71,12 +71,13 @@ def _scan(
                  pending_blanks.append((line, endings[index]))
              index += 1
              continue
--        if line[0] not in &quot; \t&quot;:
-+        if line[0] not in &quot; \t&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; \t&quot;)):
+-        if line[0] not in &quot; &lt;path&gt;&quot;:
++        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):
              if _BOUNDARY_RE.match(line):
                  flush()
                  index += 1
                  continue
 -            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
-+            body = line.lstrip(&quot; \t&quot;)
++            body = line.lstrip(&quot; &lt;path&gt;&quot;)
 +            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
              flush()
              if match:
@@ -170,25 +170,25 @@ E         Use -v to get more diff
 
 skeleton/tests/test_parser.py:247: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-07&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac1_indented_numbered_line_continues_criterion_not_new_promise
 FAILED skeleton/tests/test_parser.py::test_ac1_tab_indented_numbered_line_stays_inside_its_criterion
 FAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_criteria
-============ 3 failed, 39 passed, 7 deselected, 3 warnings in 0.68s ============
+============ 3 failed, 39 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -216,7 +216,7 @@ FAILED skeleton/tests/test_parser.py::test_ac1_promise_count_equals_numbered_cri
 <p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..6cbdd96 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -110,7 +110,7 @@ def _scan(
@@ -235,35 +235,35 @@ index 8bace50..6cbdd96 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, examples, sc-rabbit-2 , cell 2-1, rabbit 1, answer 1">[... 566 chars cut ...]
-case_preserved() -&gt; None:
+&lt;redacted&gt;() -&gt; None:
         &quot;&quot;&quot;AC-2: the bracket label is the promise id exactly as written (no case change).&quot;&quot;&quot;
-        text = &quot;## Acceptance Criteria\n1. [ac-1] lower\n2. [Req-Mixed_7] mixed\n3. **[AC-3]** bold\n&quot;
+        text = &quot;## Acceptance &lt;path&gt;. [ac-1] &lt;path&gt;. [Req-&lt;redacted&gt;] &lt;path&gt;. **[AC-3]** &lt;path&gt;&quot;
         result = parse_requirements(text)
-&gt;       assert [p.id for p in result.promises] == [&quot;ac-1&quot;, &quot;Req-Mixed_7&quot;, &quot;AC-3&quot;]
-E       AssertionError: assert [&#x27;AC-1&#x27;, &#x27;REQ...ED_7&#x27;, &#x27;AC-3&#x27;] == [&#x27;ac-1&#x27;, &#x27;Req...ed_7&#x27;, &#x27;AC-3&#x27;]
+&gt;       assert [p.id for p in result.promises] == [&quot;ac-1&quot;, &quot;Req-&lt;redacted&gt;&quot;, &quot;AC-3&quot;]
+E       AssertionError: assert [&#x27;AC-1&#x27;, &#x27;&lt;redacted&gt;...&lt;redacted&gt;&#x27;, &#x27;AC-3&#x27;] == [&#x27;ac-1&#x27;, &#x27;Req...&lt;redacted&gt;&#x27;, &#x27;AC-3&#x27;]
 E         
 E         At index 0 diff: &#x27;AC-1&#x27; != &#x27;ac-1&#x27;
 E         Use -v to get more diff
 
 skeleton/tests/test_parser.py:254: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-02&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved
-============ 1 failed, 39 passed, 9 deselected, 3 warnings in 0.20s ============
+============ 1 failed, 39 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -284,7 +284,7 @@ FAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_
 <p>The promise id from a bracket label is upper-cased instead of used verbatim.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..6cbdd96 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -110,7 +110,7 @@ def _scan(
@@ -303,35 +303,35 @@ index 8bace50..6cbdd96 100644
 <p>reason: </p>
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-2, full, sc-rabbit-2 , cell 2-2, rabbit 1, answer 1">[... 646 chars cut ...]
-case_preserved() -&gt; None:
+&lt;redacted&gt;() -&gt; None:
         &quot;&quot;&quot;AC-2: the bracket label is the promise id exactly as written (no case change).&quot;&quot;&quot;
-        text = &quot;## Acceptance Criteria\n1. [ac-1] lower\n2. [Req-Mixed_7] mixed\n3. **[AC-3]** bold\n&quot;
+        text = &quot;## Acceptance &lt;path&gt;. [ac-1] &lt;path&gt;. [Req-&lt;redacted&gt;] &lt;path&gt;. **[AC-3]** &lt;path&gt;&quot;
         result = parse_requirements(text)
-&gt;       assert [p.id for p in result.promises] == [&quot;ac-1&quot;, &quot;Req-Mixed_7&quot;, &quot;AC-3&quot;]
-E       AssertionError: assert [&#x27;AC-1&#x27;, &#x27;REQ...ED_7&#x27;, &#x27;AC-3&#x27;] == [&#x27;ac-1&#x27;, &#x27;Req...ed_7&#x27;, &#x27;AC-3&#x27;]
+&gt;       assert [p.id for p in result.promises] == [&quot;ac-1&quot;, &quot;Req-&lt;redacted&gt;&quot;, &quot;AC-3&quot;]
+E       AssertionError: assert [&#x27;AC-1&#x27;, &#x27;&lt;redacted&gt;...&lt;redacted&gt;&#x27;, &#x27;AC-3&#x27;] == [&#x27;ac-1&#x27;, &#x27;Req...&lt;redacted&gt;&#x27;, &#x27;AC-3&#x27;]
 E         
 E         At index 0 diff: &#x27;AC-1&#x27; != &#x27;ac-1&#x27;
 E         Use -v to get more diff
 
 skeleton/tests/test_parser.py:254: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-08&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_preserved
-============ 1 failed, 41 passed, 7 deselected, 3 warnings in 0.67s ============
+============ 1 failed, 41 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -359,7 +359,7 @@ FAILED skeleton/tests/test_parser.py::test_ac2_bracket_label_used_verbatim_case_
 <p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..0de646e 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -52,7 +52,7 @@ def _scan(
@@ -380,7 +380,7 @@ index 8bace50..0de646e 100644
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, examples, sc-rabbit-3 , cell 3-1, rabbit 1, answer 1">[... 1153 chars cut ...]
   def test_ac3_trailing_whitespace_at_end_of_file_without_newline() -&gt; None:
         &quot;&quot;&quot;AC-3: verbatim text also holds for the final criterion of a file with no final newline.&quot;&quot;&quot;
-        result = parse_requirements(&quot;## Acceptance Criteria\n1. one   &quot;)
+        result = parse_requirements(&quot;## Acceptance &lt;path&gt;. one   &quot;)
 &gt;       assert result.promises[0].text == &quot;1. one   &quot;
 E       AssertionError: assert &#x27;1. one&#x27; == &#x27;1. one   &#x27;
 E         
@@ -390,24 +390,24 @@ E         + 1. one
 
 skeleton/tests/test_parser.py:279: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-03&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept
 FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline
-============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.20s ============
+============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -428,7 +428,7 @@ FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_fil
 <p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..0de646e 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -52,7 +52,7 @@ def _scan(
@@ -449,7 +449,7 @@ index 8bace50..0de646e 100644
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-3, full, sc-rabbit-3 , cell 3-2, rabbit 1, answer 1">[... 1233 chars cut ...]
   def test_ac3_trailing_whitespace_at_end_of_file_without_newline() -&gt; None:
         &quot;&quot;&quot;AC-3: verbatim text also holds for the final criterion of a file with no final newline.&quot;&quot;&quot;
-        result = parse_requirements(&quot;## Acceptance Criteria\n1. one   &quot;)
+        result = parse_requirements(&quot;## Acceptance &lt;path&gt;. one   &quot;)
 &gt;       assert result.promises[0].text == &quot;1. one   &quot;
 E       AssertionError: assert &#x27;1. one&#x27; == &#x27;1. one   &#x27;
 E         
@@ -459,24 +459,24 @@ E         + 1. one
 
 skeleton/tests/test_parser.py:279: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-09&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_on_last_line_is_kept
 FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_file_without_newline
-============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.75s ============
+============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -504,7 +504,7 @@ FAILED skeleton/tests/test_parser.py::test_ac3_trailing_whitespace_at_end_of_fil
 <p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, examples, sc-rabbit-4 , cell 4-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..184e02f 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -80,7 +80,7 @@ def _scan(
@@ -527,29 +527,29 @@ index 8bace50..184e02f 100644
 
 skeleton/tests/test_parser.py:164: AssertionError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-04&gt; -------------
 =========================== short test summary info ============================
-FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - &lt;redacted&gt;...
 FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
 FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
 FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
 FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_shift_source_lines
 FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
 FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
-============ 7 failed, 33 passed, 9 deselected, 3 warnings in 0.23s ============
+============ 7 failed, 33 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -570,7 +570,7 @@ FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_line
 <p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..184e02f 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -80,7 +80,7 @@ def _scan(
@@ -590,22 +590,22 @@ index 8bace50..184e02f 100644
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-4, full, sc-rabbit-4 , cell 4-2, rabbit 1, answer 1">[... 7012 chars cut ...]
 ========================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-10&gt; -------------
 =========================== short test summary info ============================
-FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - Asserti...
+FAILED skeleton/tests/test_parser.py::test_source_line_is_one_based - &lt;redacted&gt;...
 FAILED skeleton/tests/test_parser.py::test_sample_a_criterion_one_verbatim - ...
 FAILED skeleton/tests/test_parser.py::test_crlf_source_lines_and_text_keep_original_endings
 FAILED skeleton/tests/test_parser.py::test_lone_cr_counts_as_a_line_break - A...
@@ -613,7 +613,7 @@ FAILED skeleton/tests/test_parser.py::test_other_unicode_line_separators_do_not_
 FAILED skeleton/tests/test_parser.py::test_single_section_fixture_keeps_plain_ids
 FAILED skeleton/tests/test_parser.py::test_kiro_native_fixture_ids_text_and_lines
 FAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid
-============ 8 failed, 34 passed, 7 deselected, 3 warnings in 1.81s ============
+============ 8 failed, 34 passed, 7 deselected, 3 warnings in 1.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -625,8 +625,8 @@ FAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid
 <tr id="row-5">
 <th scope="row">AC-5</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
-<p>5. <strong>[AC-5] Both fixture formats parsed</strong>
-   WHEN the parser is given <code>sample-a.md</code> (plain numbered list, no bracket labels), it SHALL parse all six promises with ids <code>1</code>–<code>6</code>; AND WHEN it is given <code>sample-b.md</code> (bracket labels <code>[AC-1]</code>–<code>[AC-5]</code>), it SHALL parse all five promises with ids <code>AC-1</code>–<code>AC-5</code>.</p>
+<p>&lt;credits&gt;. [AC-&lt;credits&gt;] Both fixture formats parsed
+   WHEN the parser is given sample-a.md (plain numbered list, no bracket labels), it SHALL parse all six promises with ids &lt;redacted&gt; AND WHEN it is given sample-b.md (bracket labels &lt;redacted&gt; it SHALL parse all five promises with ids &lt;redacted&gt;</p>
 </td>
 <td id="cell-5-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -654,7 +654,7 @@ FAILED skeleton/tests/test_properties.py::test_p5_parser_total_and_lines_valid
 <p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..2fca89a 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -92,12 +92,6 @@ def _scan(
@@ -678,33 +678,33 @@ index 8bace50..2fca89a 100644
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, examples, sc-rabbit-5 , cell 6-1, rabbit 1, answer 1">[... 2770 chars cut ...]
 age names the offending text.&quot;&quot;&quot;
-        result = parse_requirements(&quot;## Acceptance Criteria\n  orphan-text\n&quot;)
+        result = parse_requirements(&quot;## Acceptance &lt;path&gt;  &lt;path&gt;&quot;)
 &gt;       assert &quot;orphan-text&quot; in result.warnings[0].message
                                 ^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
 skeleton/tests/test_parser.py:324: IndexError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-05&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number
 FAILED skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns
 FAILED skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning
 FAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line
-============ 4 failed, 36 passed, 9 deselected, 3 warnings in 0.21s ============
+============ 4 failed, 36 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -725,7 +725,7 @@ FAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_l
 <p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..2fca89a 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -92,12 +92,6 @@ def _scan(
@@ -749,33 +749,33 @@ index 8bace50..2fca89a 100644
 <p class="rr-k">stdout</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="stdout, AC-6, full, sc-rabbit-5 , cell 6-2, rabbit 1, answer 1">[... 2850 chars cut ...]
 age names the offending text.&quot;&quot;&quot;
-        result = parse_requirements(&quot;## Acceptance Criteria\n  orphan-text\n&quot;)
+        result = parse_requirements(&quot;## Acceptance &lt;path&gt;  &lt;path&gt;&quot;)
 &gt;       assert &quot;orphan-text&quot; in result.warnings[0].message
                                 ^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
 skeleton/tests/test_parser.py:324: IndexError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-11&gt; -------------
 =========================== short test summary info ============================
 FAILED skeleton/tests/test_parser.py::test_ac6_indented_line_before_any_criterion_warns_with_line_number
 FAILED skeleton/tests/test_parser.py::test_ac6_indented_line_after_boundary_warns
 FAILED skeleton/tests/test_parser.py::test_ac6_every_unclassifiable_line_gets_a_warning
 FAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_line
-============ 4 failed, 38 passed, 7 deselected, 3 warnings in 0.71s ============
+============ 4 failed, 38 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -803,7 +803,7 @@ FAILED skeleton/tests/test_parser.py::test_ac6_warning_describes_the_offending_l
 <p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, examples, sc-rabbit-6 , cell 7-1, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..a044473 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
@@ -825,33 +825,33 @@ index 8bace50..a044473 100644
 E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
 
 skeleton/tests/test_parser.py:53: AssertionError
-_______________ test_missing_section_warning_names_both_layouts ________________
+&lt;redacted&gt; test_missing_section_warning_names_both_layouts &lt;redacted&gt;
 
     def test_missing_section_warning_names_both_layouts() -&gt; None:
-&gt;       message = parse_requirements(&quot;# Title\n&quot;).warnings[0].message
+&gt;       message = parse_requirements(&quot;# &lt;path&gt;
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
 skeleton/tests/test_parser.py:196: IndexError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-06&gt; -------------
 =========================== short test summary info ============================
-FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - &lt;redacted&gt;...
 FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
-============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.21s ============
+============ 2 failed, 38 passed, 9 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -872,7 +872,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p>
 <p class="rr-k">Diff</p>
 <pre class="rr-pre rr-pre--scroll" tabindex="0" role="region" aria-label="Diff, AC-7, full, sc-rabbit-6 , cell 7-2, rabbit 1">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index 8bace50..a044473 100644
+index &lt;redacted&gt;..&lt;redacted&gt; 100644
 --- a/skeleton/redrabbit/parser.py
 +++ b/skeleton/redrabbit/parser.py
 @@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
@@ -894,33 +894,33 @@ index 8bace50..a044473 100644
 E        +    where [] = ParseResult(promises=[], warnings=[]).warnings
 
 skeleton/tests/test_parser.py:53: AssertionError
-_______________ test_missing_section_warning_names_both_layouts ________________
+&lt;redacted&gt; test_missing_section_warning_names_both_layouts &lt;redacted&gt;
 
     def test_missing_section_warning_names_both_layouts() -&gt; None:
-&gt;       message = parse_requirements(&quot;# Title\n&quot;).warnings[0].message
+&gt;       message = parse_requirements(&quot;# &lt;path&gt;
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 E       IndexError: list index out of range
 
 skeleton/tests/test_parser.py:196: IndexError
 =============================== warnings summary ===============================
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; _hypothesis_pytestplugin
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; _hypothesis_globals
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; &lt;redacted&gt;
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
-&lt;VENV&gt;&lt;path&gt;
-  &lt;VENV&gt;&lt;path&gt; PytestAssertRewriteWarning: Module already imported so cannot be rewritten; hypothesis
-    self._mark_plugins_for_rewrite(hook, disable_autoload)
+&lt;&lt;path&gt;
+  &lt;&lt;path&gt;: &lt;redacted&gt;: Module already imported so cannot be rewritten; hypothesis
+    self.&lt;redacted&gt;(hook, &lt;redacted&gt;)
 
--- Docs: https:/​/docs.pytest.org/en/stable/how-to/capture-warnings.html
+-- Docs: &lt;path&gt;
 ------------ generated xml file: &lt;JUNIT-12&gt; -------------
 =========================== short test summary info ============================
-FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - asse...
+FAILED skeleton/tests/test_parser.py::test_missing_section_one_warning - &lt;redacted&gt;...
 FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_layouts
-============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.70s ============
+============ 2 failed, 40 passed, 7 deselected, 3 warnings in 0.&lt;redacted&gt; ============
 </pre>
 <p class="rr-k">stderr: empty</p>
 </div>
@@ -959,7 +959,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-10</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>10. <strong>[AC-10] Detached worktree under temp</strong>
-    WHEN the worktree manager creates a worktree, it SHALL resolve <code>tempfile.gettempdir()</code> and reject it with <code>WorktreeError</code> if any path component starts with <code>&quot;&lt;SYNC_FOLDER&gt;&quot;</code> (so <code>&lt;SYNC_FOLDER&gt; - Org</code> counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling <code>tempfile.mkdtemp()</code>; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (<code>mkdtemp(dir=&lt;resolved temp directory&gt;)</code>); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.</p>
+    WHEN the worktree manager creates a worktree, it SHALL resolve <code>tempfile.gettempdir()</code> and reject it with <code>WorktreeError</code> if any path component starts with <code>&quot;&lt;&lt;redacted&gt;&gt;&quot;</code> (so <code>&lt;&lt;redacted&gt;&gt; - Org</code> counts; case-insensitive on Windows, case-sensitive on Linux), or if the resolved temp directory is the repository or lies inside it, before calling <code>tempfile.mkdtemp()</code>; nothing shall be created on disk when a check fails; AND it SHALL create the worktree under the system temp directory (<code>mkdtemp(dir=&lt;resolved temp directory&gt;)</code>); AND it SHALL use a detached HEAD pointing to the given commit; AND it SHALL never create a worktree inside the repository directory.</p>
 </td>
 <td id="cell-10-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -972,7 +972,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-11</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>11. <strong>[AC-11] Patch applied cleanly</strong>
-    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.autocrlf=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
+    WHEN a patch is supplied to the worktree manager at creation time, it SHALL apply the patch to the working tree so that the patched files are present and readable before the first test is run. The patch SHALL be piped to <code>git -c core.&lt;redacted&gt;=false apply</code> on stdin as bytes (<code>patch.encode(&quot;utf-8&quot;)</code>, <code>text=False</code>), unchanged. WHEN the patch does not apply, the manager SHALL remove the worktree and raise <code>PatchApplyError</code> (a <code>WorktreeError</code>) carrying the git error text.</p>
 </td>
 <td id="cell-11-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1050,7 +1050,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-17</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>17. <strong>[AC-17] Baseline check before mutant</strong>
-    WHEN a rabbit is about to be tested for a given arm and seed, the function <code>run_gate_with_baseline</code> in <code>redrabbit/drill.py</code> (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND <code>run_gate_with_baseline</code> SHALL cache the baseline result for each <code>(arm, seed)</code> pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be <code>DID_NOT_RUN</code> without running any mutant; AND the drill record SHALL store the baseline <code>GateAnswer</code> for each <code>(arm, seed)</code> pair in a dedicated <code>baseline_answers</code> field; AND replay SHALL obtain every baseline and mutant answer by calling <code>run_gate_with_baseline</code>, which cleans up the baseline worktree in a <code>finally</code> block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit&#x27;s patch does not apply to the clean base commit, <code>run_gate_with_baseline</code> SHALL answer <code>DID_NOT_RUN</code> for it, record the git error for that <code>rabbit_id</code> in the ledger (<code>plant_errors</code>), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (<code>skipped_ids</code>).</p>
+    WHEN a rabbit is about to be tested for a given arm and seed, the function <code>run_gate_with_baseline</code> in <code>&lt;path&gt;</code> (the baseline owner, used by replay) SHALL first run the same arm and seed against the clean base commit in its own dedicated worktree; AND <code>run_gate_with_baseline</code> SHALL cache the baseline result for each <code>(arm, seed)</code> pair so it is run at most once per pair; AND WHEN the baseline run is not green (exit code non-zero, or zero tests executed), every rabbit answer for that arm and seed SHALL be <code>DID_NOT_RUN</code> without running any mutant; AND the drill record SHALL store the baseline <code>GateAnswer</code> for each <code>(arm, seed)</code> pair in a dedicated <code>baseline_answers</code> field; AND replay SHALL obtain every baseline and mutant answer by calling <code>run_gate_with_baseline</code>, which cleans up the baseline worktree in a <code>finally</code> block before running the mutants and never creates a mutant worktree when the baseline is not green; AND WHEN a rabbit&#x27;s patch does not apply to the clean base commit, <code>run_gate_with_baseline</code> SHALL answer <code>DID_NOT_RUN</code> for it, record the git error for that <code>rabbit_id</code> in the ledger (<code>plant_errors</code>), and not count the rabbit as planted; AND a rabbit skipped because the baseline is not green SHALL be recorded as skipped (<code>skipped_ids</code>).</p>
 </td>
 <td id="cell-17-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1115,7 +1115,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-22</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>22. <strong>[AC-22] Drill record fields</strong>
-    WHEN a drill completes, it SHALL produce a JSON file containing: <code>base_commit</code> (full 40-character lowercase hex SHA resolved via <code>git rev-parse &lt;commit&gt;^{commit}</code>; loading any other value raises <code>ValueError</code>), <code>spec_file</code> (path string) and <code>spec_hash</code> (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in <code>spec_file</code> and, in <code>spec_hash</code>, the SHA-256 of the diff texts in lexicographic file-name order joined by <code>&quot;\n&quot;</code>), every rabbit record (each carrying a <code>rabbit_id</code>), every gate answer indexed by <code>(rabbit_id, arm, seed)</code>, <code>baseline_answers</code> (a dict of <code>(arm, seed)</code> → <code>GateAnswer</code> for each baseline run), <code>worktree_paths</code> (list of every worktree path the drill created), <code>planted_count</code> (the number of distinct rabbits successfully planted, that is, whose patch applied), <code>plant_errors</code> (rabbit_id to the error of a patch that did not apply), <code>skipped_rabbit_ids</code> (rabbits never planted because every baseline was red), <code>started_at</code> and <code>ended_at</code> (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.</p>
+    WHEN a drill completes, it SHALL produce a JSON file containing: <code>base_commit</code> (full 40-character lowercase hex SHA resolved via <code>git rev-parse &lt;commit&gt;^{commit}</code>; loading any other value raises <code>ValueError</code>), <code>spec_file</code> (path string) and <code>spec_hash</code> (hex SHA-256 of the spec file contents; a replay has no spec file, so it stores the diff folder path in <code>spec_file</code> and, in <code>spec_hash</code>, the SHA-256 of the diff texts in lexicographic file-name order joined by <code>&quot;&lt;path&gt;&quot;</code>), every rabbit record (each carrying a <code>rabbit_id</code>), every gate answer indexed by <code>(rabbit_id, arm, seed)</code>, <code>baseline_answers</code> (a dict of <code>(arm, seed)</code> → <code>GateAnswer</code> for each baseline run), <code>worktree_paths</code> (list of every worktree path the drill created), <code>planted_count</code> (the number of distinct rabbits successfully planted, that is, whose patch applied), <code>plant_errors</code> (rabbit_id to the error of a patch that did not apply), <code>skipped_rabbit_ids</code> (rabbits never planted because every baseline was red), <code>started_at</code> and <code>ended_at</code> (ISO-8601 strings), the exact commands run (list of lists of strings), and the versions of Python, pytest, Hypothesis, and git used.</p>
 </td>
 <td id="cell-22-1" class="rr-cell rr-cell--neutral"><span class="rr-label">examples</span>
 <p class="rr-verdict rr-verdict--quiet">no rabbit</p>
@@ -1154,7 +1154,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 <th scope="row">AC-25</th>
 <td class="rr-cell"><span class="rr-label">Criterion</span>
 <p>25. <strong>[AC-25] No ref reaches a rabbit tree</strong>
-    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash&#x27;s index parent and untracked-files parent) using <code>git rev-list</code>. For each reachable commit, the headcount SHALL check whether a rabbit&#x27;s patch applies cleanly in reverse (<code>git apply --cached --check -R</code>) against that commit&#x27;s tree, using a fresh temporary index for each commit, kept as <code>&lt;dir&gt;&lt;path&gt;</code> inside a private <code>tempfile.TemporaryDirectory</code> (set as <code>GIT_INDEX_FILE</code>) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.
+    WHEN the headcount runs, it SHALL enumerate every commit reachable from HEAD (covered explicitly, including a detached HEAD), every branch, every tag, and every stash entry (including each stash&#x27;s index parent and untracked-files parent) using <code>git rev-list</code>. For each reachable commit, the headcount SHALL check whether a rabbit&#x27;s patch applies cleanly in reverse (<code>git apply --cached --check -R</code>) against that commit&#x27;s tree, using a fresh temporary index for each commit, kept as <code>&lt;&lt;path&gt;</code> inside a private <code>tempfile.TemporaryDirectory</code> (set as <code>GIT_INDEX_FILE</code>) that is deleted when the check ends. WHEN any such check succeeds, the headcount SHALL fail the drill with the ref name and the matching rabbit id.
 
     <code>run_headcount</code> SHALL return a <code>HeadcountReport</code> (planted count, counted-back count, leftover worktrees, refs that reach a rabbit) when every check passes, and SHALL raise <code>HeadcountError</code> on any mismatch.</p>
 </td>
@@ -1231,7 +1231,7 @@ FAILED skeleton/tests/test_parser.py::test_missing_section_warning_names_both_la
 </div>
 </main>
 <footer>
-<p>This page is built from stored records. <a href="/red-rabbit/how.html">How this was made</a></p>
+<p>This page is built from stored records. <a href="how.html">How this was made</a></p>
 </footer>
 </body>
 </html>

@@ -1,175 +1,203 @@
-"""Redaction of Private_Text: local paths, e-mail addresses, credit figures.
+"""Redaction: an allowlist, not a list of private forms (Requirement 15).
 
-``redact`` is a pure function of its argument. It runs before escaping.
-The patterns are applied in the order of ``PATTERNS``. There is no allowlist
-of system paths. ``scan.py`` reads ``PATTERNS`` too, so the scan looks for
-exactly what the redaction replaces.
+``redact`` reads a string once and passes only what is known to be harmless:
+
+* characters: printable ASCII, space, LF and the four symbols ``— → ✓ ✗``; a chunk (a run of
+  characters that are not white space) with any other character is replaced whole;
+* a chunk that holds ``/``, ``\\`` or ``~`` passes only as a tracked path of the drilled
+  repository, else it is ``<path>``; a chunk is a run of characters other than space and LF, so
+  TAB, a lone CR, VT and FF redact the chunk they touch (a CR LF line break passes);
+* a chunk with an e-mail address is ``<email>``: an ``@`` after an atom character anywhere in the
+  chunk or right after a character that a local part may end with (``"mark"@``, ``support'@``),
+  and any dotted name after an ``@`` (``@example.com``);
+* an atom (a run of ``[A-Za-z0-9_]``) passes only as a number, a digest that the Privacy_Record
+  holds, a label that a Provider of the build generated, an identifier of the drilled repository,
+  a Python or pytest word, a word of the vendored list or a word of the Site_Builder's own strings;
+  any other hexadecimal token and any other atom is ``<redacted>``;
+* a credit line holds the letters ``credit`` in any atom and any letter case (``credits_used``,
+  ``remainingCredits``), or a character outside the set (a chunk that is replaced unread may hide
+  the word); on a credit line and on the lines next to it each atom with a digit is ``<credits>``
+  and a path chunk with a digit is ``<path>``;
+* no atom of a Login_Name ever passes, not even inside a tracked path.
+
+There is no regular expression and no backtracking. Each line is read once, each chunk a few
+times, and every decision is a set lookup, so the time is linear in the length of the text. The
+result holds only allowed atoms and the four tokens, so a second pass changes nothing.
+
+The limit, stated plainly: text between two path hits on one line can be swallowed, because a
+chunk that holds a path character is replaced whole. See Requirement 15.15.
 """
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
-
-ZWSP = "\u200b"
-
-PATH_TOKEN = "<path>"
-EMAIL_TOKEN = "<email>"
-CREDITS_TOKEN = "<credits>"
-
-
-@dataclass(frozen=True)
-class Pattern:
-    name: str
-    regex: re.Pattern[str]
-    replacement: str
-
-
-def _p(name: str, pattern: str, replacement: str) -> Pattern:
-    return Pattern(name, re.compile(pattern), replacement)
-
-
-# A path inside a pair of matching quotation marks may hold spaces. Each form is
-# (opening mark, body, closing lookahead) as regular expressions; the marks stay outside the match.
-_DOUBLE_MARKS = "\u201c\u201d\u201e\u201f"  # “ ” „ ‟
-_SINGLE_OPENINGS = "\u2018\u201a\u201b"  # ‘ ‚ ‛ (the closing ’ is also the apostrophe of a name)
-_DOUBLE_GUILLEMETS = "\u00ab\u00bb"  # « »
-_SINGLE_GUILLEMETS = "\u2039\u203a"  # ‹ ›
-_TYPOGRAPHIC_MARKS = _DOUBLE_MARKS + _SINGLE_OPENINGS + "\u2019" + _DOUBLE_GUILLEMETS + _SINGLE_GUILLEMETS
-_APOSTROPHE_CLOSE = r"(?![\w\\/])"  # a closing ' or ’ that no word character or slash follows
-_INNER_SPACE = "[ \u00a0\u202f]"  # French typography sets a space inside « … » and ‹ … ›
-
-
-def _until(stop: str, *, lazy: bool = False) -> str:
-    """A body that runs to the first character of ``stop`` (a double quote, ``<>|`` and a line end too)."""
-    return '[^"' + stop + r"<>|\r\n]*" + ("?" if lazy else "")
-
-
-def _guillemets(opening: str, closing: str, stop: str) -> tuple[tuple[str, str, str], ...]:
-    """A guillemet pair, with or without one space inside each mark."""
-    body, close = _until(stop, lazy=True), _INNER_SPACE + "?" + closing
-    return ((opening, body, close), (opening + _INNER_SPACE, body, close))
-
-
-_QUOTE_FORMS: tuple[tuple[str, str, str], ...] = (
-    ('"', r'[^"<>|\r\n]*', '"'),
-    ("'", r"""[^"<>|\r\n]*?""", "'" + _APOSTROPHE_CLOSE),
-    ("`", r"[^`<>|\r\n]*", "`"),
-    # Double marks: “…” „…“ „…” ”…” ‟…”. The body ends at the first double mark, which must close.
-    ("\u201c", _until(_DOUBLE_MARKS), "\u201d"),
-    ("\u201e", _until(_DOUBLE_MARKS), "\u201c"),
-    ("\u201e", _until(_DOUBLE_MARKS), "\u201d"),
-    ("\u201d", _until(_DOUBLE_MARKS), "\u201d"),
-    ("\u201f", _until(_DOUBLE_MARKS), "\u201d"),
-    # Single marks closed by ’: ‘…’ ‚…’ ’…’ ‛…’, with the apostrophe rule of the straight quote.
-    ("\u2018", _until(_SINGLE_OPENINGS, lazy=True), "\u2019" + _APOSTROPHE_CLOSE),
-    ("\u201a", _until(_SINGLE_OPENINGS, lazy=True), "\u2019" + _APOSTROPHE_CLOSE),
-    ("\u2019", _until(_SINGLE_OPENINGS, lazy=True), "\u2019" + _APOSTROPHE_CLOSE),
-    ("\u201b", _until(_SINGLE_OPENINGS, lazy=True), "\u2019" + _APOSTROPHE_CLOSE),
-    # ‚…‘: the body ends at the first ‘.
-    ("\u201a", _until(_SINGLE_OPENINGS), "\u2018"),
-    # Guillemets: «…» »…« »…» ‹…› ›…‹. The body ends at the first guillemet of its kind.
-    *_guillemets("\u00ab", "\u00bb", _DOUBLE_GUILLEMETS),
-    *_guillemets("\u00bb", "\u00ab", _DOUBLE_GUILLEMETS),
-    *_guillemets("\u00bb", "\u00bb", _DOUBLE_GUILLEMETS),
-    *_guillemets("\u2039", "\u203a", _SINGLE_GUILLEMETS),
-    *_guillemets("\u203a", "\u2039", _SINGLE_GUILLEMETS),
+from redrabbit.report.allow import (
+    CREDITS_TOKEN,
+    EMAIL_TOKEN,
+    EMPTY,
+    PATH_TOKEN,
+    REDACTED_TOKEN,
+    TEXT_CHARS,
+    TOKENS,
+    Privacy,
+    credit_word,
+    current,
+    has_address,
+    hex_token,
+    split_atoms,
+    using,
 )
+from redrabbit.report.generator import ATOM_CHARS
+
+__all__ = [
+    "CREDITS_TOKEN", "EMAIL_TOKEN", "EMPTY", "PATH_TOKEN", "REDACTED_TOKEN", "TOKENS",
+    "Privacy", "current", "redact", "using",
+]
+
+_LEADING = frozenset("\"'`([{<")
+_TRAILING = frozenset("\"'`)]}>,;:.!?")
+_DIGITS = frozenset("0123456789")
 
 
-def _quoted(start: str) -> str:
-    """Alternatives for a path of `start` inside a matching pair of quotation marks, spaces allowed.
+def _credit_lines(lines: list[str]) -> list[bool]:
+    """Which lines are credit lines or next to one (Requirement 15.3).
 
-    A double quote, a backtick and a typographic double mark close at the first matching mark.
-    A straight single quote and ’ may hold apostrophes: each closes at the first mark that no
-    word or slash character follows. A guillemet may have one space inside it.
+    A line is a credit line when an atom of it holds the letters ``credit`` in any letter case
+    (``credits``, ``credits_used``, ``creditsUsed``, ``remainingCredits``; the token ``<credits>``
+    does not count), or when it holds a character outside the set: the chunk that holds such a
+    character is replaced unread, so it may hide the word (a homoglyph, an invisible character
+    inside it, a label in another script). ``lines`` are the line bodies, without the CR of a CR LF.
     """
-    return "|".join(f"(?<={opening}){start}{body}(?={closing})" for opening, body, closing in _QUOTE_FORMS)
+    keyword = [credit_word(line) or any(ch not in TEXT_CHARS for ch in line) for line in lines]
+    return [
+        keyword[i] or (i > 0 and keyword[i - 1]) or (i + 1 < len(lines) and keyword[i + 1])
+        for i in range(len(lines))
+    ]
 
 
-# The characters that end an unquoted path: white space, the quotes, the backtick, and
-# the characters that a path of this site's records does not hold. A typographic mark does
-# not end an unquoted path, so a name that holds one stays inside the token.
-_PATH_CHAR = r"[^\s\"'`<>|]"
-
-# A `/` that starts a line, or follows white space, a quote (straight or typographic), a
-# backtick, a bracket of any kind, `=` or `:`, opens a POSIX path (Requirement 15.1).
-# After `<` it does so unless it closes an HTML tag (`</b>`, `</ns:tag >`).
-_POSIX_BOUNDARY = (
-    r"[\s\"'`()\[\]{}>=:"
-    "\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2039\u203a\u00ab\u00bb"
-    "]"
-)
-_CLOSING_TAG = r"/[A-Za-z][A-Za-z0-9:._-]*\s*>"
-_POSIX_LEAD = r"(?:^|(?<=" + _POSIX_BOUNDARY + r")|(?<=<)(?!" + _CLOSING_TAG + r"))"
-# A "/<number> credits used" is the denominator of a credit ratio, not a path.
-_POSIX_START = r"/(?!(?i:\d+(?:\.\d+)?\s+credits?\s+used))"
-# The first segment holds one character at least, and does not start with a typographic mark:
-# a `/` right before a closing mark (`“/”`) is prose, not the root folder.
-_POSIX_SEGMENT = r"[^\s/\"'`<>|\u200b" + _TYPOGRAPHIC_MARKS + r"][^\s/\"'`<>|\u200b]*"
-
-_FILE_START = r"file:/{2,3}"
-_DRIVE_START = r"[A-Za-z]:[\\/]"
-_UNC_START = r"\\\\[^\s\\/\"'`<>|]+\\"
-_TILDE_START = r"~[A-Za-z0-9._-]*[\\/]"
-
-PATTERNS: tuple[Pattern, ...] = (
-    _p("file_url", r"(?i)" + _quoted(_FILE_START) + "|" + _FILE_START + _PATH_CHAR + "*", PATH_TOKEN),
-    _p(
-        "win_drive",
-        _quoted(_DRIVE_START) + r"|(?<![A-Za-z0-9])" + _DRIVE_START + r"[^\s\"'`<>|*?]*",
-        PATH_TOKEN,
-    ),
-    _p("unc", _quoted(_UNC_START) + "|" + _UNC_START + _PATH_CHAR + "*", PATH_TOKEN),
-    _p(
-        "posix_abs",
-        r"(?m)"
-        + _quoted(_POSIX_START + r"(?=[^\s/\"'`\u200b" + _TYPOGRAPHIC_MARKS + "])")
-        + "|"
-        + _POSIX_LEAD
-        + _POSIX_START
-        + _POSIX_SEGMENT
-        + "(?:/"
-        + _PATH_CHAR
-        + "*)?",
-        PATH_TOKEN,
-    ),
-    _p("tilde", _quoted(_TILDE_START) + r"|(?<![\w])" + _TILDE_START + _PATH_CHAR + "*", PATH_TOKEN),
-    _p("email", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", EMAIL_TOKEN),
-    _p("credits_plan", r"(?i)credits\s*\(\s*\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?[^)]*\)", CREDITS_TOKEN),
-    _p(
-        "credits_ratio_used",
-        r"(?i)\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s+credits?\s+used",
-        CREDITS_TOKEN,
-    ),
-    _p("credits_used", r"(?i)\d+(?:\.\d+)?\s+credits?\s+used", CREDITS_TOKEN),
-    _p(
-        "credits_of",
-        r"(?i)\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\s+credits?",
-        CREDITS_TOKEN,
-    ),
-    _p("credits_colon", r"(?i)credits?\s*:\s*\d+(?:\.\d+)?", CREDITS_TOKEN),
-    _p("url", r"(?i)(https?:)//", "\\1/" + ZWSP + "/"),
-    _p("js", r"(?i)javascript:", "javascript" + ZWSP + ":"),
-)
+def _tracked(core: str, privacy: Privacy) -> bool:
+    """Whether ``core`` is a tracked path, with an optional ``:line`` or ``::node`` suffix of allowed atoms."""
+    norm = core.replace("\\", "/")
+    if norm.startswith("./"):
+        norm = norm[2:]
+    if "javascript:" in norm.lower():
+        return False  # a tracked name never carries the scheme the scan refuses (Requirement 15.10)
+    cut = norm.find("::")
+    if cut < 0:
+        cut = len(norm)
+    position = norm.find(":")
+    while 0 <= position < cut:
+        if position + 1 < len(norm) and norm[position + 1] in _DIGITS:
+            cut = position
+            break
+        position = norm.find(":", position + 1)
+    head, suffix = norm[:cut], norm[cut:]
+    if head not in privacy.tracked and head[:2] in ("a/", "b/"):
+        head = head[2:]  # the a/ and b/ prefixes of a git diff header name the same tracked file
+    if "//" in head:
+        return False  # no tracked path has an empty segment, so a scheme's "//" never passes
+    if head not in privacy.tracked or privacy.has_login(head):
+        return False
+    if any(hex_token(atom) and atom not in privacy.digests for atom in split_atoms(head)):
+        return False
+    if suffix:
+        if any(ch in suffix for ch in "/\\~@") or any(ch not in TEXT_CHARS for ch in suffix):
+            return False
+        return all(privacy.allowed(atom) for atom in split_atoms(suffix))
+    return True
 
 
-def redact(text: str) -> str:
-    """Replace Private_Text in `text` by fixed tokens.
+def _path_chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
+    start = 0
+    while start < len(chunk) and chunk[start] in _LEADING:
+        start += 1
+    end = len(chunk)
+    while end > start and chunk[end - 1] in _TRAILING:
+        end -= 1
+    core = chunk[start:end]
+    # On a credit line a figure can ride in a path (``.kiro/specs:7301``), so a path with a digit,
+    # in its head or in its suffix, is never shown there (Requirement 15.3).
+    if end > start and not (credit and any(ch in _DIGITS for ch in core)) and _tracked(core, privacy):
+        return chunk
+    return chunk[:start] + PATH_TOKEN + chunk[end:]
 
-    The patterns run in order, and the whole run repeats until the text stops
-    changing. A token or a defused scheme can change what a later boundary reads
-    (`3 credits used~/x` gives `<credits>~/x`, where `~/x` now follows a
-    non-word character, and `a@b.co/x` gives `<email>/x`, where `/x` now follows
-    `>`), so one run is not always a fixed point. Repeating makes
-    `redact(redact(s)) == redact(s)` hold by construction. The loop ends because
-    each private replacement removes characters (a slash, a backslash, an `@` or
-    a digit) that the fixed tokens do not hold, and each scheme defusing breaks
-    one raw scheme.
-    """
-    while True:
-        previous = text
-        for pattern in PATTERNS:
-            text = pattern.regex.sub(pattern.replacement, text)
-        if text == previous:
-            return text
+
+def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
+    out: list[str] = []
+    size = len(chunk)
+    index = 0
+    while index < size:
+        ch = chunk[index]
+        if ch not in ATOM_CHARS:
+            out.append(ch)
+            index += 1
+            continue
+        end = index
+        while end < size and chunk[end] in ATOM_CHARS:
+            end += 1
+        atom = chunk[index:end]
+        wrapped = index > 0 and end < size and chunk[index - 1] == "<" and chunk[end] == ">" and atom in (
+            "redacted", "path", "email", "credits"
+        )
+        if wrapped:
+            out.append(atom)
+        elif credit and any(c in _DIGITS for c in atom):
+            if len(out) >= 2 and out[-1] in (".", ",") and out[-2] == CREDITS_TOKEN:
+                out.pop()  # a figure that "." or "," joins is one <credits>
+            else:
+                out.append(CREDITS_TOKEN)
+        elif atom.lower().endswith("javascript") and end < size and chunk[end] == ":":  # also ``xjavascript:`` (the scan reads the substring)
+            out.append(REDACTED_TOKEN)
+        elif privacy.allowed(atom):
+            out.append(atom)
+        else:
+            out.append(REDACTED_TOKEN)
+        index = end
+    return "".join(out)
+
+
+def _chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
+    has_path = "/" in chunk or "\\" in chunk or "~" in chunk
+    # The character check comes first: no character outside the set leaves inside an accepted path.
+    if any(ch not in TEXT_CHARS for ch in chunk):
+        if has_path:
+            return PATH_TOKEN
+        return EMAIL_TOKEN if has_address(chunk) else REDACTED_TOKEN
+    if has_path:
+        return _path_chunk(chunk, privacy, credit)
+    if has_address(chunk):
+        return EMAIL_TOKEN
+    return _atoms(chunk, privacy, credit)
+
+
+def _line(line: str, privacy: Privacy, credit: bool) -> str:
+    """``line`` read as runs of spaces and chunks. Space is the only separator inside a line:
+    TAB, CR, VT and FF belong to the chunk they touch, which they redact (Requirement 15.1)."""
+    out: list[str] = []
+    size = len(line)
+    index = 0
+    while index < size:
+        end = index
+        if line[index] == " ":
+            while end < size and line[end] == " ":
+                end += 1
+            out.append(line[index:end])
+        else:
+            while end < size and line[end] != " ":
+                end += 1
+            out.append(_chunk(line[index:end], privacy, credit))
+        index = end
+    return "".join(out)
+
+
+def redact(text: str, privacy: Privacy | None = None) -> str:
+    """``text`` with everything that is not allowed replaced by a fixed token. Pure and idempotent."""
+    if not text:
+        return text
+    privacy = current() if privacy is None else privacy
+    lines = text.split("\n")
+    last = len(lines) - 1
+    # A CR right before an LF is part of that line break (CR LF), not a character of a chunk.
+    endings = ["\r" if k < last and line.endswith("\r") else "" for k, line in enumerate(lines)]
+    bodies = [line[:-1] if ending else line for line, ending in zip(lines, endings)]
+    credit = _credit_lines(bodies)
+    return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))

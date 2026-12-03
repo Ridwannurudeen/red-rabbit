@@ -14,7 +14,7 @@ from typing import Mapping, Sequence
 from guarddrill.record import GuardRecord
 from guarddrill.report.guardpage import build_guard_page, layer_cards
 from guarddrill.report.guardview import GuardView, build_guard_view
-from redrabbit.report import shell
+from redrabbit.report import allow, shell
 from redrabbit.report.plan import BuildContext, Card, SourceInfo
 from redrabbit.report.sources import SourceFile
 from redrabbit.report.text import NumberLedger, h
@@ -46,6 +46,7 @@ class GuardProvider:
         self._source = source
         self._label = label
         self._n = n
+        self._head_commit = record.head_commit
         self._view: GuardView = build_guard_view(record, label)
 
     @property
@@ -56,7 +57,27 @@ class GuardProvider:
         s = self._source
         return (SourceInfo(kind=self.kind, run_id=s.run_id, sha256=s.sha256, location=s.location, name=s.name),)
 
+    def labels(self) -> tuple[str, ...]:
+        """The exact row labels that the page generates from the Rule positions (``R01``, ``R02``, ...).
+
+        The report admits these labels by value, for this build only (Requirement 15.11).
+        """
+        return tuple(row.label for row in self._view.rows)
+
+    def commits(self) -> tuple[str, ...]:
+        """The commit id of the record whose 12-character prefix the page shows as HEAD."""
+        return (self._head_commit,)
+
+    def _privacy(self) -> allow.Privacy:
+        """The Privacy_Record in force and what this provider adds (Requirement 15.11): the fixed
+        labels of this package, its row labels, the digests of its record and its HEAD commit."""
+        return allow.current().merged(allow.of_providers([self]))
+
     def cards(self, ledger: NumberLedger) -> Sequence[Card]:
+        with allow.using(self._privacy()):
+            return self._cards(ledger)
+
+    def _cards(self, ledger: NumberLedger) -> Sequence[Card]:
         view = self._view
         # The card lists the layers that ran: those with recorded execution evidence, each as a
         # layer card of the page. A discovered layer with no such evidence stays on the page (as
@@ -77,6 +98,10 @@ class GuardProvider:
         )
 
     def pages(self, ctx: BuildContext) -> Mapping[str, str]:
+        with allow.using(self._privacy()):
+            return self._pages(ctx)
+
+    def _pages(self, ctx: BuildContext) -> Mapping[str, str]:
         name = page_name(self._n)
         page = build_guard_page(self._view, name, ctx.ledger)
         return {name: shell.render(page, ctx.nav, ctx.base_url)}

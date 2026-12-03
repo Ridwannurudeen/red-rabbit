@@ -16,6 +16,7 @@ manifest only as validated hexadecimal digests, a known kind and a redacted loca
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -23,10 +24,11 @@ from dataclasses import replace
 from typing import Sequence
 
 from redrabbit.report import cells, drillpage, hardenpage, howpage, index, spotpage
+from redrabbit.report.allow import Privacy, current, of_providers, using
 from redrabbit.report.layout import stylesheet
 from redrabbit.report.outdir import MANIFEST_FORMAT, MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, Card, Provider, SiteFiles, SitePlan, SourceInfo
-from redrabbit.report.redact import redact
+from redrabbit.report.redact import PATH_TOKEN, redact
 from redrabbit.report.shell import (
     HOW_NAME,
     INDEX_NAME,
@@ -38,7 +40,7 @@ from redrabbit.report.shell import (
     render,
 )
 from redrabbit.report.sources import OUTSIDE
-from redrabbit.report.text import NumberLedger, h, pre
+from redrabbit.report.text import NumberLedger, h, pre, visible_text
 
 NOJEKYLL_NAME = ".nojekyll"
 RESERVED = frozenset({INDEX_NAME, HOW_NAME, SPOT_NAME, STYLESHEET_NAME, MANIFEST_NAME, NOJEKYLL_NAME})
@@ -47,6 +49,7 @@ PROVIDER_KIND = "guard"
 _PROVIDER_PAGE = re.compile(r"guard-[1-9][0-9]*\.html")
 _PAGE_NAME = re.compile(r"([a-z]+)-([1-9][0-9]*)\.html")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+_SEPARATORS_AND_SPACE = "/\\ \t\r\n\x0b\x0c"
 
 
 def _sha256(data: bytes) -> str:
@@ -55,6 +58,21 @@ def _sha256(data: bytes) -> str:
 
 def _info(source) -> SourceInfo:
     return SourceInfo(source.kind, source.run_id, source.sha256, source.location, source.name)
+
+
+def _shown_location(location: str) -> str:
+    """The location as the Site shows it: redacted, and ``<path>`` when it is nothing but separators.
+
+    The Redaction already turns any chunk that holds ``/`` or a backslash into ``<path>`` unless it
+    is a tracked path, so no spelling of the root (``/``, ``//``, ``/`` beside an invisible
+    character or a form feed) comes out as a slash. The last check does not depend on that: a
+    location that holds only separators and white space is ``<path>``, and so is one whose
+    redacted form does.
+    """
+    shown = visible_text(location)
+    if (location and not location.strip(_SEPARATORS_AND_SPACE)) or (shown and not shown.strip(_SEPARATORS_AND_SPACE)):
+        return PATH_TOKEN
+    return shown
 
 
 def _checked_info(info: object, kind: str) -> SourceInfo:
@@ -70,7 +88,7 @@ def _checked_info(info: object, kind: str) -> SourceInfo:
         raise ValueError(f"the Run_Id of a {kind} source is not the first twelve characters of its sha256")
     if not isinstance(info.location, str) or not isinstance(info.name, str):
         raise ValueError(f"the location and the name of a {kind} source must be text")
-    return info
+    return dataclasses.replace(info, location=_shown_location(info.location))
 
 
 def _provider_label(kind: str, link_name: str, ledger: NumberLedger) -> str:
@@ -85,10 +103,10 @@ def _manifest(files: dict[str, bytes], infos: Sequence[SourceInfo]) -> bytes:
         {"bytes": len(data), "name": name, "sha256": _sha256(data)}
         for name, data in sorted(files.items(), key=lambda item: item[0].encode("utf-8"))
     ]
-    # The location is redacted as text before it is serialised: JSON is not HTML, so the
-    # escaping of the Pages does not apply here. The digests are those of the input bytes.
+    # Each checked location already holds the redacted, normalized visible text. JSON is not
+    # HTML, so the escaping of the Pages does not apply here. Digests are of the input bytes.
     sources = [
-        {"kind": i.kind, "location": redact(i.location), "run_id": i.run_id, "sha256": i.sha256} for i in infos
+        {"kind": i.kind, "location": i.location, "run_id": i.run_id, "sha256": i.sha256} for i in infos
     ]
     document = {"files": entries, "format": MANIFEST_FORMAT, "sources": sources}
     return (json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
@@ -136,7 +154,7 @@ def _spot_how(
         ) + "</p>",
         *(["<p>" + h(
             "Coverage was measured separately, as documented in apps/line/exhibit-self/README.md, Results. "
-            "The full parser test arm ran at exhibit pin 51296d916ca671e0e1fbe711e9657ae0b956eec3, "
+            "The full parser test arm ran at exhibit pin " + index.SELF_PIN + ", "
             "with seed 0. Its line hits were intersected with executable lines using Python trace. "
             "Coverage is not a field of the listed drill records."
         ) + "</p>"] if drill.source.sha256 == index.SELF_DRILL_SHA256 else []),
@@ -145,7 +163,7 @@ def _spot_how(
             "Before setup commit: " + drill.record.base_commit + ". "
             "After record: apps/line/exhibit-self/results-after/drill-record.json. "
             "After setup commit: " + after.record.base_commit + ". "
-            "Both use parser pin 51296d916ca671e0e1fbe711e9657ae0b956eec3 and the same planted changes. "
+            "Both use parser pin " + index.SELF_PIN + " and the same planted changes. "
             "The after setup adds the spec-derived tests in setup-after/, whose source commit and byte digest are in pin.json, after_setup. "
             "Before and after coverage measurements are documented in the exhibit Results and Results after Kiro's tests."
         ) + "</p>"] if plan.after_n is not None else []),
@@ -163,8 +181,32 @@ def _spot_how(
     return replace(page, body="\n".join(out))
 
 
+def site_privacy(plan: SitePlan) -> Privacy:
+    """The Privacy_Record of the build of ``plan``: the one ``build_site`` renders with and the one
+    the command gives the Output_Scan (Requirement 15.11 and 15.13).
+
+    It is the plan's record (or the one in force), what the Providers of the plan add
+    (``allow.of_providers``: their fixed strings, their generated labels, the digests of their
+    Source_Records and their commit ids), and the sha256 and Run_Id of each ``--drill`` and
+    ``--harden`` Source_Record, which the build shows and the manifest lists.
+    """
+    privacy = current() if plan.privacy is None else plan.privacy
+    if plan.providers:
+        privacy = privacy.merged(of_providers(plan.providers))
+    sources = (*(drill.source for drill in plan.drills), *(harden.source for harden in plan.hardens))
+    digests = [value for source in sources for value in (source.sha256, source.run_id)]
+    if any(source.sha256 in (index.SELF_DRILL_SHA256, index.SELF_AFTER_SHA256) for source in sources):
+        digests.append(index.SELF_PIN)  # the how Page names the exhibit pin of these two records
+    return privacy.with_digests(digests)
+
+
 def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
-    """Build every file of the Site from ``plan``. Pure."""
+    """Build every file of the Site from ``plan``. Pure. It renders with ``site_privacy(plan)``."""
+    with using(site_privacy(plan)):
+        return _build_site(plan, spot_paths=spot_paths)
+
+
+def _build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None) -> SiteFiles:
 
     ledger = NumberLedger()
     files: dict[str, bytes] = {}
@@ -272,9 +314,11 @@ def build_site(plan: SitePlan, *, spot_paths: tuple[str, str, str] | None = None
     files[NOJEKYLL_NAME] = b""
 
     hashes = {name: _sha256(data) for name, data in files.items()}
-    how = howpage.build(plan.drills, infos, hashes, plan.repo_url, ledger, title=plan.title, base_url=base_url)
-    if plan.spot is not None:
-        how = _spot_how(how, plan, infos, ledger, spot_paths)
-    files[HOW_NAME] = render(how, nav_items, base_url).encode("utf-8")
+    # The hashes of the files are digests that the site computes itself; the how Page lists them.
+    with using(current().with_digests(hashes.values())):
+        how = howpage.build(plan.drills, infos, hashes, plan.repo_url, ledger, title=plan.title, base_url=base_url)
+        if plan.spot is not None:
+            how = _spot_how(how, plan, infos, ledger, spot_paths)
+        files[HOW_NAME] = render(how, nav_items, base_url).encode("utf-8")
     files[MANIFEST_NAME] = _manifest(files, infos)
     return SiteFiles(files)

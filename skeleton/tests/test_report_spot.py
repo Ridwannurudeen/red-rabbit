@@ -45,6 +45,7 @@ from _report_support import (
 from redrabbit import maphtml
 from redrabbit.report import build, cli, gitblob, scan, spotpage
 from redrabbit.report.plan import SitePlan, SpotInput
+from redrabbit.report.privacyfile import privacy_of_spot
 from redrabbit.report.redact import redact
 from redrabbit.report.shell import script_source
 from redrabbit.report.spot import FilePatch, Hunk, Round, Skip, build_round, candidates, option_order_is_a, parse_patch
@@ -175,6 +176,23 @@ def test_build_round_on_fixed_texts():
     assert starts and all(s >= 8 or s + 7 <= 1 for s in starts)
     assert got == build_round("r1", PATCH_R1, fake_blob)  # a pure function
     assert got.rabbit_is_a == (int(hashlib.sha256(b"order:r1").hexdigest()[:2], 16) % 2 == 0)
+
+
+def test_rename_only_admits_the_committed_blob_path(tmp):
+    repo = make_repo(tmp, {"src/mod.py": "a\nb\nc\ndecoy_one\ndecoy_two\ndecoy_three\n"})
+    patch = "--- a/src/mod.py\n+++ b/ZqxProbePerson/mod.py\n@@ -1,3 +1,3 @@\n a\n-b\n+patch_only\n c\n"
+    got = build_round("r", patch, gitblob.BlobReader(repo.path, repo.base_commit))
+    assert isinstance(got, Round)
+    privacy = privacy_of_spot(SpotInput(1, (got,)))
+    assert "ZqxProbePerson" not in privacy.identifiers
+    assert "ZqxProbePerson/mod.py" not in privacy.tracked
+    assert got.path == "src/mod.py" and got.path in privacy.tracked
+    assert "decoy_one" in privacy.identifiers and "patch_only" not in privacy.identifiers
+
+
+def test_pure_add_has_no_committed_blob_for_spot():
+    patch = "--- /dev/null\n+++ b/ZqxProbePerson/mod.py\n@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"
+    assert build_round("r", patch, pytest.fail) == Skip("no hunk of 3 to 40 lines")
 
 
 def test_the_option_order_depends_on_the_rabbit_id_alone():
