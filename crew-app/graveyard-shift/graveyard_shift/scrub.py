@@ -75,7 +75,7 @@ _SECRET_PATTERNS = (
         # An Authorization (or Proxy-Authorization) header: scheme and credential together, so a
         # Basic/Bearer/Digest credential is not left behind. Runs before the bearer and key=value
         # rules, which would otherwise stop at the first space and leave the credential.
-        re.compile(r"(?i)\b((?:proxy-)?authorization)\b\s*+[:=]\s*+(?!\[secret\])\S++(?:\s++[A-Za-z0-9+/._~=-]{6,}+)*+"),
+        re.compile(r"(?i)\b((?:proxy-)?authorization)\b\s*+[:=]\s*+(?!\[secret\])\S++(?:\s++(?!(?:proxy-)?authorization\b)[A-Za-z0-9+/._~=-]{6,}+)*+"),
         r"\1: " + SECRET_MARK,
     ),
     (re.compile(r"(?i)\bbearer\s++[A-Za-z0-9._~+/=-]{6,}+"), "Bearer " + SECRET_MARK),

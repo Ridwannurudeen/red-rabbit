@@ -58,6 +58,7 @@ def build_gate_env(base: Mapping[str, str], scratch: Path) -> dict[str, str]:
     """
     env = {k: v for k, v in base.items() if not _CONFIG_ENTRY.fullmatch(k.upper())}
     askpass = str(_write_failing_askpass(Path(scratch)))
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # a gate's Python must leave no __pycache__ behind
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_ASKPASS"] = askpass
     env["SSH_ASKPASS"] = askpass

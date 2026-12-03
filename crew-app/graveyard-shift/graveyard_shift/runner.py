@@ -1,6 +1,9 @@
 """Run one night: build the Red Rabbit command, run it, store the night, build the report.
 
-The app writes only inside ``cfg.out_dir``. It never touches the drilled repository.
+The app writes only inside ``cfg.out_dir``, with one exception: before each drill it runs
+``python -m redrabbit containment install`` on the configured repository, which writes Red Rabbit's git
+hooks and live folder into that repository's ``.git`` folder (the drill refuses to start without them).
+Point ``repo`` at a dedicated checkout, not at a working copy.
 
 Every write, delete and read under the output folder first checks, with ``lstat``, each entry from
 the output folder down to the target. A symlink or junction anywhere on that way, a hard-linked
@@ -27,6 +30,7 @@ CONFIRM_FLAG = "--confirm-credits"
 LOG_TAIL = 20000
 LOCK_GRACE_SECS = 300
 RECORD_NAME = "drill-record.json"
+CONTAINMENT_TIMEOUT_SECS = 300
 MAX_REPORT_CHARS = 200_000
 # Windows reparse tags with this bit set name another place: symlinks, junctions and WSL links.
 _NAME_SURROGATE = 0x20000000
@@ -62,6 +66,10 @@ def build_command(cfg: Config, drill_out: Path) -> list[str]:
         cmd.append(CONFIRM_FLAG)
     return cmd
 
+
+def build_containment_command(cfg: Config) -> list[str]:
+    """The argument list that installs Red Rabbit's containment in the repository. No shell is involved."""
+    return [cfg.python, "-m", "redrabbit", "containment", "install", str(cfg.repo)]
 
 # ---------------------------------------------------------------- containment
 
@@ -701,16 +709,40 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         env["PYTHONIOENCODING"] = "utf-8"
         exit_code, log = 0, ""
         try:
-            proc = subprocess.run(
-                cmd, cwd=str(night_dir), stdin=subprocess.DEVNULL, capture_output=True,
-                encoding="utf-8", errors="replace", timeout=cfg.timeout_secs, env=env, shell=False,
-            )
-            exit_code = proc.returncode
-            log = f"exit {proc.returncode}\n--- stdout ---\n{_tail(proc.stdout or '')}\n--- stderr ---\n{_tail(proc.stderr or '')}\n"
-            if proc.returncode == 2:
-                category = "input_rejected"
-            elif proc.returncode != 0:
-                category = "not_installed" if "No module named redrabbit" in (proc.stderr or "") else "failed"
+            # The drill refuses a repository without containment, so every night installs it first.
+            # The install is idempotent: it rewrites the same hooks and keeps the live folder.
+            install_timeout = min(cfg.timeout_secs, CONTAINMENT_TIMEOUT_SECS)
+            try:
+                setup = subprocess.run(
+                    build_containment_command(cfg), cwd=str(night_dir), stdin=subprocess.DEVNULL,
+                    capture_output=True, encoding="utf-8", errors="replace",
+                    timeout=install_timeout, env=env, shell=False,
+                )
+            except subprocess.TimeoutExpired as install_exc:
+                # A stuck install is not a drill timeout: the drill never started.
+                setup = None
+                category, exit_code = "containment_failed", None
+                out = install_exc.stdout.decode("utf-8", "replace") if isinstance(install_exc.stdout, bytes) else (install_exc.stdout or "")
+                err = install_exc.stderr.decode("utf-8", "replace") if isinstance(install_exc.stderr, bytes) else (install_exc.stderr or "")
+                log = f"containment install timeout after {install_timeout}s\n--- stdout ---\n{_tail(out)}\n--- stderr ---\n{_tail(err)}\n"
+            if setup is None:
+                pass
+            elif setup.returncode != 0:
+                exit_code = setup.returncode
+                category = "not_installed" if "No module named redrabbit" in (setup.stderr or "") else "containment_failed"
+                log = (f"containment install exit {setup.returncode}\n--- stdout ---\n{_tail(setup.stdout or '')}"
+                       f"\n--- stderr ---\n{_tail(setup.stderr or '')}\n")
+            else:
+                proc = subprocess.run(
+                    cmd, cwd=str(night_dir), stdin=subprocess.DEVNULL, capture_output=True,
+                    encoding="utf-8", errors="replace", timeout=cfg.timeout_secs, env=env, shell=False,
+                )
+                exit_code = proc.returncode
+                log = f"exit {proc.returncode}\n--- stdout ---\n{_tail(proc.stdout or '')}\n--- stderr ---\n{_tail(proc.stderr or '')}\n"
+                if proc.returncode == 2:
+                    category = "input_rejected"
+                elif proc.returncode != 0:
+                    category = "not_installed" if "No module named redrabbit" in (proc.stderr or "") else "failed"
         except subprocess.TimeoutExpired as exc:
             category, exit_code = "timeout", None
             out = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
@@ -719,7 +751,7 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         except OSError:
             category, exit_code = "not_installed", None
             log = "the configured python could not be started\n"
-        started = category not in ("input_rejected", "not_installed")
+        started = category not in ("input_rejected", "not_installed", "containment_failed")
         _write(cfg.out_dir, night_dir / "drill.log", log)
 
         cur = None

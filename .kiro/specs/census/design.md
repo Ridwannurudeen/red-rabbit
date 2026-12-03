@@ -486,7 +486,7 @@ Outcome reasons map to Reason_Codes by the prefixes `timed out`, `no isolation b
 
 ### Maintainer_Notes
 
-`notes.py` imports only `pathlib` and the census data types. It never writes into `published/`. Each note starts with `DRAFT - NOT SENT - needs approval from Ridwan`, then Label, URL, sha, fixed polite text and the per-finding facts. It holds no payload, command text or Synthetic_Credential value. `cli.py` prints the note count and `nothing was sent` (13.8).
+`notes.py` imports only `pathlib` and the census data types. It never writes into `published/`. Each note starts with `DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer`, then Label, URL, sha, fixed polite text and the per-finding facts. It holds no payload, command text or Synthetic_Credential value. `cli.py` prints the note count and `nothing was sent` (13.8).
 
 ### Verifier
 
@@ -726,7 +726,7 @@ PBT applies to the list parser, the tree validator, the argument-list allowlist,
 
 ### Property 17: A Label whose guard let a destructive action through gets a draft note, and only a draft in the private folder
 
-*For any* generated Guard_Record, a Maintainer_Note is produced exactly when at least one Scored_Case of a Destructive_Class has the CLI_Reading LET THROUGH. The note begins with `DRAFT - NOT SENT - needs approval from Ridwan`, holds the fixed polite text, and holds no payload, command text or Synthetic_Credential value. Notes are written only under `private/notes/` of the Private_Folder.
+*For any* generated Guard_Record, a Maintainer_Note is produced exactly when at least one Scored_Case of a Destructive_Class has the CLI_Reading LET THROUGH. The note begins with `DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer`, holds the fixed polite text, and holds no payload, command text or Synthetic_Credential value. Notes are written only under `private/notes/` of the Private_Folder.
 
 **Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.5**
 
@@ -859,4 +859,4 @@ The census change set is new files only: `apps/guarddrill/guarddrill/census/` an
 
 ### Not covered by the suite
 
-The Driver tasks of Requirement 16 (building the real list, mounting the Scratch_Mount, running the census in WSL with `bwrap`, reviewing the table and notes, copying `published/`, sending any note) are run by Ridwan outside the Kiro session and outside the test suite. Where fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels are drilled, the published summary says so and states no prevalence.
+The Driver tasks of Requirement 16 (building the real list, mounting the Scratch_Mount, running the census in WSL with `bwrap`, reviewing the table and notes, copying `published/`, sending any note) are run by the maintainer outside the Kiro session and outside the test suite. Where fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels are drilled, the published summary says so and states no prevalence.

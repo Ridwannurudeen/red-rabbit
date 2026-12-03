@@ -631,7 +631,7 @@ def test_validate_accepts_plain_data_and_records() -> None:
 
 def test_lone_surrogate_text_round_trips_through_ascii_escapes() -> None:
     data = record()
-    data["escapes"] = ["\ud800 odd"]
+    data["isolation_notes"] = "\ud800 odd"
     text = dumps(loads(text_of(data)))
     text.encode("ascii")
     assert dumps(loads(text)) == text
@@ -701,7 +701,8 @@ def valid_records(draw) -> dict:
     data["tests_path"] = draw(st.one_of(st.none(), TEXT))
     stopped = draw(st.one_of(st.none(), TEXT))
     data["stopped"] = None if "closed" in kinds else stopped  # a stopped run closes no promise
-    data["escapes"] = draw(st.lists(TEXT, max_size=3))
+    escapes = draw(st.lists(TEXT, max_size=3))
+    data["escapes"] = [] if "closed" in kinds else escapes  # escapes close no promise
     data["usage"]["credits_used"] = draw(st.one_of(st.none(), st.integers(0, 100),
                                                    st.floats(0, 100, allow_nan=False)))
     return data
@@ -886,3 +887,95 @@ def test_failing_proof_may_not_name_a_proof_the_record_shows_as_passed() -> None
     data["promises"][2]["proofs"]["fresh"]["result"] = "failed"
     data["promises"][2]["failing_proof"] = "escape"  # escape did not pass: still allowed
     loads(text_of(data))
+
+
+# ---------------------------------------------------------------------------------------------
+# Round 3: headcount veto, exact per-id verdict, null usage text, boundary-failed NOT CLOSED
+# ---------------------------------------------------------------------------------------------
+
+
+def test_closed_needs_a_passed_headcount_and_no_escapes() -> None:
+    data = record()
+    data["headcount"]["result"] = "not run"
+    reject(data, "promises[0].state", "CLOSED")
+    data = record()
+    data["escapes"] = ["a stray process"]
+    reject(data, "promises[0].state", "CLOSED")
+    # With no CLOSED promise, "not run" and escapes are valid.
+    data = record([unselected_promise("P2", 1), not_closed_promise("P3", 2)])
+    data["headcount"] = {"result": "not run", "planted_count": 0, "counted_back_count": None,
+                         "message": "no hole was hardened"}
+    data["escapes"] = ["a stray process"]
+    loads(text_of(data))
+
+
+@pytest.mark.parametrize("verdict", ["CAUGHT", "BLOCKED_ELSEWHERE"])
+def test_closed_per_id_run_must_carry_exactly_the_escaped_verdict(verdict: str) -> None:
+    for index in (0, len(per_id_runs()) - 1):
+        data = record()
+        _base(data)["per_id_runs"][index]["run"]["verdict"] = verdict
+        reject(data, "proofs.base.per_id_runs", verdict)
+
+
+def test_usage_reading_text_may_be_null() -> None:
+    data = record()
+    data["usage"]["before"] = {"text": None, "figures": {}, "reason": "usage could not be read"}
+    loaded = loads(text_of(data))
+    assert loaded.usage["before"]["text"] is None
+    assert dumps(loads(dumps(loaded))) == dumps(loaded)
+
+
+def test_boundary_failed_not_closed_promise_loads_beside_a_closed_one() -> None:
+    data = record([closed_promise("P1", 1), not_closed_promise("P2", 2)])
+    p = data["promises"][1]
+    p["proofs"]["escape"]["result"] = "did not run"
+    box = p["isolation"]["worktrees"][3]["proof_isolation"]
+    assert p["isolation"]["worktrees"][3]["role"] == "escape"
+    box.update({"result": "unavailable", "reason": "no mechanism",
+                "self_test": "not run: landlock unavailable", "canary_result": "not checked",
+                "writable_paths": []})
+    p["failing_proof"], p["reason"] = "escape", "proof isolation unavailable"
+    loads(text_of(data))
+    box.update({"result": "compromised", "self_test": "passed", "canary_result": "changed"})
+    loads(text_of(data))
+    # The CLOSED promise still needs the strict values.
+    for key, value in (("self_test", "not run: x"), ("canary_result", "not checked"),
+                       ("canary_result", "changed")):
+        bad = record()
+        bad["promises"][0]["isolation"]["worktrees"][2]["proof_isolation"][key] = value
+        reject(bad, "promises[0].isolation.worktrees[2].proof_isolation." + key)
+
+
+def test_closed_needs_a_diff_and_written_files() -> None:
+    data = record()
+    p = data["promises"][0]
+    p["diff_path"], p["diff"] = None, None
+    reject(data, "promises[0].diff_path")
+    data = record()
+    data["promises"][0]["files_written"] = []
+    reject(data, "promises[0].files_written")
+
+
+def test_not_closed_for_a_missing_required_worktree_loads() -> None:
+    data = record()
+    p = data["promises"][2]  # all four proofs but escape passed; make escape pass too
+    p["proofs"]["escape"]["result"] = "passed"
+    p["proofs"]["escape"]["reason"] = ""
+    p["proofs"]["escape"]["cause"] = ""
+    p["isolation"]["worktrees"] = [w for w in p["isolation"]["worktrees"] if w["role"] != "escape"]
+    p["failing_proof"], p["reason"] = "escape", "no required escape worktree"
+    loads(text_of(data))
+    p["failing_proof"] = "base"  # base has its worktree and passed
+    reject(data, "promises[2].failing_proof")
+
+
+def test_a_cyclic_record_fails_closed() -> None:
+    loop: list = []
+    loop.append(loop)
+    for attempt in (lambda: validate(loop), lambda: validate({"promises": loop})):
+        with pytest.raises(RecordError):
+            attempt()
+    data = loads(text_of(record()))
+    object.__setattr__(data, "repo", data)
+    with pytest.raises(RecordError):
+        validate(data)

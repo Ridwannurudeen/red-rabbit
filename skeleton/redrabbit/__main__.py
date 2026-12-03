@@ -1,8 +1,13 @@
 """Entry point for ``python -m redrabbit``."""
 
+import os
 import sys
 
-from redrabbit.replay import main
+# Before any other import: the drill must write no bytecode (no __pycache__) into the repository it drills,
+# whether or not the caller set PYTHONDONTWRITEBYTECODE. Children inherit the variable.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+from redrabbit.replay import main  # noqa: E402
 
 
 def _dispatch(argv: list[str]) -> int:

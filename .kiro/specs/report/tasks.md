@@ -247,7 +247,7 @@ Rules for every task:
   - Step 5, check the numbers by hand against the records: for each drill, each cell count, each gate rating and the date on the index card; for the hardener, each state, each failing proof and each fresh verdict; for each guard, the counts of three rules against `guard-map.txt` of the same record; and every sha256 on the how page against `Get-FileHash`. Record each comparison in the branch commit message, not in `docs/` and not in the site.
   - Step 6, open `docs/index.html` from disk in a browser (`file://`). Confirm that the stylesheet applies (the CSP of the design allows `file:`), that every link works, that the map is readable at 360 CSS pixels wide with no horizontal page scroll, that the dark scheme reads well, that the spot page works with scripts off, and that the one inline script runs with scripts on. If a browser blocks the stylesheet on `file://`, record the browser and the CSP text and report it; the fix is one string in `shell.py` and a new golden, which a follow-up task makes.
   - Step 7, commit `docs/` on the branch. Do not push, do not merge and do not enable GitHub Pages. Report the branch name, the commit and every comparison of step 5.
-  - Separate step, not part of this task: Ridwan enables GitHub Pages for the `/docs` folder of the default branch on Mon 30, after the branch is merged. No task, test or command of this spec does it.
+  - Separate step, not part of this task: the maintainer enables GitHub Pages for the `/docs` folder of the default branch on Mon 30, after the branch is merged. No task, test or command of this spec does it.
   - _Requirements: 3.1, 12.1, 12.2, 14.7, 15.8, 16.1, 17.1, 17.2, 17.3, 17.4, 18.6, 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7_
 
 ## Notes
