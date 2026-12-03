@@ -12,6 +12,7 @@ with two rounds. The guard golden is added by the task that builds that page.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -20,7 +21,8 @@ import pytest
 
 from _report_g3 import g3_plan
 from _report_site import golden_plan
-from redrabbit.report import build, scan
+from redrabbit.report import build, privacyfile, scan
+from redrabbit.report.allow import Privacy, split_atoms
 
 GOLDEN = Path(__file__).resolve().parent / "golden_report"
 ITEMS = ("index.html", "map-1.html", "how.html", "rr.css", "rr-site.json")
@@ -123,14 +125,52 @@ def test_the_golden_map_renders_the_criterion_spans_and_the_how_page_a_powershel
 G3_ITEMS = ("harden-1.html", "spot.html")
 
 
+def g3_privacy(plan):
+    """Model the drilled repository's sidecar with fixture identifiers and tracked paths.
+
+    The hardener contributes a commit digest. Spot contributes the committed decoy's path
+    and identifiers. Patch text grants no paths or identifiers (Requirement 15.13).
+    """
+    words: set[str] = {"test_two"}
+    for source in (*(d.source for d in plan.drills), *(h.source for h in plan.hardens)):
+        words.update(split_atoms(source.data.decode("utf-8")))
+    # The tracked files of the fixture repository: the source file, the spec folder's file.
+    # The hardener diff never adds a path or a name (Requirement 15.13), so the test file that CLOSED_DIFF
+    # shows is listed here as the sidecar of the drilled repository would list it.
+    tracked = {"src/ops.py", "tests/test_ops.py", ".kiro/specs/retry-backoff/requirements.md"}
+    tracked.update(d.source.location for d in plan.drills)
+    privacy = Privacy(identifiers=frozenset(words), tracked=frozenset(tracked))
+    for drill in plan.drills:
+        privacy = privacy.merged(privacyfile.privacy_of_record(drill.record))
+    for harden in plan.hardens:
+        privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
+    if plan.spot is not None:
+        privacy = privacy.merged(privacyfile.privacy_of_spot(plan.spot))
+    return privacy
+
+
 @pytest.fixture(scope="module")
 def built_g3():
-    return build.build_site(g3_plan())
+    # A module fixture runs before the open record of conftest, so it brings its own record.
+    plan = g3_plan()
+    return build.build_site(dataclasses.replace(plan, privacy=g3_privacy(plan)))
 
 
 @pytest.mark.parametrize("name", G3_ITEMS)
 def test_the_hardener_and_spot_pages_are_byte_identical_to_their_goldens(built_g3, name):
     assert built_g3.files[name] == (GOLDEN / name).read_bytes(), f"{name} differs from golden_report/{name}"
+
+
+def test_a_name_that_only_the_hardener_diff_holds_is_redacted(built_g3):
+    plan = g3_plan()
+    privacy = g3_privacy(plan)
+    bare = Privacy(identifiers=frozenset(i for i in privacy.identifiers if i != "test_two"),
+                   tracked=frozenset(p for p in privacy.tracked if p != "tests/test_ops.py"))
+    bare = bare.merged(privacyfile.privacy_of_harden(plan.hardens[0]))
+    page = build.build_site(dataclasses.replace(plan, privacy=bare)).files["harden-1.html"].decode("utf-8")
+    assert "test_two" not in page and "tests/test_ops.py" not in page
+    assert "&lt;redacted&gt;" in page and "&lt;path&gt;" in page
+    assert "test_two" in built_g3.files["harden-1.html"].decode("utf-8")
 
 
 @pytest.mark.parametrize("name", G3_ITEMS)

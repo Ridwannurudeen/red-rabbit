@@ -484,10 +484,6 @@ def _answer_from_dict(d: dict) -> GateAnswer:
 
     if "gate" in d:
         durations_raw = _typed(d, "durations", what, list)
-        if not all(
-            isinstance(x, (int, float)) and not isinstance(x, bool) for x in durations_raw
-        ):
-            raise ValueError(f"{what}: key 'durations' must be a list of numbers")
         detail = dict(_typed(d, "detail", what, dict))
         for key in ("reply_form", "reply_line", "agent_line"):
             if detail.get(key) is not None and not isinstance(detail[key], str):

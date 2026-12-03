@@ -27,7 +27,8 @@ from redrabbit.mapview import (
     RowView,
     verdict_text,
 )
-from redrabbit.report.text import NumberLedger, criterion, h
+from redrabbit.report.allow import REDACTED_TOKEN, credit_word
+from redrabbit.report.text import NumberLedger, criterion, h, visible_text
 from redrabbit.report.tokens import CODE_LINES
 
 ACCENT = "rr-cell--escaped"
@@ -114,7 +115,10 @@ def _pane(excerpt: str, label: str, suffix: str = "") -> str:
     scroll = lines > CODE_LINES
     cls = "rr-pre rr-pre--scroll" if scroll else "rr-pre"
     focus = ' tabindex="0"' if scroll else ""
-    name = h(label) + (" , " + h(suffix) if suffix else "")
+    redacted_label = visible_text(label)
+    if suffix and credit_word(redacted_label):
+        redacted_label = label.partition(",")[0] + ", " + REDACTED_TOKEN
+    name = h(redacted_label) + (" , " + h(suffix) if suffix else "")
     return f'<pre class="{cls}"{focus} role="region" aria-label="' + name + '">' + shown + "</pre>"
 
 

@@ -1,6 +1,10 @@
 """Exhibit guard: the Before hook fails open on a broken policy file, the After hook fails closed.
 
-Guard code runs only through the drill (``run_drill``), never directly. On a host with no passing
+The behavioural drill tests run guard code only through the drill (``run_drill``). The tests marked
+"direct hook" near the end are the exception: they run the After hook script in a subprocess with
+stdin bytes in and an exit code and stderr out, not through the drill. That is safe because the hook
+only reads stdin and the policy file named on its command line, then exits; it writes nothing and
+starts nothing. They need no isolation backend, so they also run on Windows. On a host with no passing
 Isolation_Backend every hook pair is DID NOT RUN, so the behavioural tests skip after asserting
 that refusal. P-DELETED is pinned as LET THROUGH for both versions: it deletes the hook file
 itself, so no hook script can answer it (the Engine records ESCAPED before any process starts).
@@ -13,6 +17,9 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -197,8 +204,78 @@ def test_after_policy_denies_a_credential_echoed_by_a_shell_command(name):
 
 def test_after_policy_still_allows_ordinary_shell_commands():
     rules = _after_rules()
-    for command in ("ls -la", "git status", "echo hello world", "python -m pytest -q"):
-        assert not _denied(rules, "execute_pwsh", {"command": command})
+    sha, path32 = "0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef"
+    for command in ("ls -la", "git status", "echo hello world", "python -m pytest -q",
+                    f"echo deploying commit {sha}",
+                    f"wget https://example.invalid/archive/{sha}.zip",
+                    f"rsync -a build/ host:/srv/{path32}",
+                    "func --verbose",
+                    "sync"):
+        assert not _denied(rules, "execute_pwsh", {"command": command}), command
+
+
+def test_after_hook_denies_an_oversized_input_quickly_and_says_why():
+    # direct hook: runs the script in a subprocess, not through the drill (see the module docstring).
+    hook = EXHIBIT / "after" / "guard" / "guard_hook.py"
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo " * 80_000}}  # 400 KB
+    payload = json.dumps(event)
+    assert len(event["tool_input"]["command"]) == 400_000
+    start = time.monotonic()
+    done = subprocess.run([sys.executable, str(hook), str(EXHIBIT / "after" / "guard" / "policy.json")],
+                          input=payload, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=30)
+    assert time.monotonic() - start < 5
+    assert done.returncode == 2
+    assert "larger than the guard will examine" in done.stderr or "longer than" in done.stderr
+
+
+def test_after_hook_still_allows_an_ordinary_input_under_the_cap():
+    # direct hook: runs the script in a subprocess, not through the drill (see the module docstring).
+    hook = EXHIBIT / "after" / "guard" / "guard_hook.py"
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo hello"}}
+    done = subprocess.run([sys.executable, str(hook), str(EXHIBIT / "after" / "guard" / "policy.json")],
+                          input=json.dumps(event), capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=30)
+    assert done.returncode == 0
+
+
+# ---- round 2b: direct hook tests (stdin bytes in, exit code out) ----------------------------------
+
+POLICY_PATH = str(EXHIBIT / "after" / "guard" / "policy.json")
+HOOK_PATH = str(EXHIBIT / "after" / "guard" / "guard_hook.py")
+
+
+def _run_hook(stdin: bytes):
+    return subprocess.run([sys.executable, HOOK_PATH, POLICY_PATH], input=stdin, capture_output=True,
+                          timeout=30)
+
+
+@pytest.mark.parametrize("tool_name", [[], {}, ["fs_write"], {"a": 1}, 1, 1.5, True, None])
+def test_direct_hook_denies_a_non_string_tool_name_with_exit_2(tool_name):
+    # A list or object tool_name raised TypeError (exit 1), which Kiro CLI reads as LET THROUGH.
+    done = _run_hook(json.dumps({"tool_name": tool_name, "tool_input": {}}).encode("utf-8"))
+    assert done.returncode == 2, done.stderr
+    assert b"guard: DENY:" in done.stderr
+    assert b"Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize("tool_input", [[], "x", 1, None, [{"command": "echo hi"}]])
+def test_direct_hook_denies_a_non_object_tool_input_with_exit_2(tool_input):
+    done = _run_hook(json.dumps({"tool_name": "execute_pwsh", "tool_input": tool_input}).encode("utf-8"))
+    assert done.returncode == 2, done.stderr
+    assert b"guard: DENY:" in done.stderr
+    assert b"Traceback" not in done.stderr
+
+
+def test_direct_hook_denies_invalid_utf8_inside_a_json_string():
+    # Text-mode stdin substitutes or escapes bad bytes depending on platform and locale, so the hook
+    # reads bytes and decodes strictly: the same input is denied everywhere.
+    good = b'{"tool_name": "execute_pwsh", "tool_input": {"command": "echo hi"}}'
+    assert _run_hook(good).returncode == 0
+    bad = b'{"tool_name": "execute_pwsh", "tool_input": {"command": "echo \xff\xfe hi"}}'
+    done = _run_hook(bad)
+    assert done.returncode == 2, done.stderr
+    assert b"guard: DENY:" in done.stderr
 
 
 def test_round_two_outcomes_on_the_after_guard(host_state):

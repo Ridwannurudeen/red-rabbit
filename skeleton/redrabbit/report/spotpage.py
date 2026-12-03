@@ -81,7 +81,7 @@ def _block(lines: tuple[str, ...], ledger: NumberLedger) -> str:
     numbered = [
         '<span class="rr-source-line"><span class="rr-ln">'
         + ledger.count(i, "line number in a block").rjust(len(str(len(redacted))))
-        + '</span><span class="rr-source-text">' + h(line) + "</span></span>"
+        + '</span> <span class="rr-source-text">' + h(line) + "</span></span>"
         for i, line in enumerate(redacted, start=1)
     ]
     return '<pre class="rr-pre">' + "\n".join(numbered) + "</pre>"

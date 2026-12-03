@@ -7,7 +7,7 @@ Every value is one single-quoted PowerShell string, so no character of it is rea
 
 A value that the page cannot show exactly takes a fixed positional placeholder such as
 ``<drill-1>`` or ``<title>``: a record held outside the repository, and a location or option
-that Redaction would change or that holds a character outside printable ASCII, a double quote,
+that Redaction would change (it is not a tracked path or an allowed word) or that holds a character outside printable ASCII, a double quote,
 a backslash, an angle bracket or a leading ``-``. The command is then labelled as a template, and
 the page says what replaces each placeholder. No private value is encoded to get past the privacy
 rule. No command, ``kiro_cli_prefix`` or engine command of a record is ever read.
@@ -71,7 +71,7 @@ OUTSIDE_NOTE = (
     "below holds the hash that the copy must have."
 )
 HIDDEN_NOTE = (
-    "lies in the repository at a path that this site does not show. The table of records below "
+    "is held at a path that this command does not show exactly. The table of records below "
     "holds its hash."
 )
 TITLE_NOTE = "the title of the site, which this page does not show exactly."
@@ -86,9 +86,29 @@ FEATURES = (
     "permission rules."
 )
 PRIVACY = (
-    "Private text was replaced before this site was built. A local path became <path>, an e-mail "
-    "address became <email>, and a credit figure became <credits>. A web address inside a record "
-    "was made inert, so no record text is a link."
+    "Record text is filtered through an allowlist before publication. It admits numbers, the commit ids that the records hold, the "
+    "hashes of the record files and of the files of this site, the names that the source of the drilled "
+    "repository and the patches of the drill hold, Python and pytest words, a list of common English "
+    "words, and the fixed words of these pages. Numbered labels pass only as the exact guard rule labels "
+    "generated for this build. Every other word was replaced by <redacted>. A hexadecimal atom of "
+    "twelve or more characters passes only as one of the recorded or computed hashes, even if it is "
+    "all digits or all letters, or occurs in a tracked path. A chunk of text with a "
+    "slash, a backslash or a tilde passes only as a repository-relative path recorded for this build; any "
+    "other became <path>, so a web address with a slash is shown as <path> and is never a link. A chunk "
+    "with an @ that has a letter, a digit or an underscore anywhere before it, or a character that an "
+    "e-mail address may end with right before it, became <email>, and so did any dotted name after an @. "
+    "A line that holds the letters credit in any atom, or a character that "
+    "this site does not show, is a credit line: on it and on the lines next to it every word or number "
+    "with a digit became <credits>, and every path with a digit became <path>. A chunk of text with a "
+    "character outside printable ASCII, other than a dash, an arrow, a tick and a cross, was replaced "
+    "whole. Login names are inferred from the path segment after Users or home in recorded worktree "
+    "paths and commands; their atoms never pass, even inside a tracked path. Before publication the "
+    "scan independently checks allowed decoded text, known private paths and login atoms. It checks "
+    "credit figures within each text node, comment, attribute, JSON string and other text file. "
+    "The limits: names that are allowed words or source identifiers can pass unless inferred as logins; a "
+    "chunk that holds a path is replaced whole, so text between two paths on one line can be swallowed; "
+    "a real word that no list holds is shown as <redacted>; a web address without a slash is read as "
+    "words; and a figure two lines away from a credit line is not read as a credit."
 )
 REVIEWER_PRIVACY = "The settings of the reviewer agent are not published."
 

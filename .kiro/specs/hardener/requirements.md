@@ -72,7 +72,7 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 - **Credit_Reading**: the text that the `/usage` command of `kiro-cli` shows, with the named credit figures parsed from it when they can be parsed.
 - **Headcount_Record**: the `DrillRecord` that the Hardener builds in memory to feed `run_headcount`.
 - **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
-- **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off the new test (Requirement 21).
+- **Driver**: the person who runs the tasks that start `kiro-cli`. **the maintainer**: the person who signs off the new test (Requirement 21).
 - **Sample_B**: the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec folder `.kiro/specs/retry-backoff`.
 - **Off_Limits_Files**: every file that the `planter` spec or the `wiring` spec creates or changes.
 
@@ -411,8 +411,8 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 
 #### Acceptance Criteria
 
-1. THE acceptance folder SHALL hold a `signoff.md` template that names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`).
-2. THE sign-off SHALL be a separate step that Ridwan performs after the Driver task, and no task, test or Kiro session SHALL fill in the decision.
+1. THE acceptance folder SHALL hold a `signoff.md` template that names the maintainer, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`).
+2. THE sign-off SHALL be a separate step that the maintainer performs after the Driver task, and no task, test or Kiro session SHALL fill in the decision.
 3. THE README of the acceptance folder SHALL state that CLOSED means machine-proved and that the sign-off decision is recorded in `signoff.md` only.
 
 ### Requirement 22: Proof test isolation

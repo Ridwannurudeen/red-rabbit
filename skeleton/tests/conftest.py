@@ -27,6 +27,49 @@ settings.register_profile(
 )
 settings.load_profile("redrabbit")
 
+
+# ---------------------------------------------------------------------------
+# The report tests that are about structure (pages, cells, folders, commands) run under an open
+# Privacy_Record: every atom passes unless it is a Login_Name, and every relative path is tracked.
+# Absolute paths, e-mail addresses, credit figures and Login_Names are still private there.
+# The tests that are about the allowlist itself (test_report_redact.py, test_report_allowlist.py,
+# test_report_round6.py, test_report_privacy.py) set an explicit record with ``using`` or pass it
+# to ``redact``, so what they show is what the allowlist does and not what this record opens.
+# ---------------------------------------------------------------------------
+
+import dataclasses
+
+from redrabbit.report import allow
+
+
+class _AnyRelativePath(frozenset):
+    """A set that holds every relative path: no leading ``/`` or ``~``, no drive or scheme, no ``@``."""
+
+    def __contains__(self, item: object) -> bool:
+        if not isinstance(item, str) or not item or item[0] in "/~" or "@" in item:
+            return False
+        return ":" not in item.split("/", 1)[0]
+
+
+@dataclasses.dataclass(frozen=True)
+class OpenPrivacy(allow.Privacy):
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tracked", _AnyRelativePath())
+        object.__setattr__(self, "logins", frozenset(a.lower() for a in self.logins))
+
+    def allowed(self, atom: str) -> bool:
+        return not self.is_login(atom)
+
+    def scan_allowed(self, atom: str) -> bool:
+        return not self.is_login(atom)
+
+
+@pytest.fixture(autouse=True)
+def _open_privacy_record():
+    with allow.using(OpenPrivacy()):
+        yield
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _scratch_home(tmp_path_factory):
     """Point ``Path.home`` and the children's home variable at a scratch folder.

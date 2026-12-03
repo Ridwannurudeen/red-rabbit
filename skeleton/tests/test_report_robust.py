@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from _report_site import StubProvider
 from redrabbit.inputs import InputError
 from redrabbit.report import build, cli
 from redrabbit.report.plan import SitePlan
@@ -36,8 +37,8 @@ def test_reply_fields_are_checked_before_build(tmp_path, capsys, drill_data, fie
     path = tmp_path / "drill.json"
     path.write_text(json.dumps(drill_data), encoding="utf-8")
     with pytest.raises(InputError, match=rf"--drill drill.json: .*{field}"):
-        source = cli._load_drill(str(path), 1)
-        build.build_site(SitePlan(title="Report", drills=(source,)))
+        source, privacy = cli._load_drill(str(path), 1)
+        build.build_site(SitePlan(title="Report", drills=(source,), privacy=privacy))
     assert cli.main(["--out", str(tmp_path / "site"), "--drill", str(path), "--check"]) == cli.EXIT_USAGE
     assert "error: --drill drill.json:" in capsys.readouterr().err
     assert not (tmp_path / "site").exists()
@@ -89,8 +90,18 @@ def test_optional_reply_text_still_builds(tmp_path, drill_data, value):
         ("reply_form", "reply_line", "agent_line"), value)
     path = tmp_path / "drill.json"
     path.write_text(json.dumps(drill_data), encoding="utf-8")
-    source = cli._load_drill(str(path), 1)
-    assert "map-1.html" in build.build_site(SitePlan(title="Report", drills=(source,))).files
+    source, privacy = cli._load_drill(str(path), 1)
+    assert "map-1.html" in build.build_site(SitePlan(title="Report", drills=(source,), privacy=privacy)).files
+
+
+@pytest.mark.parametrize("escape", [r"\ud800", r"\udfff"])
+def test_build_refuses_lone_surrogate_in_rendered_text(escape):
+    class RecordProvider(StubProvider):
+        def pages(self, ctx):
+            return {self.page_name: json.loads(f'"{escape}"')}
+
+    with pytest.raises(ValueError, match="unpaired surrogate"):
+        build.build_site(SitePlan(title="Report", providers=(RecordProvider(),)))
 
 
 @pytest.mark.parametrize("value", [True, "1", {}, -1])
