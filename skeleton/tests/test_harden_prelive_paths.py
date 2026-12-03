@@ -1,5 +1,5 @@
 """Pre-live fixes, round 2: no absolute path in the written record, and a record write that cannot hang
-(Requirement 24.8 to 24.11, tasks 8.5 to 8.7).
+(Requirement 24.8 to 24.12, tasks 8.5 to 8.8).
 
 * An absolute path is found wherever it starts: after a backtick, a quote, ``-``, ``@``, ``*``, ``=``,
   ``:``, ``(`` or a letter, and in its URL-encoded (``%2F``) form. ``/mnt/<drive>/Users/<name>/`` is
@@ -7,6 +7,8 @@
 * A final guard reads every text of the serialised record and refuses the write when an absolute path is
   still there.
 * ``_Ids.swap`` is near linear: 100k ids and 20k texts take seconds.
+* ``_Prefixes`` is linear in the worst case: ids that share long prefixes over a long text of the same
+  character take seconds too, and it gives the result of a plain leftmost-longest reference.
 
 The user names and paths here are synthetic. No test starts kiro-cli, git or an OS sandbox.
 """
@@ -22,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given, settings, strategies as st
 
 import test_harden_record as codec_cases
 from _gitutil import remove_tree
@@ -328,3 +331,81 @@ def test_a_record_with_100k_unsafe_ids_and_20k_errors_is_written_in_seconds(out)
     assert elapsed < 60.0, elapsed  # about 9 s; the old swap alone took over 3 minutes here
     raw = (out / output.RECORD_NAME).read_bytes()
     assert b"[/" not in raw
+
+
+# ---------------------------------------------------------------------------------------------
+# 8.8 the swap is linear in the worst case (ids that share long prefixes, review round 2)
+# ---------------------------------------------------------------------------------------------
+
+def _prefix_ids(count: int) -> list[str]:
+    """The review's hostile ids: ``"t"*k + "::t[/]"`` for k = 1 .. count, each a prefix chain of the next."""
+    return ["t" * k + "::t[/]" for k in range(1, count + 1)]
+
+
+def _record_with(ids: list[str], errors: list[str]) -> dict:
+    rec = base_record()
+    run = _promise(rec)["proofs"]["escape"]["runs"][0]
+    run["executed_test_ids"] = ids
+    judge = {"complete": True, "items": [], "errors": errors, "started": [], "exit_code": 0, "ended": [],
+             "outcomes": [], "phase_errors": [], "fault": ""}
+    run["judge"] = {"collect": judge, "run": dict(judge, errors=[])}
+    return rec
+
+
+def _timed_write(out: Path, rec: dict) -> float:
+    started = time.perf_counter()
+    output.write_out_folder(out, rec, {})
+    return time.perf_counter() - started
+
+
+def test_the_reviews_hostile_record_at_four_times_its_size_is_written_in_under_5_s(out):
+    # The review: k = 1..600 and one 60 000-character errors entry took 8.7 s. Four times that size here.
+    rec = _record_with(_prefix_ids(2400), ["t" * 240_000])
+    elapsed = _timed_write(out, rec)
+    assert elapsed < 5.0, elapsed
+    raw = (out / output.RECORD_NAME).read_bytes()
+    assert b"[/" not in raw
+
+
+def test_a_16_mib_scale_record_of_prefix_ids_is_written_in_under_30_s(out):
+    longest = "t" * 2000 + "::t[/]"
+    errors = [(longest + " ") * 60 for _ in range(40)] + ["t" * 300_000 + "::t[/]" for _ in range(30)]
+    rec = _record_with(_prefix_ids(2000), errors)
+    size = len(json.dumps(hardenrecord.to_dict(rec)).encode("utf-8"))
+    assert 12 * 1024 * 1024 <= size <= hardenrecord.MAX_RECORD_BYTES, size
+    elapsed = _timed_write(out, rec)
+    assert elapsed < 30.0, elapsed
+    raw = (out / output.RECORD_NAME).read_bytes()
+    assert b"[/" not in raw
+
+
+def test_prefix_ids_are_swapped_longest_first_without_overlap():
+    ids = _prefix_ids(50)
+    forms = {raw: f"<f{len(raw)}>" for raw in ids}
+    swaps = output._Prefixes(forms.items())
+    text = "t" * 80 + "::t[/] and t::t[/]t::t[/] tt::t[ end"
+    assert swaps.replace(text) == "t" * 30 + forms[ids[-1]] + " and " + forms[ids[0]] * 2 + " tt::t[ end"
+    assert swaps.replace("t" * 1000) == "t" * 1000
+
+
+def _reference(pairs: dict[str, str], text: str) -> str:
+    """Leftmost-longest, non-overlapping: at each place the longest key that starts there."""
+    keys = sorted((key for key in pairs if key), key=len, reverse=True)
+    parts, pos = [], 0
+    while pos < len(text):
+        for key in keys:
+            if text.startswith(key, pos):
+                parts.append(pairs[key])
+                pos += len(key)
+                break
+        else:
+            parts.append(text[pos])
+            pos += 1
+    return "".join(parts)
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.dictionaries(st.text("ab[/]:", min_size=0, max_size=7), st.text("XY", max_size=3), max_size=10),
+       st.text("ab[/]:c", max_size=60))
+def test_prefixes_replace_equals_a_plain_leftmost_longest_reference(pairs, text):
+    assert output._Prefixes(pairs.items()).replace(text) == _reference(pairs, text)
