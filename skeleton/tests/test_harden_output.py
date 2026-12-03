@@ -5,7 +5,10 @@ Records here are plain mappings with placeholder paths; no real user name or hom
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import getpass
+import hashlib
 import json
 import os
 import shlex
@@ -19,6 +22,8 @@ from hypothesis import given, settings, strategies as st
 
 from redrabbit.hardener import output
 from redrabbit.hardener import hardenrecord
+from redrabbit.hardener.collection import JudgeItem, JudgeRecord
+from redrabbit.hardener.gateruns import GateRunRecord
 import test_harden_record as codec_cases
 from _gitutil import remove_tree
 
@@ -88,6 +93,52 @@ def test_diffs_first_then_the_record_last_utf8_no_bom_lf(out):
     assert not data.startswith(b"\xef\xbb\xbf") and b"\r" not in data and data.endswith(b"\n")
     assert json.loads(data.decode("utf-8"))["promises"][0]["promise_id"] == "AC-1"
     assert listing(out) == {"harden-record.json", "p1-AC-1/proposed-tests.diff", "p2-AC-2/proposed-tests.diff"}
+
+
+def test_export_preserves_both_judge_phases_of_existing_runs(out):
+    item = JudgeItem("tests/t.py::test_old", "tests/t.py", 8, False, True, True)
+    ids = (item.node_id,)
+    collect = JudgeRecord(True, (item,), exit_code=0, ended=(0,))
+    ran = replace(collect, started=ids, outcomes=((item.node_id, "passed"),))
+    gate = GateRunRecord("full", 0, "existing", "ESCAPED", 0, 1, (), "",
+                         executed_test_ids=ids, selected_test_ids=ids, judge=(collect, ran))
+    ent = codec_cases.closed_promise()
+    ent["fresh_rabbits"][0]["existing_runs"] = [gate]
+    ent["proofs"]["escape"]["rabbits"][0]["existing_runs"] = [gate]
+    output.write_out_folder(out, codec_cases.record([ent]), {})
+    written = hardenrecord.load_file(out / output.RECORD_NAME).promises[0]
+    for rabbit in (written.fresh_rabbits[0], written.proofs["escape"]["rabbits"][0]):
+        [saved] = rabbit["existing_runs"]
+        assert hardenrecord.gate_run_from_dict(saved) == gate
+
+    path = out / output.RECORD_NAME
+    for phase in ("collect", "run"):
+        data = json.loads(path.read_bytes())
+        judge = data["promises"][0]["fresh_rabbits"][0]["existing_runs"][0]["judge"][phase]
+        del judge["started"]
+        with pytest.raises(hardenrecord.RecordError, match="started.*missing key"):
+            hardenrecord.validate(data)
+        judge["started"] = []
+        judge["unexpected"] = True
+        with pytest.raises(hardenrecord.RecordError, match="unexpected.*unknown key"):
+            hardenrecord.validate(data)
+
+    unobserved = replace(gate, judge=None)
+    ent["fresh_rabbits"][0]["existing_runs"] = [unobserved]
+    output.write_out_folder(out, codec_cases.record([ent]), {})
+    saved = hardenrecord.load_file(path).promises[0].fresh_rabbits[0]["existing_runs"][0]
+    assert hardenrecord.gate_run_from_dict(saved).judge is None
+
+
+@pytest.mark.parametrize("phase_count", [1, 3])
+def test_export_rejects_malformed_runtime_judge_pair_before_writing(out, phase_count):
+    phases = (JudgeRecord(False),) * phase_count
+    gate = GateRunRecord("full", 0, "existing", "DID_NOT_RUN", None, 0, (), "", judge=phases)
+    ent = codec_cases.closed_promise()
+    ent["fresh_rabbits"][0]["existing_runs"] = [gate]
+    with pytest.raises(hardenrecord.RecordError):
+        output.write_out_folder(out, codec_cases.record([ent]), {})
+    assert not out.exists()
 
 
 def test_a_diff_for_an_unselected_attempt_check_or_session_failure_is_refused_before_any_write(out):
@@ -326,7 +377,7 @@ def test_the_private_keys_stay_as_written_and_the_site_never_reads_them(out, syn
     from redrabbit.report.hardenread import load_harden
 
     rec = private_record()
-    rec.update({"version": "1", "base_commit": "a" * 40, "record_sha256": "b" * 64,
+    rec.update({"version": "2", "base_commit": "a" * 40, "record_sha256": "b" * 64,
                 "spec_folder": "specs/x"})
     ent = rec["promises"][0]
     ent.update({"diff": {"sha256": "c" * 64, "bytes": 1, "files": 1}, "failing_proof": None,
@@ -357,6 +408,99 @@ def test_any_stopped_run_writes_the_record_only_and_has_no_apply_lines(out, stop
 def test_a_failed_headcount_has_no_apply_lines():
     rec = record([entry(1, "AC-1")], headcount={"result": "failed"})
     assert output.apply_lines(rec, REPO) == []
+
+
+@pytest.mark.parametrize("veto", [{"headcount": {"result": "not run"}}, {"escapes": ["escape"]}])
+def test_headcount_or_escape_stops_diffs_and_apply_lines(out, veto):
+    rec = record([entry(1, "AC-1")], **veto)
+    assert output.apply_lines(rec, REPO) == []
+    rec["promises"][0].update(state="NOT CLOSED", failing_proof="hardener session")
+    assert output.write_out_folder(out, rec, {"AC-1": b"d"}) == [out / output.RECORD_NAME]
+
+
+def test_default_privacy_keeps_promise_and_diff_and_scrubs_display(out, synthetic_user):
+    from redrabbit.report.allow import Privacy, using
+
+    with using(Privacy()):
+        output.write_out_folder(out, private_record(), {"AC-1": b"d"})
+    saved = hardenrecord.load_file(out / output.RECORD_NAME)
+    [promise] = saved.promises
+    assert promise.promise_id == "AC-1"
+    assert promise.diff_path == "p1-AC-1/proposed-tests.diff"
+    assert (out / promise.diff_path).read_bytes() == b"d"
+    assert "alice" not in promise.reason
+
+
+def test_private_judge_file_and_diagnostics_are_scrubbed_everywhere(out, synthetic_user):
+    item = JudgeItem("t.py::test_one", f"{HOME}/t.py", 1, False, True, True)
+    collect = JudgeRecord(True, (item,), errors=(f"error in {HOME}/t.py",), fault="alice fault")
+    ran = replace(collect, items=(replace(item, file=f"{HOME}/other.py"),))
+    gate = GateRunRecord("full", 0, "label", "DID_NOT_RUN", None, 0, (), "", judge=(collect, ran))
+    ent = codec_cases.not_closed_promise()
+    ent["proofs"]["base"]["per_id_runs"][0]["run"] = replace(gate, arm="examples")
+    ent["fresh_rabbits"][0]["existing_runs"] = [gate]
+    output.write_out_folder(out, record([ent]), {})
+    text = (out / output.RECORD_NAME).read_text(encoding="utf-8")
+    assert "alice" not in text
+    judge = json.loads(text)["promises"][0]["fresh_rabbits"][0]["existing_runs"][0]["judge"]
+    assert judge["run"]["errors"] and judge["run"]["fault"]
+    assert judge["collect"]["items"][0]["file"] != judge["run"]["items"][0]["file"]
+
+
+def test_judge_hides_external_code_location(tmp_path):
+    from redrabbit.hardener.judge_plugin import _Judge
+
+    judge = object.__new__(_Judge)
+    judge.root = str(tmp_path / "root")
+    assert judge.relative(str(tmp_path / "root" / "t.py")) == "t.py"
+    external = judge.relative(str(tmp_path / "outside-root" / "t.py"))
+    assert not Path(external).is_absolute() and "outside-root" not in external
+    assert external != judge.relative(str(tmp_path / "different" / "t.py"))
+
+
+@pytest.mark.parametrize("param", ["/srv/private/x", "X:/private/x", r"\\host\private\x"])
+def test_private_path_in_node_parameter_is_refused_before_any_write(out, param):
+    ent = codec_cases.closed_promise()
+    ent["proofs"]["base"]["runs"][0]["executed_test_ids"] = [f"t.py::test_one[{param}]"]
+    with pytest.raises(ValueError, match="private"):
+        output.write_out_folder(out, record([ent]), {})
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_judge_file_mask_cannot_make_different_phases_equal(out, synthetic_user, swapped):
+    private = f"{HOME}/outside.py"
+    literal = "<private>:" + hashlib.sha256(private.encode()).hexdigest()
+    item = JudgeItem("t.py::test_one", private, 2, False, True, True)
+    phases = (JudgeRecord(True, (item,)), JudgeRecord(True, (replace(item, file=literal),)))
+    gate = GateRunRecord("full", 0, "existing", "ESCAPED", 0, 1, (), "",
+                         judge=phases[::-1] if swapped else phases)
+    ent = codec_cases.closed_promise()
+    ent["fresh_rabbits"][0]["existing_runs"] = [gate]
+    with pytest.raises(ValueError, match="collision"):
+        output.write_out_folder(out, record([ent]), {})
+    assert not out.exists()
+
+
+def test_private_field_walk_does_not_normalize_invalid_proof_evidence(out):
+    ent = codec_cases.closed_promise()
+    ent["proofs"]["base"]["runs"][0]["executed_test_ids"] = ""
+    with pytest.raises(hardenrecord.RecordError, match="executed_test_ids"):
+        output.write_out_folder(out, record([ent]), {})
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("field", ["promise_id", "label", "rabbit_id"])
+def test_embedded_private_path_in_record_identifiers_is_refused(out, field):
+    value = "public [/srv/private/sample]"
+    ent = entry(1, value if field == "promise_id" else "AC-1")
+    if field == "label":
+        ent["proofs"]["base"]["runs"][0][field] = value
+    elif field == "rabbit_id":
+        ent["fresh_rabbits"][0][field] = value
+    with pytest.raises(ValueError, match="private"):
+        output.write_out_folder(out, record([ent]), {})
+    assert not out.exists()
 
 
 def test_apply_lines_start_with_a_posix_note_and_have_none_when_nothing_is_closed():

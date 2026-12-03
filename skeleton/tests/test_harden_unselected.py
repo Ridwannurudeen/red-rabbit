@@ -32,6 +32,7 @@ from hypothesis import strategies as st
 import _harden_standins as standins
 import _harden_world as world
 import test_harden_pipeline as tp
+import test_harden_record as codec_cases
 from redrabbit.hardener import cli, hardenrecord, holes, output, pipeline
 from redrabbit.records import DrillRecord, Promise
 
@@ -91,15 +92,19 @@ def _record(kinds, outside) -> tuple[DrillRecord, list[Promise], dict[str, str]]
 
 def _selected_entry(hole, outcome: str, with_diff: bool):
     closed = outcome == "CLOSED"
-    folder = output.promise_folder_name(hole.position, hole.promise.id)
-    keep = with_diff or closed  # a CLOSED entry always has its diff
-    no_file = outcome in output.NO_DIFF_PROOFS
+    base = tc.canned_entry(hole, closed=True)
+    if closed:
+        return base
+    if outcome == "hardener session":
+        base.session["ran"] = False
+    elif outcome == "attempt check":
+        base.attempt["accepted"] = False
+    else:
+        base.proofs[outcome]["result"] = "failed"
+    keep = with_diff and outcome not in output.NO_DIFF_PROOFS
     return dataclasses.replace(
-        pipeline.unselected_entry(hole), selected=True, state="CLOSED" if closed else "NOT CLOSED",
-        failing_proof=None if closed else outcome, reason="" if closed else f"{outcome} did not pass",
-        session={**pipeline._NO_SESSION, "ran": True, "launched": True},
-        diff_path=f"{folder}/{output.DIFF_NAME}" if keep and not no_file else None,
-        diff={"sha256": "0" * 64, "bytes": 3, "files": 1} if keep and not no_file else None)
+        base, state="NOT CLOSED", failing_proof=outcome, reason=f"{outcome} did not pass",
+        diff_path=base.diff_path if keep else None, diff=base.diff if keep else None)
 
 
 @given(drawn())
@@ -142,8 +147,7 @@ def test_property_12_record_contents_of_a_run(case):
         with pytest.raises(KeyError):
             pipeline.assemble_promises(plan, {k: v for k, v in list(results.items())[1:]})
 
-    mapping = {"promises": [dataclasses.asdict(e) for e in entries], "stopped": None,
-               "headcount": {"result": "passed"}}
+    mapping = codec_cases.record([dataclasses.asdict(e) for e in entries])
     lines = output.apply_lines(mapping, Path("repo"), Path("out"))
     closed = [e for e in entries if e.selected and e.state == "CLOSED"]
     assert len(lines) == (len(closed) + 1 if closed else 0)
@@ -156,7 +160,7 @@ def test_property_12_record_contents_of_a_run(case):
                 assert not any(output.promise_folder_name(e.promise_position, e.promise_id) + "/" in
                                line.replace("\\", "/") for line in lines)
 
-    diffs = {e.promise_id: b"diff\n" for e in entries if e.diff_path is not None}
+    diffs = {e.promise_id: tc.DIFF_TEXT.encode("utf-8") for e in entries if e.diff_path is not None}
     with tempfile.TemporaryDirectory(prefix="rr-p12-") as tmp:
         folder = Path(tmp) / "out"
         written = output.write_out_folder(folder, mapping, diffs)
@@ -172,7 +176,7 @@ def test_a_diff_for_an_unselected_hole_is_refused_and_nothing_is_written(tmp_pat
     record, promises, raw = _record(["escaped", "escaped"], 0)
     selection = holes.select_holes(record, raw, promises)
     entry = pipeline.unselected_entry(selection.holes[1])
-    mapping = {"promises": [dataclasses.asdict(entry)], "stopped": None, "headcount": {"result": "passed"}}
+    mapping = codec_cases.record([dataclasses.asdict(entry)])
     with pytest.raises(ValueError):
         output.write_out_folder(tmp_path / "out", mapping, {entry.promise_id: b"diff\n"})
     assert not (tmp_path / "out").exists()

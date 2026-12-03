@@ -1026,7 +1026,7 @@ def reruns(draw):
         ran = (arm, seed)
         if draw(st.sampled_from([False, False, False, True])):  # a re-run of another arm or seed
             ran = draw(st.sampled_from([k for k in OTHER_RUNS if k != (arm, seed)]))
-        out.append(P.Rerun(f"r{i}", arm, seed, old, run(ran[0], ran[1], new, 1, ids=())))
+        out.append(P.Rerun(f"r{i}", arm, seed, old, sealed_run(*ran, verdict=new)))
     return out
 
 
@@ -1047,6 +1047,8 @@ def test_property_11_collateral_judge(rr):
         assert (got.result, got.cause) == ("did not run", "error")
         for r in odd:
             assert f"{r.rabbit_id} {r.arm} seed {r.seed} ran as {r.run.arm} seed {r.run.seed}" in got.reason
+    elif not rr:
+        assert (got.result, got.reason) == ("did not run", "no collateral reruns")
     else:
         assert got.result == "passed" and got.cause == ""
         for r in rr:
@@ -1055,15 +1057,15 @@ def test_property_11_collateral_judge(rr):
 
 
 def test_property_11_examples():
-    keep = P.Rerun("r1", "examples", 0, "CAUGHT", run(verdict="CAUGHT", ids=()))
-    better = P.Rerun("r2", "full", 1, "ESCAPED", run("full", 1, "CAUGHT", ids=()))
+    keep = P.Rerun("r1", "examples", 0, "CAUGHT", sealed_run("examples", verdict="CAUGHT"))
+    better = P.Rerun("r2", "full", 1, "ESCAPED", sealed_run("full", 1, verdict="CAUGHT"))
     got = P.judge_collateral([keep, better])
     assert got.result == "passed" and "r2 full seed 1: ESCAPED -> CAUGHT" in got.reason
     lost = P.Rerun("r3", "full", 2, "CAUGHT", run("full", 2, "BLOCKED_ELSEWHERE", ids=()))
     got = P.judge_collateral([keep, better, lost])
     assert got.result == "failed" and got.reason == "lost catch: r3 full seed 2: CAUGHT -> BLOCKED_ELSEWHERE"
     assert got.runs[2].verdict == "BLOCKED_ELSEWHERE"
-    assert P.judge_collateral([]).result == "passed"
+    assert P.judge_collateral([]).result == "did not run"
 
 
 def test_property_11_a_rerun_of_another_arm_or_seed_is_no_evidence():

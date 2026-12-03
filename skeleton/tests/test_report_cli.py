@@ -218,9 +218,9 @@ def test_a_missing_or_bad_harden_record_is_refused_naming_the_argument(tmp, dril
     err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file, "--harden", tmp / "h.json")
     assert "--harden" in err and "h.json" in err
     bad = tmp / "bad.json"
-    bad.write_bytes(b'{"version": "2"}')
+    bad.write_bytes(b'{"version": "1"}')
     err = refused(capsys, tmp, "--out", tmp / "s", "--drill", drill_file, "--harden", bad)
-    assert "--harden bad.json" in err and "version" in err
+    assert "--harden bad.json" in err and "re-export" in err
     assert "--harden" in refused(capsys, tmp, "--out", tmp / "s", "--harden", tmp / "h.json")
 
 

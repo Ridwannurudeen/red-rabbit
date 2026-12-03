@@ -3,7 +3,7 @@
 A stand-alone script: the standard library only, nothing of ``redrabbit`` (so importing it never
 imports the package). ``OsBoundary.wrap_command`` turns the pytest command into::
 
-    <python> -I -S isolate_launcher.py --plan <private>/plan.json --marker <private>/launch-<phase>-<n>.json -- <command>
+    <python> -I -S isolate_launcher.py --plan <private>/plan.json --marker <private>/launch-<run id>-<phase>-<n>.json -- <command>
 
 The launcher is Red Rabbit's own code and runs unsandboxed, before any test code is imported. It
 reads the plan, applies the platform's sandbox, writes the launch marker, and then runs the command:

@@ -239,27 +239,9 @@ def build_material(plan: HardenPlan) -> forbidden.Material:
 # ---------------------------------------------------------------------------
 
 
-def _run_dict(r: GateRunRecord) -> dict[str, Any]:
-    return {
-        "arm": r.arm, "seed": r.seed, "label": r.label, "verdict": r.verdict, "exit_code": r.exit_code,
-        "tests_executed": r.tests_executed, "failing_test_ids": list(r.failing_test_ids), "reason": r.reason,
-    }
-
-
-def _per_id_dict(p: PerIdRun) -> dict[str, Any]:
-    return {"node_id": p.node_id, "answer": p.answer, "detail": p.detail, "run": _run_dict(p.run)}
-
-
-def _catch_dict(c: CatchRuns) -> dict[str, Any]:
-    return {
-        "rabbit_id": c.rabbit_id, "node_id": c.node_id, "arm": c.arm, "rabbit": _per_id_dict(c.rabbit),
-        "base_before": _per_id_dict(c.base_before), "base_after": _per_id_dict(c.base_after),
-    }
-
-
 def _proof_dict(p: ProofResult, **extra: Any) -> dict[str, Any]:
-    return {"result": p.result, "reason": p.reason, "cause": p.cause, "runs": [_run_dict(r) for r in p.runs],
-            **extra}
+    return hardenrecord.to_dict({"result": p.result, "reason": p.reason, "cause": p.cause,
+                                 "runs": p.runs, **extra})
 
 
 def _dnr(reason: str, cause: str = "cascade") -> ProofResult:
@@ -281,11 +263,8 @@ def _self_test_text(text: str) -> str:
 
 
 def _canary_text(text: str) -> str:
-    """The canary field: ``changed`` (a breach) is kept and never reported as ``not run``.
-
-    The loader has no ``not run: <why>`` form for the canary, so that text is written as ``not run``.
-    """
-    if text in ("unchanged", "changed", "not checked", "not run") or text.startswith("changed: "):
+    """Keep the canary result, including its recorded reason."""
+    if text in ("unchanged", "changed", "not checked", "not run") or text.startswith(("changed: ", "not run: ")):
         return text
     return "not run"
 
@@ -328,14 +307,12 @@ def _base_extras(seal: collection.Seal | None, baselines: Sequence[GateRunRecord
                  collect_run: GateRunRecord | None, per_id: Sequence[PerIdRun], form: str) -> dict[str, Any]:
     items = list(seal.items) if seal is not None else []
     return {
-        "baseline_runs": [
-            {"arm": b.arm, "seed": b.seed, "verdict": b.verdict, "exit_code": b.exit_code,
-             "tests_executed": b.tests_executed} for b in baselines],
+        "baseline_runs": baselines,
         "arm_floor": dict(collection.arm_floor(seal)) if seal is not None else dict(_DEFAULT_FLOOR),
         "added_test_ids": [i.node_id for i in items],
-        "seal": [{"node_id": i.node_id, "file": i.file, "line": i.line, "given": i.given} for i in items],
-        "collect_run": _run_dict(collect_run) if collect_run is not None else None,
-        "per_id_runs": [_per_id_dict(p) for p in per_id],
+        "seal": items,
+        "collect_run": collect_run,
+        "per_id_runs": per_id,
         "per_id_form": form,
     }
 
@@ -403,7 +380,7 @@ class _Proof:
         for r in (record, *(p.run for p in pids)):
             if r.isolation is not None:
                 self.facts.append(r.isolation)
-                if r.isolation.required and r.isolation.result != "enforced":
+                if proofs.isolation_fault(r.isolation):
                     self.broken = True
         if record.reason.startswith("worktree removal not confirmed"):
             self.world.stop = self.world.stop or "worktree removal failed"
@@ -482,6 +459,8 @@ def _base_proof(world: World, hole: HoleInfo, acc: _Acc, diff_text: str, seal: c
     pf = _Proof(world, acc)
     pf.facts.extend(collect_facts)
     baselines: list[GateRunRecord] = []
+    if any(proofs.isolation_fault(f) for f in collect_facts):
+        return pf.finish(_dnr("collect isolation")), baselines, []
     for seed in BASE_SEEDS:
         for arm in ARMS:
             rec, _none = _arm(world, hole, f"baseline-{arm}-{seed}", None, arm, seed, "base", "base")
@@ -543,7 +522,7 @@ def _escape_proof(world: World, hole: HoleInfo, acc: _Acc, diff_text: str, seal:
         one = proofs.judge_escape({rid: shared}, seal, [c for c in catches if c.rabbit_id == rid],
                                   {rid: existing_by.get(rid, [])})
         rabbits.append({"rabbit_id": rid, "passed": one.result == "passed", "reason": one.reason,
-                        "runs": [_run_dict(r) for r in (*shared, *existing_by.get(rid, []))]})
+                        "runs": shared, "existing_runs": existing_by[rid]})
     return pf.finish(result), rabbits, catches
 
 
@@ -627,16 +606,18 @@ def _fresh_proof(world: World, hole: HoleInfo, acc: _Acc, diff_text: str, diff_s
             catches.extend(_catches(world, hole, cand.rabbit_id, joined, diff_text, seal, "fresh", "fresh",
                                     shared, pf))
         outcomes.append(proofs.FreshOutcome(cand.rabbit_id, True, tuple(shared), apply_error, tuple(existing)))
-        entries.append(_fresh_entry(cand, True, (*shared, *existing)))
+        entries.append(_fresh_entry(cand, True, shared, existing))
     judged = proofs.judge_fresh(outcomes, seal, catches)
     return pf.finish(judged), catches, not_applied, entries, refusals
 
 
-def _fresh_entry(cand: fresh.FreshCandidate, accepted: bool, runs: Sequence[GateRunRecord]) -> dict[str, Any]:
-    return {
+def _fresh_entry(cand: fresh.FreshCandidate, accepted: bool, runs: Sequence[GateRunRecord],
+                 existing_runs: Sequence[GateRunRecord] = ()) -> dict[str, Any]:
+    return hardenrecord.to_dict({
         "rabbit_id": cand.rabbit_id, "planter_rabbit_id": cand.planter_rabbit_id, "patch_id": cand.patch_id,
         "bug_shape": cand.bug_shape, "quote": cand.quote, "diff": cand.patch, "accepted": accepted,
-        "applied": cand.applied, "reject_stage": cand.reject_stage, "runs": [_run_dict(r) for r in runs]}
+        "applied": cand.applied, "reject_stage": cand.reject_stage, "runs": runs,
+        "existing_runs": existing_runs})
 
 
 def _collateral_proof(world: World, hole: HoleInfo, acc: _Acc, diff_text: str, seal: collection.Seal
@@ -819,7 +800,9 @@ def run_hole(world: World, hole: HoleInfo) -> HoleOutcome:
     entries_all = list(acc.entries)
     facts = states.HoleFacts(
         session="ok", session_reason="", attempt="ok", attempt_reason="", proofs=results,
-        worktrees=[states.WorktreeIso(w.role, w.required, w.proof_isolation.result) for w in entries_all])
+        worktrees=[states.WorktreeIso.from_evidence(
+            w.role, w.required, w.proof_isolation.result, w.proof_isolation.self_test,
+            w.proof_isolation.canary_result) for w in entries_all])
     state, failing, reason = states.hole_state(facts)
     if failing in results and results[failing].result == "passed":
         # a proof that says passed with no required worktree, or one that is not enforced, did not pass
@@ -828,8 +811,8 @@ def run_hole(world: World, hole: HoleInfo) -> HoleOutcome:
         "base": _proof_dict(results["base"], **_base_extras(
             extras["seal"], extras["baselines"], collect.run, extras["per_id"], PER_ID_FORM)),
         "escape": _proof_dict(results["escape"], rabbits=extras["rabbits"],
-                              catches=[_catch_dict(c) for c in extras["catches_e"]]),
-        "fresh": _proof_dict(results["fresh"], catches=[_catch_dict(c) for c in extras["catches_f"]],
+                              catches=extras["catches_e"]),
+        "fresh": _proof_dict(results["fresh"], catches=extras["catches_f"],
                              not_applied=extras["not_applied"]),
         "collateral": _proof_dict(results["collateral"], reruns=[
             {"rabbit_id": r.rabbit_id, "arm": r.arm, "seed": r.seed, "old_verdict": r.old_verdict,

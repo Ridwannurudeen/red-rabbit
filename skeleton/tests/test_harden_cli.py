@@ -25,6 +25,7 @@ import pytest
 
 import _harden_world as world
 import test_harden_pipeline as tp
+import test_harden_record as codec_cases
 from _harden_world import no_real_kiro  # noqa: F401 - fixture
 from redrabbit import __main__ as entry_point
 from redrabbit.hardener import caps, cli, hardenrecord, output, pipeline
@@ -804,11 +805,6 @@ DIFF_TEXT = (f"diff --git a/{tp.NEW} b/{tp.NEW}\nnew file mode 100644\n--- /dev/
              "@@ -0,0 +1,2 @@\n+def test_double():\n+    assert True\n")
 
 
-def _run_dict(arm: str, seed: int, label: str) -> dict:
-    return {"arm": arm, "seed": seed, "label": label, "verdict": "ESCAPED", "exit_code": 0, "tests_executed": 1,
-            "failing_test_ids": [], "reason": ""}
-
-
 def _proof(result: str, **extra) -> dict:
     return {"result": result, "reason": "" if result == "passed" else "did not pass", "cause": "", "runs": [],
             **extra}
@@ -826,12 +822,11 @@ def canned_entry(hole, *, closed: bool) -> hardenrecord.PromiseEntry:
     """A selected entry that the loader accepts: CLOSED, or NOT CLOSED at the escape proof. Built by hand, so
     no real run is needed for the presentation tests."""
     prompt = "the prompt"
-    per_id = [{"node_id": NODE_ID, "answer": "executed", "detail": "",
-               "run": _run_dict(arm, seed, f"{arm}-{seed}")} for seed in (0, 1, 2) for arm in ("examples", "full")]
+    seal = [{"node_id": NODE_ID, "file": tp.NEW, "line": 1, "given": False, "selected": True,
+             "location_agrees": True}]
     base = _proof("passed", baseline_runs=[], arm_floor={"full": "above", "examples": "above"},
-                  added_test_ids=[NODE_ID],
-                  seal=[{"node_id": NODE_ID, "file": tp.NEW, "line": 1, "given": False}], collect_run=None,
-                  per_id_runs=per_id, per_id_form=hardenrecord.PER_ID_FORM)
+                  added_test_ids=[NODE_ID], seal=seal, collect_run=None,
+                  per_id_runs=codec_cases.per_id_runs(seal), per_id_form=hardenrecord.PER_ID_FORM)
     later = "passed" if closed else "did not run"
     proofs = {
         "base": base,

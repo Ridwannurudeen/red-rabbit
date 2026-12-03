@@ -102,7 +102,7 @@ on `how.html` and run with `--check` by the `site` job of `.github/workflows/ci.
 
 ## The hardener page and the spot page
 
-`hardenread.py` reads a Harden_Record (hardener data model, version 1) with
+`hardenread.py` reads a Harden_Record (hardener data model, version 2) with
 its own checks and imports nothing from `redrabbit.hardener`. It reads only the
 keys the page uses and names a missing or mistyped key as a path
 (`promises[1].proofs.base.result`); `repo`, `planter_out`, `record_file`,

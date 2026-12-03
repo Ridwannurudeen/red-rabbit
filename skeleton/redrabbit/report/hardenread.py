@@ -1,15 +1,14 @@
 """The Harden_Record reader: the keys that the hardener page uses, and no others.
 
-The reader decodes the bytes of a ``harden-record.json`` (version ``"1"``) into frozen views.
+The reader decodes the bytes of a ``harden-record.json`` (version ``"2"``) into frozen views.
 It checks the type of every key it reads and names the first fault as a key path such as
 ``promises[1].proofs.base.result``. It never reads the private keys of the record (``repo``,
 ``planter_out``, ``record_file``, ``usage``, ``session``, ``isolation``, ``guard_refusals``,
 ``escapes``, ``kiro_cli_prefix``, ``remote_snapshot``): a key that the page does not use may be
 missing or hold any value, so no private value can reach a page model.
 
-It imports nothing from ``redrabbit.hardener``. The Harden_Record format here is the one of the
-report spec (the hardener data model, version 1), checked by a stored fixture in the tests; a
-conditional test compares it with the hardener's own loader once that module exists.
+It imports nothing from ``redrabbit.hardener``. A fixture shared with the hardener loader
+checks that the page can read a current export.
 
 A promise that is ``CLOSED`` with a proof that is not ``passed`` is refused (Requirement 8.9):
 the page would otherwise show a state that the proofs do not support.
@@ -23,7 +22,7 @@ from dataclasses import dataclass
 
 from redrabbit.inputs import InputError
 
-VERSION = "1"
+VERSION = "2"
 STATES = ("CLOSED", "NOT CLOSED", "NOT RUN")
 PROOF_NAMES = ("base", "escape", "fresh", "collateral")
 PASSED = "passed"
@@ -226,6 +225,8 @@ def load_harden(data: bytes) -> HardenView:
     if "version" not in document:
         raise HardenError("version", "is missing")
     version = document["version"]
+    if version == "1":
+        raise HardenError("version", "'1' predates v2 and must be re-exported")
     if version != VERSION or not isinstance(version, str):
         raise HardenError("version", f"is {version!r}; this reader accepts only {VERSION!r}")
     spec_folder = _need(document, "spec_folder", "", str, "text")

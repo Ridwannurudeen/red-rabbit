@@ -15,6 +15,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -345,7 +346,7 @@ def test_wrap_command_writes_a_plan_that_grants_the_tree_and_the_judge_read_only
     for forbidden in (area.private, area.zone, area.run_root):
         assert str(forbidden) not in plan["read_roots"] + plan["interpreter_roots"] + [plan["scratch"]]
     assert _marker_of(wrapped).parent == area.private
-    assert _marker_of(wrapped).name == "launch-run-1.json"
+    assert re.fullmatch(r"launch-[0-9a-f]{16}-run-1\.json", _marker_of(wrapped).name), _marker_of(wrapped).name
 
 
 def test_wrap_command_refuses_a_command_that_is_not_pytest(area):
@@ -591,6 +592,23 @@ def test_a_fresh_scratch_area_gets_its_own_isolation(area):
     wrapped = iso.wrap_command([sys.executable, "-m", "pytest"], "run")
     assert f"--rr-judge-out={other.scratch / 'judge-1.jsonl'}" in wrapped
     assert f"--rr-judge-out={area.scratch / 'judge-1.jsonl'}" not in wrapped
+
+
+def test_two_isolations_of_one_area_never_share_a_launch_marker(area):
+    # The per-id runs of a Gate_Run (``new_scratch``) share the private folder with its shared run. With
+    # one marker name per phase and count, the launcher of the first per-id run met the shared run's
+    # marker, refused (O_EXCL, status 125, no judge record) and ``finish`` read the old ``ok`` marker as
+    # this launch's report: ``enforced`` with an incomplete judge record (J6 round 6).
+    boundary = make_boundary()
+    first = passed_isolation(area, boundary)  # its collect and run markers say ok
+    second = boundary.start("base", area.new_scratch(), HOLE)
+    marker = _marker_of(second.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect"))
+    assert marker.parent == area.private
+    assert marker not in {m for _phase, m in first._markers}
+    assert not marker.exists()  # the launcher's O_EXCL open can succeed
+    # a launch that never wrote its own marker is a mechanism error, whatever an earlier launch wrote
+    assert second.mechanism_errors() == "the launcher did not report (collect)"
+    assert first.mechanism_errors() == ""
 
 
 # --- RECHECK-2 item 6: a check that was not made is never "not reachable" ----------------------
@@ -895,6 +913,28 @@ class TestRealLinuxBoundary:
         assert marker["ok"] is True and "landlock-abi" in marker["mechanism"]
         assert "mountns" in marker["mechanism"] and marker.get("namespaces") == "user+mount+net+pid+ipc"
         assert "pidns" in marker["mechanism"] and "ipcns" in marker["mechanism"]
+
+    def test_a_per_id_run_after_the_shared_run_of_one_area_has_complete_judge_records(self, area):
+        # J6 round 6: the per-id run (``new_scratch``, same private folder) launched with the marker name
+        # of the shared run, so its launcher refused with status 125 before pytest started and the
+        # Base_Proof read "a judge record is incomplete". Both runs go through the real gate here.
+        from redrabbit.gate import SeededPytestGate
+        from redrabbit.hardener.collection import Seal, parse_judge_record, per_id_answer
+
+        boundary = self._boundary()
+        node = "tests/test_ok.py::test_ok"
+        for sub, node_ids in ((area, ()), (area.new_scratch(), (node,))):
+            iso = boundary.start("base", sub, HOLE)
+            got = SeededPytestGate(isolation=iso).run(sub.tree, "full", 0, 300, node_ids=node_ids)
+            facts = iso.finish(got, SimpleNamespace(fault=""))
+            assert facts.result == "enforced", facts.reason
+            assert (got.verdict, got.exit_code, got.detail["collect_exit_code"]) == ("ESCAPED", 0, 0), got.reason
+            plugin = isolation.expected_judge_plugin(iso.judge)
+            collect, run = (parse_judge_record(text, plugin, code) for text, code in
+                            zip(got.detail["judge"], (got.detail["collect_exit_code"], got.exit_code)))
+            assert collect.complete and run.complete
+            assert got.detail["executed_test_ids"] == [node]
+        assert per_id_answer(node, Seal(collect.items), collect, run) == ("executed", "")
 
     def test_a_hostile_child_is_denied_every_read_signal_trace_and_write(self, area):
         iso = self._boundary().start("base", area, HOLE)

@@ -59,14 +59,20 @@ class ProofResult:
 
 
 class WorktreeIso(NamedTuple):
-    """One worktree of a promise: its role, whether a test runs in it, its isolation result.
-
-    ``result`` is ``enforced``, ``denied``, ``unavailable``, ``compromised`` or ``not required``.
-    """
+    """One worktree's role, requirement and effective isolation result for judging a proof."""
 
     role: str
     required: bool
     result: str
+
+    @classmethod
+    def from_evidence(cls, role: str, required: bool, result: str, self_test: str, canary_result: str) -> WorktreeIso:
+        if required and result == "enforced":
+            if self_test != "passed":
+                result = f"self-test {self_test}"
+            elif canary_result != "unchanged":
+                result = f"canary {canary_result}"
+        return cls(role, required, result)
 
 
 @dataclass(frozen=True)
