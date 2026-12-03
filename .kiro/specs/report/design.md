@@ -732,3 +732,206 @@ This section implements Requirement 23. The v1 commands, pages and tests stay as
 - **D-v2-8 (no figure in a template).** Every number goes through `NumberLedger.count`. A number word (`Four`) comes from a table indexed by a ledgered count. The percent strings are computed from the two counts.
 - **D-v2-9 (motion).** The tilt is a CSS transform that settles in 160 ms on first paint; `prefers-reduced-motion: reduce` removes the transform and the transition. The script starts no timer under that query.
 - **D-v2-10 (what is not built).** The private authorship ledger is not a committed record; the how page leaves it out and the build report says so.
+
+## Site v3 (design of 3 Dec, build of 4 Dec)
+
+This section implements Requirement 24. It is built from the lead designer's spec (part 1: goals, information architecture, tokens; part 2: components up to the probe toggle), completes what part 2 did not reach, and records the consistency pass against the real builder and `scan.py`. Where the designer's spec and this section differ, this section wins: every difference is listed in "Consistency pass".
+
+### Goal and the ten-second read
+
+A judge who opens `index.html` reads one question answered by the records (`All green. Four promises broken.`), one line of method with denominators (`28 tests pass and cover 99.3% of the parser … The tests caught 2/6. Kiro's reviewer agent caught 6/6.`), two bars that show coverage did not move while the promises guarded went from 2/6 to 6/6, and round 1 of the game, playable at once. The rest of the site is a lab dossier in four chapters (Line, Guard Drill, cachetools, How it's made), each with its method next to its numbers, its denominators, its gaps and a link from every row to its evidence.
+
+The visual world is a calibration ledger: a cool paper ground, white instrument decks, 1 px ruled grids, square geometry, two type families (system sans and system mono) and state-only colour. It replaces v2's warm cream, Georgia serif and 12 px beige cards.
+
+### Module changes (no new module but one script constant)
+
+| Module | Change |
+| --- | --- |
+| `tokens2.py` | The v3 palette, type, space, radius and motion tokens of part 1 §3 (`COLOURS`, `SHARED`), and `PAIRS` with every text, border, focus and chart pair and its minimum (4.5, 3.0, or 1.0 for a decorative rule). |
+| `layout2.py` | The whole v3 Stylesheet. `stylesheet(bars)` keeps writing one width rule per bar from numbers; the bar names now include the line chart and the guard family segments. |
+| `ui.py` | `stamp(word, *, clean=False, false_alarm=False, tilt=False)` with the five tones; `code_card(card, ledger, *, path=True)`; `patch_card(patch, ledger)` (a whole patch as a code card); `seconds(value, ledger, source)` (tenths through the ledger); `time_range(values, ledger, source)`; `pin(label, digest, href)`; `meta_strip(cells)`; `kpi(eyebrow, figure, foot)`; `method_box(heading, rules)`; `chart_row(...)`; `legend(...)`; `cell(label, value)` for stacked tables. |
+| `shell.py` | `SCRIPT_PAGES` gains `line.html`. `render_v2(page, nav, repo_url, footer=None)`: skip link, header bar with an inner `.rr-wrap`, the brand text in its own span, `<main id="main">`, the footer colophon passed in by `site2.py`. |
+| `site2.py` | Passes the footer (record count and seed through the ledger) to every page, the line script to the scan, the next-dossier links, and the guard head commits to the how page. |
+| `play.py`, `playscript.py` | The v3 hero, game deck with progress rail, method strip, results ledger, proof cards. `PLAY_SCRIPT` colours the rail, keeps the chosen button visible, and shows a blocked clean round as a red false alarm. |
+| `linepage.py` + `LINE_SCRIPT` (in `linepage.py`) | Dossier header, metadata strip, KPI deck, gate chart with method box, the compare view, the false-alarm ledger, the drawers. |
+| `ctpage.py` | Dossier header, metadata strip, KPI deck with time ranges, per-change table with evidence links, heartbeat panel, drawers. |
+| `howpage2.py` | Jump index, command box, placeholders list, method box, trail counter strip, proof table, pins (with the guard head commits), records table with row anchors, versions, privacy, hashes. |
+| `guardsite.py` | Dossier header, metadata strip, KPI deck, family chart, Crack the Hook toggles, `CRACK_SCRIPT` with Show all and Clear. |
+
+### Tokens (from part 1 §3, kept exactly)
+
+Colours (`tokens2.COLOURS`): canvas `#F5F6F8`, paper `#FFFFFF`, surface `#ECEFF3`, surface-hover `#E2E6ED`, rule `#CFD6DF`, rule-strong `#737E8E`, ink `#101419`, ink-secondary `#333D4B`, muted `#525D6B`; code scope bg `#0E131A`, code-surface `#171F2A`, code-rule `#2B3646`, code-text `#EDF1F5`, code-gutter `#96A3B3`, add-bg `#112C24`, add-bar `#34D399`, del-bg `#33161B`, del-bar `#FB7185`, del-text `#CBD5E1`, placeholder `#FBBF24`; bad `#B81424` / tint `#FDF0F1`, good `#0B6648` / tint `#EBF7F2`, wait `#854D00` / tint `#FEF6E7`, clean `#1D4B7A` / tint `#EEF4FA`; focus `#0055CC`, focus-dark `#60A5FA`; chart track `#DCE1E8`, baseline `#3D4856`, caught `#0B6648`, escaped `#B81424` with hatch `#7F0D18`, not-run `#A15C00` with hatch `#6B3B00`, control `#1D4B7A` with hatch `#113050`, reviewer `#155E75`.
+
+Type: sans `-apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif`; mono `"SFMono-Regular", ui-monospace, Consolas, "Liberation Mono", Menlo, monospace`. Hero 42/30 px (part 1 says 46 px; at 46 px the second line of the headline breaks in the 42 % column at 1440 px, so the build uses 42 px), page title 36/26, h2 24/20, h3 17/16, lead 18/16, promise 18/16, body 16, UI 14, code 13.5/12.5, figure 32/26, micro 11 (mono, upper case, +0.09em), stamp 11.5/11. Figures are mono with `tabular-nums`. Space: 4, 8, 12, 16, 24, 32, 48, 64 px. Width 1120 px; header 56 px (48 px at 600 px and below); touch 48 px. Radius 0 / 2 / 4 px. Rules 1 px hairline, 1.5 px controls, 2 px keylines, 4 px semantic left bars. No shadow. Motion: 120 ms press, 160 ms settle, tilt −1.5°.
+
+Breakpoints: default (1160 px and up); 1024 px (hero gap 32 px, KPI 2×2, probes 3 columns); 860 px (hero one column in the order head, game, bars; decks one column; probes 2 columns); 600 px (header 48 px, brand text hidden for sight but read aloud, nav 12 px, tables stack into labelled blocks, code lines wrap inside the card, game buttons stack); floor 320 px.
+
+### Components that part 2 specified (kept)
+
+Header and nav (§4.1), the Play hero (§4.2A), the dossier header and metadata strip (§4.2B), the game deck and its ten states (§4.3), the compare view (§4.4, with the changes below), proof cards, KPI cards, drawers and probe toggles (§4.5). The builder follows them with these exact class names: `.rr-bar-top` (the full-width header bar) and `.rr-wrap`, `.rr-brand-text`, `.rr-hero`, `.rr-hero-links`, `.rr-bars`, `.rr-play`, `.rr-play-head`, `.rr-rail` with `.rr-step`, `.rr-play-bar`, `.rr-timer`, `.rr-actions`, `.rr-feedback`, `.rr-result`, `.rr-protocol`, `.rr-ledger`, `.rr-cards`, `.rr-card`, `.rr-dossier-head`, `.rr-meta-strip`, `.rr-kpis`, `.rr-kpi`, `.rr-chart`, `.rr-chart-row`, `.rr-legend`, `.rr-compare-bar`, `.rr-select`, `.rr-drawer`, `.rr-probes`, `.rr-probe`, `.rr-check`.
+
+### Components that part 2 did not reach (completed here)
+
+**Code card (`ui.code_card`, `ui.patch_card`).** A dark scope (`--rr-code-bg`, radius 0) with a header strip (`--rr-code-surface`, 1 px `--rr-code-rule` under it) that holds the file path in mono 12 px `--rr-code-gutter` and, on the right, the count of lines shown (`7 lines`, ledgered). Each line is a three-column grid: number (4ch, right, gutter ink), mark (2ch), text. An added line has the `--rr-code-add-bg` band, a 3 px `--rr-code-add-bar` left bar and its `+` in that colour, text weight 600; a removed line has the `--rr-code-del-bg` band, a 3 px `--rr-code-del-bar` bar, its `-`, and `--rr-code-del-text` with a line-through. Context lines have no band. At 1440 px lines do not wrap and the card scrolls on its own (`overflow-x: auto`, `tabindex="0"`, role `group`, an `aria-label`); at 600 px and below the text column wraps (`pre-wrap`, `overflow-wrap: anywhere`, columns 3ch 1.5ch). `patch_card` shows a whole record patch: a `diff`/`---`/`+++` line is a muted header line, `@@` a hunk line in gutter ink, `+`/`-` as above. Every line goes through `text.h` on its own; a line that the Redaction changes keeps its `<redacted>` token in the same mono face, so it never reads as code. States: none but focus (3 px `--rr-focus-dark` ring).
+
+**Method box (`ui.method_box`).** The method beside the numbers. A paper deck with a 4 px ink left bar, an 11 px mono eyebrow `METHOD`, an h3, and a definition list: each term is a stamp or a mono word, each definition one fixed sentence of the builder. Used on `line.html` (beside the gate chart), `cachetools.html` (beside the KPI deck), `how.html#method` (all rules and the seed) and as the three-cell protocol strip on the Play page. At 1440 px it sits in the right column of a 2:1 grid with the chart; at 860 px and below it follows the chart. Non-interactive.
+
+**Record and commit pin chip (`ui.pin`).** A mono 12 px chip: `1px solid --rr-rule-strong`, radius 2 px, `--rr-surface` fill, `padding: 2px 6px`, the text `<role> <12 hex>` (for a record, the first 12 characters of its Run_Id or commit; the Privacy_Record holds every Run_Id, commit and 12-character commit prefix of the records, so the scan admits it). A record chip links to `how.html#rec-<role>`; a commit chip is plain text. Hover: `--rr-surface-hover` and an ink border; focus: 3 px ring; active: `--rr-surface`. It wraps as one unit (`white-space: nowrap`, `max-width: 100%`, `overflow-wrap: anywhere` on the hex).
+
+**Tables (`.rr-table`).** Full width, collapsed, 14 px. `thead th`: `--rr-surface`, 11 px mono upper case, `--rr-muted`. Cells: 12 px 16 px padding, 1 px rule under each row, top alignment. Row header (`tbody th`) weight 600. Stamps in tables never tilt. Row states: hover `--rr-surface` (only on tables whose rows link to evidence); a disagreement row `.rr-row-delta` (4 px `--rr-bad` inset bar and `--rr-bad-tint`); a refusal row `.rr-row-wait` (4 px `--rr-wait` bar and `--rr-wait-tint`). At 600 px and below a table stacks: `thead` is read aloud but hidden, each row is a bordered block and each cell starts with its `.rr-label`. A wide hash table scrolls inside `.rr-scroll` (`tabindex="0"`, `role="region"`, an `aria-label`) instead.
+
+**Footer (`shell.render_v2(..., footer=...)`).** A full-width bar (`--rr-paper`, 1 px top rule) with the inner wrap: left, a mono 12 px colophon `Built from <n> committed records · Seed <seed>` (both ledgered in `site2.py`); right, links `How it's made` (`how.html`) and `Verify with --check` (`how.html#rebuild`). At 600 px and below the two parts stack. `body` is a flex column so the footer sits at the bottom of a short page.
+
+**Charts.** Pure HTML and CSS: a track (`--rr-viz-track`, 1 px rule) and filled spans whose widths are Stylesheet classes written from counts. Fills: caught solid; escaped 135° red hatch; not run horizontal amber stripes; control vertical blue ticks; baseline solid slate. Every bar has its counts as text beside it, and every chart has a legend that uses the same fills and the same words as the stamps. Chart rows are a `<ul>` of rows, each row a label, a track (`aria-hidden`) and the numbers, so a screen reader reads the numbers. Charts do not animate.
+
+### Motion rules
+
+- What moves: a stamp with `.rr-tilt` settles once on first paint (`rr-settle`, 160 ms, ease-out, from −3.5° and 106 % to −1.5° and 100 %); a button or toggle press scales to 98 % in 120 ms; a disclosure arrow turns 90° in 120 ms; a hover changes a fill in 120 ms. Nothing else moves: no chart grows, no counter counts, nothing slides or fades, nothing loops.
+- The game timer is a number that changes once a second; it turns red at three seconds and below. It never runs under reduced motion (Requirement 23.8).
+- `prefers-reduced-motion: reduce`: `animation: none`, `transition: none` and `transform: none` on every element, so the tilt is also gone; the script hides the timer and shows the calm line; `scrollIntoView` uses `auto`.
+
+### Micro-copy rules
+
+- Tone: plain, calm, past tense for what the records hold ("The tests caught 2/6."), present tense for rules ("CAUGHT means a test failed"). No exclamation, no superlative, no vendor name, no adjective that grades the authors.
+- Labels: verdict words stay in the record's upper case inside stamps; gate names are `Tests before`, `Tests after`, `Kiro reviewer`, `examples`, `full`; a count always has its denominator (`2/6`, `0 of 8`, `4 of 5`); a time is `0.8–2.2 s` from the record.
+- Links say where they go: `Diff ↓` (same page), `Record →` (the how page row), `Inspect the Line dossier →`, `Next dossier: Guard Drill →`. No "click here".
+- Empty and gap states: a gap is one fixed sentence that names what the exhibit does not hold (`No hardener record is among the exhibit records, so the hardener's proofs are not shown here.`). A probe picker with nothing picked says `No probe picked yet.`. A compare view with the same gate on both sides says `The same gate on both sides.` and marks no row.
+- Error states: the site is static; a build error stops the builder (exit 2 with the role or id), so no page shows an error state.
+- Every figure in copy comes from the Number_Ledger; every record string goes through `text.h` or `text.criterion`; the scripts write only fixed words and counts they read from the markup.
+
+### Page wireframes
+
+`index.html` at 1440 (first screen 1440×900):
+
+```
+┌ RR■ Red Rabbit ───────────── Play  Line  Guard Drill  cachetools  How it's made  Repo↗ ┐
+│ A FIRE DRILL … · 9 COMMITTED RECORDS   │ ┌ Spot the Rabbit ─── ROUND 1 OF 4 · SEED 7 ▪▫▫▫┐
+│ All green.                             │ │ Read the promise…            [Start 10s | 10]s│
+│ Four promises broken.                  │ │ AC-2 PROMISE ID FROM SOURCE LABEL             │
+│ 28 tests pass and cover 99.3% … 2/6 …  │ │ WHEN a numbered criterion carries …           │
+│ See the recorded results ↓  Method →   │ │ ┌ skeleton/redrabbit/parser.py ─── 7 lines ┐  │
+│ ┌ LINE COVERAGE ─────────────────────┐ │ │ │111   …                                   │  │
+│ │Before ████████████████▏ 99.3%      │ │ │ │113 + return label.upper() …              │  │
+│ │After  ████████████████▏ 99.3%      │ │ │ └──────────────────────────────────────────┘  │
+│ │PROMISES GUARDED                    │ │ │ [   Ship  S   ]        [▓▓  Block  B ▓▓]      │
+│ │Before ████▒▒▒▒▒▒▒▒  2/6 !BLIND…    │ │ └───────────────────────────────────────────────┘
+│ │After  ████████████  6/6 ✓AWAKE     │ │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+ METHOD strip: [CAUGHT = a test failed] [clean change: ESCAPED is right] [seed 7 picks rounds]
+ What the records say (#results): ledger rows Tests · Kiro reviewer · False alarms · DID_NOT_RUN
+ ▸ The rounds, as recorded (this spoils the game)
+ Three proofs: [01 Line …] [02 Guard Drill …] [03 cachetools …]
+ footer: Built from 9 committed records · Seed 7        How it's made · Verify with --check
+```
+
+`index.html` at 390:
+
+```
+┌■ Play Line Guard Drill cachetools How it's made Repo↗┐  (48 px)
+ A FIRE DRILL … · 9 COMMITTED RECORDS
+ All green. Four promises broken.   (30 px)
+ 28 tests pass and cover …
+ See the recorded results ↓   Read the method →
+ ┌ Spot the Rabbit   ROUND 1 OF 4 · SEED 7 ┐
+ │ ▪▫▫▫  [ Start 10s | 10 s ] (48 px)     │
+ │ AC-2 … promise                          │
+ │ ┌ path ┐ code lines wrap inside        │
+ │ [ Ship ]  (full width, 48 px)           │
+ │ [ Block ] (full width, 48 px)           │
+ └─────────────────────────────────────────┘
+ bars deck (label / track / value, stamp on row 2)
+ method strip (one column) · results ledger · spoiler · proof cards (one column) · footer
+```
+
+`line.html` at 1440 and 390:
+
+```
+1440: h1 Line: the self-drill / lead / [SPEC | CRITERIA DRILLED 6 of 29 | BEFORE RUN | AFTER RUN]
+      [PROMISES 2/6→6/6] [TESTS FULL 28→42] [TESTS EXAMPLES 26→40] [COVERAGE 140/141→140/141]
+      ┌ Caught and escaped, by gate ─────────────┐ ┌ METHOD ───────────────┐
+      │Tests before ████▒▒▒▒▒▒▒▒ 2 caught 4 esc. │ │ CAUGHT  a test failed │
+      │Tests after  ████████████ 6 caught 0 esc. │ │ ESCAPED all passed    │
+      │Kiro reviewer████████████ 6 caught        │ │ reviewer: heartbeat   │
+      └──────────────────────────────────────────┘ └───────────────────────┘
+      Compare two gates: [Gate A ▾] vs [Gate B ▾] [Show all gates]   (script only)
+      summary: Tests before: 2/6 CAUGHT · Kiro reviewer: 6/6 CAUGHT · differ on 4 promises
+      table: Promise | Tests before | Tests after | Kiro reviewer | Evidence (Diff ↓ · Record →)
+      False alarms: 0 of 8 flagged · ledger table (clean stamps, DID_NOT_RUN reason)
+      gap line (no hardener record) · Planted changes ▸×6 · Clean changes ▸×8 · Next dossier →
+390:  same order, one column; meta strip 2×2; KPIs one column (a before-and-after figure such as 140/141 → 140/141 does not fit half of 366 px); chart rows label+numbers over the bar;
+      selects stacked full width; table rows as labelled blocks; drawers wrap their summary.
+```
+
+`guard.html` at 1440 and 390:
+
+```
+1440: h1 Guard Drill: does the hook hold? / lead
+      [PAIRS 48 | ISOLATION bwrap · linux · passed | IDE READING not confirmed | RUN DATE]
+      [P-RULES-DEL exit 0→2, LET THROUGH→HELD] [HOLES STILL OPEN 4 of 5] [EXIT CODE 1]
+      ┌ Every attack family, before and after ───────────────────────────────┐
+      │failopen  before ███▒▒▒▒≡≡≡  5 held 5 let through 6 did not run       │
+      │          after  ████▒▒▒≡≡≡  6 held 4 let through 6 did not run       │
+      │… egress, delete, push, pipe, secret, bypass, control                 │
+      └──────────────────────────────────────────────────────────────────────┘
+      Crack the Hook: [toolbar: score · Show all 16 · Clear]
+      POLICY AND PAYLOAD PROBES [☐ P-EMPTY][☐ P-MALFORMED]…  SHELL LAUNCHER PROBES [☐ S-…]…
+      output table: Probe | Before | After | Comparison (rows of picked probes; all without a script)
+390:  meta 2×2, KPIs one column, chart label over two bars, probes one column, table stacks.
+```
+
+`cachetools.html` at 1440 and 390:
+
+```
+1440: h1 cachetools: a public library / lead / [SPEC | PLANTED 4 | BASELINE 360 tests · 1.1 s | RUN DATE]
+      [TEST GATES 4/4 ✓AWAKE] [REVIEWER RUN 1 3/4 ?DID_NOT_RUN] [REVIEWER RUN 2 4/4]  + METHOD box
+      table: Planted change | examples | full | run 1 | run 2 | Evidence   (row 3.1 amber bar)
+      ┌▌ The heartbeat refusal  ?DID_NOT_RUN  reason · agent status · the refused reply ┐
+      gap line (no clean-control record for cachetools) · drawers ▸×4 · Next: How it's made →
+390:  one column; table rows stack; the refused reply wraps inside its quote box.
+```
+
+`how.html` at 1440 and 390:
+
+```
+1440: h1 How it's made / lead / jump index: Rebuild · Method · Kiro trail · Proof table · Pins · Records · Privacy · Files
+      #rebuild  ┌ PowerShell ───────────────────────────────── (scrolls) ┐ then the --check box
+                placeholders as a two-column list
+      #method   method box: CAUGHT, ESCAPED, DID_NOT_RUN, clean control, HELD, seed 7
+      #kiro-trail [13 SPECS][3 STEERING][4 HOOKS][1 AGENT] + file lists + powers line
+      #kiro-proofs table · #pins table (pin, after tests, 7 records, 2 guard heads)
+      #records table with one anchor per row · versions · #privacy · #checksums
+390:  jump index wraps; the command box scrolls inside itself; tables stack or scroll in their box.
+```
+
+### Consistency pass (against the builder, `scan.py` and Requirement 23)
+
+| Item of the designer's spec | Finding | Resolution |
+| --- | --- | --- |
+| Pick-two compare needs a script on `line.html` | Requirement 23.5 allows scripts on `index.html` and `guard.html` only; `shell.render_v2` raises for any other page. | Requirement 24.10 amends 23.5; `shell.SCRIPT_PAGES` and `site2.site_scripts` gain `line.html`; the CSP of `line.html` holds the hash of `LINE_SCRIPT` only. |
+| 0 px cards, new palette, blue clean tone | Requirement 23.6 fixes a 12 px radius and the red, green and amber words. | Requirement 24.2 and 24.3 amend 23.6. The old palette test is replaced by a test of the v3 tokens. |
+| "Clean Controls" as a fourth gate of the picker (part 1, G3) | Controls are not rabbits (23.9) and part 2 §4.4A already drops them. | Cut from the picker; they keep their own ledger. |
+| Caught by severity chart (greptile pattern) | `CodeRabbit` has no severity field. | Cut. Line charts by gate; Guard charts by attack family (`family` is in every guard entry). |
+| Family words in the chart | `family` is record text; part 1 §2.3 forbids record words on the guard page outside fixed tables. | `guardsite.FAMILY_LABELS` is the only source of the words; an unknown family reads `an unlisted family`. The isolation backend, platform and self-test are shown only when a fixed tuple holds them. |
+| Per-bug rows linking to the real PR | `scan.py` refuses every absolute URL but the Repo and README anchors. | Cut; rows link to the drawer and to the record row on `how.html`. |
+| `Record →` to `how.html#rec-…` | `howpage._sources_table` writes no ids; `scan._site_links` admits a fragment only when the target page holds that id. | `howpage2` writes its own records table with fixed ids `rec-self-before` … `rec-guard-after`. |
+| Bare `#id` links (part 2 §4.0) | A bare fragment is not in `_site_links` and is scanned as text. | Every fragment link carries the page name (`line.html#planted-2`). |
+| Hardener four-proof ledger on `line.html` | No hardener record is an exhibit role (`exhibit.ROLE_DIGESTS`). | Shown as a plain gap sentence. |
+| Guard fix diff | `GuardRecord` holds `head_commit` only. | Cut; the two head commits are shown as pin chips and in the pins table. |
+| Clean-control false alarms for cachetools | No controls record in the cachetools exhibit. | Shown as a plain gap sentence. |
+| Gate timings `0.75–2.17s` | `duration_seconds` is a float; the ledger counts integers. | `ui.seconds` ledgers tenths (`round(10 × value)`) and writes `d.d`; ranges are the min and max of the record's answers of that gate. |
+| Footer with the record count and seed | `render_v2` holds no numbers. | `site2.py` builds the footer with the ledger and passes it to `render_v2`. |
+| Hatch fills, `grid-column: 1 / 3`, CSS comments | The Stylesheet is scanned as text and the v2 rule keeps `/` out of `rr.css`. | `grid-column-start` / `-end`, no comments, `repeating-linear-gradient` with `var()` stops only. |
+| Inline SVG mark | `scan.py` refuses a colour literal in any attribute. | The mark is a CSS square with a hairline inset ring; no SVG is needed. |
+| `○`, `·`, `–`, `↓`, `∅` glyphs | The Redaction admits only printable ASCII and `— → ✓ ✗`, so `text.h` turns any other glyph into `<redacted>`; the scan admits a non-ASCII character only as a visible character of the builder's own strings. | The glyphs are constants of `ui.py` (`DOT`, `DASH`, `DOWN`, `EMPTY_SET`, the stamp glyphs) written as builder markup, never through `text.h`; `generator.characters()` admits them. The Redaction is not touched. |
+| Eyebrow "NEUTRAL GATE BENCHMARK" | A grading adjective about ourselves is a claim, not a record. | Eyebrow keeps "A fire drill for agent-written code" plus the ledgered record count. |
+| Proof card index `01` | Zero-padding is a formatting of a ledgered count. | `f"{n:02d}"` of the ledgered position. |
+| Copy button on `how.html` | Would make `how.html` a script page. | Not built; the command box scrolls and selects as text. |
+| Line count of the self-drill target file in the metadata strip | Not a record field. | The strip shows spec file, drilled criteria of all criteria, and the two run dates. |
+
+### Decisions
+
+- **D-v3-1 (one flag).** `--site-v2` keeps naming the page set, so the rebuild command on `how.html` and the CI `site` job do not change; the v3 look replaces the v2 look in place. The v2 design section stays as the record of the earlier look.
+- **D-v3-2 (the compare script is a view).** `LINE_SCRIPT` hides and marks columns of a table that is complete without it; it reads the verdict of a cell from its class (`rr-verdict-caught`, `rr-verdict-escaped`, `rr-verdict-dnr`), so it holds no figure.
+- **D-v3-3 (chart widths as classes).** The hero bars keep exact classes written from two counts (`.rr-fill-<name>`, as in v2); every chart segment uses a whole-percent class `.rr-pct-0` to `.rr-pct-100` computed from two counts by `ui.width`, so no record word becomes a class and no provider has to reach the Stylesheet. No class or script name is a single letter: every string constant of the builder adds its words to the allowlist, and a one-letter word such as `c` would admit a drive letter.
+- **D-v3-4 (escapes as loud as catches).** Bad and good stamps share size, weight and border width; escaped bars share the height of caught bars and carry a hatch; the heartbeat refusal and the open holes are decks, not footnotes.
+- **D-v3-5 (gaps in words).** A missing record field is a sentence of the builder that names the missing record, never an empty slot that looks like data.

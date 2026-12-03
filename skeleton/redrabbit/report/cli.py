@@ -46,7 +46,7 @@ from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
-from redrabbit.report import build, exhibit, gitblob, outdir, privacyfile, scan, site2, trail
+from redrabbit.report import build, exhibit, gitblob, outdir, privacyfile, scan, site2, trail, ui
 from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
 from redrabbit.report.controls import MAX_FILE_BYTES, load_controls
@@ -139,6 +139,12 @@ def _load_drill(path: str, n: int) -> tuple[DrillSource, Privacy]:
         view = build_map_view(record)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise InputError(f"--drill {source.name}: {exc}") from exc
+    # The loader admits any finite time; a page shows at most ui.MAX_SECONDS (Requirement 24).
+    times = [a.duration_seconds for a in record.answers.values()]
+    times += [a.duration_seconds for a in record.baseline_answers.values()]
+    if any(t is not None and t > ui.MAX_SECONDS for t in times):
+        raise InputError(f"--drill {source.name}: a duration_seconds of more than {ui.MAX_SECONDS} seconds "
+                         "is too large to show")
     tracked, identifiers = privacyfile.load_sidecar(Path(path), source.sha256, source.run_id)
     # The repo-relative location of a record is made by read_source, never typed: it is tracked.
     locations = [] if source.location == OUTSIDE else [source.location]

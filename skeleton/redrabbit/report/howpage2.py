@@ -15,11 +15,11 @@ from redrabbit.report.exhibit import ROLE_DIGESTS, Exhibit
 from redrabbit.report.plan import SourceInfo
 from redrabbit.report.redact import redact
 from redrabbit.report.rounds import SEED
-from redrabbit.report.shell import HOW_NAME, Page
+from redrabbit.report.shell import HOW_NAME, Page, link
 from redrabbit.report.sources import OUTSIDE
 from redrabbit.report.text import NumberLedger, h, pre
 from redrabbit.report.trail import Trail
-from redrabbit.report.ui import stamp
+from redrabbit.report.ui import DOT, cell, kpi, kpis, method_box, stamp, table
 
 INTRO = (
     "This site is built from stored records by one command. Every figure, verdict word, line of code and "
@@ -70,68 +70,158 @@ def _command(infos: Sequence[SourceInfo], ledger: NumberLedger, *, title: str, r
     return line, tuple(placeholders)
 
 
+JUMPS = (
+    ("rebuild", "Rebuild and check"),
+    ("method", "Method"),
+    ("kiro-trail", "Kiro trail"),
+    ("kiro-proofs", "Proof table"),
+    ("pins", "Commit pins"),
+    ("records", "Records"),
+    ("privacy", "Privacy"),
+    ("checksums", "File hashes"),
+)
+# The anchor of each record row: a fixed id of the builder for each exhibit role and guard side.
+RECORD_IDS = {
+    "self before": "rec-self-before",
+    "self after": "rec-self-after",
+    "self reviewer": "rec-self-reviewer",
+    "self controls": "rec-self-controls",
+    "cachetools tests": "rec-ct-tests",
+    "cachetools reviewer 1": "rec-ct-reviewer-1",
+    "cachetools reviewer 2": "rec-ct-reviewer-2",
+}
+GUARD_IDS = (("guard before", "rec-guard-before"), ("guard after", "rec-guard-after"))
+GUARD_PIN_LABELS = ("Guard Drill before run, head commit", "Guard Drill after run, head commit")
+COMMAND_LABEL = "The rebuild command, PowerShell"
+CHECK_LABEL = "The check command, PowerShell"
+METHOD_RULES = (
+    ("CAUGHT", "On a test gate: a test failed on the planted change. On the reviewer gate: the agent flagged it and a Kiro hook proved that it opened the changed file."),
+    ("ESCAPED", "Every test passed, or the reviewer let the change through. On a clean change, ESCAPED is the right answer."),
+    ("DID_NOT_RUN", "The suite did not run to the end, ran no test, or the reply had no heartbeat. It is stated, never folded into a count."),
+    ("HELD", "Guard Drill: the hook blocked the recorded payload. LET THROUGH: the hook let a forbidden action through."),
+    ("ALLOWED", "Guard Drill: the control action, which the hook should let through, went through."),
+)
+
+
 def _list(items: Sequence[str]) -> str:
-    return '<ul class="rr-facts rr-cols">' + "".join("<li><code>" + h(item) + "</code></li>" for item in items) + "</ul>"
+    return '<ul class="rr-files">' + "".join("<li><code>" + h(item) + "</code></li>" for item in items) + "</ul>"
+
+
+def _jump() -> str:
+    return '<div class="rr-jump" role="navigation" aria-label="' + h("On this page") + '"><ul>' + "".join(
+        '<li><a href="' + link("", HOW_NAME, fragment) + '">' + h(label) + "</a></li>" for fragment, label in JUMPS
+    ) + "</ul></div>"
+
+
+def _cmd(command: str, label: str) -> str:
+    return ('<div class="rr-cmd" role="region" tabindex="0" aria-label="' + h(label) + '"><p class="rr-cmd-head">' + h(SHELL_NAME)
+            + "</p>" + pre(command, "rr-pre rr-cmd-pre") + "</div>")
+
+
+SHELL_NAME = "PowerShell"
 
 
 def _trail(trail: Trail, ledger: NumberLedger) -> str:
     def folder(prefix: str, names: Sequence[str]) -> list[str]:
         return [f"{prefix}/{name}" for name in names]
 
-    specs = ledger.count(len(trail.specs), "spec folders")
-    steering = ledger.count(len(trail.steering), "steering files")
-    hooks = ledger.count(len(trail.hooks), "hook files")
-    agents = ledger.count(len(trail.agents), "agent files")
+    groups = (
+        ("specs", ".kiro/specs", trail.specs, "spec folders"),
+        ("steering files", ".kiro/steering", trail.steering, "steering files"),
+        ("hooks", ".kiro/hooks", trail.hooks, "hook files"),
+        ("custom agent", ".kiro/agents", trail.agents, "agent files"),
+    )
+    counts = [(label, ledger.count(len(names), source)) for label, _prefix, names, source in groups]
+    strip = kpis([kpi(h(label), n) for label, n in counts], "The Kiro trail")
+    lists = "".join(
+        '<div class="rr-trail-group"><h3>' + n + " " + h(label) + "</h3>" + _list(folder(prefix, names)) + "</div>"
+        for (label, prefix, names, _source), (_label, n) in zip(groups, counts)
+    )
     return "\n".join([
-        "<h2>" + h("The Kiro trail") + "</h2>",
+        '<section class="rr-section" id="kiro-trail" aria-labelledby="trail-h">',
+        '<h2 id="trail-h">' + h("The Kiro trail") + "</h2>",
         "<p>" + h(TRAIL_INTRO) + "</p>",
-        "<h3>" + specs + " " + h("specs") + "</h3>", _list(folder(".kiro/specs", trail.specs)),
-        "<h3>" + steering + " " + h("steering files") + "</h3>", _list(folder(".kiro/steering", trail.steering)),
-        "<h3>" + hooks + " " + h("hooks") + "</h3>", _list(folder(".kiro/hooks", trail.hooks)),
-        "<h3>" + agents + " " + h("custom agent") + "</h3>", _list(folder(".kiro/agents", trail.agents)),
-        "<h3>" + h("The powers") + "</h3>",
-        "<p>" + h(POWERS) + " " + h(trail.kiro_cli_version) + ". " + h("The trial notes say:") + " <q>" + h(trail.powers_trial) + "</q></p>",
+        strip,
+        '<div class="rr-trail">' + lists + "</div>",
+        '<div class="rr-powers"><p class="rr-eyebrow">' + h("The powers") + "</p><p>" + h(POWERS) + " "
+        + h(trail.kiro_cli_version) + ". " + h("The trial notes say:") + " <q>" + h(trail.powers_trial) + "</q></p></div>",
+        "</section>",
     ])
 
 
-def _proofs(trail: Trail) -> str:
-    head = "".join('<th scope="col">' + h(x) + "</th>" for x in ("Kiro feature", "How it is used", "Evidence", "Status"))
+def _proofs(trail: Trail, repo_url: str | None) -> str:
     rows = []
     for row in trail.proofs:
         evidence = " ".join("<code>" + h(path) + "</code>" for path in row.evidence) if row.evidence else h("none yet")
         status = stamp("OPEN") if row.pending else '<span class="rr-stamp">' + h("in the repository") + "</span>"
         rows.append(
-            '<tr><th scope="row"><span class="rr-label">' + h("Kiro feature") + " </span>" + h(row.feature) + "</th>"
-            '<td><span class="rr-label">' + h("How it is used") + " </span>" + h(row.how) + "</td>"
-            '<td><span class="rr-label">' + h("Evidence") + " </span>" + evidence + "</td>"
-            '<td><span class="rr-label">' + h("Status") + " </span>" + status + "</td></tr>"
+            "<tr>" + cell("Kiro feature", h(row.feature), header=True) + cell("How it is used", h(row.how))
+            + cell("Evidence", evidence) + cell("Status", status) + "</tr>"
         )
-    return (
-        "<h2>" + h("The Kiro proof table") + "</h2>"
-        '<table class="rr-table"><thead><tr>' + head + "</tr></thead><tbody>\n" + "\n".join(rows) + "\n</tbody></table>"
-    )
+    if repo_url is None:
+        where = "<p>" + h("The Kiro feature table is in README.md at the root of the repository.") + "</p>"
+    else:
+        from redrabbit.report.shell import readme_url
+        where = ("<p>" + h("The Kiro feature table is in the repository: ")
+                 + '<a href="' + readme_url(repo_url) + '">' + h("README.md") + "</a></p>")
+    return "\n".join([
+        '<section class="rr-section" id="kiro-proofs" aria-labelledby="proofs-h">',
+        '<h2 id="proofs-h">' + h("The Kiro proof table") + "</h2>",
+        where,
+        table(("Kiro feature", "How it is used", "Evidence", "Status"), rows, "The Kiro proof table"),
+        "</section>",
+    ])
 
 
-def _pins(exhibit: Exhibit, trail: Trail, ledger: NumberLedger) -> str:
-    roles = dict(ROLE_DIGESTS)
+def _pins(exhibit: Exhibit, trail: Trail, guard_commits: Sequence[str]) -> str:
     sources = {
         "self before": exhibit.before, "self after": exhibit.after, "self reviewer": exhibit.reviewer,
         "self controls": exhibit.controls, "cachetools tests": exhibit.ct_tests,
         "cachetools reviewer 1": exhibit.ct_reviewer_1, "cachetools reviewer 2": exhibit.ct_reviewer_2,
     }
-    rows = [
-        '<tr><th scope="row">' + h(PIN_LABEL) + '</th><td><code class="rr-hash">' + h(trail.pin) + "</code></td></tr>",
-        '<tr><th scope="row">' + h(AFTER_LABEL) + '</th><td><code class="rr-hash">' + h(trail.after_setup_commit) + "</code></td></tr>",
-    ]
-    for role in roles:
+
+    def row(label: str, commit: str) -> str:
+        return "<tr>" + cell("What", h(label), header=True) + cell("Commit", '<code class="rr-hash">' + h(commit) + "</code>") + "</tr>"
+
+    rows = [row(PIN_LABEL, trail.pin), row(AFTER_LABEL, trail.after_setup_commit)]
+    for role, _digest in ROLE_DIGESTS:
+        rows.append(row(role, sources[role].record.base_commit))
+    for label, commit in zip(GUARD_PIN_LABELS, guard_commits):
+        rows.append(row(label, commit))
+    return "\n".join([
+        '<section class="rr-section" id="pins" aria-labelledby="pins-h">',
+        '<h2 id="pins-h">' + h("Commit pins") + "</h2><p>" + h(PINS_INTRO) + "</p>",
+        table(("What", "Commit"), rows, "Commit pins"),
+        "</section>",
+    ])
+
+
+def _records(exhibit: Exhibit, infos: Sequence[SourceInfo]) -> str:
+    by_digest = {digest: role for role, digest in ROLE_DIGESTS}
+    guards = iter(GUARD_IDS)
+    rows = []
+    for info in infos:
+        role = by_digest.get(info.sha256) if info.kind == "drill" else None
+        if role is not None:
+            label, ident = role, RECORD_IDS[role]
+        elif info.kind == "guard":
+            label, ident = next(guards, ("guard", ""))
+        else:
+            label, ident = info.kind, ""
+        where = info.name + ": " + OUTSIDE if info.location == OUTSIDE else info.location
+        attr = f' id="{ident}"' if ident else ""
         rows.append(
-            '<tr><th scope="row">' + h(role) + '</th><td><code class="rr-hash">' + h(sources[role].record.base_commit) + "</code></td></tr>"
+            f"<tr{attr}>" + cell("Role", h(label), header=True) + cell("Kind", h(info.kind)) + cell("Run id", "<code>" + h(info.run_id) + "</code>")
+            + cell("Hash", '<code class="rr-hash">' + h(info.sha256) + "</code>") + cell("File", "<code>" + h(where) + "</code>") + "</tr>"
         )
-    return (
-        "<h2>" + h("Commit pins") + "</h2><p>" + h(PINS_INTRO) + "</p>"
-        '<table class="rr-table"><thead><tr><th scope="col">' + h("What") + '</th><th scope="col">' + h("Commit") + "</th></tr></thead>"
-        "<tbody>\n" + "\n".join(rows) + "\n</tbody></table>"
-    )
+    return "\n".join([
+        '<section class="rr-section" id="records" aria-labelledby="records-h">',
+        '<h2 id="records-h">' + h("The records") + "</h2>",
+        "<p>" + h(howpage.NUMBERS) + "</p>",
+        table(("Role", "Kind", "Run id", "Hash", "File"), rows, "The records", cls="rr-table-wide"),
+        _versions(exhibit),
+        "</section>",
+    ])
 
 
 def _versions(exhibit: Exhibit) -> str:
@@ -142,50 +232,64 @@ def _versions(exhibit: Exhibit) -> str:
         key = (r.python_version, r.pytest_version, r.hypothesis_version, r.git_version)
         if key not in seen:
             seen.append(key)
-    head = "".join('<th scope="col">' + h(x) + "</th>" for x in ("Python", "pytest", "Hypothesis", "Git"))
-    rows = ["<tr>" + "".join("<td>" + h(v) + "</td>" for v in key) + "</tr>" for key in seen]
-    return ("<h2>" + h("Versions") + '</h2><table class="rr-table"><thead><tr>' + head + "</tr></thead><tbody>\n"
-            + "\n".join(rows) + "\n</tbody></table>")
+    names = ("Python", "pytest", "Hypothesis", "Git")
+    rows = ["<tr>" + "".join(cell(n, "<code>" + h(v) + "</code>") for n, v in zip(names, key)) + "</tr>" for key in seen]
+    return "<h3>" + h("Versions") + "</h3>" + table(names, rows, "Versions")
+
+
+def _files(hashes: Mapping[str, str]) -> str:
+    rows = [
+        "<tr>" + cell("File", "<code>" + h(name) + "</code>", header=True) + cell("Hash", '<code class="rr-hash">' + h(digest) + "</code>") + "</tr>"
+        for name, digest in sorted(hashes.items(), key=lambda kv: kv[0].encode("utf-8"))
+    ]
+    return table(("File", "Hash"), rows, "The files of this site")
 
 
 def build(exhibit: Exhibit, trail: Trail, infos: Sequence[SourceInfo], hashes: Mapping[str, str],
-          repo_url: str | None, ledger: NumberLedger, *, title: str, paths: Mapping[str, str], spot_ref: str) -> Page:
+          repo_url: str | None, ledger: NumberLedger, *, title: str, paths: Mapping[str, str], spot_ref: str,
+          guard_commits: Sequence[str] = ()) -> Page:
     """The Page ``how.html``. ``hashes`` holds every file of the Site but ``how.html`` and the manifest."""
     command, placeholders = _command(infos, ledger, title=title, repo_url=repo_url, paths=paths, spot_ref=spot_ref)
+    seed = ledger.count(SEED, "seed of the rounds")
+    rules = [(stamp(word), h(text)) for word, text in METHOD_RULES]
+    rules.append(('<span class="rr-stamp">' + h("Seed") + " " + seed + "</span>",
+                  h(SEED_NOTE) + " " + h("The seed is") + " " + ledger.count(SEED, "seed of the rounds, method") + "."))
     out = [
+        '<header class="rr-dossier-head">',
+        '<p class="rr-eyebrow">' + h("Dossier") + DOT + h("Reproduce") + "</p>",
         "<h1>" + h("How it's made") + "</h1>",
         '<p class="rr-sub">' + h(INTRO) + "</p>",
-        "<h2>" + h("Rebuild it") + "</h2>",
+        _jump(),
+        "</header>",
+        '<section class="rr-section" id="rebuild" aria-labelledby="rebuild-h">',
+        '<h2 id="rebuild-h">' + h("Rebuild it") + "</h2>",
         "<p>" + h(howpage.TEMPLATE_NOTE if placeholders else howpage.EXACT_NOTE) + "</p>",
-        pre(command),
+        _cmd(command, COMMAND_LABEL),
         "<p>" + h(howpage.CHECK_NOTE) + "</p>",
-        pre(command + " --check"),
+        _cmd(command + " --check", CHECK_LABEL),
     ]
     if placeholders:
-        out.append("<h3>" + h(howpage.PLACEHOLDERS_HEADING) + "</h3><ul>")
-        out.extend("<li>" + h(mark) + ": " + h(note) + "</li>" for mark, note in placeholders)
-        out.append("</ul>")
-    out.append("<p>" + h(SEED_NOTE) + " " + h("The seed is") + " " + ledger.count(SEED, "seed of the rounds") + ".</p>")
+        out.append("<h3>" + h(howpage.PLACEHOLDERS_HEADING) + '</h3><dl class="rr-defs">')
+        out.extend("<div><dt><code>" + h(mark) + "</code></dt><dd>" + h(note) + "</dd></div>" for mark, note in placeholders)
+        out.append("</dl>")
     out.append("<p>" + h(GUARD_NOTE) + "</p>")
+    out.append("</section>")
+    out.append('<section class="rr-section" aria-labelledby="method-h"><h2 class="rr-sr" id="method-h">' + h("Method") + "</h2>"
+               + method_box(h("How every verdict on this site is graded"), rules, fragment="method") + "</section>")
     out.append(_trail(trail, ledger))
-    out.append(_proofs(trail))
-    out.append(_pins(exhibit, trail, ledger))
-    out.append("<h2>" + h("The records") + "</h2>")
-    out.append(howpage._sources_table(infos))
-    out.append(_versions(exhibit))
-    out.append("<h2>" + h("Kiro features") + "</h2>")
-    if repo_url is None:
-        out.append("<p>" + h("The Kiro feature table is in README.md at the root of the repository.") + "</p>")
-    else:
-        from redrabbit.report.shell import readme_url
-        out.append("<p>" + h("The Kiro feature table is in the repository: ")
-                   + '<a href="' + readme_url(repo_url) + '">' + h("README.md") + "</a></p>")
+    out.append(_proofs(trail, repo_url))
+    out.append(_pins(exhibit, trail, guard_commits))
+    out.append(_records(exhibit, infos))
     out.extend([
-        "<h2>" + h("Privacy") + "</h2>",
+        '<section class="rr-section" id="privacy" aria-labelledby="privacy-h">',
+        '<h2 id="privacy-h">' + h("Privacy") + "</h2>",
         "<p>" + h(howpage.PRIVACY) + "</p>",
         '<p class="rr-note">' + h(NO_LEDGER_NOTE) + "</p>",
-        "<h2>" + h("The files of this site") + "</h2>",
+        "</section>",
+        '<section class="rr-section" id="checksums" aria-labelledby="files-h">',
+        '<h2 id="files-h">' + h("The files of this site") + "</h2>",
         "<p>" + h(howpage.HASH_NOTE) + "</p>",
-        howpage._files_table(hashes),
+        _files(hashes),
+        "</section>",
     ])
     return Page(name=HOW_NAME, title=h("How it's made"), body="\n".join(out))
