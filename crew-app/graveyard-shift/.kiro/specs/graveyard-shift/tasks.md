@@ -29,3 +29,7 @@
   - [x] 9.7 Stand-alone check (R10)
 - [x] 10. README and WRITEUP.md
 - [x] 11. Run the test suite offline and record the counts
+- [x] 12. Review round 2 fixes (R6.8)
+  - [x] 12.1 Failing tests first, then the scrub and verifier: any line break, mark sentinels, look-alike and escaped cues, long mixed tokens, prefixed paths
+  - [x] 12.2 Linear claim-line split, set-based deny lookup, timing tests at the report size limit
+  - [x] 12.3 Runner: `_store` returns the stored report, a withheld report is status `withheld`, `report` command uses the allowlist

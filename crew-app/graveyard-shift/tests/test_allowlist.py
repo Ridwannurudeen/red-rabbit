@@ -266,3 +266,174 @@ def test_the_report_keeps_the_fields_a_reader_needs():
         assert key in data
     row = copy.deepcopy(data["got_through"][0])
     assert {"rabbit_id", "promise_id", "claim", "got_past", "caught_by", "did_not_run"} <= set(row)
+
+
+# ---------------------------------------------------------------- round 4: the verifier refuses the review's forms
+
+BREAKS = ["\n", "\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("brk", BREAKS)
+@pytest.mark.parametrize(
+    "head, tail",
+    [
+        ("Authorization:", " Basic Zz9"),
+        ("Authorization: Basic", "Ab12345Cd67890"),
+        ("password:", "correct valid blue"),
+        ("token", ": Zz9"),
+        ("token ", "= Zz9"),
+        ("api", "key: Zz9"),
+    ],
+)
+def test_check_text_sees_a_cue_across_any_line_break(brk, head, tail):
+    assert check_text(f"Fine words{brk}{head}{brk}{tail}", PRIVATE) != []
+    assert check_text(f"Fine words{brk}{head}{tail}", PRIVATE) != []
+
+
+def test_check_text_flags_a_cue_that_the_next_line_completes():
+    assert "secret" in check_text("token\n: Zz9", PRIVATE)
+    assert "secret" in check_text("token\n\n   = Zz9", PRIVATE)
+    assert "secret" in check_text("key \n: Zz9", PRIVATE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Auth[x]orization: Basic Zz9",
+        "Auth[secret]orization: Basic Zz9",
+        "Au[x]th[x]or[x]iz[x]ation: Basic Zz9",
+        "pass[x]word: correct valid blue",
+        "p[x]a[x]s[x]s[x]w[x]o[x]r[x]d = correct valid blue",
+        "tok[x]en: Zz9",
+        "bear[x]er correct valid blue",
+        "Cook[x]ie: session=garden",
+        "/home/[x]mark/docs",
+        "/home/[path]mark/docs",
+        "AK[x]IA[x]ABCD[x]EFGH[x]IJKL[x]MNOP",
+        "zo[x]rb[x]ax[x]q wrote it",
+        "z[x]o[x]r[x]b[x]a[x]x[x]q wrote it",
+        "see /zor[x]baxq/projects/secretlab/x",
+        "ab[x]cd",
+        "[[x]]",
+        "[x][x]",
+    ],
+)
+def test_check_text_does_not_let_a_mark_split_a_cue_a_word_or_a_name(text):
+    assert check_text(text, PRIVATE) != [], text
+    assert check_text("# Graveyard Shift: x, 2026-11-25 02:00 UTC\n- " + text, PRIVATE) != [], text
+
+
+@pytest.mark.parametrize("text", ["see [x] here", "([path]) and [secret].", "[name], [email]", "the [x]"])
+def test_check_text_still_accepts_a_clean_mark(text):
+    assert check_text(text, PRIVATE) == []
+
+
+VERIFY_FORMS = [
+    "A\u057dthorization:Basic Zz9",
+    "\u00e1uthorization:Basic Zz9",
+    "b\u00e9arer correct valid",
+    "P\u0251ssword\u00a0: correct valid blue",
+    "Auth\u0585rization\u2236 Basic Zz9",
+    '{"\\u0041uthorization": "Basic Zz9"}',
+    '{\\"token\\": Zz9}',
+    '{\\"password\\": \\"correct valid blue\\"}',
+    "token \\\" : Zz9",
+    "token\\\":Zz9",
+    "Ab12345Cd67890",
+    "a1B2c3D4e5F6",
+    "a1b-c2d-e3f-g4h-i5j",
+    "q1-w2-e3-r4-t5",
+    "server1:/home/mark/docs",
+    "root=C:/Users/mark/docs",
+    "-/etc/hosts",
+    "-/home/mark/docs",
+    "_/home/mark/docs",
+    "=/home/mark/docs",
+    "x-/usr/local/bin/tool",
+    "a:/b",
+    "# Graveyard Shift: ghp_a1b2c3d4e5f6g7h_8i9j0k1l2m3n4o5,",
+    "ghp_a1b2c3d4e5f6g7h_8i9j0k1l2m3n4o5,",
+]
+
+
+@pytest.mark.parametrize("text", VERIFY_FORMS)
+def test_check_text_refuses_each_form_from_the_review(text):
+    assert check_text(text, PRIVATE) != [], text
+    assert check_text(f"before {text} after", PRIVATE) != [], text
+    assert check_text(text, PRIVATE, True) != [], text
+
+
+@pytest.mark.parametrize("text", VERIFY_FORMS)
+def test_a_tampered_report_with_each_form_fails_the_data_and_text_checks(text):
+    data = _data()
+    data["got_through"][0]["claim"] = text
+    assert check_data(data, PRIVATE) != []
+    md = (NIGHT1 / "report.md").read_text(encoding="utf-8")
+    assert check_text(md + f'- r9 (AC-9) got past full. "{text}"\n', PRIVATE) != []
+
+
+def test_check_text_still_accepts_ordinary_relative_paths_and_ids():
+    ok = "and/or 1/2 km/h src/app/core.py ./data ../data AC-1 sc-rabbit-1 r1 retry_call2 20261125T020000Z"
+    assert check_text(ok, PRIVATE) == []
+
+
+def test_verify_stays_independent_of_the_scrubber():
+    import ast
+
+    source = (APP / "graveyard_shift" / "verify.py").read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom):
+            assert node.module not in ("scrub", "report", "records", "runner"), node.module
+        if isinstance(node, ast.Import):
+            assert all("scrub" not in a.name for a in node.names)
+
+
+def test_the_claim_line_check_is_linear():
+    from graveyard_shift.runner import MAX_REPORT_CHARS
+
+    for unit in ('- . "', '. "', '- a. "x" ', '"', '- '):
+        text = ("- " + unit * (MAX_REPORT_CHARS // len(unit) + 1))[:MAX_REPORT_CHARS]
+        start = perf_counter()
+        check_text(text, PRIVATE)
+        assert perf_counter() - start < 2, unit
+    text = "- " + '. "' * ((MAX_REPORT_CHARS - 10) // 3) + "x"  # the form the review timed: about 36 s before
+    assert len(text) <= MAX_REPORT_CHARS
+    start = perf_counter()
+    check_text(text, PRIVATE)
+    assert perf_counter() - start < 2
+
+
+def test_check_text_is_fast_on_200k_hostile_text():
+    from graveyard_shift.runner import MAX_REPORT_CHARS
+
+    for unit in ("./", "a:", "auth-", "/a", "[x]", "token\n:", "a1b-", "x\u2028", "\\\"", "- a. \"b\"\n"):
+        text = (unit * (MAX_REPORT_CHARS // len(unit) + 1))[:MAX_REPORT_CHARS]
+        start = perf_counter()
+        check_text(text, PRIVATE)
+        assert perf_counter() - start < 2, unit
+
+
+def test_get_night_is_fast_on_a_report_at_the_size_limit(tmp_path):
+    from graveyard_shift.runner import MAX_REPORT_CHARS
+
+    _store(tmp_path, "# Graveyard Shift: x\n" + ("- " + '. "' * 70_000)[: MAX_REPORT_CHARS - 40])
+    start = perf_counter()
+    out = get_night(tmp_path, NIGHT_ID)
+    assert perf_counter() - start < 2
+    assert check_text(out) == [] or out == WITHHELD
+
+
+def test_a_rewritten_stored_report_with_split_lines_never_returns_the_value(tmp_path):
+    _store(tmp_path, "# Graveyard Shift: x\nsent\nAuthorization:\u2028Basic Zz9\ntoken\n: Yy8\n")
+    out = get_night(tmp_path, NIGHT_ID)
+    assert "Zz9" not in out and "Yy8" not in out
+
+
+def test_many_deny_atoms_do_not_slow_the_verifier():
+    atoms = {f"zq{n:06d}x" for n in range(20_000)}
+    allow = Allow(deny=atoms)
+    start = perf_counter()
+    for _ in range(300):
+        check_text("Sleeps after a successful call and returns the value in src/app/core.py", allow)
+    assert perf_counter() - start < 2
+    assert check_text("path under zq000123x here", allow) != []

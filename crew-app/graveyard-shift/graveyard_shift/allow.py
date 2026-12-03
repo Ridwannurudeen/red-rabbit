@@ -24,6 +24,7 @@ MAX_SOURCE_BYTES = 200_000
 MAX_SOURCE_FILES = 400
 MAX_NAMES = 30_000
 MAX_PATH_LEN = 120
+SMALL_DENY = 12
 GIT_TIMEOUT_SECS = 20
 _GENERIC = frozenset({"users", "user", "home", "tmp", "temp", "var", "usr", "opt", "root", "mnt", "etc", "lib", "bin", "private"})
 _SPLIT = re.compile(r"[\\/]+")
@@ -35,7 +36,7 @@ _SAFE_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 class Allow:
     """Immutable allowlist data. ``deny`` and ``private`` always override the allowed sets."""
 
-    __slots__ = ("names", "paths", "words", "deny", "soft", "deny_sub", "private")
+    __slots__ = ("names", "paths", "words", "deny", "soft", "deny_sub", "private", "_sub_small", "_sub_lens")
 
     def __init__(self, names=(), paths=(), words=(), deny=(), private=()):
         # A deny entry that starts with "~" is a soft atom: an ordinary word that is also a folder name
@@ -43,7 +44,12 @@ class Allow:
         entries = [d.lower() for d in deny if isinstance(d, str) and len(d) >= 2]
         self.deny = frozenset(d for d in entries if not d.startswith("~"))
         self.soft = frozenset(d[1:] for d in entries if d.startswith("~") and len(d) > 2)
-        self.deny_sub = tuple(sorted(d for d in self.deny if len(d) >= 4))
+        # Atoms of four or more characters are also looked for inside a word. A small set is scanned as it is;
+        # a large one (a record can list many worktree paths) is looked up by substring length, so the cost of
+        # one lookup is bounded by the word length and not by the number of atoms.
+        self.deny_sub = frozenset(d for d in self.deny if len(d) >= 4)
+        self._sub_small = tuple(sorted(self.deny_sub)) if len(self.deny_sub) <= SMALL_DENY else None
+        self._sub_lens = tuple(sorted({len(d) for d in self.deny_sub}))
         self.private = tuple(sorted({p.lower() for p in private if isinstance(p, str) and len(p) >= 4}))
         self.names = frozenset(n for n in names if not self.denied(n))
         self.paths = frozenset(p for p in paths if not self.denied(p))
@@ -54,7 +60,17 @@ class Allow:
         low = text.lower()
         if low in self.deny:
             return True
-        return any(atom in low for atom in self.deny_sub)
+        if self._sub_small is not None:
+            return any(atom in low for atom in self._sub_small)
+        size_of = len(low)
+        sub = self.deny_sub
+        for size in self._sub_lens:
+            if size > size_of:
+                break
+            for i in range(size_of - size + 1):
+                if low[i:i + size] in sub:
+                    return True
+        return False
 
     def denied_claim(self, text: str) -> bool:
         """``denied``, and also true when the text is a soft atom (a word taken from a private path)."""

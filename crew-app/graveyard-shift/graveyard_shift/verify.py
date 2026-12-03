@@ -3,8 +3,10 @@
 Nothing here rewrites text. ``check_text`` answers one question: is every part of this text allowed?
 It does not use the scrubber's code, only the vendored wordlist data. Text passes only when
 
-* every character is printable ASCII or a newline,
-* it holds no credential cue (the cue list below is written out again, not shared),
+* every character is printable ASCII or a newline (any other line break, such as a carriage return or U+2028, is a problem),
+* it holds no credential cue (the cue list below is written out again, not shared); a cue is looked for with
+  any mark sentinel or square bracket removed, so a sentinel cannot split it,
+* a mark sentinel such as ``[x]`` counts only as a whole word; one glued to other characters is a problem,
 * it holds no absolute path, e-mail address or URL credential,
 * every word is a number, a builtin, a listed word, or a name or path of the configured repository,
 * it holds no denied atom and no private value (user name, home folder, repository and output paths).
@@ -34,7 +36,14 @@ MAX_COUNT = 10_000_000
 MAX_ROWS = 20
 
 _BAD_CHAR = re.compile(r"[^\n\x20-\x7e]")
-_MARKS = re.compile(r"\[(?:path|secret|email|name|x)\]")
+_EDGE = "\"'`(){}<>,.;:!?*"
+_MARK_NAMES = (
+    r"(?:path|secret|email|name|x|id|none|text withheld"
+    r"|(?:text|report) withheld: it did not pass the privacy check)"
+)
+# A mark is a mark only as a whole word: at the start, after a space or one of _EDGE, and before the same.
+_MARKS = re.compile(r"(?<![^\s" + re.escape(_EDGE) + r"])\[" + _MARK_NAMES + r"\](?![^\s" + re.escape(_EDGE) + r"])")
+_BRACKETED = re.compile(r"\[[^\[\]\n]{0,24}\]")
 _CUES = (
     "authoriz", "bearer", "digest", "cookie", "passw", "passphrase", "pwd", "secret", "apikey",
     "api-key", "api_key", "api key", "privatekey", "private-key", "private_key", "private key",
@@ -51,7 +60,30 @@ _COMPARED_LINE = re.compile(
 )
 _TITLE_LINE = re.compile(r"^# Graveyard Shift: ([A-Za-z0-9][A-Za-z0-9 ._-]{0,39}),", re.M)
 _PUNCT = "\"'`()[]{}<>,.;:!?*"
-_CLAIM_LINE = re.compile(r'^(- .*?\. )"(.*)"$', re.M)
+_SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9])?")
+MAX_SEGMENTS = 6
+MAX_MIXED = 2  # runs that mix letters and digits (r1, py312) in one word
+MAX_SHORTS = 2  # one- or two-letter fragments that are not words in one word
+MIXED_LONG = 10  # a run of this many characters that mixes letters and digits is never a word
+SEPARATORS = "\"' \t\n\\"
+
+
+def _split_claims(text: str) -> tuple[str, list[str]]:
+    """Cut the quoted claim off every bullet line (``- ... ."claim"``). One pass, no backtracking: the
+    claim starts at the first period, space, quote after the bullet and must end the line."""
+    quoted: list[str] = []
+    lines = text.split("\n")
+    for k, line in enumerate(lines):
+        if not line.startswith("- "):
+            continue
+        i = line.find('. "', 2)
+        if i < 0:
+            continue
+        rest = line[i + 2:]
+        if len(rest) >= 2 and rest.endswith('"'):
+            quoted.append(rest[1:-1])
+            lines[k] = line[: i + 2]
+    return "\n".join(lines), quoted
 
 
 def _has_cue(low: str) -> bool:
@@ -61,38 +93,60 @@ def _has_cue(low: str) -> bool:
         if not any(w in run.group() for w in _WEAK):
             continue
         j = run.end()
-        while j < len(low) and low[j] in "\"' \t":
+        while j < len(low) and low[j] in SEPARATORS:
             j += 1
         if j < len(low) and low[j] in ":=":
             return True
     return False
 
 
-def _run_ok(run: str, allow: Allow, claim: bool = False) -> bool:
+def _is_mixed(run: str) -> bool:
+    return any(c.isdigit() for c in run) and any(c.isalpha() for c in run)
+
+
+def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
+    """True when every alphanumeric run of one word is allowed. The limits on short fragments and on
+    runs that mix letters and digits are counted over the whole word, so a chain such as ``a1b-c2d-e3f``
+    is refused even though each run is short."""
     deny = allow.denied_claim if claim else allow.denied
-    if deny(run):
-        return False
-    if len(run) <= 3 or NIGHT_ID.fullmatch(run):
-        return True
-    if run.isdigit():
-        return len(run) <= 5
-    if run in BUILTINS or run in allow.names:
-        return True
-    shorts = 0
-    for piece in PIECES.findall(run):
-        low = piece.lower()
-        if deny(low):
+    shorts = mixed = 0
+    for run in _ALNUM.findall(core):
+        if deny(run):
             return False
-        if piece.isdigit():
-            if len(piece) > 5:
-                return False
-        elif low in allow.words or low in SHORT3 or is_word(low):
+        if NIGHT_ID.fullmatch(run) or run in BUILTINS or run in allow.names:
             continue
-        elif len(piece) <= 2:
-            shorts += 1
-        else:
-            return False
-    return shorts <= 2
+        if run.isdigit():
+            if len(run) > 5:
+                return False
+            continue
+        if run.isalpha() and len(run) <= 3:
+            continue
+        if _is_mixed(run):
+            mixed += 1
+            if len(run) >= MIXED_LONG:
+                return False
+        for piece in PIECES.findall(run):
+            low = piece.lower()
+            if deny(low):
+                return False
+            if piece.isdigit():
+                if len(piece) > 5:
+                    return False
+            elif low in allow.words or low in SHORT3 or is_word(low):
+                continue
+            elif len(piece) <= 2:
+                shorts += 1
+            else:
+                return False
+    return shorts <= MAX_SHORTS and mixed <= MAX_MIXED
+
+
+def _plain_relative(core: str) -> bool:
+    """True for a slash phrase or relative path that cannot start at the root: ``and/or``, ``1/2``,
+    ``src/app/core.py``. Every segment must start with a letter or digit and hold only letters, digits and
+    ``._+-`` and end with a letter or digit; a segment such as ``-``, ``x-``, ``server1:`` or ``root=C:``\n    makes the word a path."""
+    segments = core.split("/")
+    return len(segments) <= MAX_SEGMENTS and all(_SEGMENT.fullmatch(s) for s in segments)
 
 
 def check_label(label: object, allow: Allow | None = None) -> bool:
@@ -103,10 +157,12 @@ def check_label(label: object, allow: Allow | None = None) -> bool:
     low = label.lower()
     if _has_cue(low) or any(p in low.replace("\\", "/") for p in allow.private):
         return False
+    mixed = 0
     for run in _ALNUM.findall(label):
-        if allow.denied(run) or len(run) > 24 or (len(run) >= 16 and not run.isalpha() and not run.isdigit()):
+        if allow.denied(run) or len(run) > 24 or (len(run) >= MIXED_LONG and _is_mixed(run)):
             return False
-    return True
+        mixed += _is_mixed(run)
+    return mixed <= MAX_MIXED
 
 
 def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> list[str]:
@@ -120,11 +176,9 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
     if not isinstance(text, str):
         return ["charset"]
     if not claim and "\"" in text:
-        quoted = [m.group(2) for m in _CLAIM_LINE.finditer(text)]
-        if quoted:
-            text = _CLAIM_LINE.sub(lambda m: m.group(1), text)
-            for part in quoted:
-                problems.update(check_text(part, allow, True))
+        text, quoted = _split_claims(text)
+        for part in quoted:
+            problems.update(check_text(part, allow, True))
     if _BAD_CHAR.search(text):
         problems.add("charset")
         text = _BAD_CHAR.sub(" ", text)
@@ -133,13 +187,20 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
         text = text[: title.start(1)] + text[title.end(1):]
     text = _COMMIT_LINE.sub(" ", text)
     text = _COMPARED_LINE.sub(" ", text)
+    # Three views of the text for the cue and private-value checks: whole-word marks blanked, every
+    # remaining bracketed piece deleted, and only the remaining bracket characters deleted. A sentinel put
+    # inside a cue, a name or a path therefore cannot hide it. The word checks below use the first view.
     text = _MARKS.sub(" ", text)
-    low = text.lower()
-    if _has_cue(low) or "BEGIN" in text:
-        problems.add("secret")
-    flat = low.replace("\\", "/")
-    if any(p in flat for p in allow.private):
-        problems.add("private")
+    text_b = _BRACKETED.sub("", text).replace("[", "").replace("]", "")
+    text_c = text.replace("[", "").replace("]", "")
+    if "[" in text or "]" in text:
+        problems.add("word")  # a bracket that is not a whole-word mark: a sentinel glued to other text
+    for view in (text, text_b, text_c):
+        if _has_cue(view.lower()) or "BEGIN" in view:
+            problems.add("secret")
+        flat = view.lower().replace("\\", "/")
+        if any(p in flat for p in allow.private):
+            problems.add("private")
     for chunk in text.split():
         while len(chunk) <= 64 and chunk.startswith(("./", "../")) and len(chunk) > 2:  # a relative path is judged by its rest
             chunk = chunk[chunk.index("/") + 1:]
@@ -155,10 +216,11 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
         if len(core) > 64:
             problems.add("word")
             continue
-        for run in _ALNUM.findall(core):
-            if not _run_ok(run, allow, claim):
-                problems.add("word")
-                break
+        if "/" in core and not _plain_relative(core):
+            problems.add("path")  # a path that starts after another character: -/etc, server1:/home, root=C:/x
+            continue
+        if not _words_ok(core, allow, claim):
+            problems.add("word")
     return sorted(problems)
 
 

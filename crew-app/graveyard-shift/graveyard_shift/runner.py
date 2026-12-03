@@ -673,7 +673,9 @@ def _tail(text: str) -> str:
     return text if len(text) <= LOG_TAIL else text[-LOG_TAIL:]
 
 
-def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = None) -> None:
+def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = None) -> Report:
+    """Write the report and return the report that was written. A report that fails the last check is
+    replaced by the withheld notice, and the notice is what is returned."""
     if not passes(report, allow):  # a last check before anything is written; fail closed
         report = withheld_report(cfg.label, night_dir.name, cfg.uses_credits, allow)
     files = [
@@ -687,6 +689,7 @@ def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = N
         _check(cfg.out_dir, _staging(path), "file")
     for path, text in files:
         _write(cfg.out_dir, path, text)
+    return report
 
 
 def _refused(cfg: Config, night_id: str, exit_code: int | None, credits_used: bool) -> NightResult:
@@ -777,14 +780,18 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
                 _write(cfg.out_dir, night_dir / "drill.log", log + f"\n{exc}\n")
 
         if cur is None:
-            report = build_failure_report(cfg.label, night_id, category, exit_code, cfg.uses_credits and started)
+            report = build_failure_report(
+                cfg.label, night_id, category, exit_code, cfg.uses_credits and started, allow,
+            )
         else:
             prev_id, prev = previous_valid(cfg.out_dir, night_id, allow)
             report = build_report(
                 cfg.label, night_id, cur, prev, prev_id, cfg.uses_credits,
                 duration_secs=int(time.monotonic() - t0), allow=allow,
             )
-        _store(cfg, night_dir, report, allow)
+        report = _store(cfg, night_dir, report, allow)
+        if category == "ok" and report.data.get("status") != "ok":
+            category = "withheld"  # the report did not pass the check: the night is not an ok night
         prune(cfg.out_dir, cfg.keep_runs)
         return NightResult(night_id, category, report, True)
     except UnsafePathError:

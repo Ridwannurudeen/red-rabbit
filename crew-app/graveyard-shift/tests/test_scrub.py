@@ -426,3 +426,249 @@ def test_one_line_normalizes_only_its_bounded_window():
     out = one_line(text)
     assert perf_counter() - start < 1
     assert out.endswith("...") and out != FALLBACK
+
+
+# ---------------------------------------------------------------- round 4: the review's five blockers
+
+LINE_BREAKS = ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+BREAK_NAMES = ["lf", "cr", "crlf", "vt", "ff", "fs", "gs", "rs", "nel", "ls", "ps"]
+
+
+def _clean_all(text, allow=None):
+    outs = [scrub(text, allow), one_line(text, 400, allow)]
+    return outs
+
+
+@pytest.mark.parametrize("brk", LINE_BREAKS, ids=BREAK_NAMES)
+@pytest.mark.parametrize(
+    "head, tail, values",
+    [
+        ("Authorization:", " Basic Zz9", ["Zz9"]),
+        ("Authorization: Basic", "Ab12345Cd67890", ["Ab12345Cd67890"]),
+        ("Authorization: Bearer", " correct valid blue", ["correct", "valid", "blue"]),
+        ("password:", "correct valid blue", ["correct", "valid", "blue"]),
+        ("api key", "purple elephant", ["purple", "elephant"]),
+        ("-----BEGIN RSA PRIVATE KEY-----", "MIIabc", ["MIIabc"]),
+        ("token", ": Zz9", ["Zz9"]),
+        ("token ", "= Zz9", ["Zz9"]),
+        ("Proxy-Authorization:", "\tZz9", ["Zz9"]),
+    ],
+)
+def test_every_line_break_splits_neither_a_cue_nor_its_value(brk, head, tail, values):
+    text = f"Opening words{brk}{head}{brk}{tail}{brk}Sleeps after a call"
+    for out in _clean_all(text):
+        for value in values:
+            assert value not in out, (text, out)
+        assert find_leaks(out) == []
+        assert "Opening words" in out and "Sleeps after a call" in out
+
+
+def test_a_folded_header_over_three_lines_leaves_no_value():
+    text = "Authorization:\n Basic\n  AAAAbbbbCCCC1111\nSleeps after a call"
+    out = scrub(text)
+    assert "AAAAbbbbCCCC1111" not in out and "Sleeps after a call" in out
+
+
+def test_a_cue_with_a_value_still_keeps_the_next_line():
+    assert scrub("password: horse\nSleeps after a call") == "[secret]\nSleeps after a call"
+
+
+@pytest.mark.parametrize("brk", LINE_BREAKS, ids=BREAK_NAMES)
+def test_scrub_keeps_each_line_break_as_a_line_break(brk):
+    out = scrub(f"Sleeps after{brk}Returns the value")
+    assert out.split("\n") == ["Sleeps after", "Returns the value"]
+
+
+SENTINEL_FORMS = [
+    ("Auth[x]orization: Basic Zz9", "Zz9"),
+    ("Auth[secret]orization: Basic Zz9", "Zz9"),
+    ("Auth[path]orization: Basic Zz9", "Zz9"),
+    ("Auth[foo]orization: Basic Zz9", "Zz9"),
+    ("Au[x]th[x]or[x]iz[x]ation: Basic Zz9", "Zz9"),
+    ("pass[x]word: correct valid blue", "correct"),
+    ("pass[email]word: correct valid blue", "valid"),
+    ("p[x]a[x]s[x]s[x]w[x]o[x]r[x]d = correct valid blue", "blue"),
+    ("bear[x]er correct valid blue", "valid"),
+    ("tok[x]en: Zz9", "Zz9"),
+    ("[x]password: correct valid blue", "correct"),
+    ("Cook[x]ie: session=garden", "garden"),
+    ("[Authorization]: Basic Zz9", "Zz9"),
+    ("[[Auth]]orization: Basic Zz9", "Zz9"),
+]
+
+
+@pytest.mark.parametrize("text, value", SENTINEL_FORMS)
+def test_a_mark_sentinel_in_the_input_never_splits_a_cue(text, value):
+    for out in _clean_all("before " + text):
+        assert value not in out, (text, out)
+        assert find_leaks(out) == []
+
+
+def test_a_mark_sentinel_in_the_input_never_splits_a_path_or_token_or_name():
+    from graveyard_shift.allow import Allow
+
+    allow = Allow(deny={"zorbaxq"}, private={"/work/zorbaxq"})
+    forms = [
+        ("see /home/[x]zorbaxq/docs now", "docs"),
+        ("see /home/zo[x]rb[x]ax[x]q/docs now", "docs"),
+        ("zo[x]rb[x]ax[x]q wrote it", "rb"),
+        ("z[x]o[x]r[x]b[x]a[x]x[x]q wrote it", "rb"),
+        ("key AK[x]IA[x]ABCD[x]EFGH[x]IJKL[x]MNOP", "ABCD"),
+        ("key AKIA[x]ABCDEFGHIJKLMNOP", "ABCDEFGH"),
+        ("see /home/[path]mark/docs", "docs"),
+    ]
+    for text, gone in forms:
+        for out in _clean_all(text, allow):
+            assert gone not in out, (text, out)
+            assert "zorbaxq" not in out
+            assert find_leaks(out, allow) == []
+
+
+@pytest.mark.parametrize("mark", ["[x]", "[path]", "[secret]", "[email]", "[name]"])
+def test_a_clean_mark_word_is_kept_and_a_glued_one_is_not(mark):
+    assert scrub(f"see {mark} here") == f"see {mark} here"
+    assert scrub(f"see ({mark}) here") == f"see ({mark}) here"
+    glued = scrub(f"see ab{mark}cd here")
+    assert find_leaks(glued) == [] and f"ab{mark}cd" not in glued
+
+
+LOOKALIKE_FORMS = [
+    ("A\u057dthorization:Basic Zz9", "Zz9"),
+    ("\u00e1uthorization:Basic Zz9", "Zz9"),
+    ("b\u00e9arer correct valid", "valid"),
+    ("P\u0251ssword\u00a0: correct valid blue", "correct"),
+    ("Auth\u0585rization\u2236 Basic Zz9", "Zz9"),
+    ("Auth\u0585rization\ufe55 Basic Zz9", "Zz9"),
+    ("Auth\u0585rization\u003a\u2009Basic Zz9", "Zz9"),
+    ("p\u00e4ssword=correct valid blue", "valid"),
+    ("pa\u00dfword\uff1dcorrect valid blue", "correct"),
+    ("T\u00f6ken\uff1a Zz9", "Zz9"),
+    ('{"\\u0041uthorization": "Basic Zz9"}', "Zz9"),
+    ('{\\"token\\": Zz9}', "Zz9"),
+    ('{\\"password\\": \\"correct valid blue\\"}', "valid"),
+    ('{"p\\x61ssword":"correct valid blue"}', "valid"),
+    ("Authoriz\\u0061tion: Basic Zz9", "Zz9"),
+    ("\\u0070assword: correct valid blue", "valid"),
+    ("Auth\u0585rization\u00a0Basic Zz9", "Zz9"),
+]
+
+
+@pytest.mark.parametrize("text, value", LOOKALIKE_FORMS)
+def test_lookalike_and_escaped_cues_leave_no_value(text, value):
+    for out in _clean_all("before " + text + " after"):
+        assert value not in out, (text, out)
+        assert find_leaks(out) == []
+
+
+@pytest.mark.parametrize("token", ["Ab12345Cd67890", "a1B2c3D4e5F6", "Zz9Yy8Xx7Ww6", "x1y2z3a4b5c6d7"])
+def test_a_lone_long_mixed_token_becomes_a_mark(token):
+    for out in _clean_all(f"Sleeps after {token} call"):
+        assert token not in out and "[x]" in out, out
+        assert find_leaks(out) == []
+
+
+@pytest.mark.parametrize("text", ["sc-rabbit-1", "AC-12", "r1 and r2", "retry_call2", "py312 builds", "version 3.12.1"])
+def test_ordinary_short_mixed_ids_are_kept(text):
+    assert one_line(text) == text
+
+
+PREFIXED_PATHS = [
+    "-/etc/hosts", "-/home/zorbaxq/docs", "_/home/zorbaxq/docs", "=/home/zorbaxq/docs", ":/home/zorbaxq/docs",
+    "a/home/zorbaxq/docs", "server1:/home/zorbaxq/docs", "root=C:/Users/zorbaxq/docs", "x-/usr/local/bin/tool",
+    "dir_/var/log/syslog", "--out=/srv/data/files", "1:/etc/hosts", "..:/etc/hosts",
+    "root=\\\\fileserver\\share\\f.txt", "a-C:\\Users\\zorbaxq\\docs", "_~/zorbaxq/docs", "x$HOME/zorbaxq/docs",
+]
+
+
+@pytest.mark.parametrize("path", PREFIXED_PATHS)
+def test_a_path_start_after_any_character_is_a_path(path):
+    from graveyard_shift.allow import Allow
+
+    allow = Allow(deny={"zorbaxq"}, private={"/work/zorbaxq"})
+    for out in _clean_all(f"see {path} now", allow):
+        for part in ("etc", "hosts", "zorbaxq", "docs", "fileserver", "syslog", "tool", "data"):
+            assert part not in out, (path, out)
+        assert "[path]" in out and find_leaks(out, allow) == []
+
+
+def test_relative_paths_and_slash_phrases_are_still_kept():
+    kept = "and/or 1/2 km/h src/app/core.py ./data ../data AC-1 / x"
+    assert scrub(kept) == kept
+
+
+def test_one_line_cuts_a_line_that_is_one_long_unbroken_run():
+    out = one_line("Sleeps " + "a" * 5000 + " after")
+    assert find_leaks(out) == []
+
+
+def test_scrub_and_one_line_finish_fast_at_the_report_size_limit():
+    from graveyard_shift.runner import MAX_REPORT_CHARS
+
+    for unit in ("- ", '. "', "a: ", "x\n", "Authorization:\n", "\u2028", "[x]", "token\n:", "/a/", "-/"):
+        text = (unit * (MAX_REPORT_CHARS // len(unit) + 1))[:MAX_REPORT_CHARS]
+        for clean in (scrub, one_line):
+            start = perf_counter()
+            out = clean(text)
+            assert perf_counter() - start < 2, (unit, clean.__name__)
+            assert find_leaks(out) == []
+
+
+def test_a_denylist_of_many_atoms_stays_fast():
+    from graveyard_shift.allow import Allow
+
+    atoms = {f"zq{n:06d}x" for n in range(20_000)}
+    start = perf_counter()
+    allow = Allow(deny=atoms)
+    for _ in range(4000):
+        allow.denied("successful")
+        allow.denied_claim("Retries")
+    assert perf_counter() - start < 2
+    assert allow.denied("a zq000123x here") and not allow.denied("successful")
+
+
+def test_five_rabbits_of_800_words_with_many_worktree_paths_parse_fast():
+    from graveyard_shift.records import parse_record
+
+    words = ("Sleeps after a successful call and returns the value " * 100).split()[:800]
+    claim = " ".join(words)
+    rabbits = [{"rabbit_id": f"r{n}", "promise_id": "AC-1", "patch_id": f"p{n}", "claim": claim, "status": "planted"} for n in range(5)]
+    answers = [{"rabbit_id": f"r{n}", "gate": "examples", "answer": {"verdict": "ESCAPED"}} for n in range(5)]
+    paths = ["/tmp/" + "/".join(f"zq{p:03d}{s:03d}x" for s in range(55)) for p in range(200)]
+    raw = {"base_commit": "cd155f6d023c" + "0" * 28, "started_at": "2026-12-02T18:39:08+00:00",
+           "rabbits": rabbits, "answers": answers, "worktree_paths": paths}
+    start = perf_counter()
+    view = parse_record(raw)
+    assert perf_counter() - start < 2
+    assert len(view.rabbits) == 5 and all(r.claim for r in view.rabbits)
+
+
+_CUE_STARTS = ["Authorization:", "password:", "token:", "Bearer", "api key", "secret =", "Cookie:", "pass[x]word:",
+               "Auth[secret]orization:", "\u00e1uthorization:", "{\\\"token\\\":", "X-Api-Key=", "Digest response="]
+
+
+@settings(max_examples=150, deadline=None)
+@given(
+    cue=st.sampled_from(_CUE_STARTS),
+    brk=st.sampled_from(LINE_BREAKS),
+    pad=st.sampled_from(["", " ", "  ", "\t"]),
+    tail=st.sampled_from(["", " Basic", " Bearer", " \"", " [x]"]),
+)
+def test_property_a_value_after_a_cue_never_survives_any_line_break(cue, brk, pad, tail):
+    text = f"Sleeps after a call{brk}{cue}{tail}{brk}{pad}Qq7Zz9{brk}{pad}Qq7Yy8 done"
+    for out in _clean_all(text):
+        assert "Qq7Zz9" not in out, (text, out)
+        assert find_leaks(out) == []
+    assert "Sleeps after a call" in scrub(text)
+
+
+_JUNK = ["[x]", "[", "]", "[path]", "\n", "\u2028", "\r", ":", "=", "\u2236", "\\u0041", "\\\"", "Zz9", "password", "token",
+         "Authorization", "/home/", "-/", "_/", "a", "1", "x"]
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.lists(st.sampled_from(_JUNK), max_size=30).map("".join))
+def test_property_sentinels_breaks_and_escapes_never_leave_a_leak(text):
+    out = scrub(text)
+    assert find_leaks(out) == []
+    assert scrub(out) == out
+    assert find_leaks(one_line(text)) == []
