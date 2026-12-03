@@ -45,6 +45,8 @@ import re
 import shlex
 import stat
 import tempfile
+from array import array
+from collections import deque
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -576,88 +578,121 @@ class _Ids:
     def swap(self, text: str) -> str:
         """``text`` with each unsafe identifier replaced by its form (before the display scrub). One pass
         from left to right: at each place the longest identifier that starts there is replaced, so the cost
-        does not grow with the number of identifiers (Requirement 24.11)."""
+        does not grow with the number of identifiers (Requirement 24.11), and it is linear in the text plus
+        the identifiers whatever prefixes they share (``_Prefixes``, Requirement 24.12)."""
         return self._swaps.replace(text)
 
 
 class _Prefixes:
-    """A compressed trie of the raw identifiers that ``_Ids.swap`` replaces.
+    """An Aho-Corasick automaton over the reversed raw identifiers that ``_Ids.swap`` replaces
+    (Requirement 24.12).
 
-    ``replace`` finds the candidate places with one compiled character class (the first characters of
-    the identifiers) and walks the trie from each; an edge is compared with ``str.startswith``. The
-    work is one regex scan of the text plus, at each candidate place, one step per trie node on the
-    way down, and it does not depend on how many identifiers the record holds.
+    ``replace`` gives, from left to right, at each place the longest identifier that starts there, with
+    no overlap, and leaves the rest of the text as it is. One pass over the reversed text finds, for each
+    place, the longest identifier that starts there: a match of a reversed identifier that ends at a
+    place of the reversed text is an identifier that starts at that place of the text, and each node keeps
+    the deepest identifier of its failure chain. A second pass from left to right takes the matches that
+    do not overlap. The trie is built from the sorted reversed identifiers, each one from the common prefix
+    with the one before. Building costs at most one step per character of the identifiers, and ``replace``
+    costs at most two steps per character of the text (one forward move, failure moves paid by earlier
+    forward moves), whatever prefixes the identifiers share.
     """
 
     def __init__(self, pairs) -> None:
-        # A node is a dict: first character of an edge -> [label, child node, form or None].
-        self._root: dict[str, list] = {}
+        table: dict[str, str] = {}
         for raw, form in pairs:
             if raw:
-                self._insert(raw, form)
-        chars = "".join(re.escape(ch) for ch in sorted(self._root))
-        self._starts = re.compile(f"[{chars}]") if chars else None
-
-    def _insert(self, key: str, value: str) -> None:
-        node = self._root
-        pos = 0
-        while True:
-            edge = node.get(key[pos])
-            if edge is None:
-                node[key[pos]] = [key[pos:], {}, value]
-                return
-            label = edge[0]
-            common = _common_prefix(label, key, pos)
-            if common < len(label):  # split the edge
-                edge[:] = [label[:common], {label[common]: [label[common:], edge[1], edge[2]]}, None]
-            pos += common
-            if pos == len(key):
-                edge[2] = value
-                return
-            node = edge[1]
-
-    def _longest(self, text: str, start: int) -> tuple[int, str] | None:
-        node, pos, best, size = self._root, start, None, len(text)
-        while pos < size:
-            edge = node.get(text[pos])
-            if edge is None or not text.startswith(edge[0], pos):
-                break
-            pos += len(edge[0])
-            if edge[2] is not None:
-                best = (pos, edge[2])
-            node = edge[1]
-        return best
+                table[raw] = form
+        goto: list[dict[str, int]] = [{}]  # node -> character -> child; node 0 is the root
+        depth = [0]  # length of the reversed prefix that a node stands for
+        forms: list[str | None] = [None]  # the form of the identifier that ends at a node, if any
+        path = [0]  # the nodes of the previous reversed identifier, by depth
+        previous = ""
+        for reverse in sorted(raw[::-1] for raw in table):
+            common = _common_prefix(previous, reverse)
+            del path[common + 1:]
+            node = path[common]
+            for ch in reverse[common:]:
+                child = len(goto)
+                goto[node][ch] = child
+                goto.append({})
+                depth.append(depth[node] + 1)
+                forms.append(None)
+                path.append(child)
+                node = child
+            forms[node] = table[reverse[::-1]]
+            previous = reverse
+        fail = [0] * len(goto)
+        best = [0] * len(goto)  # the deepest node with a form in a node's failure chain, or 0
+        queue = deque()
+        for child in goto[0].values():
+            best[child] = child if forms[child] is not None else 0
+            queue.append(child)
+        while queue:  # breadth first, so the failure target of a child is done before the child
+            node = queue.popleft()
+            for ch, child in goto[node].items():
+                link = fail[node]
+                while link and ch not in goto[link]:
+                    link = fail[link]
+                link = goto[link].get(ch, 0)
+                fail[child] = link
+                best[child] = child if forms[child] is not None else best[link]
+                queue.append(child)
+        self._goto, self._fail, self._best, self._depth, self._forms = goto, fail, best, depth, forms
+        chars = "".join(re.escape(ch) for ch in sorted(goto[0]))
+        # The last characters of the identifiers: at the root, the scan jumps to the next of them.
+        self._ends = re.compile(f"[{chars}]") if chars else None
 
     def replace(self, text: str) -> str:
-        if self._starts is None or not text:
+        if self._ends is None or not text:
+            return text
+        goto, fail, best, depth, forms = self._goto, self._fail, self._best, self._depth, self._forms
+        reverse = text[::-1]
+        size = len(reverse)
+        search = self._ends.search
+        # Matches by place of the text, in decreasing order: the start and the node of the identifier.
+        starts, nodes = array("q"), array("q")
+        state = index = 0
+        while index < size:
+            if not state:
+                match = search(reverse, index)
+                if match is None:
+                    break
+                index = match.start()
+            ch = reverse[index]
+            while state and ch not in goto[state]:
+                state = fail[state]
+            state = goto[state].get(ch, 0)
+            hit = best[state]
+            if hit:
+                starts.append(size - 1 - index)
+                nodes.append(hit)
+            index += 1
+        if not starts:
             return text
         parts: list[str] = []
-        done = pos = 0
-        while True:
-            match = self._starts.search(text, pos)
-            if match is None:
-                break
-            start = match.start()
-            hit = self._longest(text, start)
-            if hit is None:
-                pos = start + 1
+        done = 0
+        for k in range(len(starts) - 1, -1, -1):
+            start = starts[k]
+            if start < done:
                 continue
+            node = nodes[k]
             parts.append(text[done:start])
-            parts.append(hit[1])
-            done = pos = hit[0]
-        if not parts:
-            return text
+            parts.append(forms[node])
+            done = start + depth[node]
         parts.append(text[done:])
         return "".join(parts)
 
 
-def _common_prefix(label: str, key: str, pos: int) -> int:
-    """The length of the common prefix of ``label`` and ``key[pos:]`` (at least 1: the first characters
-    are equal). Binary search with slice comparisons, so the work is done in C."""
-    low, high = 1, min(len(label), len(key) - pos)
+def _common_prefix(first: str, second: str) -> int:
+    """The length of the common prefix of ``first`` and ``second``. Binary search with slice comparisons,
+    so the work is done in C."""
+    low, high = 0, min(len(first), len(second))
+    if second.startswith(first[:high]):
+        return high
     while low < high:
         mid = (low + high + 1) // 2
-        if key.startswith(label[:mid], pos):
+        if second.startswith(first[:mid]):
             low = mid
         else:
             high = mid - 1
