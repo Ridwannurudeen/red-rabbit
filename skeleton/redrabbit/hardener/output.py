@@ -22,7 +22,9 @@ parameter such as ``[http://x]``, ``[/etc/x]``, ``[a@example.com]``, ``[key=/v]`
 gets one redacted form in every field (``_Ids``), so the proofs and the acceptance checker still
 compare equal ids. Promise ids, rabbit ids and generated diff names are kept exact, and refused when
 private. A private judge file is represented by its digest so two different files remain different.
-A home path left anywhere after this refuses the record. No private copy is written (Requirement
+A home path left anywhere after this refuses the record, and so does an absolute path in any form
+(``_ABS_START``: after any separator character, ``-C/srv``, ``%2F``, ``/mnt/<drive>/Users/``) in any value
+or key of the serialised record (Requirement 23.10). No private copy is written (Requirement
 17.1); the console output is where the absolute paths are. A diff file is applied byte for byte, so a
 diff with the home path or user name is refused.
 
