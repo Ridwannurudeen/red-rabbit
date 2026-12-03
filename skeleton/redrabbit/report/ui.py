@@ -273,3 +273,53 @@ def gap(text: str) -> str:
 
 def next_link(page: str, text: str) -> str:
     return '<p class="rr-next-dossier"><a href="' + link("", page) + '">' + h(text) + "</a></p>"
+
+
+TILE_KINDS = {"CAUGHT": ("caught", "\u2713"), "ESCAPED": ("escaped", "!"), "DID_NOT_RUN": ("dnr", "?"), "DID NOT RUN": ("dnr", "?")}
+
+
+def tile(gate: str, word: str) -> str:
+    """A verdict tile (Requirement 25.8): the gate, a glyph and the state as a word, never colour alone.
+
+    Every tile has one size; only the fill and the outline change with the state."""
+    kind, glyph = TILE_KINDS.get(word, ("other", ""))
+    shown = "DID NOT RUN" if word == "DID_NOT_RUN" else word
+    mark = '<span class="rr-tile-mark" aria-hidden="true">' + glyph + "</span> " if glyph else ""
+    return (
+        f'<li class="rr-tile rr-tile-{kind}"><span class="rr-tile-gate">' + h(gate) + '</span><span class="rr-tile-word">'
+        + mark + h(shown) + "</span></li>"
+    )
+
+
+def tile_row(promise: str, detail: str, tiles: Sequence[str]) -> str:
+    """One planted change as a row: the promise (markup), a detail line (markup) and its verdict tiles."""
+    return (
+        '<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p">' + promise + "</p>"
+        + ('<p class="rr-rabbit-d">' + detail + "</p>" if detail else "") + "</div>"
+        + '<ul class="rr-tiles">' + "".join(tiles) + "</ul></li>"
+    )
+
+
+def tile_rows(rows: Sequence[str], label: str) -> str:
+    return '<ul class="rr-rabbits" aria-label="' + h(label) + '">' + "\n".join(rows) + "</ul>"
+
+
+def number_block(label: str, big: str, big_note: str, fracs: Sequence[tuple[str, str, str, str]],
+                 stats: Sequence[tuple[str, str, str]]) -> str:
+    """The headline-number block (Requirement 25.6).
+
+    ``fracs`` are (tone, figure, label, stamp) with markup values and tone ``good`` or ``bad``; ``stats`` are
+    (tone, figure, label). A ``bad`` figure and a ``good`` figure have the same size."""
+    fr = "".join(
+        f'<li class="rr-frac rr-frac-{tone}"><span class="rr-frac-n">' + fig + '</span> <span class="rr-frac-l">' + text
+        + "</span> " + mark + "</li>" for tone, fig, text, mark in fracs
+    )
+    st = "".join(
+        f'<div class="rr-stat rr-stat-{tone}"><dt class="rr-stat-l">' + text + '</dt><dd class="rr-stat-n">' + fig + "</dd></div>"
+        for tone, fig, text in stats
+    )
+    return (
+        '<div class="rr-numbers"><p class="rr-eyebrow">' + label + '</p><p class="rr-big">' + big + "</p>"
+        + '<p class="rr-big-note">' + big_note + '</p><ul class="rr-fracs">' + fr + "</ul>"
+        + '<dl class="rr-stats">' + st + "</dl></div>"
+    )

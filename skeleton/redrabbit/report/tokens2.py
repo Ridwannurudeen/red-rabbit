@@ -1,25 +1,27 @@
-"""Design tokens of the v3 look of the v2 page set (Requirement 24.2): light only, the calibration ledger.
+"""Design tokens of the v4 look of the v2 page set (Requirement 25.1): dark, the calibration ledger.
 
 This is the only module of the look that holds a colour. ``layout2.py`` refers to every colour with
-``var(--rr-...)``. State colours belong to their words only (Requirement 24.3): red marks an escape,
-a blind rating, LET THROUGH, a false alarm and the brand mark; green marks CAUGHT, AWAKE and HELD;
-amber marks DID_NOT_RUN and OPEN; blue marks a clean change that ESCAPED and ALLOWED. Only system
-fonts are named. Sizes are in px on a 4 px half step.
+``var(--rr-...)``. The names of v3 are kept: ``paper`` is the panel, ``surface`` the raised surface
+and ``surface-hover`` the hover surface. State colours belong to their words only (Requirement 24.3):
+red, the one accent, marks an escape, a blind rating, LET THROUGH, a false alarm and the brand mark;
+green marks CAUGHT, AWAKE and HELD; amber marks DID_NOT_RUN and OPEN; blue marks a clean change that
+ESCAPED and ALLOWED. Only system fonts are named. Sizes are in px.
 """
 
 from __future__ import annotations
 
 COLOURS: dict[str, str] = {
     # Surfaces and neutrals
-    "--rr-canvas": "#F5F6F8",
-    "--rr-paper": "#FFFFFF",
-    "--rr-surface": "#ECEFF3",
-    "--rr-surface-hover": "#E2E6ED",
-    "--rr-rule": "#CFD6DF",
-    "--rr-rule-strong": "#737E8E",
-    "--rr-ink": "#101419",
-    "--rr-ink-secondary": "#333D4B",
-    "--rr-muted": "#525D6B",
+    "--rr-canvas": "#0A0A0B",
+    "--rr-paper": "#111316",
+    "--rr-surface": "#181B1F",
+    "--rr-surface-hover": "#1F2328",
+    "--rr-rule": "#2A2E34",
+    "--rr-rule-strong": "#6B727C",
+    "--rr-ink": "#F4F4F5",
+    "--rr-ink-secondary": "#C9CDD3",
+    "--rr-muted": "#9BA1AA",
+    "--rr-faint": "#7C838D",
     # The dark code scope
     "--rr-code-bg": "#0E131A",
     "--rr-code-surface": "#171F2A",
@@ -31,30 +33,28 @@ COLOURS: dict[str, str] = {
     "--rr-code-del-bg": "#33161B",
     "--rr-code-del-bar": "#FB7185",
     "--rr-code-del-text": "#CBD5E1",
-    "--rr-code-placeholder": "#FBBF24",
     # State ink
-    "--rr-bad": "#B81424",
-    "--rr-bad-tint": "#FDF0F1",
-    "--rr-good": "#0B6648",
-    "--rr-good-tint": "#EBF7F2",
-    "--rr-wait": "#854D00",
-    "--rr-wait-tint": "#FEF6E7",
-    "--rr-clean": "#1D4B7A",
-    "--rr-clean-tint": "#EEF4FA",
+    "--rr-bad": "#FF5A5F",
+    "--rr-bad-tint": "#2B1416",
+    "--rr-good": "#3DD68C",
+    "--rr-good-tint": "#0F2A1E",
+    "--rr-wait": "#F5B544",
+    "--rr-wait-tint": "#2B2210",
+    "--rr-clean": "#6CB2FF",
+    "--rr-clean-tint": "#101F30",
     # Focus
-    "--rr-focus": "#0055CC",
-    "--rr-focus-dark": "#60A5FA",
+    "--rr-focus": "#6CB2FF",
     # Charts
-    "--rr-viz-track": "#DCE1E8",
-    "--rr-viz-baseline": "#3D4856",
-    "--rr-viz-caught": "#0B6648",
-    "--rr-viz-escaped": "#B81424",
-    "--rr-viz-escaped-hatch": "#7F0D18",
-    "--rr-viz-notrun": "#A15C00",
-    "--rr-viz-notrun-hatch": "#6B3B00",
-    "--rr-viz-control": "#1D4B7A",
-    "--rr-viz-control-hatch": "#113050",
-    "--rr-viz-reviewer": "#155E75",
+    "--rr-viz-track": "#262B31",
+    "--rr-viz-baseline": "#8A919B",
+    "--rr-viz-caught": "#3DD68C",
+    "--rr-viz-escaped": "#FF5A5F",
+    "--rr-viz-escaped-hatch": "#D14349",
+    "--rr-viz-notrun": "#F5B544",
+    "--rr-viz-notrun-hatch": "#A87420",
+    "--rr-viz-control": "#6CB2FF",
+    "--rr-viz-control-hatch": "#3F7DBF",
+    "--rr-viz-reviewer": "#4FB8D0",
 }
 
 SHARED: dict[str, str] = {
@@ -66,21 +66,25 @@ SHARED: dict[str, str] = {
     "--rr-s6": "32px",
     "--rr-s7": "48px",
     "--rr-s8": "64px",
-    "--rr-max": "1120px",
-    "--rr-r-none": "0px",
+    "--rr-section": "128px",
+    "--rr-section-small": "72px",
+    "--rr-pad": "32px",
+    "--rr-pad-small": "20px",
+    "--rr-max": "1200px",
     "--rr-r-ctrl": "2px",
     "--rr-r-kbd": "4px",
+    "--rr-r-btn": "4px",
     "--rr-header": "56px",
     "--rr-header-small": "48px",
     "--rr-touch": "48px",
-    "--rr-t-hero": "42px",
-    "--rr-t-hero-small": "30px",
-    "--rr-t-h1": "36px",
-    "--rr-t-h1-small": "26px",
-    "--rr-t-h2": "24px",
-    "--rr-t-h2-small": "20px",
-    "--rr-t-h3": "17px",
-    "--rr-t-lead": "18px",
+    "--rr-t-hero": "72px",
+    "--rr-t-hero-small": "40px",
+    "--rr-t-h1": "56px",
+    "--rr-t-h1-small": "36px",
+    "--rr-t-h2": "44px",
+    "--rr-t-h2-small": "30px",
+    "--rr-t-h3": "22px",
+    "--rr-t-lead": "20px",
     "--rr-t-promise": "18px",
     "--rr-t-body": "16px",
     "--rr-t-ui": "14px",
@@ -88,6 +92,10 @@ SHARED: dict[str, str] = {
     "--rr-t-code-small": "12.5px",
     "--rr-t-figure": "32px",
     "--rr-t-figure-small": "26px",
+    "--rr-t-big": "96px",
+    "--rr-t-big-small": "56px",
+    "--rr-t-final": "72px",
+    "--rr-t-final-small": "40px",
     "--rr-t-micro": "11px",
     "--rr-t-stamp": "11.5px",
     "--rr-tilt": "-1.5deg",
@@ -100,15 +108,25 @@ SHARED: dict[str, str] = {
 }
 
 TEXT = 4.5  # WCAG AA for text
-UI = 3.0  # WCAG AA for a control border, a focus ring and a chart fill against its track
+UI = 3.0  # WCAG AA for large text, a control border, a focus ring and a chart fill against its track
 DECORATION = 1.0  # a hairline rule never carries meaning alone
+
+SURFACES = ("--rr-canvas", "--rr-paper", "--rr-surface", "--rr-surface-hover")
+STATES = (
+    ("--rr-bad", "--rr-bad-tint"),
+    ("--rr-good", "--rr-good-tint"),
+    ("--rr-wait", "--rr-wait-tint"),
+    ("--rr-clean", "--rr-clean-tint"),
+)
 
 # (foreground token, background token, minimum contrast ratio) for every pair the Stylesheet uses.
 PAIRS: tuple[tuple[str, str, float], ...] = (
-    *((fg, bg, TEXT) for fg in ("--rr-ink", "--rr-ink-secondary", "--rr-muted")
-      for bg in ("--rr-canvas", "--rr-paper", "--rr-surface", "--rr-surface-hover")),
-    *(("--rr-paper", bg, TEXT) for bg in ("--rr-ink", "--rr-bad", "--rr-good", "--rr-wait", "--rr-clean")),
-    ("--rr-code-gutter", "--rr-ink", TEXT),  # the label of a picked probe
+    *((fg, bg, TEXT) for fg in ("--rr-ink", "--rr-ink-secondary", "--rr-muted") for bg in SURFACES),
+    # faint is for canvas, panel and raised only: it fails on hover (Requirement 25.2)
+    *(("--rr-faint", bg, TEXT) for bg in SURFACES[:3]),
+    # text on a solid fill: the canvas colour on ink and on each state colour
+    *(("--rr-canvas", bg, TEXT) for bg in ("--rr-ink", "--rr-bad", "--rr-good", "--rr-wait", "--rr-clean")),
+    ("--rr-paper", "--rr-ink", TEXT),
     ("--rr-code-text", "--rr-code-bg", TEXT),
     ("--rr-code-text", "--rr-code-surface", TEXT),
     ("--rr-code-text", "--rr-code-add-bg", TEXT),
@@ -119,14 +137,10 @@ PAIRS: tuple[tuple[str, str, float], ...] = (
     ("--rr-code-gutter", "--rr-code-del-bg", TEXT),
     ("--rr-code-add-bar", "--rr-code-add-bg", TEXT),
     ("--rr-code-del-bar", "--rr-code-del-bg", TEXT),
-    ("--rr-code-placeholder", "--rr-code-bg", TEXT),
-    *((ink, bg, TEXT) for ink, tint in (("--rr-bad", "--rr-bad-tint"), ("--rr-good", "--rr-good-tint"),
-                                         ("--rr-wait", "--rr-wait-tint"), ("--rr-clean", "--rr-clean-tint"))
-      for bg in ("--rr-canvas", "--rr-paper", "--rr-surface", tint)),
-    *(("--rr-rule-strong", bg, UI) for bg in ("--rr-paper", "--rr-canvas", "--rr-surface")),
-    *(("--rr-focus", bg, UI) for bg in ("--rr-paper", "--rr-canvas", "--rr-surface", "--rr-bad-tint", "--rr-wait-tint")),
-    ("--rr-focus-dark", "--rr-code-bg", UI),
-    ("--rr-focus-dark", "--rr-ink", UI),
+    *((ink, bg, TEXT) for ink, tint in STATES for bg in (*SURFACES, tint)),
+    *(("--rr-rule-strong", bg, UI) for bg in SURFACES),
+    *(("--rr-rule-strong", tint, UI) for _, tint in STATES),
+    *(("--rr-focus", bg, UI) for bg in (*SURFACES, "--rr-code-bg", "--rr-bad-tint", "--rr-wait-tint")),
     *((fill, "--rr-viz-track", UI) for fill in (
         "--rr-viz-baseline", "--rr-viz-caught", "--rr-viz-escaped", "--rr-viz-escaped-hatch", "--rr-viz-notrun",
         "--rr-viz-notrun-hatch", "--rr-viz-control", "--rr-viz-control-hatch", "--rr-viz-reviewer")),

@@ -68,7 +68,7 @@ def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_o
     assert not re.search(r"\b(rgb|rgba|hsl|hsla)\(", rules)
     for forbidden in ("url(", "@import", "@font-face", "attr(", "http", "prefers-color-scheme", "/", "\\"):
         assert forbidden not in css, forbidden
-    assert "color-scheme: light;" in css
+    assert "color-scheme: dark;" in css
     assert "prefers-reduced-motion: reduce" in css
     for n in (0, 37, 100):
         assert f".rr-pct-{n} {{\n  width: {n}%;\n}}" in css

@@ -42,13 +42,13 @@ def test_every_token_pair_meets_its_contrast():
 
 
 def test_the_palette_is_the_decided_one():
-    # Requirement 24.2 amends the v2 palette of Requirement 23.6: the calibration ledger.
-    assert tokens2.COLOURS["--rr-canvas"] == "#F5F6F8"
-    assert tokens2.COLOURS["--rr-paper"] == "#FFFFFF"
-    assert tokens2.COLOURS["--rr-bad"] == "#B81424"
-    assert tokens2.COLOURS["--rr-good"] == "#0B6648"
-    assert tokens2.COLOURS["--rr-wait"] == "#854D00"
-    assert tokens2.COLOURS["--rr-clean"] == "#1D4B7A"
+    # Requirement 25.1 amends the palette of Requirements 23.6 and 24.2: dark.
+    assert tokens2.COLOURS["--rr-canvas"] == "#0A0A0B"
+    assert tokens2.COLOURS["--rr-paper"] == "#111316"
+    assert tokens2.COLOURS["--rr-bad"] == "#FF5A5F"
+    assert tokens2.COLOURS["--rr-good"] == "#3DD68C"
+    assert tokens2.COLOURS["--rr-wait"] == "#F5B544"
+    assert tokens2.COLOURS["--rr-clean"] == "#6CB2FF"
     assert tokens2.COLOURS["--rr-code-bg"] == "#0E131A"
 
 
