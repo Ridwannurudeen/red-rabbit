@@ -424,6 +424,52 @@ Rules for every task:
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6_
 
+### 8. Pre-live fixes (before task 6.5)
+
+- [x] 8.1 Redact unsafe proof identifiers instead of refusing the record
+  - In `skeleton/redrabbit/hardener/output.py`, replace the refusal of `check_id` for proof identifiers by one stable redacted form (Requirement 24.2), used in every id field, in the junit spellings of `failing_test_ids` and inside the display text. Promise ids, rabbit ids and run labels stay refused. Tests first, each failing on 4934036: the four ids `test_u[http://x]`, `test_p[/etc/x]`, `test_m[a@example.com]` and `test_k[key=/v]`, an id that holds the user name, and `cli._report` writing and loading the record.
+  - _Requirements: 24.1, 24.2, 24.3_
+
+- [x] 8.2 Make every field of the written record public
+  - In `output.py`, scrub the keys that the site never reads: locations become `<private>` unless they are relative and safe, free text is scrubbed when it holds a private part, a scrubbed prompt gets its own sha256 and length, and a home path left anywhere refuses the record. No private copy is written. `.gitignore` matches `apps/line/acceptance-hardener-cachetools/private/`, and the acceptance README says that raw transcripts go there. The checker and the site loader read none of these keys, so they do not change. Test first: a full pipeline run (stub boundary) whose repo, temp folder and `kiro-cli` stand-in sit under a home path with a synthetic user name, with no absolute path, home path or user name anywhere in the written record bytes.
+  - _Requirements: 24.4, 24.5_
+
+- [x] 8.3 Scrub the whole path below the home path
+  - `scrub_text` replaces the home path and the rest of the path chunk by one `<path>`. Test first.
+  - _Requirements: 24.6_
+
+- [x] 8.4 Run the acceptance checker on a pipeline-written record
+  - A test runs `apps/line/acceptance-hardener-cachetools/check_acceptance.py` on the record of the pipeline run of 8.2 (stub boundary, a sealed test with an unsafe parameter) and expects `VERDICT: PASS`.
+  - _Requirements: 24.7, 20.7_
+
+- [x] 8.5 Catch an absolute path wherever it starts, in the scrub and in a final guard
+  - In `output.py`, add `_ABS_START` (a separator after any character that is not a path-name character, an option word that runs into a separator, `~/`, `/mnt/<drive>/Users/` anywhere, and the URL-encoded separators), use it in `outside` and `unsafe_text`, let `scrub_text` replace such chunks before `report.redact`, and add the final guard over every value and key of the serialised record. Tests first in `skeleton/tests/test_harden_prelive_paths.py`, each failing on the branch before the fix: every probe value of the review (`` `/mnt/c/Users/bob/proj` ``, `` `/srv/data/secret.txt` ``, `-C/srv/repo`, `@/srv/args.txt`, `-C/srv/kiro`, `` `/opt/bob/notes` ``, `` x`/srv/wt ``, `` `/etc/shadow` ``) and one per separator and encoded form, in `prompt_text`, `launch_args`, `kiro_cli_prefix`, `isolation_notes`, worktree `path`, `escapes`, `headcount.message`, `session.reason` and the other free-text fields; the guard refusing a record when the scrub is disabled, with no file written and `cli._report` exiting 1.
+  - _Requirements: 24.8, 24.9, 24.10_
+
+- [x] 8.6 Make the identifier swap near linear
+  - Replace the identifiers x texts loop of `_Ids.swap` by a compressed trie with one left-to-right pass (`_Prefixes`). Tests first: 100 000 unsafe ids over 20 000 texts through `_Ids` within 20 s, a record with 100 000 unsafe ids and 20 000 judge errors written within 60 s, and the longest id replaced at each place.
+  - _Requirements: 24.11_
+
+- [x] 8.7 Run the record tests on the merged tree
+  - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
+  - _Requirements: 24.8, 24.9, 24.10, 24.11, 19.8_
+
+- [x] 8.8 Make the identifier swap linear in the worst case
+  - Replace the trie walk of `_Prefixes` (one walk from every candidate place, so text length x trie depth) by an Aho-Corasick automaton with failure links over the reversed identifiers: one pass over the reversed text gives, for each place, the longest identifier that starts there, and one pass from left to right replaces them without overlap, as before. Tests first in `skeleton/tests/test_harden_prelive_paths.py`, each failing on the branch before the fix: the review's record (identifiers `"t"*k + "::t[/]"`) at four times its size (k = 1 to 2 400, a 240 000-character `errors` entry) written in under 5 s, and a record of that kind of 12 MiB to 16 MiB written in under 30 s; and a property test that `_Prefixes.replace` equals a plain leftmost-longest reference on random identifiers and texts. The outputs of every existing test stay the same.
+  - _Requirements: 24.11, 24.12_
+
+- [x] 8.9 Run the record tests on the merged tree, round 3
+  - Merge trunk into the branch first, then run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
+  - _Requirements: 24.11, 24.12, 19.8_
+
+- [x] 8.10 Build the swap automaton and scan in linear time, whatever the identifiers
+  - In `_Prefixes`, insert each reversed identifier into the trie directly (no sort, no `_common_prefix`), and drive the scan from the root transition dictionary and the goto and failure links instead of the root character-class regex. Tests first in `skeleton/tests/test_harden_prelive_paths.py`: two identifiers of 200 000 characters that share their last 199 999 built under a tight bound with no sort and no comparison of one identifier with another; a 30 000-character text with no match scanned with 32 and with 4 096 distinct non-BMP last characters, the two times within a small constant factor; and a seeded randomized comparison with a naive leftmost-longest, non-overlapping reference. The outputs of every existing test stay the same.
+  - _Requirements: 24.12_
+
+- [x] 8.11 Run the record tests, round 4
+  - Run `test_harden_prelive.py`, `test_harden_prelive_paths.py`, `test_harden_output.py`, `test_harden_record.py`, `apps/line/tests/test_check_acceptance_hardener.py` and `test_report_hardenread.py` in WSL Ubuntu-24.04 from a `git archive` copy, and the stub-only ones on Windows.
+  - _Requirements: 24.11, 24.12, 19.8_
+
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -460,12 +506,17 @@ Rules for every task:
     { "id": 17, "tasks": ["5.7", "6.1", "6.2"] },
     { "id": 18, "tasks": ["6.3"] },
     { "id": 19, "tasks": ["6.4"] },
-    { "id": 20, "tasks": ["6.5"] },
-    { "id": 21, "tasks": ["7.1"] },
-    { "id": 22, "tasks": ["7.2", "7.3", "7.4"] },
-    { "id": 23, "tasks": ["7.5"] },
-    { "id": 24, "tasks": ["7.6"] },
-    { "id": 25, "tasks": ["7.7"] }
+    { "id": 20, "tasks": ["7.1", "8.1", "8.3"] },
+    { "id": 21, "tasks": ["7.2", "7.3", "7.4", "8.2"] },
+    { "id": 22, "tasks": ["7.5", "8.4"] },
+    { "id": 23, "tasks": ["7.6", "8.5", "8.6"] },
+    { "id": 24, "tasks": ["8.7"] },
+    { "id": 25, "tasks": ["8.8"] },
+    { "id": 26, "tasks": ["8.9"] },
+    { "id": 27, "tasks": ["8.10"] },
+    { "id": 28, "tasks": ["8.11"] },
+    { "id": 29, "tasks": ["6.5"] },
+    { "id": 30, "tasks": ["7.7"] }
   ]
 }
 ```

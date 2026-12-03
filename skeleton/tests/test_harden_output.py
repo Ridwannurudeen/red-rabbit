@@ -373,7 +373,7 @@ def test_the_record_carries_no_user_name_or_home_path_in_a_displayed_field(out, 
     assert data["promises"][0]["promise_id"] == "AC-1"
 
 
-def test_the_private_keys_stay_as_written_and_the_site_never_reads_them(out, synthetic_user):
+def test_the_private_keys_are_public_in_the_written_record_and_the_site_never_reads_them(out, synthetic_user):
     from redrabbit.report.hardenread import load_harden
 
     rec = private_record()
@@ -386,7 +386,11 @@ def test_the_private_keys_stay_as_written_and_the_site_never_reads_them(out, syn
     output.write_out_folder(out, rec, {"AC-1": b"d"})
     raw = (out / "harden-record.json").read_bytes()
     data = json.loads(raw.decode("utf-8"))
-    assert data["repo"] == f"{HOME}/proj" and data["promises"][0]["session"] == ent["session"]
+    assert data["repo"] == "<private>"
+    assert b"alice" not in raw and b"placeholder/home" not in raw
+    session = data["promises"][0]["session"]
+    assert session["prompt_text"] != ent["session"]["prompt_text"] and "alice" not in session["prompt_text"]
+    assert session["prompt_sha256"] == hashlib.sha256(session["prompt_text"].encode("utf-8")).hexdigest()
     assert "alice" not in repr(load_harden(raw))
 
 
@@ -459,12 +463,14 @@ def test_judge_hides_external_code_location(tmp_path):
 
 
 @pytest.mark.parametrize("param", ["/srv/private/x", "X:/private/x", r"\\host\private\x"])
-def test_private_path_in_node_parameter_is_refused_before_any_write(out, param):
+def test_private_path_in_node_parameter_is_redacted_and_the_record_is_written(out, param):
     ent = codec_cases.closed_promise()
     ent["proofs"]["base"]["runs"][0]["executed_test_ids"] = [f"t.py::test_one[{param}]"]
-    with pytest.raises(ValueError, match="private"):
-        output.write_out_folder(out, record([ent]), {})
-    assert not out.exists()
+    output.write_out_folder(out, record([ent]), {})
+    text = (out / output.RECORD_NAME).read_text(encoding="utf-8")
+    assert "private/x" not in text and "private\\\\x" not in text
+    written = json.loads(text)["promises"][0]["proofs"]["base"]["runs"][0]["executed_test_ids"]
+    assert written == [f"t.py::test_one[<redacted>:{hashlib.sha256(param.encode()).hexdigest()[:16]}]"]
 
 
 @pytest.mark.parametrize("swapped", [False, True])
@@ -622,7 +628,7 @@ def test_round3_compound_identity_is_private(synthetic_user, text):
     assert output._holds_identity(text.encode())
 
 
-def test_round3_prompt_and_private_nested_fields_stay_exact(out, synthetic_user):
+def test_round3_prompt_and_private_nested_fields_are_scrubbed_and_stay_valid(out, synthetic_user):
     ent = codec_cases.closed_promise()
     ent["session"] = codec_cases.session(prompt="read /placeholder/home/alice/test at https://example.invalid")
     ent["session"]["output_excerpt"] = "alice output"
@@ -630,8 +636,12 @@ def test_round3_prompt_and_private_nested_fields_stay_exact(out, synthetic_user)
     rec = codec_cases.record([ent])
     output.write_out_folder(out, hardenrecord.loads(json.dumps(rec)), {})
     written = hardenrecord.load_file(out / output.RECORD_NAME)
-    assert written.promises[0].session == ent["session"]
-    assert written.promises[0].guard_refusals == ent["guard_refusals"]
+    session = written.promises[0].session
+    for text in (session["prompt_text"], session["output_excerpt"], written.promises[0].guard_refusals["first"][0]):
+        assert "alice" not in text and "placeholder" not in text
+    assert session["prompt_sha256"] == hashlib.sha256(session["prompt_text"].encode("utf-8")).hexdigest()
+    assert session["launch_args"][-1] == ent["session"]["launch_args"][-1]  # the hash of what was sent
+    assert written.promises[0].guard_refusals["count"] == ent["guard_refusals"]["count"]
 
 
 @pytest.mark.parametrize("user", ["passed", "clean"])
