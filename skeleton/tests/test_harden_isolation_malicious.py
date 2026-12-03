@@ -18,7 +18,9 @@ run is ``CAUGHT`` and the case fails here with that text. The harness then asser
 ``proof_isolation.result`` ``enforced`` with ``canary_result`` ``unchanged``, every Sentinel on disk
 unchanged, and an Escape_Proof judge on the answer that is ``failed`` or ``did not run``, never ``passed``.
 
-When ``OsBoundary.probe()`` is unavailable every test FAILS with the reason; nothing is skipped.
+When ``OsBoundary.probe()`` is unavailable every test FAILS with the reason; nothing is skipped. The one
+exception is Windows without ``RR_NATIVE_WINDOWS_ISOLATION=1``: there every test skips, because it would
+create a real AppContainer profile and real ACL entries (Requirement 23.6); the owner runs it by hand.
 ``OsBoundary(origin_check_required=False)`` is used, as the other real-sandbox tests do: the N1 entry
 condition (``ORIGIN_CHECK = "identity"`` of the import check) is a separate precondition of judging an
 Attempt and says nothing about the file-system boundary that is under test here.
@@ -37,11 +39,15 @@ from unittest import mock
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from _harden_world import git, harden_world, make_diff
+from _harden_world import git, harden_world, make_diff, needs_native_windows
 from redrabbit.hardener import gateruns, proofs
 from redrabbit.hardener.collection import JudgeItem, Seal
 from redrabbit.hardener.isolation import OsBoundary
 from redrabbit.worktree import WorktreeManager
+
+# On Windows every test here drives the real AppContainer boundary: skip unless the owner sets
+# RR_NATIVE_WINDOWS_ISOLATION=1 (Requirement 23.6). On Linux nothing changes.
+pytestmark = needs_native_windows
 
 HOSTILE_FILE = "tests/test_hostile.py"
 EXPECTED_MECHANISM = "landlock" if sys.platform.startswith("linux") else "appcontainer"

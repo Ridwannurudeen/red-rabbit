@@ -911,9 +911,11 @@ def test_an_isolation_fault_in_the_collect_only_pass_is_base_did_not_run_with_ca
 
 
 # ---------------------------------------------------------------------------------------------
-# the real boundary (Requirement 22.11): never skipped for the boundary
+# the real boundary (Requirement 22.11): never skipped for the boundary; on Windows it runs only
+# with RR_NATIVE_WINDOWS_ISOLATION=1 (Requirement 23.6)
 # ---------------------------------------------------------------------------------------------
 
+@world.needs_native_windows  # Windows: only with RR_NATIVE_WINDOWS_ISOLATION=1 (Requirement 23.6)
 def test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test(tmp_path, monkeypatch):
     from redrabbit.hardener import isolation
 
