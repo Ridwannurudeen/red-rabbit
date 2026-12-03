@@ -1500,7 +1500,11 @@ class _BoundaryIsolation:
         if why:
             raise RuntimeError("proof isolation " + _no_paths(why))
         plan_path = self._write_plan()
-        marker = self._dirs.private / f"launch-{phase}-{len(self._markers) + 1}.json"
+        # The private folder is shared by every isolation of one proof area (``ProofArea.new_scratch``
+        # keeps it for the per-id runs), so the name carries this isolation's run id: a later launch
+        # never meets an earlier launch's marker (the launcher opens it with O_EXCL and refuses), and
+        # ``finish`` never reads another launch's report as its own.
+        marker = self._dirs.private / f"launch-{self._run_id}-{phase}-{len(self._markers) + 1}.json"
         self._markers.append((phase, marker))
         launcher = Path(__file__).with_name("isolate_launcher.py")
         return [sys.executable, "-I", "-S", str(launcher), "--plan", str(plan_path),
