@@ -724,7 +724,7 @@ def test_a_process_under_a_reused_parent_pid_is_not_attributed_to_the_run(monkey
     watch = _fake_watch(monkeypatch, after, {})
     watch.tree = {50: 10}
     # what the poll reads for pid 50 when the sleep appears: another process now
-    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 20}.get(pid), raising=False)
+    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 20, 60: 30}.get(pid), raising=False)
     suspects, unknown = watch._suspects()
     assert suspects == {} and unknown == {}
     watch._stop.set()
@@ -735,7 +735,7 @@ def test_a_process_under_a_real_exited_run_parent_is_still_an_escape(monkeypatch
     after = {(60, 30): (50, "sleep.exe", "S-1")}
     watch = _fake_watch(monkeypatch, after, {})
     watch.tree = {50: 10}
-    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 10}.get(pid), raising=False)  # same process
+    monkeypatch.setattr(procguard, "_pid_created", lambda pid: {50: 10, 60: 30}.get(pid), raising=False)  # same process
     suspects, _ = watch._suspects()
     assert [key[0] for key in suspects] == [60]
     watch._stop.set()
@@ -942,3 +942,138 @@ def test_a_console_program_started_by_a_run_process_is_not_an_escape(tmp_path, e
             continue
         assert done is not None and done.returncode == 0, f"run {attempt}"
     assert escapes() == []
+
+
+# ------------------------------------------------ pid reuse: child and parent creation times
+
+
+class _World:
+    """Made-up creation times: ``times`` maps pid to the creation time of the process that
+    owns the pid now. Replaces every process-handle call the watch makes."""
+
+    def __init__(self, monkeypatch, times):
+        self.times = times
+        self.closed = []
+        outer = self
+
+        class _K32:
+            @staticmethod
+            def OpenProcess(_access, _inherit, pid):  # noqa: N802
+                return pid if pid in outer.times else 0
+
+            @staticmethod
+            def CloseHandle(handle):  # noqa: N802
+                outer.closed.append(handle)
+
+        monkeypatch.setattr(procguard, "_k32", _K32, raising=False)
+        monkeypatch.setattr(procguard, "_creation_time", lambda handle: self.times.get(int(handle)), raising=False)
+        monkeypatch.setattr(procguard, "_pid_created", lambda pid: self.times.get(pid), raising=False)
+        monkeypatch.setattr(procguard.live_list, "record_process", lambda *a, **k: None)
+
+
+@windows_only
+def test_a_reused_child_pid_does_not_inherit_the_earlier_childs_parent_record(monkeypatch):
+    # Run process 10 (created 100) starts short-lived child 60, which exits. Run process 20
+    # (created 120) then starts an escape that reuses pid 60 (created 200).
+    watch = _fake_watch(monkeypatch, {(60, 200): (20, "sleep.exe", "S-1")}, {})
+    world = _World(monkeypatch, {10: 100, 20: 120, 60: 90})
+    watch.tree = {10: 100, 20: 120}
+    watch._note({10: (1, "a.exe"), 20: (1, "a.exe"), 60: (10, "sleep.exe")})
+    world.times[60] = 200  # the first child is gone; the pid is taken again
+    suspects, unknown = watch._suspects()
+    assert [key[0] for key in suspects] == [60] and unknown == {}
+    watch._stop.set()
+
+
+@windows_only
+def test_a_child_pid_already_seen_under_a_reused_parent_is_not_an_escape(monkeypatch):
+    # Pid 60 was seen before the parent pid 50 changed hands; the new owner of 50 (created
+    # 20, not the run's) starts a new process on the same pid 60. Not the run's.
+    watch = _fake_watch(monkeypatch, {(60, 40): (50, "sleep.exe", "S-1")}, {})
+    world = _World(monkeypatch, {50: 10, 60: 12})
+    watch.tree = {50: 10}
+    watch._note({50: (1, "a.exe"), 60: (50, "sleep.exe")})
+    world.times.update({50: 20, 60: 40})
+    suspects, unknown = watch._suspects()
+    assert suspects == {} and unknown == {}
+    watch._stop.set()
+
+
+@windows_only
+@pytest.mark.parametrize("owner_alive", [False, True])
+def test_a_parent_pid_taken_after_the_childs_birth_does_not_clear_an_escape(monkeypatch, owner_alive):
+    # Run parent 50 (created 10) starts escape 60 (created 12) and exits. An unrelated
+    # process takes pid 50 at 15, before the poll first sees pid 60.
+    after = {(60, 12): (50, "sleep.exe", "S-1")}
+    if owner_alive:
+        after[(50, 15)] = (4, "other.exe", "S-1")
+    watch = _fake_watch(monkeypatch, after, {})
+    _World(monkeypatch, {50: 15, 60: 12})
+    watch.tree = {50: 10}
+    suspects, _ = watch._suspects()
+    assert [key[0] for key in suspects] == [60]
+    watch._stop.set()
+
+
+@windows_only
+def test_a_parent_pid_taken_before_the_childs_birth_still_clears_it(monkeypatch):
+    after = {(60, 30): (50, "sleep.exe", "S-1"), (50, 20): (4, "other.exe", "S-1")}
+    watch = _fake_watch(monkeypatch, after, {})
+    _World(monkeypatch, {50: 20, 60: 30})
+    watch.tree = {50: 10}
+    suspects, unknown = watch._suspects()
+    assert suspects == {} and unknown == {}
+    watch._stop.set()
+
+
+@windows_only
+@pytest.mark.parametrize("times", [
+    {50: 20},            # the child's creation time cannot be read
+    {60: 30},            # the parent's creation time cannot be read
+    {},                  # neither can be read
+])
+def test_an_unreadable_creation_time_attributes_the_process(monkeypatch, times):
+    watch = _fake_watch(monkeypatch, {(60, 30): (50, "sleep.exe", "S-1")}, {})
+    _World(monkeypatch, times)
+    watch.tree = {50: 10}
+    suspects, _ = watch._suspects()
+    assert [key[0] for key in suspects] == [60]
+    watch._stop.set()
+
+
+@windows_only
+def test_a_present_parent_with_an_unreadable_time_is_attributed(monkeypatch):
+    # The parent pid is in the tree with creation time 0 (never read): attribute.
+    watch = _fake_watch(monkeypatch, {(60, 30): (50, "sleep.exe", "S-1"), (50, 20): (4, "o.exe", "S-1")}, {})
+    _World(monkeypatch, {50: 20, 60: 30})
+    watch.tree = {50: 0}
+    suspects, _ = watch._suspects()
+    assert [key[0] for key in suspects] == [60]
+    watch._stop.set()
+
+
+@windows_only
+def test_pid_created_returns_the_time_or_none_and_closes_the_handle(monkeypatch):
+    real = procguard._pid_created
+    world = _World(monkeypatch, {7: 99})
+    monkeypatch.setattr(procguard, "_pid_created", real)
+    assert procguard._pid_created(7) == 99 and world.closed == [7]
+    assert procguard._pid_created(8) is None and world.closed == [7]  # cannot be opened
+
+@windows_only
+def test_grow_tree_adds_descendants_and_skips_reused_and_old_processes(monkeypatch):
+    watch = _fake_watch(monkeypatch, {}, {})
+    _World(monkeypatch, {50: 10, 60: 30, 70: 31, 61: 35, 80: 40, 90: 41})
+    watch.tree = {50: 10}
+    watch.before = {(90, 41)}
+    # 61: its recorded parent was another process (created 5, older than the child)
+    watch.parent_created = {(61, 35): (50, 5)}
+    procs = {
+        60: (50, "a.exe"), 70: (60, "a.exe"), 61: (50, "a.exe"),
+        80: (999, "a.exe"), 90: (50, "a.exe"), 95: (50, "gone.exe"),
+    }
+    with watch._lock:
+        watch._grow_tree(procs)
+    assert watch.tree == {50: 10, 60: 30, 70: 31}
+    assert watch.unrecorded == [] or watch.unrecorded == [(60, 30), (70, 31)]
+    watch._stop.set()
