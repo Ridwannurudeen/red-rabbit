@@ -840,6 +840,7 @@ blockquote {
 }
 
 .rr-feedback {
+  display: none;
   margin: var(--rr-s4) 0 0;
   padding: var(--rr-s4);
   border: 1px solid var(--rr-rule);
@@ -2171,7 +2172,7 @@ a.rr-pin:hover {
   }
 
   .rr-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
   }
 
   .rr-kpi, .rr-card, .rr-protocol-cell {

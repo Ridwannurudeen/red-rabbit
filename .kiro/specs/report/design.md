@@ -858,7 +858,7 @@ Header and nav (§4.1), the Play hero (§4.2A), the dossier header and metadata 
       table: Promise | Tests before | Tests after | Kiro reviewer | Evidence (Diff ↓ · Record →)
       False alarms: 0 of 8 flagged · ledger table (clean stamps, DID_NOT_RUN reason)
       gap line (no hardener record) · Planted changes ▸×6 · Clean changes ▸×8 · Next dossier →
-390:  same order, one column; meta strip 2×2; KPIs 2×2; chart rows label+numbers over the bar;
+390:  same order, one column; meta strip 2×2; KPIs one column (a before-and-after figure such as 140/141 → 140/141 does not fit half of 366 px); chart rows label+numbers over the bar;
       selects stacked full width; table rows as labelled blocks; drawers wrap their summary.
 ```
 
