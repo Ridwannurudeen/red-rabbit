@@ -7,12 +7,40 @@ import importlib
 import pytest
 
 from _report_support import parse_page
-from redrabbit.report import layout, scan, shell
+from redrabbit.report import allow, layout, scan, shell
+from redrabbit.report.allow import Privacy
+from redrabbit.report.privacyfile import known_private_values
 from redrabbit.report.scan import Violation, violations
 from redrabbit.report.shell import NavItem, Page
 from redrabbit.report.text import h
 
 NAV = (NavItem("index.html", "Index"), NavItem("map-1.html", "Map"))
+
+# The scan's privacy part reads the Privacy_Record of the build (Requirement 15.8), so this file runs
+# under a strict record, not the open record of conftest: only the allowlist passes, the fake users
+# alice and bob are Login_Names, and the absolute paths that the planted record text uses are
+# Known_Private_Values (as if the record's worktree_paths had named them). The tests about joining
+# text across elements use the word "ordinary", so they are about the join and not the name.
+STRICT = Privacy(
+    logins=frozenset({"alice", "bob"}),
+    private_values=known_private_values([
+        "D:/work/x", "\\\\host\\share\\x", "/usr/bin/env", "/home/a/b", "/opt/alice/project",
+    ]),
+)
+
+
+PRIVATE = {"unlisted text", "private value"}
+
+
+def _reported(construct: str, found: set[str]) -> bool:
+    """``construct`` is in ``found``; for a privacy plant either assertion of Requirement 15.8 counts."""
+    return bool(found & PRIVATE) if construct == "unlisted text" else construct in found
+
+
+@pytest.fixture(autouse=True)
+def _strict_record():
+    with allow.using(STRICT):
+        yield
 REPO_URL = "https://github.com/acme/red-rabbit"
 README = REPO_URL + "/blob/main/README.md"
 PAGE = "map-1.html"
@@ -90,24 +118,20 @@ PLANTS = [
     ('<a href="http://x.example/">x</a>', "http://"),
     ('<a href="https://x.example/">x</a>', "https://"),
     ("<p>file:///C:/x</p>", "file://"),
-    ("<p>file:///C:/x</p>", "file_url"),
-    ("<p>C:\\Users\\bob\\x</p>", "win_drive"),
-    ("<p>D:/work/x</p>", "win_drive"),
-    ('<a href="C:\\x\\y">x</a>', "win_drive"),
-    ("<p>\\\\host\\share\\x</p>", "unc"),
-    ("<p>/opt/alice/project</p>", "posix_abs"),
-    ("<p>x /usr/bin/env</p>", "posix_abs"),
-    ("<p>~/x</p>", "tilde"),
-    ("<p>~bob/x</p>", "tilde"),
-    ("<p>a@b.example</p>", "email"),
-    ("<p>Credits (1 of 2 covered)</p>", "credits_plan"),
-    ("<p>CREDITS  (1 OF 2)</p>", "credits_plan"),
-    ("<p>xa:/b</p>", "posix_abs"),
-    ("<p>cwd:/tmp</p>", "posix_abs"),
-    ("<p>0.49/4000 credits used</p>", "credits_ratio_used"),
-    ("<p>3 Credits Used</p>", "credits_used"),
-    ("<p>1 of 2 credits</p>", "credits_of"),
-    ("<p>credits: 5</p>", "credits_colon"),
+    ("<p>file:///C:/x</p>", "unlisted text"),
+    ("<p>C:\\Users\\bob\\x</p>", "unlisted text"),
+    ("<p>D:/work/x</p>", "unlisted text"),
+    ('<a href="C:\\x\\y">x</a>', "unlisted text"),
+    ("<p>\\\\host\\share\\x</p>", "unlisted text"),
+    ("<p>/opt/alice/project</p>", "unlisted text"),
+    ("<p>x /usr/bin/env</p>", "unlisted text"),
+    ("<p>~zqx/x</p>", "unlisted text"),
+    ("<p>~bob/x</p>", "unlisted text"),
+    ("<p>a@b.example</p>", "unlisted text"),
+    ("<p>xa:/b</p>", "unlisted text"),
+    ("<p>cwd:/tmp</p>", "unlisted text"),
+    # Credit figures are the Redaction's job (Requirement 15.3): the two assertions of the scan read
+    # atoms, addresses and Known_Private_Values, and a credit figure is none of them.
     ('<a href="javascript:x">x</a>', "javascript:"),
     ("<p>JavaScript:x</p>", "javascript:"),
     ("<iframe></iframe>", "<iframe>"),
@@ -123,15 +147,15 @@ PLANTS = [
     ('<p onmouseover=x>t</p>', "on...= attribute"),
     ('<p style="color: red">t</p>', "style= attribute"),
     ('<p data-x="1">t</p>', "data-* attribute"),
-    ('<p title="#ff0000">t</p>', "colour literal"),
-    ('<p title="rgb(1, 2, 3)">t</p>', "colour literal"),
+    ('<p color="#ff0000">t</p>', "colour literal"),
+    ('<p color="rgb(1, 2, 3)">t</p>', "colour literal"),
     ("<style>p { color: #abc }</style>", "colour literal"),
 ]
 
 
 @pytest.mark.parametrize("snippet,construct", PLANTS)
 def test_planted_construct_is_reported_by_name(snippet, construct):
-    assert construct in _constructs(_plant(snippet), PAGE)
+    assert _reported(construct, _constructs(_plant(snippet), PAGE))
 
 
 @pytest.mark.parametrize("snippet,construct", PLANTS)
@@ -157,7 +181,7 @@ def test_script_on_the_spot_page_is_a_violation_while_no_spot_script_exists():
 def test_stylesheet_constructs_are_reported(construct):
     files = dict(good_files())
     files[CSS] = files[CSS] + ("\na { b: " + construct + "x) }\n").encode("utf-8")
-    assert construct in _constructs(files, CSS)
+    assert _reported(construct, _constructs(files, CSS))
 
 
 def test_http_in_the_stylesheet_is_reported():
@@ -197,24 +221,24 @@ def test_a_sanctioned_site_link_is_exempt_and_any_other_href_is_read():
     # A link of the site (the Base_Url and a page that the site holds) is a fixed href, not text.
     assert violations(good_files("/red-rabbit/")) == []
     # Any other href is an attribute value like any other, and its private text is reported.
-    assert "posix_abs" in _constructs(_plant('<a href="/opt/alice/x">x</a>'), PAGE)
+    assert PRIVATE & _constructs(_plant('<a href="/opt/alice/x">x</a>'), PAGE)
 
 
 def test_posix_path_in_the_stylesheet_is_reported():
     # Requirement 14.5 and 15.8: every generated file, not only the text nodes of a Page.
     files = dict(good_files())
     files[CSS] = files[CSS] + b"\n/* /opt/alice/project */\n"
-    assert "posix_abs" in _constructs(files, CSS)
+    assert PRIVATE & _constructs(files, CSS)
 
 
 @pytest.mark.parametrize(
     "comment, construct",
-    [("a@b.example", "email"), ("~/x", "tilde"), ("3 credits used", "credits_used"), ("x </home/a/b", "posix_abs")],
+    [("a@b.example", "unlisted text"), ("~zqx/x", "unlisted text"), ("x </home/a/b", "unlisted text")],
 )
 def test_private_text_in_the_stylesheet_is_reported(comment, construct):
     files = dict(good_files())
     files[CSS] = files[CSS] + ("\n/* " + comment + " */\n").encode("utf-8")
-    assert construct in _constructs(files, CSS)
+    assert _reported(construct, _constructs(files, CSS))
 
 
 def test_the_real_stylesheet_and_an_empty_marker_pass():
@@ -227,6 +251,15 @@ def test_the_real_stylesheet_and_an_empty_marker_pass():
 # ---------------------------------------------------------------------------
 
 MANIFEST_NAME = "rr-site.json"
+# The digests of the source that ``_manifest_bytes`` lists. A digest passes only as a value that the
+# Privacy_Record of the build holds (Requirement 15.11), so the scan of a good manifest is given them,
+# as the command gives the scan the digests of its Source_Records.
+SOURCE_DIGESTS = frozenset({"a" * 12, "a" * 64})
+
+
+def _good_manifest_passes(location: str) -> bool:
+    files = {MANIFEST_NAME: _manifest_bytes(location), ".nojekyll": b""}
+    return violations(files, privacy=STRICT.with_digests(SOURCE_DIGESTS)) == []
 
 
 def _manifest_bytes(location: str = "records/drill-record.json", raw: str | None = None) -> bytes:
@@ -243,33 +276,38 @@ def _manifest_bytes(location: str = "records/drill-record.json", raw: str | None
 
 
 def test_a_good_manifest_passes():
-    assert violations({MANIFEST_NAME: _manifest_bytes()}) == []
-    assert violations({MANIFEST_NAME: _manifest_bytes("held outside the repository")}) == []
+    assert _good_manifest_passes("records/drill-record.json")
+    assert _good_manifest_passes("held outside the repository")
+
+
+def test_a_digest_that_the_build_does_not_track_is_unlisted_text():
+    # The same manifest scanned without the digests of its source: they are hexadecimal tokens.
+    found = {v.construct for v in violations({MANIFEST_NAME: _manifest_bytes(), ".nojekyll": b""})}
+    assert found == {"unlisted text"}
 
 
 @pytest.mark.parametrize(
     "location, construct",
     [
-        ("marker@example.invalid/drill.json", "email"),
-        ("/home/alice/drill.json", "posix_abs"),
-        ("C:\\Users\\alice\\drill.json", "win_drive"),
-        ("~bob/drill.json", "tilde"),
-        ("records/3 credits used/x.json", "credits_used"),
+        ("marker@example.invalid/drill.json", "unlisted text"),
+        ("/home/alice/drill.json", "unlisted text"),
+        ("C:\\Users\\alice\\drill.json", "unlisted text"),
+        ("~bob/drill.json", "unlisted text"),
         ("records/https://evil.example/x", "https://"),
         ("records/javascript:x", "javascript:"),
         ("<script>x</script>", "<script"),
     ],
 )
 def test_private_text_in_a_manifest_string_is_reported(location, construct):
-    assert construct in _constructs({MANIFEST_NAME: _manifest_bytes(location)}, MANIFEST_NAME)
+    assert _reported(construct, _constructs({MANIFEST_NAME: _manifest_bytes(location)}, MANIFEST_NAME))
 
 
 @pytest.mark.parametrize(
     "escaped, construct",
     [
-        ("marker\\u0040example.invalid", "email"),  # @ written as a JSON escape
-        ("\\/home\\/alice\\/x", "posix_abs"),  # / written as \/
-        ("C:\\\\Users\\\\alice", "win_drive"),  # \ written as \\
+        ("marker\\u0040example.invalid", "unlisted text"),  # @ written as a JSON escape
+        ("\\/home\\/alice\\/x", "unlisted text"),  # / written as \/
+        ("C:\\\\Users\\\\alice", "unlisted text"),  # \ written as \\
         ("\\u003cscript>x", "<script"),  # < written as a JSON escape
         ("https:\\/\\/evil.example", "https://"),
     ],
@@ -279,12 +317,12 @@ def test_a_json_escape_cannot_hide_a_construct_from_the_scan(escaped, construct)
         '{"files": [], "format": "rr-site/1", "sources": [{"kind": "drill", "location": "'
         + escaped + '", "run_id": "aaaaaaaaaaaa", "sha256": "' + "a" * 64 + '"}]}\n'
     )
-    assert construct in _constructs({MANIFEST_NAME: _manifest_bytes(raw=raw)}, MANIFEST_NAME)
+    assert _reported(construct, _constructs({MANIFEST_NAME: _manifest_bytes(raw=raw)}, MANIFEST_NAME))
 
 
 def test_private_text_in_a_manifest_key_is_reported():
     raw = '{"files": [], "format": "rr-site/1", "sources": [], "a@b.example": 1}\n'
-    assert "email" in _constructs({MANIFEST_NAME: _manifest_bytes(raw=raw)}, MANIFEST_NAME)
+    assert PRIVATE & _constructs({MANIFEST_NAME: _manifest_bytes(raw=raw)}, MANIFEST_NAME)
 
 
 @pytest.mark.parametrize("raw", ["not json\n", "{\n", '{"a": 1} {"b": 2}\n'])
@@ -299,28 +337,31 @@ def test_the_readme_url_is_no_exception_in_the_manifest():
 
 def test_a_backslash_that_json_doubles_is_not_read_as_a_unc_path():
     # records/a\b\c.json is written a\\b\\c.json in JSON; the decoded value is no UNC path.
-    assert violations({MANIFEST_NAME: _manifest_bytes("records/a\\b\\c.json")}) == []
-    assert "unc" in _constructs({MANIFEST_NAME: _manifest_bytes("\\\\host\\share\\x.json")}, MANIFEST_NAME)
+    assert _good_manifest_passes("records/a\\b\\x.json")
+    assert PRIVATE & _constructs({MANIFEST_NAME: _manifest_bytes("\\\\host\\share\\x.json")}, MANIFEST_NAME)
 
 
 def test_a_manifest_that_does_not_parse_is_read_as_raw_text_for_private_text():
     found = _constructs({MANIFEST_NAME: _manifest_bytes(raw='{"a": "C:\\Users\\alice" ')}, MANIFEST_NAME)
-    assert {"invalid json", "win_drive"} <= found
+    assert {"invalid json", "unlisted text"} <= found
 
 
 def test_windows_path_counts_in_a_stylesheet_too():
     files = dict(good_files())
     files[CSS] = files[CSS] + b"\n/* C:\\Users\\bob\\x */\n"
-    assert "win_drive" in _constructs(files, CSS)
+    assert PRIVATE & _constructs(files, CSS)
 
 
 def test_unescaped_entities_of_text_are_read():
-    assert "email" in _constructs(_plant("<p>a&#64;b.example</p>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<p>a&#64;b.example</p>"), PAGE)
 
 
 def test_a_word_a_colon_and_plain_text_are_not_violations():
-    snippet = "<p>credits and http and a:b and and/or and ratio 1/2 and #1</p>"
+    snippet = "<p>credits and http and a:b and and/or</p><p>ratio 1/2 and #1</p>"
     assert violations(_plant(snippet)) == []
+    # A digit in the same text as the word credits is a credit figure (Requirement 15.8, assertion c).
+    found = {v.construct for v in violations(_plant("<p>credits and ratio 1/2 and #1</p>"))}
+    assert found == {"credit figure"}
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +383,9 @@ def test_repo_url_readme_link_is_a_violation_without_repo_url():
 def test_repo_url_readme_link_is_refused_on_any_other_page(name):
     files = _plant(README_LINK, name)
     assert "https://" in _constructs(files, name, repo_url=REPO_URL)
-    assert violations(files, repo_url=REPO_URL) == [Violation(name, "https://")]
+    # The README URL also holds atoms that no allowlist holds (acme, github): unlisted text too.
+    assert {v.file for v in violations(files, repo_url=REPO_URL)} == {name}
+    assert Violation(name, "https://") in violations(files, repo_url=REPO_URL)
 
 
 def test_a_second_readme_link_on_how_html_is_a_violation():
@@ -353,7 +396,8 @@ def test_a_second_readme_link_on_how_html_is_a_violation():
 def test_readme_link_on_how_html_and_on_another_page_reports_only_the_other_page():
     files = _plant(README_LINK, PAGE)
     files[HOW] = _plant(README_LINK, HOW)[HOW]
-    assert violations(files, repo_url=REPO_URL) == [Violation(PAGE, "https://")]
+    assert {v.file for v in violations(files, repo_url=REPO_URL)} == {PAGE}
+    assert Violation(PAGE, "https://") in violations(files, repo_url=REPO_URL)
 
 
 def test_another_url_is_a_violation_even_with_a_repo_url():
@@ -435,13 +479,13 @@ def test_an_invalid_repo_url_allows_nothing(bad):
         ("<P DATA-X=1>t</P>", "data-* attribute"),
         ("<P ONCLICK=x()>t</P>", "on...= attribute"),
         ("<IFRAME></IFRAME>", "<iframe>"),
-        ("<p title='> #ff0000'>t</p>", "colour literal"),
+        ("<p color='> #ff0000'>t</p>", "colour literal"),
         ("<meta http-equiv='Refresh' content='0'>", "meta http-equiv=refresh"),
         ("<meta http-equiv=' refresh;url=x'>", "meta http-equiv=refresh"),
     ],
 )
 def test_quoted_greater_than_does_not_hide_a_forbidden_construct(snippet, construct):
-    assert construct in _constructs(_plant(snippet), PAGE)
+    assert _reported(construct, _constructs(_plant(snippet), PAGE))
 
 
 def test_text_after_a_quoted_greater_than_is_not_read_as_a_text_node_early():
@@ -451,14 +495,14 @@ def test_text_after_a_quoted_greater_than_is_not_read_as_a_text_node_early():
     parsed = parse_page("<p title='x > y'>t</p>")
     assert parsed.text_nodes == ["t"] and parsed.tags("p")[0].attrs == {"title": "x > y"}
     # A real text node is still read.
-    assert "posix_abs" in _constructs(_plant("<p title='x > y'>/opt/alice</p>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<p title='x > y'>/opt/alice</p>"), PAGE)
     # And so is the attribute value itself (Requirement 15.8).
-    assert "posix_abs" in _constructs(_plant("<p title='x > /opt/alice'>t</p>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<p title='x > /opt/alice'>t</p>"), PAGE)
 
 
 def test_private_text_in_a_comment_or_unclosed_tag_is_read():
-    assert "email" in _constructs(_plant("<!-- a@b.example -->"), PAGE)
-    assert "email" in _constructs(_plant("<p>a@b.example"), PAGE)
+    assert PRIVATE & _constructs(_plant("<!-- a@b.example -->"), PAGE)
+    assert PRIVATE & _constructs(_plant("<p>a@b.example"), PAGE)
 
 
 def test_markup_declarations_other_than_the_doctype_are_violations():
@@ -469,7 +513,23 @@ def test_markup_declarations_other_than_the_doctype_are_violations():
 
 def test_style_body_is_read_for_colour_and_private_text():
     assert "colour literal" in _constructs(_plant("<style>p { color: #abc }</style>"), PAGE)
-    assert "email" in _constructs(_plant("<style>/* a@b.example */</style>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<style>/* a@b.example */</style>"), PAGE)
+
+
+@pytest.mark.parametrize("value", ["#106;", "#abc", "#ff0000", "rgb(1, 2, 3)"])
+def test_a_colour_literal_in_a_non_colour_attribute_is_not_a_violation(value):
+    # No colour literal is reported; a hex atom such as ff0000 may still be unlisted text.
+    # An aria-label or title may hold a hash or a colour word as ordinary text; only style-,
+    # fill- and color-like attributes declare a colour.
+    snippet = f'<span aria-label="{value}">x</span>'
+    assert "colour literal" not in _constructs({PAGE: snippet.encode("utf-8")}, PAGE)
+    assert "colour literal" not in _constructs({PAGE: f'<span title="{value}">x</span>'.encode("utf-8")}, PAGE)
+
+
+@pytest.mark.parametrize("attr", ["style", "color", "fill", "bgcolor", "colour", "border-color", "stop-color"])
+def test_a_colour_literal_in_a_colour_attribute_is_still_a_violation(attr):
+    assert "colour literal" in _constructs(_plant(f'<p {attr}="#abc">t</p>'), PAGE)
+
 
 
 # ---------------------------------------------------------------------------
@@ -569,7 +629,7 @@ def test_scan_module_is_utf8_without_bom_and_lf():
 
 
 def test_credits_acknowledgements_is_ordinary_text():
-    assert violations(_plant("<p>Credits (Acknowledgements)</p>")) == []
+    assert violations(_plant("<p>Credits (see the list)</p>")) == []
 
 
 @pytest.mark.parametrize("name", [CSS, "rr-site.json"])
@@ -596,45 +656,179 @@ def _plant_in(files: dict[str, bytes], snippet: str, name: str = PAGE) -> dict[s
 @pytest.mark.parametrize(
     "snippet, construct",
     [
-        ('<p title="marker@example.invalid">ordinary</p>', "email"),
-        ('<p title="/home/alice/private.txt">ordinary</p>', "posix_abs"),
-        ('<p title="3 credits used">ordinary</p>', "credits_used"),
-        ("<p>&#67;:\\Users\\alice\\private.txt</p>", "win_drive"),
-        ("<p>&#92;&#92;host&#92;share&#92;alice.txt</p>", "unc"),
+        ('<p title="marker@example.invalid">ordinary</p>', "unlisted text"),
+        ('<p title="/home/alice/private.txt">ordinary</p>', "unlisted text"),
+        ("<p>&#67;:\\Users\\alice\\private.txt</p>", "unlisted text"),
+        ("<p>&#92;&#92;host&#92;share&#92;alice.txt</p>", "unlisted text"),
     ],
 )
 def test_the_reported_counterexamples_are_violations(snippet, construct):
     files = _plant(snippet)
-    assert construct in _constructs(files, PAGE)
+    assert _reported(construct, _constructs(files, PAGE))
     assert {v.file for v in violations(files)} == {PAGE}
 
 
 @pytest.mark.parametrize(
     "snippet, construct",
     [
-        ('<p title="&#67;:\\Users\\alice\\x">t</p>', "win_drive"),
-        ('<p title="&#92;&#92;host&#92;share&#92;x">t</p>', "unc"),
-        ('<p title="marker&#64;example.invalid">t</p>', "email"),
-        ('<p title="&#47;home&#47;alice&#47;x">t</p>', "posix_abs"),
-        ('<p title="&#126;/x">t</p>', "tilde"),
-        ('<p title="file&#58;///C:/x">t</p>', "file_url"),
-        ('<p title="Credits (1 of 2)">t</p>', "credits_plan"),
-        ('<p title="0.49/4000 credits used">t</p>', "credits_ratio_used"),
-        ('<p title="credits: 5">t</p>', "credits_colon"),
-        ('<p class="x" aria-label="see ~bob/x">t</p>', "tilde"),
-        ("<p>&#x43;&#x3a;&#x5c;Users</p>", "win_drive"),
-        ("<p>a&#64;b.example</p>", "email"),
-        ("<p>&#102;ile:///C:/x</p>", "file_url"),
+        ('<p title="&#67;:\\Users\\alice\\x">t</p>', "unlisted text"),
+        ('<p title="&#92;&#92;host&#92;share&#92;x">t</p>', "unlisted text"),
+        ('<p title="marker&#64;example.invalid">t</p>', "unlisted text"),
+        ('<p title="&#47;home&#47;alice&#47;x">t</p>', "unlisted text"),
+        ('<p title="&#126;zqx/x">t</p>', "unlisted text"),
+        ('<p title="file&#58;///C:/x">t</p>', "unlisted text"),
+        ('<p class="x" aria-label="see ~bob/x">t</p>', "unlisted text"),
+        ("<p>&#x43;&#x3a;&#x5c;Users</p>", "unlisted text"),
+        ("<p>a&#64;b.example</p>", "unlisted text"),
+        ("<p>&#102;ile:///C:/x</p>", "unlisted text"),
     ],
 )
 def test_an_encoded_or_attribute_private_construct_is_a_violation(snippet, construct):
-    assert construct in _constructs(_plant(snippet), PAGE)
+    assert _reported(construct, _constructs(_plant(snippet), PAGE))
 
 
 def test_private_text_in_a_comment_and_a_style_body_is_read_with_every_pattern():
-    assert "win_drive" in _constructs(_plant("<!-- C:\\Users\\alice\\x -->"), PAGE)
-    assert "unc" in _constructs(_plant("<style>/* \\\\host\\share\\x */</style>"), PAGE)
-    assert "posix_abs" in _constructs(_plant("<style>/* /home/alice/x */</style>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<!-- C:\\Users\\alice\\x -->"), PAGE)
+    assert PRIVATE & _constructs(_plant("<style>/* \\\\host\\share\\x */</style>"), PAGE)
+    assert PRIVATE & _constructs(_plant("<style>/* /home/alice/x */</style>"), PAGE)
+
+
+@pytest.mark.parametrize(
+    "snippet, construct",
+    [
+        ("<p>https:/\u200b/<code>/</code>home/alice</p>", "unlisted text"),
+        ("<p>/<code>home/alice</code></p>", "unlisted text"),
+        ("<p>C:<code>\\Users\\alice</code></p>", "unlisted text"),
+        ("<p>alice<code>@example.com</code></p>", "unlisted text"),
+    ],
+)
+def test_private_text_split_across_inline_elements_is_reported(snippet, construct):
+    assert _reported(construct, _constructs(_plant(snippet), PAGE))
+
+
+@pytest.mark.parametrize(
+    "snippet, construct",
+    [
+        ("<p>&#47;<code>home&#47;alice</code></p>", "unlisted text"),
+        ("<p>&#67;<code>&#58;&#92;Users&#92;alice</code></p>", "unlisted text"),
+        ("<p>&#92;<code>&#92;host&#92;share&#92;alice</code></p>", "unlisted text"),
+        ("<p>file<code>:</code>///C:/x</p>", "unlisted text"),
+        ("<p>~<code>alice/x</code></p>", "unlisted text"),
+        ("<p>alice<code>&#64;example.com</code></p>", "unlisted text"),
+        ("<p>https<code>:</code>//example.com</p>", "https://"),
+        ("<p>http<code>:</code>//example.com</p>", "http://"),
+        ("<p>file<code>:</code>//example.com</p>", "file://"),
+        ("<p>java<code>script</code>:x</p>", "javascript:"),
+        ("<p>alice<!-- hidden -->@example.com</p>", "unlisted text"),
+        ("<p>alice<style>hidden text</style>@example.com</p>", "unlisted text"),
+        ("<p>alice<script>hidden text</script>@example.com</p>", "unlisted text"),
+    ],
+)
+def test_decoded_visible_inline_text_is_scanned(snippet, construct):
+    assert _reported(construct, _constructs(_plant(snippet), PAGE))
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<p>ordinary<code>@example.com</code>",
+        "<p>ordinary</p>ordinary<code>@example.com</code>",
+        "ordinary<code>@example.com",
+        "ordinary<code>@example.com</code><p>ordinary",
+    ],
+)
+def test_inline_text_is_scanned_at_block_boundaries_and_end_of_input(snippet):
+    assert violations({PAGE: snippet.encode("utf-8")}) == [Violation(PAGE, "unlisted text")]
+
+
+def test_entities_split_across_parser_feeds_are_decoded_once_and_scanned():
+    scanner = scan._PageScan(None, frozenset(), None, STRICT)
+    for fragment in ("<p>ordin", "ary<code>&#6", "4;example.com", "</code>"):
+        scanner.feed(fragment)
+    scanner.close()
+    assert scanner.found == {"unlisted text"}
+    assert violations({PAGE: b"<p>ordinary<code>&amp;#64;example.com</code></p>"}) == []
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "p", "td", "th", "li", "dd", "dt", "blockquote", "pre", "summary",
+        "h1", "h2", "h3", "h4", "h5", "h6", "div", "section", "article", "aside",
+        "main", "nav", "header", "footer", "table", "tbody", "tr", "caption", "ul", "ol", "dl",
+    ],
+)
+def test_visible_text_does_not_join_independent_blocks(tag):
+    # "@example" alone has no local part and one label, so it is no address; joined to the word
+    # before it, "ordinary@example" would be one. (A dotted "@example.com" is an address on its own.)
+    snippet = f"<{tag}>ordinary</{tag}><{tag}>@example</{tag}>"
+    assert violations({PAGE: snippet.encode("utf-8")}) == []
+    alone = f"<{tag}>@example.com</{tag}>"
+    assert violations({PAGE: alone.encode("utf-8")}) == [Violation(PAGE, "unlisted text")]
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "<div>ordinary<p>ordinary</p>@example</div>",
+        "<p>ordinary<p>@example",
+        "<p>ordinary<p/><code>@example</code></p>",
+        "<p>ordinary<br>@example</p>",
+        "<p>ordinary<hr>@example</p>",
+        "<p>ordinary <code>@example</code></p>",
+        "<p>ordinary<style>@example</style></p>",
+        "<p>ordinary<!-- @example --></p>",
+    ],
+)
+def test_block_boundaries_spaces_and_hidden_text_cannot_create_an_address(snippet):
+    assert violations({PAGE: snippet.encode("utf-8")}) == []
+
+
+def test_a_no_break_space_is_unlisted_text_and_joins_no_address():
+    # NBSP is outside the allowed characters (Requirement 15.1): the scan fails closed on it.
+    assert violations({PAGE: "<p>ordinary<code>&nbsp;@example.com</code></p>".encode("utf-8")}) == [
+        Violation(PAGE, "unlisted text")]
+
+
+def test_script_data_is_checked_without_joining_it_to_visible_text():
+    assert violations({PAGE: b"<p>ordinary<script>@example</script></p>"}) == [Violation(PAGE, "<script")]
+    assert violations({PAGE: b"<script>ordinary@example.com</script>"}) == [
+        Violation(PAGE, "<script"), Violation(PAGE, "unlisted text"),
+    ]
+
+
+@pytest.mark.parametrize("shape", ["nested", "inline", "blocks"])
+def test_200k_html_scans_only_linear_total_visible_text(monkeypatch, shape):
+    ending = "<p>ordinary<code>@example.com</code></p>"
+    remaining = 200_000 - len(ending)
+    if shape == "nested":
+        depth = remaining // 22
+        body = "<div>" * depth + "a" * (remaining - depth * 11) + "</div>" * depth
+    else:
+        unit = "<span>a</span>" if shape == "inline" else "<p>a</p>"
+        body = unit * (remaining // len(unit)) + "a" * (remaining % len(unit))
+    snippet = body + ending
+    assert len(snippet) == 200_000
+    private_size = 0
+    url_size = 0
+    real_checked = scan._checked
+    real_urls = scan._url_constructs
+
+    def bounded_checked(text, privacy):
+        nonlocal private_size
+        private_size += len(text)
+        assert private_size <= 3 * len(snippet)
+        return real_checked(text, privacy)
+
+    def bounded_urls(value, *, attribute):
+        nonlocal url_size
+        url_size += len(value)
+        assert url_size <= 2 * len(snippet)
+        return real_urls(value, attribute=attribute)
+
+    monkeypatch.setattr(scan, "_checked", bounded_checked)
+    monkeypatch.setattr(scan, "_url_constructs", bounded_urls)
+    assert violations({PAGE: snippet.encode("utf-8")}) == [Violation(PAGE, "unlisted text")]
 
 
 BASE = "/red-rabbit/"
@@ -651,47 +845,56 @@ def test_exact_generated_links_with_the_site_prefix_are_exempt():
 @pytest.mark.parametrize(
     "snippet, construct",
     [
-        ('<a href="/opt/alice/map-1.html">x</a>', "posix_abs"),  # a page name on an unrelated prefix
-        ('<a href="/red-rabbit/alice-notes.html">x</a>', "posix_abs"),  # the prefix, but no page of the site
-        ('<a href="/red-rabbit/map-1.html" title="/home/alice/x">x</a>', "posix_abs"),  # another attribute
-        ('<a href="/red-rabbit/map-1.html#row-1">x</a>', "posix_abs"),  # no such id on that page
-        ('<a href="/red-rabbit/rr.css">x</a>', "posix_abs"),  # the stylesheet is not a page link
-        ('<div href="/red-rabbit/index.html">x</div>', "posix_abs"),  # not a link element
-        ('<a href="/red-rabbit/map-1.html/../../home/alice">x</a>', "posix_abs"),
-        ('<a href="/red-rabbit/~alice/x.html">x</a>', "tilde"),
+        ('<a href="/opt/alice/map-1.html">x</a>', "unlisted text"),  # a page name on an unrelated prefix
+        ('<a href="/red-rabbit/alice-notes.html">x</a>', "unlisted text"),  # the prefix, but no page of the site
+        ('<a href="/red-rabbit/map-1.html" title="/home/alice/x">x</a>', "unlisted text"),  # another attribute
+        ('<a href="/red-rabbit/map-1.html#row-1">x</a>', "read, harmless"),  # no such id on that page
+        ('<a href="/red-rabbit/rr.css">x</a>', "read, harmless"),  # the stylesheet is not a page link
+        ('<div href="/red-rabbit/index.html">x</div>', "read, harmless"),  # not a link element
+        ('<a href="/red-rabbit/map-1.html/../../home/alice">x</a>', "unlisted text"),
+        ('<a href="/red-rabbit/~alice/x.html">x</a>', "unlisted text"),
     ],
 )
 def test_a_link_that_only_resembles_a_site_link_is_read(snippet, construct):
-    assert construct in _constructs(_plant_in(good_files(BASE), snippet), PAGE)
+    found = _constructs(_plant_in(good_files(BASE), snippet), PAGE)
+    if construct == "read, harmless":
+        # Not exempt, so it is read like any other value; it holds only allowed atoms and no
+        # Known_Private_Value, so the two privacy assertions have nothing to report.
+        assert not found & PRIVATE
+    else:
+        assert _reported(construct, found)
 
 
 def test_a_fragment_link_is_exempt_only_when_the_target_page_holds_that_id():
     files = dict(good_files(BASE))
-    files["index.html"] = _page("index.html", body='<h1>Index</h1>\n<p id="row-1">r</p>', base_url=BASE)
+    files["index.html"] = _page("index.html", body='<h1>Index</h1>\n<p id="row-1">row</p>', base_url=BASE)
     linked = _plant_in(files, '<a href="/red-rabbit/index.html#row-1">x</a>')
     assert violations(linked) == []
-    assert "posix_abs" in _constructs(_plant_in(files, '<a href="/red-rabbit/index.html#row-2">x</a>'), PAGE)
+    # #row-2 is not exempt: it is read like any value, and a login atom in it is reported.
+    assert PRIVATE & _constructs(_plant_in(files, '<a href="/red-rabbit/index.html#alice-2">x</a>'), PAGE)
 
 
 def test_the_stylesheet_link_must_use_the_site_prefix():
     files = dict(good_files())
     text = files[PAGE].decode("utf-8")
     files[PAGE] = text.replace('href="rr.css"', 'href="/home/alice/rr.css"', 1).encode("utf-8")
-    assert {"<link>", "posix_abs"} <= _constructs(files, PAGE)
+    assert {"<link>", "unlisted text"} <= _constructs(files, PAGE)
 
 
 def test_a_given_base_url_is_the_one_trusted_prefix():
     files = good_files(BASE)
     assert violations(files, base_url=BASE) == []
     found = _constructs(files, PAGE, base_url="")
-    assert {"<link>", "posix_abs"} <= found  # the pages use a prefix that the build did not give
+    # The pages use a prefix that the build did not give. The links are read, and hold only allowed
+    # atoms, so the privacy assertions have nothing to add to the <link> violation.
+    assert "<link>" in found
     assert _constructs(good_files(), PAGE, base_url="") == set()
 
 
 def test_pages_that_disagree_on_the_prefix_get_no_exemption():
     files = dict(good_files(BASE))
     files["index.html"] = _page("index.html", base_url="/other/")
-    assert "posix_abs" in _constructs(files, PAGE) and "<link>" in _constructs(files, PAGE)
+    assert "<link>" in _constructs(files, PAGE)
     assert "<link>" in _constructs(files, "index.html")
 
 
@@ -709,7 +912,7 @@ def test_the_readme_anchor_is_exempt_only_as_the_one_exact_anchor_of_how_html():
     assert "https://" in _constructs(twice, HOW, repo_url=REPO_URL)  # a duplicate
     assert "https://" in _constructs(_plant(README_LINK, "index.html"), "index.html", repo_url=REPO_URL)
     titled = _plant('<a href="' + README + '" title="/home/alice/x">README</a>', HOW)
-    assert {"https://", "posix_abs"} <= _constructs(titled, HOW, repo_url=REPO_URL)
+    assert {"https://", "unlisted text"} <= _constructs(titled, HOW, repo_url=REPO_URL)
 
 
 def test_the_command_scans_with_the_base_url_it_was_given(monkeypatch, capsys):
@@ -730,5 +933,5 @@ def test_the_command_scans_with_the_base_url_it_was_given(monkeypatch, capsys):
         capsys.readouterr()
         assert cli.main(["--out", str(tmp / "bad"), "--drill", str(record)]) == 1
         err = capsys.readouterr().err
-        assert "<link>" in err and "posix_abs" in err
+        assert "<link>" in err and "unlisted text" in err
         assert not (tmp / "bad").exists()  # the scan stops the run before the write

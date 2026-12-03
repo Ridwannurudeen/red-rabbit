@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from redrabbit.report.redact import redact
+
 import re
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 import test_report_hardenread as reader_tests
 from _report_site import drill_source, source_file
@@ -106,7 +108,8 @@ def test_hardener_values_do_not_fuse_with_template_punctuation(field, value):
     source = _source(make_harden_dict(record_sha256=drill.source.sha256, promises=[promise]), drill_n=1)
     files = build.build_site(SitePlan(title="T", drills=(drill,), hardens=(source,)))
     assert scan.violations(files.files) == []
-    assert value in parse_page(files.files["harden-1.html"].decode("utf-8")).text_nodes
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert redact(value) in parse_page(files.files["harden-1.html"].decode("utf-8")).text_nodes
 
 
 def _visible(markup: str) -> str:
@@ -200,6 +203,7 @@ def _harden_display_cases(draw):
 
 
 @given(_harden_display_cases())
+@example(make_harden_dict(spec_folder="<b>/opt/xjavascript:alert(1)"))
 @settings(max_examples=100, deadline=None)
 def test_property_6_hardener_evidence_and_card_match_the_record(d):
     source = _source(d)

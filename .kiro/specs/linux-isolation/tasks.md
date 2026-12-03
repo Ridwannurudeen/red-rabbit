@@ -184,7 +184,7 @@ Rules for every task:
   - From `apps/guarddrill`, run `python -m pytest tests -q` and from `skeleton`, `python -m pytest tests -q`, in the existing `.venv`. On Windows the Linux-only tests are skipped with their reasons; on the Linux host they run and pass. Confirm that no Marker exists on the host and that no existing test changed except the ones the spec-delta names.
   - _Requirements: 11.7, 14.6_
 
-### 9. Driver tasks (run by Ridwan on a real Linux host, never by the session or the suite)
+### 9. Driver tasks (run by the maintainer on a real Linux host, never by the session or the suite)
 
 - [ ] 9.1 Record the host
   - Record `uname -r`, the Landlock ABI that `python -m guarddrill.linuxiso.landlock --abi` prints, `bwrap --version`, `/proc/sys/kernel/unprivileged_userns_clone` (or the equivalent) and the libc.

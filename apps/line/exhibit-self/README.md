@@ -296,7 +296,7 @@ python -m redrabbit drill --repo "<CHECKOUT>" --spec .kiro/specs/skeleton-core -
 ### Results before
 
 Date: 2026-12-01 (UTC). Drill folder: `out` (copied from the sandbox's `drill` folder).
-Setup commit: `9a7a0840673ba3d344ffc907c61659979ddcf814`. Seed: `0`. No reviewer was requested.
+Setup commit: `9a7a0840673ba3d344ffc907c61659979ddcf814`. This setup commit was made in a throwaway checkout on top of the pinned commit and is not in this repository's history. Seed: `0`. No reviewer was requested.
 
 Gate ratings (by the rule above: 2 caught, 4 escaped per gate) and clean-baseline results from [drill-record.json](results-before/drill-record.json):
 
@@ -322,7 +322,7 @@ The copied record uses neutral privacy placeholders: `<WORKTREE-01>` through `<W
 
 ### Results after Kiro's tests
 
-Date: 2026-12-02 (UTC). Setup commit: `a7ad57a72e36268c6f9e391475a6788f0d576124`. Seed: `0`. No reviewer was requested.
+Date: 2026-12-02 (UTC). Setup commit: `a7ad57a72e36268c6f9e391475a6788f0d576124`. This setup commit was made in a throwaway checkout on top of the pinned commit and is not in this repository's history. Seed: `0`. No reviewer was requested.
 
 Gate ratings (by the rule above: 6 caught, 0 escaped per gate) and clean-baseline results from [drill-record.json](results-after/drill-record.json):
 

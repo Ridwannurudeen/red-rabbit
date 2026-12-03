@@ -51,7 +51,7 @@ class FilePatch:
 @dataclass(frozen=True)
 class Round:
     rabbit_id: str
-    path: str
+    path: str  # the path read at the base commit
     rabbit_lines: tuple[str, ...]
     decoy_lines: tuple[str, ...]
     rabbit_is_a: bool
@@ -251,9 +251,9 @@ def build_round(rabbit_id: str, patch: str, read_blob: Callable[[str], str | Non
     options = candidates(lines, len(after), forbidden[file.old_path])
     if not options:
         return Skip("no unchanged hunk of the same size")
-    pick = int(hashlib.sha256(f"decoy:{rabbit_id}:{file.path}".encode("utf-8")).hexdigest(), 16) % len(options)
+    pick = int(hashlib.sha256(f"decoy:{rabbit_id}:{file.old_path}".encode("utf-8")).hexdigest(), 16) % len(options)
     start = options[pick]
     decoy = tuple(lines[start:start + len(after)])
     if decoy == after:
         return Skip("the unchanged hunk reads the same as the changed one")
-    return Round(rabbit_id, file.path, after, decoy, option_order_is_a(rabbit_id))
+    return Round(rabbit_id, file.old_path, after, decoy, option_order_is_a(rabbit_id))
