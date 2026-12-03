@@ -100,7 +100,7 @@ The spec itself is not affected by any rabbit that the drill plants: the drill p
 - [ESCAPES.md](ESCAPES.md): the escape cards, one per planted change the gates let through, plus a note on the two the gates caught.
 - `pin.json`: the pinned commit and the sha256 of each file the exhibit depends on.
 - `setup/pytest.ini`: the one file of the before setup commit.
-- `setup-after/`: the identical `pytest.ini` and the replacement `test_parser.py` for the after setup commit.
+- `setup-after/`: the identical `pytest.ini` and the replacement `test_parser.py.after` for the after setup commit, copied to `skeleton/tests/test_parser.py` in the checkout.
 - `results-before/drill-record.json`, `results-after/drill-record.json` and `results-reviewer/drill-record.json`: the privacy-checked records.
 - `controls/`: eight clean, behaviour-preserving changes to the same module, with their evidence ([README](controls/README.md)). `results-controls/drill-record.json`: the privacy-checked record of the reviewer gate on them.
 - `../tests/test_exhibit_self.py`: checks that the exhibit is well formed and that every diff applies to a checkout of the pin. It runs no gate, drill or Red Rabbit test, and never starts `kiro-cli`.
@@ -198,7 +198,7 @@ The `--gates examples full` run costs no credits and starts no `kiro-cli`. It pr
 
 ### After variant
 
-For the after record, use the script below with a fresh `<OUT>`. It differs from the before script only in the setup commit: it adds the identical `pytest.ini` and replaces `skeleton/tests/test_parser.py` with the byte copy from `8cef2dd` in `setup-after/test_parser.py`. Its sha256 and source commit are recorded under `after_setup` in `pin.json`. The parser, spec, fixtures, property tests and six rabbits remain at the same pin. The after gates execute 40 example tests and 42 tests with the two property tests.
+For the after record, use the script below with a fresh `<OUT>`. It differs from the before script only in the setup commit: it adds the identical `pytest.ini` and replaces `skeleton/tests/test_parser.py` with the byte copy from `8cef2dd` in `setup-after/test_parser.py.after`. Its sha256 and source commit are recorded under `after_setup` in `pin.json`. The parser, spec, fixtures, property tests and six rabbits remain at the same pin. The after gates execute 40 example tests and 42 tests with the two property tests.
 
 ```bash
 #!/usr/bin/env bash
@@ -236,7 +236,7 @@ git -C /opt/ct fetch -q --depth 1 "$rr_source" "$pin"
 git -C /opt/ct checkout -q -B main FETCH_HEAD
 test "$(git -C /opt/ct rev-parse HEAD)" = "$pin"
 cp /opt/rr-source/apps/line/exhibit-self/setup-after/pytest.ini /opt/ct/pytest.ini
-cp /opt/rr-source/apps/line/exhibit-self/setup-after/test_parser.py /opt/ct/skeleton/tests/test_parser.py
+cp /opt/rr-source/apps/line/exhibit-self/setup-after/test_parser.py.after /opt/ct/skeleton/tests/test_parser.py
 git -C /opt/ct add pytest.ini skeleton/tests/test_parser.py
 git -C /opt/ct -c user.name="Red Rabbit drill" -c user.email=drill@localhost \
     commit -q -m "Add pytest.ini and spec-derived tests for the self-drill exhibit"

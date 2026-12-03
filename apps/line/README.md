@@ -19,7 +19,7 @@ python -m line plant --repo <repo> --spec <spec folder> --out <new folder outsid
 - `render` writes the two maps again from a stored record.
 - `plant` writes the rabbits from the spec. It starts `kiro-cli` and costs credits, so it prints its plan and exits with code 2 until you add `--confirm-credits`. Options: `--per-promise`, `--promise`, `--controls`, `--kiro-cli`. See `skeleton/redrabbit/planter/README.md`.
 
-Exit code 0 means done, 1 a failure (containment, headcount, cleanup or an unexpected error), 2 a refused command line or input. A refused command line prints the usage and one `line: error:` line and runs nothing.
+Exit code 0 means done, 1 a failure (containment, headcount, cleanup or an unexpected error), 2 a refused command line or input. For `drill`, code 3 means the record and both maps were written, but at least one clean gate baseline was red and that gate was not rated; codes 1 and 2 take precedence. A refused command line prints the usage and one `line: error:` line and runs nothing.
 
 `python -m redrabbit drill|render|plant` is the engine's own entry point. It takes the same options, runs the same code and gives the same exit codes, so existing scripts keep working. `replay`, `live` and `containment` stay there, because Guard Drill and the hardener share them.
 

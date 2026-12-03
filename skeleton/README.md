@@ -172,9 +172,10 @@ python -m redrabbit render --record <drill-record.json> --out <folder>
 
 | Code | Meaning |
 | --- | --- |
-| 0 | The drill finished and the headcount passed, whatever the verdicts. |
+| 0 | The drill finished, the headcount passed and no clean gate baseline was red, whatever the rabbit verdicts. |
 | 1 | Containment is missing, the headcount failed, or a worktree removal failed. |
 | 2 | An input is wrong, or a selected gate starts `kiro-cli` and `--confirm-credits` was not given. Nothing was started and nothing was written. |
+| 3 | The drill finished and wrote its record and both maps, but at least one clean gate baseline was red and that gate was not rated. Codes 1 and 2 take precedence. |
 
 When a worktree removal fails, `drill` still writes `drill-record.json` and runs the headcount, prints each failed path on standard error, writes neither map and exits 1. The live-list entry of the unremoved worktree stays as evidence.
 
