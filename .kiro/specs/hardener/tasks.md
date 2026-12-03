@@ -383,6 +383,26 @@ Rules for every task:
   - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
+### 7. A venv interpreter inside the Windows boundary
+
+- [ ] 7.1 Write the failing tests for the grant decision and the self-test reason
+  - Create `skeleton/tests/test_harden_win_venv.py`. Fakes only: `NativeLayer._icacls` is replaced by canned `icacls` text, and the self-test runs with a fake runner. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
+  - A venv root whose ACL holds stale `S-1-15-2-1…` package entries and no `ALL APPLICATION PACKAGES` entry is not readable by all packages, and `grant_list` grants it, its site-packages and the base root read and execute, and grants nothing above a root. Deny, inherit-only, no-propagate and read-only entries do not count. The standard `Program Files` entries (`(RX)` and `(OI)(CI)(IO)(GR,GE)`) and an inherited `(I)(OI)(CI)(RX)` still count.
+  - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that text, and no home path, absolute path or user name.
+  - _Requirements: 23.1, 23.2, 23.3, 23.5_
+
+- [ ] 7.2 Make the grant decision exact
+  - In `isolation_windows.py`, add a pure `app_packages_can_read_text(text, is_dir)` and have `NativeLayer.app_packages_can_read` use it.
+  - _Requirements: 23.1, 23.2, 23.4_
+
+- [ ] 7.3 Put the scrubbed stderr tail in the self-test reason
+  - In `isolation.py`, `_self_test_in` appends the tail when the probe did not report.
+  - _Requirements: 23.3, 23.4_
+
+- [ ] 7.4 Driver task: the real Windows run
+  - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
+  - _Requirements: 23.5_
+
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -419,7 +439,10 @@ Rules for every task:
     { "id": 17, "tasks": ["5.7", "6.1", "6.2"] },
     { "id": 18, "tasks": ["6.3"] },
     { "id": 19, "tasks": ["6.4"] },
-    { "id": 20, "tasks": ["6.5"] }
+    { "id": 20, "tasks": ["6.5"] },
+    { "id": 21, "tasks": ["7.1"] },
+    { "id": 22, "tasks": ["7.2", "7.3"] },
+    { "id": 23, "tasks": ["7.4"] }
   ]
 }
 ```
