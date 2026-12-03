@@ -281,9 +281,9 @@ class GuardPairProvider:
                     continue
                 total = len(members)
                 counts = outcome_counts(members)
-                segments = [(fill, f"w-{width(counts[word], total)}") for word, fill in OUTCOMES if counts[word]]
+                segments = [(fill, f"pct-{width(counts[word], total)}") for word, fill in OUTCOMES if counts[word]]
                 if counts[OTHER]:
-                    segments.append(("baseline", f"w-{width(counts[OTHER], total)}"))
+                    segments.append(("baseline", f"pct-{width(counts[OTHER], total)}"))
                 numbers = DOT.join(
                     ledger.count(counts[word], "guard family outcome") + " " + h(word) for word, _fill in OUTCOMES if counts[word]
                 )

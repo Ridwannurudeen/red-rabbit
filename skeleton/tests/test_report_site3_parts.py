@@ -71,7 +71,7 @@ def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_o
     assert "color-scheme: light;" in css
     assert "prefers-reduced-motion: reduce" in css
     for n in (0, 37, 100):
-        assert f".rr-w-{n} {{\n  width: {n}%;\n}}" in css
+        assert f".rr-pct-{n} {{\n  width: {n}%;\n}}" in css
     assert ".rr-fill-x {\n  width: 33.3%;\n}" in css
 
 
@@ -168,8 +168,8 @@ def test_strips_boxes_tables_and_gaps_escape_their_text():
 
 
 def test_a_chart_row_writes_only_fixed_classes_and_its_numbers_as_text():
-    row = ui.chart_row("Label", (("caught", "w-33"), ("escaped", "w-67")), "2 CAUGHT", "sub")
-    assert 'class="rr-seg rr-viz-caught rr-w-33"' in row and 'class="rr-seg rr-viz-escaped rr-w-67"' in row
+    row = ui.chart_row("Label", (("caught", "pct-33"), ("escaped", "pct-67")), "2 CAUGHT", "sub")
+    assert 'class="rr-seg rr-viz-caught rr-pct-33"' in row and 'class="rr-seg rr-viz-escaped rr-pct-67"' in row
     assert '<span class="rr-track" aria-hidden="true">' in row
     assert '<span class="rr-chart-num">2 CAUGHT</span>' in row
 
@@ -194,7 +194,9 @@ def test_the_line_script_holds_no_figure_and_reads_verdicts_from_classes():
     script = linepage.LINE_SCRIPT
     # Only the counters that start at 0, the escape of the middle dot and split("#")[1].
     assert set(re.findall(r"\d+", script)) <= {"0", "00", "1", "7"}
-    assert "rr-v-caught" in script and "rr-v-escaped" in script and "textContent" in script
+    # No one-letter word enters the allowlist through the script (a drive letter must stay unlisted).
+    assert not {"c", "l", "v", "w"} & {w.lower() for w in re.findall(r"[A-Za-z0-9_]+", script)}
+    assert "rr-verdict-caught" in script and "rr-verdict-escaped" in script and "textContent" in script
     for col, _name in linepage.GATES:
         assert col not in script  # the columns come from the options of the markup
 

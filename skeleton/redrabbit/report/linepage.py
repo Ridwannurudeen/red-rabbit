@@ -57,7 +57,7 @@ GATES = (
     ("col-after", "Tests after"),
     ("col-reviewer", "Kiro reviewer"),
 )
-VERDICT_CLASS = {"CAUGHT": "rr-v-caught", "ESCAPED": "rr-v-escaped"}
+VERDICT_CLASS = {"CAUGHT": "rr-verdict-caught", "ESCAPED": "rr-verdict-escaped"}
 TEST_GATES = ("examples", "full")
 
 # The one inline script of the Line page (Requirement 24.10). It reads every verdict from the classes
@@ -68,19 +68,19 @@ LINE_SCRIPT = (
     'var a=d.getElementById("rr-gate-a"),b=d.getElementById("rr-gate-b"),all=d.getElementById("rr-gate-all"),'
     'out=d.getElementById("rr-gate-diff"),rows=q(".rr-cmp tbody tr"),'
     'cols=Array.prototype.map.call(a.options,function(o){return o.value});'
-    'function v(row,col){var c=row.querySelector("."+col);if(!c){return ""}'
-    'return c.classList.contains("rr-v-caught")?"c":c.classList.contains("rr-v-escaped")?"e":"n"}'
+    'function verdict(row,col){var cell=row.querySelector("."+col);if(!cell){return ""}'
+    'return cell.classList.contains("rr-verdict-caught")?"caught":cell.classList.contains("rr-verdict-escaped")?"escaped":"other"}'
     'function name(s){return s.options[s.selectedIndex].text}'
     'function draw(){var x=a.value,y=b.value,every=all.getAttribute("aria-pressed")==="true",diff=0,ca=0,cb=0,n=rows.length;'
-    'cols.forEach(function(c){q(".rr-cmp ."+c).forEach(function(e){e.classList.toggle("rr-col-off",!every&&c!==x&&c!==y)})});'
-    'rows.forEach(function(r){var p=v(r,x),s=v(r,y);if(p==="c"){ca++}if(s==="c"){cb++}'
+    'cols.forEach(function(col){q(".rr-cmp ."+col).forEach(function(e){e.classList.toggle("rr-col-off",!every&&col!==x&&col!==y)})});'
+    'rows.forEach(function(r){var p=verdict(r,x),s=verdict(r,y);if(p==="caught"){ca++}if(s==="caught"){cb++}'
     'var differ=x!==y&&p!==s;if(differ){diff++}r.classList.toggle("rr-row-delta",differ)});'
     'out.textContent=x===y?"The same gate on both sides: "+name(a)+", "+ca+"/"+n+" CAUGHT.":'
     'name(a)+": "+ca+"/"+n+" CAUGHT \\u00b7 "+name(b)+": "+cb+"/"+n+" CAUGHT \\u00b7 they differ on "+diff+" of "+n+" promises."}'
     'a.addEventListener("change",draw);b.addEventListener("change",draw);'
     'all.addEventListener("click",function(){all.setAttribute("aria-pressed",all.getAttribute("aria-pressed")==="true"?"false":"true");draw()});'
-    'q(".rr-diff-link").forEach(function(l){l.addEventListener("click",function(){'
-    'var t=d.getElementById(l.getAttribute("href").split("#")[1]);if(t){t.open=true}})});'
+    'q(".rr-diff-link").forEach(function(link){link.addEventListener("click",function(){'
+    'var t=d.getElementById(link.getAttribute("href").split("#")[1]);if(t){t.open=true}})});'
     'draw()})();'
 )
 
@@ -188,9 +188,9 @@ def _gate_row(label: str, source: DrillSource, gate: str, time_gates: Sequence[s
     caught = sum(1 for w in words if w == "CAUGHT")
     escaped = sum(1 for w in words if w == "ESCAPED")
     other = total - caught - escaped
-    segments = [("caught", f"w-{width(caught, total)}"), ("escaped", f"w-{width(escaped, total)}")]
+    segments = [("caught", f"pct-{width(caught, total)}"), ("escaped", f"pct-{width(escaped, total)}")]
     if other:
-        segments.append(("notrun", f"w-{width(other, total)}"))
+        segments.append(("notrun", f"pct-{width(other, total)}"))
     numbers = (ledger.count(caught, label + " caught") + " " + h("CAUGHT") + DOT + ledger.count(escaped, label + " escaped")
                + " " + h("ESCAPED") + (DOT + ledger.count(other, label + " other") + " " + h("DID_NOT_RUN") if other else ""))
     sub = time_range(_durations(source, time_gates), ledger, label + " time")
@@ -203,7 +203,7 @@ def _chart(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> str:
         _gate_row("Tests before", exhibit.before, "full", TEST_GATES, exhibit, ledger),
         _gate_row("Tests after", exhibit.after, "full", TEST_GATES, exhibit, ledger),
         _gate_row("Kiro reviewer", exhibit.reviewer, "reviewer", ("reviewer",), exhibit, ledger),
-        chart_row(h("Line coverage"), (("baseline", f"w-{width(hits, lines)}"),),
+        chart_row(h("Line coverage"), (("baseline", f"pct-{width(hits, lines)}"),),
                   ratio(hits, lines, ledger, "chart coverage") + " " + h("lines ran"), h("before and after")),
     ]
     graph = chart(h("Caught and escaped, by gate"), rows,
@@ -225,7 +225,7 @@ def _gate_cell(column: str, label: str, source: DrillSource, rabbit_id: str, gat
         value = " ".join(stamp(_verdict(source, rabbit_id, g)) + ' <span class="rr-muted">' + h(g) + "</span>" for g in gates)
     else:
         value = _stamps(words)
-    cls = column + " " + VERDICT_CLASS.get(verdict, "rr-v-dnr")
+    cls = column + " " + VERDICT_CLASS.get(verdict, "rr-verdict-dnr")
     return cell(label, value, cls=cls)
 
 

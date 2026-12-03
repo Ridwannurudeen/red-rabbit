@@ -266,7 +266,7 @@ def test_the_compare_table_cells_carry_the_record_verdicts(site):
         rid = rabbit["rabbit_id"]
         for col, d, gate in (("col-before", before, "full"), ("col-after", after, "full"), ("col-reviewer", reviewer, "reviewer")):
             verdict = answers(d, gate)[rid]["verdict"]
-            cls = {"CAUGHT": "rr-v-caught", "ESCAPED": "rr-v-escaped"}.get(verdict, "rr-v-dnr")
+            cls = {"CAUGHT": "rr-verdict-caught", "ESCAPED": "rr-verdict-escaped"}.get(verdict, "rr-verdict-dnr")
             assert f'<td class="{col} {cls}">' in row, (rid, col)
         assert 'href="line.html#planted-' in row and 'href="how.html#rec-self-before"' in row
     options = re.findall(r'<option value="([^"]+)"', html)
@@ -295,9 +295,9 @@ def test_chart_segments_use_defined_widths_that_sum_to_the_whole(site):
     css = site["rr.css"]
     for name in ("line.html", "guard.html"):
         for track in re.findall(r'<span class="rr-track" aria-hidden="true">(.*?)</span></span>', site[name]):
-            widths = [int(w) for w in re.findall(r"rr-w-(\d+)", track)]
+            widths = [int(w) for w in re.findall(r"rr-pct-(\d+)", track)]
             for w in widths:
-                assert f".rr-w-{w} {{" in css
+                assert f".rr-pct-{w} {{" in css
             if widths:
                 assert 99 <= sum(widths) <= 101 or len(widths) == 1, (name, widths)
 

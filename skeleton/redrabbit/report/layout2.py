@@ -4,7 +4,7 @@ Every colour, size and space is a ``var(--rr-...)`` of ``tokens2.py``. Light onl
 import, URL or ``attr()`` is used, and no rule needs a slash or a backslash, because the scan reads
 the Stylesheet as text. The widths of the bars are classes written from numbers by ``stylesheet``,
 because a page may hold no ``style=`` attribute: ``.rr-fill-<name>`` for the named bars and
-``.rr-w-0`` to ``.rr-w-100`` for the whole-percent segments of the charts.
+``.rr-pct-0`` to ``.rr-pct-100`` for the whole-percent segments of the charts.
 """
 
 from __future__ import annotations
@@ -2341,8 +2341,8 @@ def bar_rules(bars: Sequence[tuple[str, int, int]]) -> str:
 
 
 def width_rules() -> str:
-    """The whole-percent segment widths ``.rr-w-0`` to ``.rr-w-100`` of the charts."""
-    return "\n".join(f".rr-w-{n} {{\n  width: {n}%;\n}}\n" for n in range(101))
+    """The whole-percent segment widths ``.rr-pct-0`` to ``.rr-pct-100`` of the charts."""
+    return "\n".join(f".rr-pct-{n} {{\n  width: {n}%;\n}}\n" for n in range(101))
 
 
 def stylesheet(bars: Sequence[tuple[str, int, int]] = ()) -> str:

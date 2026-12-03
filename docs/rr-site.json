@@ -11,14 +11,14 @@
       "sha256": "158c2dd469fe5973a848e29be415ab4ad0fbc622582e888e2335d02dad08ed75"
     },
     {
-      "bytes": 31571,
+      "bytes": 31623,
       "name": "guard.html",
-      "sha256": "414824b9a47e4b74601dc2ef026e5aa6ed71d449412a80e1f42d1b7f3b062083"
+      "sha256": "58c96f53b442a2b6597d9faff8f8ddecbe2c0bebf70b5e6888693fd3537ff4d8"
     },
     {
       "bytes": 27478,
       "name": "how.html",
-      "sha256": "f16d2c33dcfeaee81a96297ac0e60e5d4bfa4adf672340cb40731d3f2bde1abc"
+      "sha256": "f07010019165b883beda65bd4755e3ddcfeb418281e1c0108c3d878cef2d8b02"
     },
     {
       "bytes": 37425,
@@ -26,14 +26,14 @@
       "sha256": "1c5a22b04fb2a89e7afaa74c6a1924f8190ab6643901585cc48ffcd5df66063f"
     },
     {
-      "bytes": 84804,
+      "bytes": 85010,
       "name": "line.html",
-      "sha256": "0ec293e017b4b92c9414aaeafeb19e4cc20da0562a3819dd15b9107a79e6470f"
+      "sha256": "ca7fe576ded9b6594b9e01c9d5a1b40c98928c59eb5b0806b7b57070330f0f03"
     },
     {
-      "bytes": 46378,
+      "bytes": 46580,
       "name": "rr.css",
-      "sha256": "b37f404587df8c382e970dab2043f8af24a3f00317a475066cad8db6d413fb44"
+      "sha256": "fda9359f694b689f6c606b14776172cdeff0121cfcb581046f003a026295b5a1"
     }
   ],
   "format": "rr-site/1",
