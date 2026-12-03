@@ -520,6 +520,22 @@ def planter_capabilities_missing() -> bool:
 needs_planter = pytest.mark.skipif(planter_capabilities_missing(), reason="planter capabilities not merged")
 
 
+def real_windows_boundary_skipped(platform: str, env) -> bool:
+    """True when a test that drives the real Windows boundary must skip (Requirement 23.6).
+
+    On Windows such a test creates a real AppContainer profile and real ACL entries, so it runs only
+    when the owner sets ``RR_NATIVE_WINDOWS_ISOLATION=1``, exactly as ``TestRealWindowsIsolation``. On
+    any other platform it never skips here: an unavailable boundary still fails the test there.
+    """
+    return platform == "win32" and env.get("RR_NATIVE_WINDOWS_ISOLATION") != "1"
+
+
+needs_native_windows = pytest.mark.skipif(
+    real_windows_boundary_skipped(sys.platform, os.environ),
+    reason="drives the real AppContainer boundary (a real profile and real ACL entries): "
+           "run it by hand with RR_NATIVE_WINDOWS_ISOLATION=1")
+
+
 # --- the boundary doubles (tests only) -------------------------------------------------------
 
 _SCRATCH_HOME = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",

@@ -388,6 +388,42 @@ Rules for every task:
   - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
+### 7. A venv interpreter inside the Windows boundary
+
+- [x] 7.1 Write the failing tests for the grant decision and the self-test reason
+  - Create `skeleton/tests/test_harden_win_venv.py`. Fakes only: `NativeLayer._icacls` is replaced by canned `icacls` text, and the self-test runs with a fake runner. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
+  - A venv root whose ACL holds stale `S-1-15-2-1…` package entries and no `ALL APPLICATION PACKAGES` entry is not readable by all packages, and `grant_list` grants it, its site-packages and the base root read and execute, and grants nothing above a root. Deny, inherit-only, no-propagate and read-only entries do not count. The standard `Program Files` entries (`(RX)` and `(OI)(CI)(IO)(GR,GE)`) and an inherited `(I)(OI)(CI)(RX)` still count.
+  - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that fixed phrase, and no home path, absolute path or user name.
+  - _Requirements: 23.1, 23.2, 23.3, 23.5_
+
+- [x] 7.2 Make the grant decision exact
+  - In `isolation_windows.py`, add a pure `app_packages_can_read_text(text, is_dir)` and have `NativeLayer.app_packages_can_read` use it.
+  - _Requirements: 23.1, 23.2, 23.4_
+
+- [x] 7.3 Put a stderr hint in the self-test reason
+  - In `isolation.py`, `_self_test_in` appends the hint of `_stderr_tail` when the probe did not report (since task 7.6 a fixed phrase from an allowlist, never text from standard error).
+  - _Requirements: 23.3, 23.4_
+
+- [x] 7.4 Gate the real-boundary tests on Windows
+  - In `skeleton/tests/_harden_world.py`, add `real_windows_boundary_skipped(platform, env)` and the mark `needs_native_windows` (skip on Windows unless `RR_NATIVE_WINDOWS_ISOLATION=1`, never on Linux). Put it on every test of `test_harden_isolation_malicious.py` (`pytestmark`) and on `test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test`.
+  - A test in `test_harden_win_venv.py` checks the condition and reads both files with `ast` (it imports neither and runs neither). No Kiro session runs either file on Windows before the gate is committed.
+  - _Requirements: 23.6_
+
+- [x] 7.5 Close the round 3 review findings (hostile icacls entries, spaced paths in the tail)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`, every hostile input of the review: `(DENY,RX)`, `(RX,DENY)`, `(DENY)`, an unknown word or group, `EVIL\`, `DOM\x` and `xAPPLICATION PACKAGE AUTHORITY\` before the name, on the first line and indented, alone and next to a good entry, and a first line that does not start with the path; stderr tails with a quoted and an unquoted path with spaces (home, cloud-sync name, drive, UNC, POSIX, relative, `~`), a bracket or semicolon inside a path, an unclosed quote, a word between two path parts, a window cut inside a line, and a property test that no word of a path with spaces reaches the tail.
+  - `isolation_windows.app_packages_can_read_text(text, is_dir, path)`: the entry must start with the exact name or `APPLICATION PACKAGE AUTHORITY\` and the name; a look-alike line, a group with `DENY` or an unknown word gives `False`.
+  - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts. (Replaced by task 7.6: the path scrub is gone.)
+  - _Requirements: 23.1, 23.3, 23.4, 23.5_
+
+- [x] 7.6 Replace the scrubbed stderr tail with a fixed allowlist of start-up messages (round 4 review)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`: every hostile stderr input of both reviews (a quote that closes inside a path, `\'` in the path-config dump, mixed quotes, spaced paths quoted and unquoted, UNC, `file:///`, an unclosed quote, NBSP, em space and zero-width space, brackets and `;` inside a path, multi-line input, `%USERPROFILE%`, `~\`, the home path, a window cut inside a line) gives either exactly one allowlist phrase or no hint, and no character of the input outside that phrase; a property test over random text and paths around the phrases says the same.
+  - `isolation._stderr_tail`: return `"; stderr: " + phrase` for the allowlist phrase whose occurrence ends last in the last 4000 characters, else `""`. Remove `_QUOTED`, `_BETWEEN`, `_PATH_END`, `_SEPARATED`, `_HOME_REST`, `_CONTROL`, `_quoted_path` and `_TAIL_LIMIT`, and `output.scrub_identity` and `output.holds_private`, which nothing else uses.
+  - _Requirements: 23.3, 23.4, 23.5_
+
+- [ ] 7.7 Driver task: the real Windows run
+  - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
+  - _Requirements: 23.5, 23.6_
+
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -395,7 +431,7 @@ Rules for every task:
 - Required example and scenario tests: the stand-in session modes (3.7), the pipeline, reconciled-rule and fresh tests (4.8), the hostile-read tests (4.10), the malicious-test regressions (3.11), the fail-closed tests (4.11), the Unselected_Hole tests (4.6, 5.7), the pin tests (5.5), the checker tests (6.3), the H14 bypass regressions against real pytest collection (3.17), the judge plugin and per-id tests (3.18), the forge regressions (2.16, `test_harden_forges.py`) and the review regressions of fix round 1 (`test_harden_review_fixes.py`).
 - Each task lists the requirement ids it covers. A task claims only criteria that it implements or verifies. Property tasks carry their property number and a Validates line.
 - Checkpoints close groups 3, 4 and 5, and the plan ends with the driver task. Tasks 1.11, 1.12 and 2.11 to 2.14 come before checkpoint 3.9. Tasks 3.10 to 3.18 follow checkpoint 3.9 and are covered by checkpoint 4.9. Task 4.12 runs before checkpoint 4.9, and tasks 4.10 and 4.11 follow it and are covered by checkpoint 5.6.
-- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable.
+- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable. On Windows the tests that drive the real AppContainer boundary skip unless `RR_NATIVE_WINDOWS_ISOLATION=1` (Requirement 23.6).
 - Requirement 22.11 and 19.8 need the required tests to pass on both Windows 11 and Linux. No single task run can show both platforms; run the suite on each.
 - No task applies a Proposed_Diff to a repository, and none touches an Off_Limits file.
 
@@ -424,7 +460,12 @@ Rules for every task:
     { "id": 17, "tasks": ["5.7", "6.1", "6.2"] },
     { "id": 18, "tasks": ["6.3"] },
     { "id": 19, "tasks": ["6.4"] },
-    { "id": 20, "tasks": ["6.5"] }
+    { "id": 20, "tasks": ["6.5"] },
+    { "id": 21, "tasks": ["7.1"] },
+    { "id": 22, "tasks": ["7.2", "7.3", "7.4"] },
+    { "id": 23, "tasks": ["7.5"] },
+    { "id": 24, "tasks": ["7.6"] },
+    { "id": 25, "tasks": ["7.7"] }
   ]
 }
 ```
