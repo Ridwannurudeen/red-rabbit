@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py
+index 5a0ec0a..85f3cdf 100644
+--- a/apps/guarddrill/guarddrill/cli.py
++++ b/apps/guarddrill/guarddrill/cli.py
+@@ -188,7 +188,7 @@ def _run_drill_command(args: argparse.Namespace) -> int:
+         return EXIT_FAILURE
+     _print_safely(text if text.endswith("\n") else text + "\n")
+     _print_safely(
+-        f"out={options.out} rules={result.rule_count} rabbits={result.rabbit_count}"
++        f"rules={result.rule_count} rabbits={result.rabbit_count}"
+         f" answers={result.answer_count}\n"
+     )
+     return EXIT_OK

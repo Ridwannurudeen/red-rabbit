@@ -1,0 +1,34 @@
+{
+    "rabbits":  [
+                    {
+                        "diff":  "gd-rabbit-1.diff",
+                        "criterion":  "1.3",
+                        "description":  "The drill command uses a default timeout of 300 seconds per Guard_Rabbit instead of 30 when --timeout is not given."
+                    },
+                    {
+                        "diff":  "gd-rabbit-2.diff",
+                        "criterion":  "1.4",
+                        "description":  "A Rule_Id given more than once with --rule is kept in the list of rules to drill, instead of being treated as given once."
+                    },
+                    {
+                        "diff":  "gd-rabbit-3.diff",
+                        "criterion":  "1.6",
+                        "description":  "The drill command accepts a project folder that is not the root of a git working tree."
+                    },
+                    {
+                        "diff":  "gd-rabbit-4.diff",
+                        "criterion":  "1.13",
+                        "description":  "A drill that fails after the checks passed exits with code 2 instead of code 1."
+                    },
+                    {
+                        "diff":  "gd-rabbit-5.diff",
+                        "criterion":  "1.14",
+                        "description":  "The last line the drill command prints no longer names the out folder."
+                    },
+                    {
+                        "diff":  "gd-rabbit-6.diff",
+                        "criterion":  "1.15",
+                        "description":  "A --timeout of exactly 3600 seconds is refused as too large instead of accepted."
+                    }
+                ]
+}
