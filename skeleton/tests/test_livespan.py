@@ -1,11 +1,13 @@
-"""The pure span code of the live drill (``redrabbit.livespan``).
+"""Tests of ``redrabbit.livespan`` (live-drill task 1.2; requirements 1.1, 1.2, 3.1, 3.2).
 
-The recorded rabbits are checked against the pinned parser when the pinned commit is in the
-repository; the synthetic cases run everywhere.
+The pinned ``parser.py`` is read from the object store of the repository at the pin of the
+self-drill exhibit. Where the repository has no ``.git`` (a ``git archive`` copy), the tests that
+need it skip with that reason.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -17,158 +19,237 @@ from hypothesis import strategies as st
 from redrabbit import livespan
 from redrabbit.livespan import SpanError
 
-ROOT = Path(__file__).resolve().parents[2]
-EXHIBIT = ROOT / "apps" / "line" / "exhibit-self"
-SAMPLE = '''"""Doc."""
-
-import re
-
-X = 1
-
-
-def one(a, b=2):
-    """One."""
-    return a + b
-
-
-def two(
-    text: str,
-) -> int:
-    return len(text)
-
-
-class K:
-    def method(self):
-        return 3
-
-
-tail = 5
-'''
+REPO = Path(__file__).resolve().parents[2]
+EXHIBIT = REPO / "apps" / "line" / "exhibit-self"
+PARSER = "skeleton/redrabbit/parser.py"
 
 
 def _pinned() -> str:
-    pin = json.loads((EXHIBIT / "pin.json").read_text(encoding="utf-8"))["pin"]
-    try:
-        done = subprocess.run(
-            ["git", "-c", "core.fsmonitor=", "show", f"{pin}:skeleton/redrabbit/parser.py"],
-            cwd=ROOT, capture_output=True, timeout=30, check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        pytest.skip("git is not available")
+    pin = json.loads((EXHIBIT / "pin.json").read_text(encoding="utf-8"))
+    done = subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "cat-file", "blob", f"{pin['pin']}:{PARSER}"],
+        cwd=str(REPO), capture_output=True, check=False,
+    )
     if done.returncode != 0:
-        pytest.skip("the pinned commit is not in this repository")
+        pytest.skip("the repository has no git object store holding the pinned commit")
+    assert hashlib.sha256(done.stdout).hexdigest() == pin["files"][PARSER]
     return done.stdout.decode("utf-8")
 
 
 def _diffs() -> dict[str, str]:
-    data = json.loads((EXHIBIT / "rabbits.json").read_text(encoding="utf-8"))
-    return {r["criterion"]: (EXHIBIT / r["diff"]).read_text(encoding="utf-8") for r in data["rabbits"]}
+    manifest = json.loads((EXHIBIT / "rabbits.json").read_text(encoding="utf-8"))
+    return {entry["criterion"]: (EXHIBIT / entry["diff"]).read_text(encoding="utf-8")
+            for entry in manifest["rabbits"]}
 
 
-def test_top_level_function_span_and_text():
-    span = livespan.top_level_function(SAMPLE, "two")
-    assert (span.start, span.end) == (13, 16)
-    assert span.text == "def two(\n    text: str,\n) -> int:\n    return len(text)\n"
+@pytest.fixture(scope="module")
+def pinned() -> str:
+    return _pinned()
 
 
-def test_a_method_or_a_missing_name_is_not_a_top_level_function():
-    with pytest.raises(SpanError):
-        livespan.top_level_function(SAMPLE, "method")
-    with pytest.raises(SpanError):
-        livespan.top_level_function(SAMPLE, "absent")
+# --- pure unit tests (no repository) ---------------------------------------------------------
+
+SMALL = "import re\n\nX = 1\n\n\ndef a(x):\n    return x\n\n\ndef b(y):\n    return y + 1\n\n\nZ = 2\n"
 
 
-def test_replace_span_changes_only_the_span():
-    new = "def one(a, b=2):\n    return a - b\n"
-    result = livespan.replace_span(SAMPLE, "one", new)
-    before, after = SAMPLE.split("def one(")[0], "def two("
-    assert result.startswith(before + "def one(a, b=2):\n    return a - b\n")
-    assert result.endswith("\n\n\n" + after + SAMPLE.split(after, 1)[1])
-    assert livespan.top_level_function(result, "one").text == new
-    assert SAMPLE.split("def one(")[0] == result.split("def one(")[0]
-    assert SAMPLE[SAMPLE.index("def two("):] == result[result.index("def two("):]
-    assert SAMPLE.count("\n") - result.count("\n") == 1  # the docstring line is gone
-
-
-def test_replace_span_keeps_a_crlf_file_in_crlf():
-    text = SAMPLE.replace("\n", "\r\n")
-    result = livespan.replace_span(text, "one", "def one(a, b=2):\n    return 0\n")
-    assert "\n" not in result.replace("\r\n", "")
-    assert "    return 0\r\n" in result
-
-
-def test_replace_span_ends_with_one_line_end_and_refuses_empty_text():
-    result = livespan.replace_span(SAMPLE, "one", "def one(a, b=2):\n    return 0\n\n\n\n")
-    assert "    return 0\n\n\ndef two(" in result
-    with pytest.raises(SpanError):
-        livespan.replace_span(SAMPLE, "one", "\n\n")
-
-
-def test_signature_key_ignores_the_body_and_sees_the_signature():
-    keys = lambda src, name: livespan.signature_key(next(n for n, _a, _b in livespan.functions(src) if n.name == name))
-    same = keys(SAMPLE, "one")
-    assert same == keys(SAMPLE.replace("return a + b", "return 0"), "one")
-    assert same != keys(SAMPLE.replace("def one(a, b=2)", "def one(a, b=3)"), "one")
-    assert same != keys(SAMPLE.replace("def one(a, b=2)", "def one(a, c=2)"), "one")
-    assert same != keys(SAMPLE.replace("def one(a, b=2)", "def one(a, b=2) -> int"), "one")
-    assert keys(SAMPLE, "two") != keys(SAMPLE.replace("text: str", "text: bytes"), "two")
-
-
-def test_split_lines_counts_lines_like_ast():
-    assert livespan.split_lines("a\fb\n\u2028c\rd\r\ne") == ["a\fb\n", "\u2028c\r", "d\r\n", "e"]
+def test_split_lines_follows_ast_line_ends() -> None:
+    assert livespan.split_lines("a\r\nb\rc\nd") == ["a\r\n", "b\r", "c\n", "d"]
+    assert livespan.split_lines("a\x0cb\u2028c\n") == ["a\x0cb\u2028c\n"]
     assert livespan.split_lines("") == []
 
 
-def test_apply_unified_diff_checks_context():
-    diff = "@@ -8,3 +8,3 @@\n def one(a, b=2):\n     \"\"\"One.\"\"\"\n-    return a + b\n+    return a * b\n"
-    # Hunk counts: three old lines (context, context, removed), three new lines.
-    assert livespan.apply_unified_diff(SAMPLE, diff).count("return a * b") == 1
-    bad = diff.replace("return a + b", "return a + c")
+def test_top_level_function_span() -> None:
+    span = livespan.top_level_function(SMALL, "b")
+    assert (span.start, span.end) == (10, 11)
+    assert span.text == "def b(y):\n    return y + 1\n"
+
+
+def test_decorators_belong_to_the_span() -> None:
+    text = "@d\ndef f():\n    pass\n"
+    assert livespan.top_level_function(text, "f").start == 1
+
+
+@pytest.mark.parametrize("name", ["missing", "X"])
+def test_no_single_function_is_refused(name: str) -> None:
     with pytest.raises(SpanError):
-        livespan.apply_unified_diff(SAMPLE, bad)
+        livespan.top_level_function(SMALL, name)
+
+
+def test_two_functions_of_one_name_are_refused() -> None:
     with pytest.raises(SpanError):
-        livespan.apply_unified_diff(SAMPLE, "no hunk here")
+        livespan.top_level_function("def f():\n    pass\n\n\ndef f():\n    pass\n", "f")
 
 
-def test_changed_function_names_the_one_function():
-    patched = SAMPLE.replace("return len(text)", "return len(text) + 1")
-    assert livespan.changed_function(SAMPLE, patched) == "two"
-
-
-def test_a_change_in_two_functions_or_outside_one_is_refused():
-    both = SAMPLE.replace("return a + b", "return 0").replace("return len(text)", "return 1")
+def test_nested_function_is_not_top_level() -> None:
     with pytest.raises(SpanError):
-        livespan.changed_function(SAMPLE, both)
+        livespan.top_level_function("def f():\n    def g():\n        pass\n", "g")
+
+
+def test_unparsable_text_is_refused() -> None:
     with pytest.raises(SpanError):
-        livespan.changed_function(SAMPLE, SAMPLE.replace("X = 1", "X = 2"))
+        livespan.top_level_function("def f(:\n", "f")
+
+
+def test_replace_span_changes_only_the_span() -> None:
+    out = livespan.replace_span(SMALL, "a", "def a(x):\n    return x * 2")
+    assert out == SMALL.replace("    return x\n", "    return x * 2\n", 1)
+    lines_before = livespan.split_lines(SMALL)
+    lines_after = livespan.split_lines(out)
+    assert lines_before[:5] == lines_after[:5]
+    assert lines_before[7:] == lines_after[7:]
+
+
+def test_replace_span_keeps_crlf_endings() -> None:
+    crlf = SMALL.replace("\n", "\r\n")
+    out = livespan.replace_span(crlf, "a", "def a(x):\n    return 0\n")
+    assert "\n" not in out.replace("\r\n", "")
+    assert out.count("\r\n") == crlf.count("\r\n")
+
+
+def test_replace_span_at_end_of_file_without_newline() -> None:
+    text = "def f():\n    return 1"
+    assert livespan.replace_span(text, "f", "def f():\n    return 2\n") == "def f():\n    return 2"
+
+
+def test_replace_span_refuses_empty_text() -> None:
     with pytest.raises(SpanError):
-        livespan.changed_function(SAMPLE, SAMPLE)
+        livespan.replace_span(SMALL, "a", "\n\n")
 
 
-@settings(max_examples=100, deadline=None)
-@given(st.text(alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="\x00\r\n"), max_size=40))
-def test_property_replacing_a_span_leaves_every_other_line_byte_identical(message):
-    new = f"def one(a, b=2):\n    return {message!r}\n"
-    result = livespan.replace_span(SAMPLE, "one", new)
-    old, got = livespan.split_lines(SAMPLE), livespan.split_lines(result)
-    span = livespan.top_level_function(SAMPLE, "one")
-    assert got[:span.start - 1] == old[:span.start - 1]
-    assert got[len(got) - (len(old) - span.end):] == old[span.end:]
-    assert livespan.top_level_function(result, "one").text == new
+def test_replace_span_may_change_the_line_count() -> None:
+    out = livespan.replace_span(SMALL, "a", "def a(x):\n    y = x\n    z = y\n    return z\n")
+    assert livespan.top_level_function(out, "b").start == 12
 
 
-def test_each_recorded_rabbit_maps_to_one_function_of_the_pinned_parser():
-    mapping = livespan.promise_functions(_pinned(), _diffs())
-    assert mapping == {
-        "AC-1": "_scan", "AC-2": "_legacy_id", "AC-3": "_scan",
-        "AC-4": "_scan", "AC-6": "_scan", "AC-7": "parse_requirements",
-    }
+def test_signature_key_ignores_the_body_only() -> None:
+    import ast
+
+    def key(src: str) -> str:
+        return livespan.signature_key(ast.parse(src).body[0])  # type: ignore[arg-type]
+
+    base = key("def f(a, b=1, *c, d: int = 2, **e) -> int:\n    return 1\n")
+    assert base == key("def f(a, b=1, *c, d: int = 2, **e) -> int:\n    return 2\n")
+    assert base != key("def g(a, b=1, *c, d: int = 2, **e) -> int:\n    return 1\n")
+    assert base != key("def f(a, b=2, *c, d: int = 2, **e) -> int:\n    return 1\n")
+    assert base != key("def f(a, b=1, *c, d: str = 2, **e) -> int:\n    return 1\n")
+    assert base != key("def f(a, b=1, *c, d: int = 2, **e) -> str:\n    return 1\n")
+    assert base != key("def f(a, b=1, *c, d: int = 2, **e):\n    return 1\n")
+    assert base != key("def f(a, b=1, *c, d: int = 2):\n    return 1\n")
+    assert key("def f(a, /, b):\n    pass\n") != key("def f(a, b):\n    pass\n")
 
 
-def test_each_recorded_diff_applies_and_replacing_the_function_equals_the_patched_file():
-    original = _pinned()
-    for key, diff in _diffs().items():
-        patched = livespan.apply_unified_diff(original, diff)
-        name = livespan.changed_function(original, patched)
-        new_text = livespan.top_level_function(patched, name).text
-        assert livespan.replace_span(original, name, new_text) == patched, key
+def test_apply_unified_diff_small() -> None:
+    diff = "@@ -6,2 +6,2 @@ def a(x):\n def a(x):\n-    return x\n+    return x + 5\n"
+    assert livespan.apply_unified_diff(SMALL, diff) == SMALL.replace("return x\n", "return x + 5\n", 1)
+
+
+@pytest.mark.parametrize("diff", [
+    "no hunk here\n",
+    "@@ -6,2 +6,2 @@\n def a(x):\n-    return WRONG\n+    return x\n",
+    "@@ -6,2 +6,3 @@\n def a(x):\n-    return x\n+    return x + 5\n",
+    "@@ -6,1 +6,1 @@\n?bad\n",
+    "@@ -6,1 +6,1 @@\n-def zzz(x):\n+def a(x):\n",
+])
+def test_apply_unified_diff_refuses_a_diff_that_does_not_fit(diff: str) -> None:
+    with pytest.raises(SpanError):
+        livespan.apply_unified_diff(SMALL, diff)
+
+
+def test_overlapping_hunks_are_refused() -> None:
+    diff = ("@@ -6,2 +6,2 @@\n def a(x):\n-    return x\n+    return 1\n"
+            "@@ -6,2 +6,2 @@\n def a(x):\n-    return x\n+    return 1\n")
+    with pytest.raises(SpanError):
+        livespan.apply_unified_diff(SMALL, diff)
+
+
+def test_changed_function_names_the_one_function() -> None:
+    patched = livespan.replace_span(SMALL, "b", "def b(y):\n    return y - 1\n")
+    assert livespan.changed_function(SMALL, patched) == "b"
+
+
+def test_a_diff_that_changes_two_functions_is_refused() -> None:
+    patched = livespan.replace_span(SMALL, "a", "def a(x):\n    return 0\n")
+    patched = livespan.replace_span(patched, "b", "def b(y):\n    return 0\n")
+    with pytest.raises(SpanError):
+        livespan.changed_function(SMALL, patched)
+
+
+def test_a_diff_outside_every_function_is_refused() -> None:
+    with pytest.raises(SpanError):
+        livespan.changed_function(SMALL, SMALL.replace("X = 1", "X = 2"))
+
+
+def test_a_diff_across_a_function_and_module_code_is_refused() -> None:
+    patched = SMALL.replace("X = 1", "X = 2").replace("return x\n", "return 0\n")
+    with pytest.raises(SpanError):
+        livespan.changed_function(SMALL, patched)
+
+
+def test_an_empty_diff_is_refused() -> None:
+    with pytest.raises(SpanError):
+        livespan.changed_function(SMALL, SMALL)
+
+
+def test_a_removed_function_is_refused() -> None:
+    patched = livespan.replace_span(SMALL, "a", "def zzz(x):\n    return x\n")
+    with pytest.raises(SpanError):
+        livespan.changed_function(SMALL, patched)
+
+
+@settings(max_examples=10, deadline=None)
+@given(st.integers(min_value=-50, max_value=50), st.sampled_from(["\n", "\r\n"]))
+def test_property_replacement_is_local(value: int, ending: str) -> None:
+    original = SMALL.replace("\n", ending)
+    out = livespan.replace_span(original, "a", f"def a(x):\n    return x + ({value})\n")
+    before, after = livespan.split_lines(original), livespan.split_lines(out)
+    assert before[:5] == after[:5]
+    assert before[7:] == after[-len(before[7:]):]
+    assert livespan.top_level_function(out, "a").text.endswith(ending)
+
+
+# --- the pinned file and the six recorded diffs ----------------------------------------------
+
+EXPECTED = {"AC-1": "_scan", "AC-2": "_legacy_id", "AC-3": "_scan", "AC-4": "_scan",
+            "AC-6": "_scan", "AC-7": "parse_requirements"}
+
+
+def test_the_six_recorded_diffs_map_to_their_functions(pinned: str) -> None:
+    assert livespan.promise_functions(pinned, _diffs()) == EXPECTED
+
+
+def test_each_recorded_diff_changes_only_inside_its_span(pinned: str) -> None:
+    for promise, diff in _diffs().items():
+        name = EXPECTED[promise]
+        patched = livespan.apply_unified_diff(pinned, diff)
+        span = livespan.top_level_function(pinned, name)
+        new_span = livespan.top_level_function(patched, name)
+        before, after = livespan.split_lines(pinned), livespan.split_lines(patched)
+        assert before[:span.start - 1] == after[:new_span.start - 1]
+        assert before[span.end:] == after[new_span.end:]
+        assert span.text != new_span.text
+        # the server's own replacement of the recorded function reproduces the recorded file
+        assert livespan.replace_span(pinned, name, new_span.text) == patched
+
+
+def test_replacing_a_function_with_itself_is_the_identity(pinned: str) -> None:
+    for name in sorted(set(EXPECTED.values())):
+        assert livespan.replace_span(pinned, name, livespan.top_level_function(pinned, name).text) == pinned
+
+
+def test_a_diff_that_changes_two_functions_of_the_pinned_file_is_refused(pinned: str) -> None:
+    diffs = _diffs()
+    both = livespan.apply_unified_diff(pinned, diffs["AC-2"])  # _legacy_id
+    both = livespan.apply_unified_diff(both, diffs["AC-7"])  # parse_requirements; line numbers may shift
+    with pytest.raises(SpanError):
+        livespan.changed_function(pinned, both)
+
+
+def test_the_promise_table_is_read_not_typed(pinned: str) -> None:
+    diffs = _diffs()
+    swapped = {"AC-1": diffs["AC-7"], "AC-7": diffs["AC-1"]}
+    assert livespan.promise_functions(pinned, swapped) == {"AC-1": "parse_requirements", "AC-7": "_scan"}
+
+
+def test_the_pinned_parser_has_each_function_once(pinned: str) -> None:
+    for name in set(EXPECTED.values()):
+        assert livespan.top_level_function(pinned, name).name == name

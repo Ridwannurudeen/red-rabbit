@@ -1,4 +1,4 @@
-# Implementation Plan: live-drill
+﻿# Implementation Plan: live-drill
 
 ## Overview
 
@@ -16,11 +16,11 @@ Rules for every task:
 
 ### 1. The shared span code
 
-- [ ] 1.1 Implement `skeleton/redrabbit/livespan.py`
+- [x] 1.1 Implement `skeleton/redrabbit/livespan.py`
   - `top_level_function`, `replace_span`, `apply_unified_diff`, `promise_functions`, `signature_key`.
   - _Requirements: 1.1, 1.2, 3.1, 3.2_
 
-- [ ] 1.2 Test the span code in `skeleton/tests/test_livespan.py`
+- [x] 1.2 Test the span code in `skeleton/tests/test_livespan.py`
   - The result differs from the pinned file only inside the span; each of the six recorded diffs maps to its function; a diff that changes two functions is refused.
   - _Requirements: 1.1, 3.2_
 
