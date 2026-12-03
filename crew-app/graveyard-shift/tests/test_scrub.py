@@ -456,6 +456,8 @@ def _clean_all(text, allow=None):
     ],
 )
 def test_every_line_break_splits_neither_a_cue_nor_its_value(brk, head, tail, values):
+    if head.startswith("-----BEGIN"):
+        tail += "\n-----END RSA PRIVATE KEY-----"
     text = f"Opening words\n{head}{brk}{tail}\n\nSleeps after a call"
     for out in _clean_all(text):
         for value in values:

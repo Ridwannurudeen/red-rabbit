@@ -237,8 +237,8 @@ def _night1_record():
 
 @pytest.mark.parametrize("use_repo_allow", [False, True])
 def test_the_committed_night1_report_renders_the_same(use_repo_allow):
-    # The historical configuration included "line" in its private rabbits path.
-    allow = build_allow(APP.parent.parent if use_repo_allow else None).extended({"~line"}, ())
+    # "line" is a tracked directory in the configured repository.
+    allow = build_allow(APP.parent.parent if use_repo_allow else None)
     cur = parse_record(_night1_record(), allow)
     report = build_report("exhibit-self", "20261202T183908Z", cur, None, None, False, allow=allow)
     assert report.text == (NIGHT1 / "report.md").read_text(encoding="utf-8")

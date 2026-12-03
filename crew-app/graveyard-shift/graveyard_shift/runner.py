@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
 import subprocess
 import time
@@ -526,6 +525,7 @@ if os.name == "nt":
         stack = [(top, info, False)]
         held = {top}
         removed = False
+        retries = 50  # One half-second wait budget for the entire tree.
         try:
             while stack:
                 h, inf, visited = stack.pop()
@@ -549,6 +549,12 @@ if os.name == "nt":
                     marked = False
                 else:
                     marked = _win_mark_delete(h)
+                    # A directory can still contain a delete-pending child held by another reader.
+                    # Retry only on the already inspected handle, never by reopening its path.
+                    while visited and not marked and ctypes.get_last_error() == 145 and retries:
+                        retries -= 1
+                        time.sleep(0.01)
+                        marked = _win_mark_delete(h)
                     # Only an identity-checked, single-link file may have its attributes changed.
                     if not marked and not attrs & (_FILE_ATTRIBUTE_DIRECTORY | _FILE_ATTRIBUTE_REPARSE_POINT):
                         if inf.nNumberOfLinks == 1 and attrs & _FILE_ATTRIBUTE_READONLY:
@@ -571,14 +577,53 @@ if os.name == "nt":
 
 def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
     target = path if parent is None else path.name
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    current = None
     try:
-        seen = os.lstat(target, dir_fd=parent)
+        current = os.open(target, flags, dir_fd=parent)
+        seen = os.fstat(current)
         if not stat.S_ISDIR(seen.st_mode) or (expect is not None and (seen.st_dev, seen.st_ino) != expect):
             return False
-        shutil.rmtree(target, dir_fd=parent)
+        stack = []
+        names = iter(os.listdir(current))
+        while True:
+            name = next(names, None)
+            if name is not None:
+                child = os.lstat(name, dir_fd=current)
+                if not stat.S_ISDIR(child.st_mode):
+                    os.unlink(name, dir_fd=current)
+                    continue
+                opened = os.open(name, flags, dir_fd=current)
+                stack.append((name, seen, names))
+                os.close(current)
+                current = opened
+                seen = os.fstat(current)
+                if not os.path.samestat(seen, child):
+                    return False
+                names = iter(os.listdir(current))
+                continue
+            if not stack:
+                if not os.path.samestat(os.lstat(target, dir_fd=parent), seen):
+                    return False
+                os.rmdir(target, dir_fd=parent)
+                return True
+            # Reopen the parent by handle and verify it before deleting through it.
+            # This keeps only two walk descriptors open, regardless of nesting depth.
+            name, expected_parent, names = stack.pop()
+            opened = os.open("..", flags, dir_fd=current)
+            os.close(current)
+            current = opened
+            if not os.path.samestat(os.fstat(current), expected_parent):
+                return False
+            if not os.path.samestat(os.lstat(name, dir_fd=current), seen):
+                return False
+            os.rmdir(name, dir_fd=current)
+            seen = expected_parent
     except OSError:
         return False
-    return True
+    finally:
+        if current is not None:
+            os.close(current)
 
 
 def _rmtree(path: Path, expect: tuple | None = None, parent=None) -> bool:

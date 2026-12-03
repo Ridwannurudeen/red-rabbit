@@ -30,15 +30,18 @@ _PUNCT = "'(),.;:"
 _BAD_CHAR = re.compile(r"[^a-zA-Z0-9 .,:;()/'_\[\]-]")
 _SEPS = re.compile(r"[-_.']+")
 _ID_CODE = re.compile(r"[A-Za-z]{1,3}-[0-9]{1,4}")
-_DRIVE = re.compile(r"[A-Za-z]:")
+_DRIVE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[/\\]")
 _SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 _PEM_BEGIN = re.compile(r"-----BEGIN ([A-Z0-9][A-Z0-9 -]*?)-----")
+_PERSONAL_NUMBER = re.compile(
+    r"(?<![0-9])(?:\(?[0-9]{3}\)?[ .-]*[0-9]{3}[ .-]*[0-9]{4}|[0-9](?:[ -]?[0-9]){12,18})(?![0-9])"
+)
 
 # ---------------------------------------------------------------- credential cues
 
 _STRONG = re.compile(
     r"authoriz|bearer|digest|cookie|passw|passphrase|pwd|secret|api[-_ ]?key|private[-_ ]?key"
-    r"|credential|-----begin"
+    r"|credential|-----begin|\bpass\s*[:=]"
 )
 _URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
 _WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid")
@@ -166,6 +169,8 @@ def _word(word: str, allow: Allow) -> str:
         # Only a plain relative path or a slash phrase is kept: every segment starts and ends with a letter
         # or digit and is allowed. A path that starts after another character (-/etc, server1:/home) is a path.
         segments = core.split("/")
+        if any(s.lower() in {"home", "users"} for s in segments[:-1]):
+            return PATH_MARK
         if len(segments) <= MAX_SEGMENTS and all(_SEGMENT.fullmatch(s) for s in segments) and (
             core in allow.paths or all(_core_ok(s, allow) for s in segments)
         ):
@@ -231,7 +236,7 @@ def scrub_names(words: list[str]) -> None:
         parts, last, j = 0, -1, i
         while j < n:
             lead, core, tail = _split_word(words[j])
-            if j > i and lead:
+            if j > i and lead and not (lead == "(" and tail.startswith(")")):
                 break
             initial = _is_initial(core, tail)
             honorific = core.lower() in _HONORIFICS and tail in ("", ".")
@@ -248,6 +253,8 @@ def scrub_names(words: list[str]) -> None:
             break
         if parts >= 2:
             tail = _split_word(words[last])[2].removeprefix("'s")
+            if last > i and words[last].startswith("("):
+                tail = tail.removeprefix(")")
             words[i] = _split_word(words[i])[0] + NAME_MARK + tail
             words[i + 1:last + 1] = [""] * (last - i)
             i = last + 1
@@ -279,10 +286,18 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
             # Whole-string normalization can reorder an unbounded run of combining
             # marks. Only ASCII cues and block delimiters matter on an oversized line.
             line = "".join(unicodedata.normalize("NFKC", ch) for ch in raw)
-        if blocked:
-            if not line.strip(" ") or (pem_end is not None and line.strip(" ") == pem_end):
+        delimiter = (line.removesuffix("\r") if end < len(text) else line).strip(" \t")
+        if pem_end is not None:
+            if delimiter == pem_end:
                 blocked = False
                 pem_end = None
+            continue
+        begin = _PEM_BEGIN.search(line)
+        if begin:
+            pem_end = "-----END " + begin[1] + "-----"
+        if blocked:
+            if not line.strip(" "):
+                blocked = False
             continue
         if len(ends) >= MAX_LINES or remaining <= 0:
             words.append(X_MARK)
@@ -290,14 +305,12 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
             clipped = True
             break
         if _has_cue(line):
-            begin = _PEM_BEGIN.fullmatch(line.strip(" "))
-            pem_end = "-----END " + begin[1] + "-----" if begin else None
             blocked = True
             words.append(SECRET_MARK)
         elif len(raw) > min(MAX_SCAN, remaining):
             words.append(X_MARK)
             clipped = True
-        elif _BAD_CHAR.search(line):
+        elif _BAD_CHAR.search(line) or _PERSONAL_NUMBER.search(line):
             words.append(X_MARK)
         else:
             words.extend(X_MARK if "[" in word or "]" in word else word for word in line.split())
@@ -334,11 +347,10 @@ def scrub(text: object, allow: Allow | None = None) -> str:
 
 
 def _cut(text: str, size: int) -> str:
-    """The first size characters of text, without a half mark: a cut inside a bracket drops the bracket."""
+    """Keep complete verified words and generated marks within the character limit."""
     head = text[:size]
-    k = head.rfind("[")
-    if k > head.rfind("]"):
-        head = head[:k]
+    if size < len(text) and text[size] != " " and not head.endswith(" "):
+        head = head.rpartition(" ")[0]
     return head.rstrip()
 
 
@@ -362,6 +374,7 @@ def find_leaks(text: str, allow: Allow | None = None) -> list[str]:
 
 
 _ID_GRAMMAR = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}(?:[-.][A-Za-z0-9]{1,12}){0,4}")
+_RABBIT_ID = re.compile(r"[a-z]{2}-rabbit-[0-9]{1,4}")
 MAX_ID = 40
 
 
@@ -371,6 +384,12 @@ def safe_id(value: object, fallback: str = "[id]", allow: Allow | None = None) -
     if not isinstance(value, str) or len(value) > MAX_ID or not _ID_GRAMMAR.fullmatch(value):
         return fallback
     allow = allow or default_allow()
-    if _has_cue(value) or not _core_ok(value, allow):
+    if _has_cue(value):
+        return fallback
+    if _RABBIT_ID.fullmatch(value):
+        if any(path in value for path in allow.private):
+            return fallback
+        return fallback if any(allow.denied_claim(s) for s in (value, *value.split("-"))) else value
+    if not _core_ok(value, allow):
         return fallback
     return value

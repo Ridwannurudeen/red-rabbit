@@ -41,15 +41,21 @@ _MARK_NAMES = (
 )
 # Generated marks occupy an entire word, possibly wrapped in ordinary punctuation.
 _MARKS = re.compile(r"(?<!\S)(['(),.;:]*)\[" + _MARK_NAMES + r"\](['(),.;:]*)(?!\S)")
-_NAME = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?=[ \n]+([A-Z][a-z]+)(?![A-Za-z0-9_]))")
-_DRIVE = re.compile(r"[a-zA-Z]:")
+_NAME_PART = r"([A-Z](?:[a-z]+|[A-Z]+))"
+_NAME = re.compile(rf"(?<![A-Za-z0-9_]){_NAME_PART}(?=,?[ \n]+\(?{_NAME_PART}(?![A-Za-z0-9_]))")
+_DRIVE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[/\\]")
+_DRIVE_RELATIVE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[A-Za-z0-9.]")
+_HOME = re.compile(r"(?:^|/)(?:home|users)/[^/]+", re.I)
+_PRIVATE_NUMBER = re.compile(
+    r"(?<![0-9])(?:\(?[0-9]{3}\)?[ .-]?[0-9]{3}[ .-]?[0-9]{4}|(?:[0-9][ -]?){12,18}[0-9])(?![0-9])"
+)
 _MULTIWORD_CUE = re.compile(r"(?:private|api) +key")
 _CUES = (
     "authoriz", "bearer", "digest", "cookie", "passw", "passphrase", "pwd", "secret", "apikey",
     "api-key", "api_key", "api key", "privatekey", "private-key", "private_key", "private key",
     "credential", "-----begin",
 )
-_WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid")
+_WEAK = ("token", "auth", "key", "session", "sig", "response", "nonce", "opaque", "sid", "pass")
 _URL_CREDENTIAL = re.compile(r"://[^\s/]*@")
 _RUNS = re.compile(r"[a-z0-9_.-]+")
 _ALNUM = re.compile(r"[A-Za-z0-9]+")
@@ -64,10 +70,6 @@ _COMPARED_LINE = re.compile(
     r"Compared with (?:the previous night|unknown time|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)"
     rf" \(commit ([0-9a-f]{{4,12}}|unknown)\): [0-9]+ rabbits paired, gates compared: (?:{_GATE_LIST}|none)\."
 )
-_REPORT_COLONS = frozenset({
-    "Gates:", "credits:", "Duration:", "night:", "compared:", "by:", "run:", "examples:", "full:",
-    "reviewer:", "FAILED:", "code:",
-})
 _TITLE_LINE = re.compile(
     r"\A# Graveyard Shift: ([A-Za-z0-9][A-Za-z0-9 ._-]{0,39}), "
     r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC|unknown time)$", re.M
@@ -75,11 +77,13 @@ _TITLE_LINE = re.compile(
 _HEADING = re.compile(r"^## (?=Totals$|(?:Got through|Fell asleep|Woke up) \([0-9]+\)$)", re.M)
 _NOT_INSTALLED = "python -m redrabbit could not run. Is redrabbit installed for the configured python?"
 _REPORT_ID = r"(?:[a-zA-Z0-9.-]{1,40}|\[(?:id|none)\])"
+_RABBIT_ID = re.compile(r"[a-z]{2}-rabbit-[0-9]{1,4}")
 _CLAIM_PREFIX = re.compile(
-    rf"- (?:{_REPORT_ID} \({_REPORT_ID}\) got past {_GATE_LIST}"
+    rf"- (?:({_REPORT_ID}) \({_REPORT_ID}\) got past {_GATE_LIST}"
     rf"(?:\. Caught by: {_GATE_LIST})?(?:\. Did not run: {_GATE_LIST})?"
-    rf"|(?:examples|full|reviewer) caught {_REPORT_ID} \({_REPORT_ID}\) last night and now says escaped)"
+    rf"|(?:examples|full|reviewer) caught ({_REPORT_ID}) \({_REPORT_ID}\) last night and now says escaped)"
 )
+_WOKE = re.compile(rf"- (?:examples|full|reviewer) now catches ({_REPORT_ID}) \({_REPORT_ID}\); last night: escaped\.")
 _PUNCT = "'(),.;:"
 _SEGMENT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._+-]*[A-Za-z0-9])?")
 MAX_SEGMENTS = 6
@@ -88,7 +92,7 @@ MAX_SHORTS = 2  # one- or two-letter fragments that are not words in one word
 SEPARATORS = "\"' \t\n\\"
 
 
-def _split_claims(text: str) -> tuple[str, list[str]]:
+def _split_claims(text: str, allow: Allow) -> tuple[str, list[str]]:
     """Cut the quoted claim off every bullet line (``- ... ."claim"``). One pass, no backtracking: the
     claim starts at the first period, space, quote after the bullet and must end the line."""
     quoted: list[str] = []
@@ -97,12 +101,20 @@ def _split_claims(text: str) -> tuple[str, list[str]]:
         if not line.startswith("- "):
             continue
         i = line.find('. "', 2)
-        if i < 0 or not _CLAIM_PREFIX.fullmatch(line, 0, i):
-            continue
-        rest = line[i + 2:]
-        if len(rest) >= 2 and rest.endswith('"'):
-            quoted.append(rest[1:-1])
+        if i >= 0 and line.endswith('"') and len(line) > i + 3:
+            match = _CLAIM_PREFIX.fullmatch(line, 0, i)
+            if not match:
+                continue
+            quoted.append(line[i + 3:-1])
             lines[k] = line[: i + 2]
+        else:
+            match = _WOKE.fullmatch(line)
+            if not match:
+                continue
+        start, end = match.span(match.lastindex)
+        rabbit = line[start:end]
+        if _RABBIT_ID.fullmatch(rabbit) and check_id(rabbit, allow):
+            lines[k] = line[:start] + "[id]" + lines[k][end:]
     return "\n".join(lines), quoted
 
 
@@ -131,7 +143,7 @@ def _is_mixed(run: str) -> bool:
 
 
 def _token_like(word: str) -> bool:
-    return len(word) >= 20 or (len(word) >= 8 and _is_mixed(word))
+    return len(word) >= 20 or (_is_mixed(word) and (len(word) >= 8 or not (word.islower() or word.isupper())))
 
 
 def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
@@ -148,8 +160,6 @@ def _words_ok(core: str, allow: Allow, claim: bool = False) -> bool:
         if run.isdigit():
             if len(run) > 5:
                 return False
-            continue
-        if run.isalpha() and len(run) <= 3:
             continue
         if _is_mixed(run):
             mixed += 1
@@ -183,7 +193,7 @@ def check_label(label: object, allow: Allow | None = None) -> bool:
     if not isinstance(label, str) or not LABEL.fullmatch(label):
         return False
     low = label.lower()
-    if _has_cue(low) or any(p in low.replace("\\", "/") for p in allow.private):
+    if _has_cue(low) or _NAME.search(label) or _PRIVATE_NUMBER.search(label) or any(p in low for p in allow.private):
         return False
     if any(_token_like(word) for word in label.split()):
         return False
@@ -216,12 +226,14 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
                 lines[2] = lines[2][:compared.start(1)] + "unknown" + lines[2][compared.end(1):]
         text = _HEADING.sub("", "\n".join(lines))
         text = text.replace("\n" + _NOT_INSTALLED + "\n", "\n" + _NOT_INSTALLED[:-1] + "\n")
-        if '"' in text:
-            text, quoted = _split_claims(text)
+        if '"' in text or " now catches " in text:
+            text, quoted = _split_claims(text, allow)
             for part in quoted:
                 problems.update(check_text(part, allow, True))
-    if any(a not in BUILTINS and b not in BUILTINS and not (title and (a, b) == ("Red", "Rabbit"))
+    if any(a not in BUILTINS and b not in BUILTINS and not (title and (a, b) in (("Red", "Rabbit"), ("NIGHT", "FAILED")))
            for a, b in _NAME.findall(text)):
+        problems.add("private")
+    if _PRIVATE_NUMBER.search(text):
         problems.add("private")
     # Only complete generated markers are accepted. Every other bracket fails the alphabet.
     if "[" in text:
@@ -236,7 +248,7 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
     # Word checks depend only on this word and the current claim context.
     for chunk in set(text.split()):
         if ("../" in chunk or "\\" in chunk or "~" in chunk or "file:" in chunk.lower()
-                or (_DRIVE.search(chunk) and not (title and chunk in _REPORT_COLONS))):
+                or _DRIVE.search(chunk) or _DRIVE_RELATIVE.search(chunk)):
             problems.add("path")
             continue
         if _token_like(chunk):
@@ -247,7 +259,7 @@ def check_text(text: str, allow: Allow | None = None, claim: bool = False) -> li
             core = chunk[2:].rstrip(_PUNCT)
         if not core:
             continue
-        if core[0] in "/$%" or "://" in core or ("/" in core and not _plain_relative(core)):
+        if core[0] in "/$%" or "://" in core or ("/" in core and (_HOME.search(core) or not _plain_relative(core))):
             problems.add("path")
             continue
         if "@" in core[1:]:
@@ -264,6 +276,9 @@ def check_id(value: object, allow: Allow | None = None) -> bool:
     allow = allow or default_allow()
     if not isinstance(value, str) or len(value) > 40 or not ID.fullmatch(value):
         return False
+    if _RABBIT_ID.fullmatch(value):
+        return (not any(p in value for p in allow.private)
+                and not any(allow.denied_claim(atom) for atom in (value, *value.split("-"))))
     return not check_text(value, allow)
 
 
