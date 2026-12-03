@@ -109,7 +109,7 @@ def closed_promise(pid: str = "P1", pos: int = 1) -> dict:
             "escape": proof(rabbits=[{"rabbit_id": "rr1", "passed": True, "reason": "",
                                       "runs": [run()]}], catches=[catch("rr1")]),
             "fresh": proof(catches=[catch("fresh-1")], not_applied=[]),
-            "collateral": proof(reruns=[{"rabbit_id": "rr1", "arm": "full", "seed": 0,
+            "collateral": proof(runs=[run(verdict="CAUGHT", exit_code=1)], reruns=[{"rabbit_id": "rr1", "arm": "full", "seed": 0,
                                          "old_verdict": "CAUGHT", "new_verdict": "CAUGHT"}]),
         },
         "fresh_rabbits": [fresh_rabbit()],
@@ -178,8 +178,17 @@ def write(folder: Path, data: Any, with_diff: bool = True) -> Path:
     if with_diff:
         diff = folder / DIFF_PATH
         diff.parent.mkdir(parents=True, exist_ok=True)
-        diff.write_text(DIFF_TEXT, encoding="utf-8")
+        diff.write_bytes(DIFF_TEXT.encode("utf-8"))
     return path
+
+
+def make_link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("symlink privilege unavailable")
+        raise
 
 
 def verdict(path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
@@ -276,7 +285,7 @@ def test_diff_path_that_is_a_symlink_is_not_a_pass(tmp_path: Path,
     data = record()
     data["promises"][0]["diff_path"] = "link.diff"
     path = write(tmp_path, data)  # writes the real diff at DIFF_PATH
-    (tmp_path / "link.diff").symlink_to(tmp_path / DIFF_PATH)
+    make_link(tmp_path / "link.diff", tmp_path / DIFF_PATH)
     assert_not_pass(path, capsys, "symlink")
 
 
@@ -457,7 +466,7 @@ def test_record_that_is_a_symlink_is_refused(tmp_path: Path,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     path = write(tmp_path, record())
     link = tmp_path / "linked-record.json"
-    link.symlink_to(path)
+    make_link(link, path)
     assert_not_pass(link, capsys, "symlink")
 
 
@@ -533,3 +542,84 @@ def test_unexpected_loader_error_is_not_a_pass(tmp_path: Path, capsys: pytest.Ca
 
 def test_check_uses_the_loader_of_the_engine() -> None:
     assert check.hardenrecord.load_file is hardenrecord.load_file
+
+
+def test_full_only_catch(tmp_path, capsys):
+    p = closed_promise()
+    p["fresh_rabbits"][0]["runs"].insert(0, run("examples"))
+    assert verdict(write(tmp_path, record([p])), capsys) == (0, "VERDICT: PASS")
+
+
+@pytest.mark.parametrize("case", [
+    "empty-runs", "second-unapplied", "rabbit-exit", "before-exit", "after-exit",
+    "before-zero-tests", "after-zero-tests", "arm", "seed", "duplicate-label", "shared-arm",
+    "DID_NOT_RUN", "BLOCKED_ELSEWHERE", "missing-escape",
+])
+def test_reviewed_proof_contradiction(case, tmp_path, capsys):
+    p = closed_promise()
+    runs = p["fresh_rabbits"][0]["runs"]
+    c = p["proofs"]["fresh"]["catches"][0]
+    if case == "empty-runs":
+        runs.clear()
+    elif case == "second-unapplied":
+        p["fresh_rabbits"].append(fresh_rabbit("fresh-2", applied=False))
+    elif case == "rabbit-exit":
+        c["rabbit"]["run"]["exit_code"] = 97
+    elif case in ("before-exit", "after-exit", "before-zero-tests", "after-zero-tests"):
+        when, field = case.split("-", 1)
+        if field == "exit":
+            c["base_" + when]["run"]["exit_code"] = 1
+        else:
+            c["base_" + when]["run"]["tests_executed"] = 0
+    elif case == "arm":
+        c["base_after"]["run"]["arm"] = "examples"
+    elif case == "seed":
+        c["base_before"]["run"]["seed"] = 1
+    elif case == "duplicate-label":
+        runs.append(runs[0].copy())
+    elif case == "shared-arm":
+        runs[0]["arm"] = "examples"
+    elif case == "missing-escape":
+        p["proofs"]["escape"]["rabbits"].clear()
+    else:
+        p["proofs"]["collateral"]["reruns"][0]["new_verdict"] = case
+        p["proofs"]["collateral"]["runs"][0]["verdict"] = case
+    assert_not_pass(write(tmp_path, record([p])), capsys)
+
+
+def test_diff_parent_symlink(tmp_path, capsys):
+    p = closed_promise()
+    p["diff_path"] = "linkdir/proposed-tests.diff"
+    path = write(tmp_path, record([p]))
+    make_link(tmp_path / "linkdir", (tmp_path / DIFF_PATH).parent)
+    assert_not_pass(path, capsys, "symlink")
+
+
+def test_empty_diff(tmp_path, capsys):
+    p = closed_promise()
+    p["diff"] = {"bytes": 0, "files": 0, "sha256": hashlib.sha256(b"").hexdigest()}
+    path = write(tmp_path, record([p]))
+    (tmp_path / DIFF_PATH).write_bytes(b"")
+    assert_not_pass(path, capsys)
+
+
+@pytest.mark.parametrize("filename", ["harden-record.json", "custom.json"])
+def test_diff_is_record_alias(filename, tmp_path, capsys):
+    p = closed_promise()
+    p["diff_path"] = "./" + filename
+    path = write(tmp_path, record([p]))
+    if filename != path.name:
+        path = path.rename(tmp_path / filename)
+    assert_not_pass(path, capsys, "record file")
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85", "\v", "\f", "\x1c", "\x1d", "\x1e"])
+def test_unicode_break_cannot_forge_verdict(separator, tmp_path, capsys):
+    p = closed_promise("P1" + separator + "VERDICT: PASS" + separator + "x")
+    path = write(tmp_path, record([p]), with_diff=False)
+    assert check.main(["--record", str(path)]) == 1
+    assert "VERDICT: PASS" not in capsys.readouterr().out.splitlines()
+
+
+def test_surrogate_pair_escaped():
+    assert check.safe_line("\ud800\udc00") == r"\ud800\udc00"

@@ -35,10 +35,12 @@ import sys
 from pathlib import Path
 
 try:
-    from redrabbit.hardener import hardenrecord
+    from redrabbit.hardener import hardenrecord, proofs
+    from redrabbit.hardener.gateruns import GateRunRecord
 except ImportError:  # run from a checkout without PYTHONPATH
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skeleton"))
-    from redrabbit.hardener import hardenrecord
+    from redrabbit.hardener import hardenrecord, proofs
+    from redrabbit.hardener.gateruns import GateRunRecord
 
 __all__ = ["check_record", "main", "verdict_of"]
 
@@ -56,24 +58,12 @@ def safe_line(text: object) -> str:
     if not isinstance(text, str):
         text = str(text)
     out: list[str] = []
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
+    for ch in text:
         code = ord(ch)
-        if 0xD800 <= code <= 0xDBFF:  # possibly a high surrogate
-            if i + 1 < n and 0xDC00 <= ord(text[i + 1]) <= 0xDFFF:  # a valid pair: keep it
-                out.append(ch + text[i + 1])
-                i += 2
-                continue
-            out.append(f"\\u{code:04x}")
-        elif 0xDC00 <= code <= 0xDFFF:  # lone low surrogate
-            out.append(f"\\u{code:04x}")
-        elif code < 0x20 or code == 0x7F or 0x80 <= code <= 0x9F:  # C0, DEL and C1 controls
+        if code < 0x20 or 0x7F <= code <= 0x9F or 0xD800 <= code <= 0xDFFF or code in (0x2028, 0x2029):
             out.append(f"\\u{code:04x}")
         else:
             out.append(ch)
-        i += 1
     return "".join(out)
 
 
@@ -87,39 +77,42 @@ def _reconfigure_stdio() -> None:
             pass
 
 
-def _diff_problem(base: Path, promise: object) -> str:
-    """Empty when the diff file is a regular, non-symlink file inside ``base`` that is not the
-    record and matches ``promise.diff``, else the reason it does not."""
+def _diff_problem(record_path: Path, promise: hardenrecord.PromiseEntry) -> str:
     diff_path = promise.diff_path
-    if not diff_path:
-        return "no diff_path"
-    if diff_path == RECORD_NAME:
-        return "diff_path names the record file itself, not a diff file"
-    raw = base / diff_path
-    try:
-        target = raw.resolve()
-        target.relative_to(base.resolve())
-    except (OSError, ValueError, RuntimeError):
-        return f"diff_path {diff_path!r} is not inside the record folder"
-    try:
-        st = os.lstat(raw)
-    except OSError:
-        return f"diff file {diff_path!r} does not exist"
-    if stat.S_ISLNK(st.st_mode):
-        return f"diff file {diff_path!r} is a symlink, not a regular file"
-    if not target.is_file():
-        return f"diff file {diff_path!r} does not exist"
     diff = promise.diff
+    if not diff_path or diff is None:
+        return "no diff_path or metadata"
+    target = record_path.parent
     try:
-        data = target.read_bytes()
+        # The strict loader has checked that the path is relative and contains no '..'.
+        for part in Path(diff_path).parts:
+            target /= part
+            st = target.lstat()
+            if stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0):
+                return f"diff file {diff_path!r} crosses a symlink or reparse point"
+        if target == record_path.parent or not stat.S_ISREG(st.st_mode):
+            return f"regular diff file {diff_path!r} does not exist"
+        if os.path.samestat(st, record_path.stat()):
+            return "diff_path names the record file itself"
+        size = diff["bytes"]
+        if not st.st_size or st.st_size != size:
+            return f"diff file has {st.st_size} bytes and must match the positive promised size {size}"
+        digest = hashlib.sha256()
+        with target.open("rb") as stream:
+            remaining = size
+            while remaining:
+                chunk = stream.read(min(65536, remaining))
+                if not chunk:
+                    return "diff file has fewer bytes than promised"
+                digest.update(chunk)
+                remaining -= len(chunk)
+            if stream.read(1):
+                return "diff file has more bytes than promised"
+    except FileNotFoundError:
+        return f"diff file {diff_path!r} does not exist"
     except OSError:
-        return f"diff file {diff_path!r} could not be read"
-    if diff is None:
-        return "no diff metadata"
-    if len(data) != diff["bytes"]:
-        return (f"diff file {diff_path!r} has {len(data)} bytes, "
-                f"the promise says {diff['bytes']}")
-    if hashlib.sha256(data).hexdigest() != diff["sha256"]:
+        return f"diff file {diff_path!r} could not be checked"
+    if digest.hexdigest() != diff["sha256"]:
         return f"diff file {diff_path!r} does not match the promise.diff sha256"
     return ""
 
@@ -185,9 +178,21 @@ def _cross_problem(promise: object) -> str:
     for rabbit in promise.proofs["escape"]["rabbits"]:
         if not rabbit["passed"]:
             return f"an escape rabbit {rabbit['rabbit_id']!r} did not pass"
-    for rerun in promise.proofs["collateral"]["reruns"]:
-        if rerun["old_verdict"] == "CAUGHT" and rerun["new_verdict"] == "ESCAPED":
-            return f"a collateral rerun of {rerun['rabbit_id']!r} went CAUGHT to ESCAPED"
+    escape_ids = [r["rabbit_id"] for r in promise.proofs["escape"]["rabbits"]]
+    if sorted(escape_ids) != sorted(promise.escaped_rabbit_ids):
+        return "escape proof does not cover the recorded rabbits"
+    collateral = promise.proofs["collateral"]
+    if len(collateral["runs"]) != len(collateral["reruns"]):
+        return "collateral rerun count differs from the recorded runs"
+    reruns = []
+    for row, run in zip(collateral["reruns"], collateral["runs"]):
+        if row["new_verdict"] != run["verdict"]:
+            return "collateral verdict differs from the recorded run"
+        reruns.append(proofs.Rerun(row["rabbit_id"], row["arm"], row["seed"],
+                                   row["old_verdict"], GateRunRecord(**run)))
+    result = proofs.judge_collateral(reruns)
+    if result.result != "passed":
+        return f"collateral proof: {result.reason}"
     return ""
 
 
@@ -229,7 +234,7 @@ def check_record(record_path: Path) -> tuple[bool, list[str]]:
     passed = False
     for promise in record.promises:
         try:
-            problem = _promise_problem(promise, record_path.parent)
+            problem = _promise_problem(promise, record_path)
         except Exception as exc:  # fail closed
             problem = f"could not be checked ({type(exc).__name__})"
         if problem:
