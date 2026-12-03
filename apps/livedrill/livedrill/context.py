@@ -40,6 +40,7 @@ _PATH_BAD = re.compile(r"[\x00-\x1f\x7f\\:\"]")
 RUNTIME = (
     ("_gate_boot.py", Path("skeleton") / "redrabbit" / "_gate_boot.py"),
     ("entry.py", Path("apps") / "livedrill" / "livedrill" / "entry.py"),
+    ("wire.py", Path("apps") / "livedrill" / "livedrill" / "wire.py"),
     ("landlock.py", Path("apps") / "guarddrill" / "guarddrill" / "linuxiso" / "landlock.py"),
     ("seccomp.py", Path("apps") / "guarddrill" / "guarddrill" / "linuxiso" / "seccomp.py"),
     ("requirements-image.txt", Path("apps") / "livedrill" / "requirements-image.txt"),

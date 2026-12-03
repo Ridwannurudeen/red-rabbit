@@ -30,7 +30,7 @@ COPY after /opt/rr/after
 COPY setup /opt/rr/setup
 COPY setup-after /opt/rr/setup-after
 COPY diffs /opt/rr/diffs
-COPY manifest.json _gate_boot.py entry.py landlock.py seccomp.py /opt/rr/
+COPY manifest.json _gate_boot.py entry.py wire.py landlock.py seccomp.py /opt/rr/
 
 # Root owns the files and nobody can only read them. The run writes to /tmp, which is a tmpfs.
 RUN chown -R root:root /opt/rr && chmod -R a+rX,go-w /opt/rr
