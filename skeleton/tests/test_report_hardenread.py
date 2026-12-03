@@ -310,9 +310,9 @@ def test_every_record_that_the_hardener_loader_accepts_is_accepted_here():
     loader = getattr(module, "load_file", None)
     assert callable(loader), "hardenrecord has no callable load_file"
     # The records come from the hardener's own test cases, so they follow its current schema.
-    cases = importlib.import_module("test_harden_record")
+    from test_harden_record import record as hardener_case
     with temp_folder("rr-hread-") as tmp:
-        for d in (cases.record(), cases.record(promises=[])):
+        for d in (hardener_case(), hardener_case(promises=[])):
             path = tmp / "harden-record.json"
             path.write_bytes(harden_record_bytes(d))
             loader(path)
