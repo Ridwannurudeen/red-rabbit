@@ -399,9 +399,14 @@ Rules for every task:
   - In `isolation.py`, `_self_test_in` appends the tail when the probe did not report.
   - _Requirements: 23.3, 23.4_
 
-- [ ] 7.4 Driver task: the real Windows run
+- [ ] 7.4 Gate the real-boundary tests on Windows
+  - In `skeleton/tests/_harden_world.py`, add `real_windows_boundary_skipped(platform, env)` and the mark `needs_native_windows` (skip on Windows unless `RR_NATIVE_WINDOWS_ISOLATION=1`, never on Linux). Put it on every test of `test_harden_isolation_malicious.py` (`pytestmark`) and on `test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test`.
+  - A test in `test_harden_win_venv.py` checks the condition and reads both files with `ast` (it imports neither and runs neither). No Kiro session runs either file on Windows before the gate is committed.
+  - _Requirements: 23.6_
+
+- [ ] 7.5 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
-  - _Requirements: 23.5_
+  - _Requirements: 23.5, 23.6_
 
 ## Notes
 
@@ -410,7 +415,7 @@ Rules for every task:
 - Required example and scenario tests: the stand-in session modes (3.7), the pipeline, reconciled-rule and fresh tests (4.8), the hostile-read tests (4.10), the malicious-test regressions (3.11), the fail-closed tests (4.11), the Unselected_Hole tests (4.6, 5.7), the pin tests (5.5), the checker tests (6.3), the H14 bypass regressions against real pytest collection (3.17), the judge plugin and per-id tests (3.18), the forge regressions (2.16, `test_harden_forges.py`) and the review regressions of fix round 1 (`test_harden_review_fixes.py`).
 - Each task lists the requirement ids it covers. A task claims only criteria that it implements or verifies. Property tasks carry their property number and a Validates line.
 - Checkpoints close groups 3, 4 and 5, and the plan ends with the driver task. Tasks 1.11, 1.12 and 2.11 to 2.14 come before checkpoint 3.9. Tasks 3.10 to 3.18 follow checkpoint 3.9 and are covered by checkpoint 4.9. Task 4.12 runs before checkpoint 4.9, and tasks 4.10 and 4.11 follow it and are covered by checkpoint 5.6.
-- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable.
+- Tests that start a Hardener_Session skip with `planter capabilities not merged` until the planter is merged. The skip condition turns false by itself, with no test edit. The proof-isolation tests of Requirements 19.11 and 19.12 never depend on the planter, and real-boundary tests fail rather than skip when the boundary is unavailable. On Windows the tests that drive the real AppContainer boundary skip unless `RR_NATIVE_WINDOWS_ISOLATION=1` (Requirement 23.6).
 - Requirement 22.11 and 19.8 need the required tests to pass on both Windows 11 and Linux. No single task run can show both platforms; run the suite on each.
 - No task applies a Proposed_Diff to a repository, and none touches an Off_Limits file.
 
@@ -441,8 +446,8 @@ Rules for every task:
     { "id": 19, "tasks": ["6.4"] },
     { "id": 20, "tasks": ["6.5"] },
     { "id": 21, "tasks": ["7.1"] },
-    { "id": 22, "tasks": ["7.2", "7.3"] },
-    { "id": 23, "tasks": ["7.4"] }
+    { "id": 22, "tasks": ["7.2", "7.3", "7.4"] },
+    { "id": 23, "tasks": ["7.5"] }
   ]
 }
 ```
