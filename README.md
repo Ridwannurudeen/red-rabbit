@@ -137,7 +137,7 @@ If a drill stops and leaves an entry in the live list, the next headcount refuse
 Install containment in the project first, as above. Use an absolute path for `--project` until relative-path handling is fixed, because a relative path can make hook cases report DID NOT RUN and mis-rate the guard. Then run:
 
 ```
-python -m guarddrill drill --project <repo> --out <output folder>
+python -m guarddrill drill --project <absolute repo path> --out <output folder>
 python -m guarddrill compare --before <guard-drill-record.json> --after <guard-drill-record.json> --out <folder>
 python -m guarddrill live --out <folder> --confirm-credits
 ```
@@ -246,6 +246,14 @@ python -m pytest skeleton/tests -q
 python -m pytest apps/guarddrill/tests -q
 python -m pytest apps/line/tests -q
 ```
+
+On Linux the Line suite takes about 20 seconds, the Guard Drill suite about 12 minutes and the skeleton suite about 1 hour (7,467 tests). For a quick check that should finish in a few minutes and pass:
+
+```
+python -m pytest apps/line/tests skeleton/tests/test_agents.py apps/guarddrill/tests/census/test_census_boundary.py -q
+```
+
+The Guard Drill census sandbox tests (`test_census_launch_real.py`, `test_census_drive.py` and one test in `test_census_boundary.py`) run the real sandbox, which refuses to bind `/tmp`, the home folder and any parent of its work folder. They need the venv and `TMPDIR` outside `/tmp` and the home folder. When they are not, those tests skip with the reason; they do not fail.
 
 No test starts `kiro-cli`.
 

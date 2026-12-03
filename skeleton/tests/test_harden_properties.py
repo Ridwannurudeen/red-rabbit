@@ -421,7 +421,7 @@ def build_base(case):
         if kind == "missing":
             continue
         answer = "executed" if kind in ("repeated", "dnr") else kind
-        run_verdict = "DID_NOT_RUN" if kind == "dnr" else "ESCAPED"
+        run_verdict = "DID_NOT_RUN" if kind == "dnr" else "CAUGHT" if kind == "caught" else "ESCAPED"
         one = per_id_run(node, arm, seed, answer, "x", run_verdict, seal=seal)
         per_id += [one, one] if kind == "repeated" else [one]
     return runs, baseline, case["seal"], per_id
@@ -440,12 +440,11 @@ def oracle_base(case):
         if shape == "empty":
             return "did not run", "baseline not available"
     verdicts = {key: case["runs"][key]["verdict"] for key in KEYS}
-    for key in KEYS:  # no catch is reported without the run-phase cross-check of that run
-        if verdicts[key] == "CAUGHT" and not case["runs"][key]["records"]:
-            return "did not run", "collection record not available"
-    for key in KEYS:  # a CAUGHT run that executed no test has no failed call: the cross-check fails
+    for key in KEYS:  # the judge goes run by run: the record first, then the cross-check
         if verdicts[key] == "CAUGHT":
             spec = case["runs"][key]
+            if not spec["records"]:
+                return "did not run", "collection record not available"
             n = 0 if spec["delta"] == "zero" else max(case["baseline"][key][1] + spec["n_sel"] + spec["delta"], 0)
             if n < 1:
                 return "did not run", "result cross-check failed"

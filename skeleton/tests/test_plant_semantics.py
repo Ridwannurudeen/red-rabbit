@@ -815,7 +815,7 @@ def test_a_legacy_clean_control_without_the_new_keys_loads_unverified_and_not_va
 
 def test_a_verified_control_needs_independent_evidence_and_its_model():
     ok = _with_control(valid=True, semantic_status="verified", evidence="human_signoff",
-                       evidence_model="signed off by Ridwan on 2026-12-01", finding="")
+                       evidence_model="signed off by Ada on 2026-12-01", finding="")
     (c,) = _loaded(ok).controls
     assert c.valid and c.semantic_status == "verified" and c.evidence == "human_signoff"
     for bad in (

@@ -76,6 +76,13 @@ CLONE_NEWUSER, CLONE_NEWPID, CLONE_NEWNET = 0x10000000, 0x20000000, 0x40000000
 NS_FLAGS = (CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS | CLONE_NEWIPC
             | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET)
 
+# The one namespace call that is allowed: ``unshare`` with exactly these two flags (a complete
+# 64-bit argument), which ``procguard`` uses to give each gate command its own PID namespace
+# (``.kiro/specs/containment``, Requirement AC-49). Every other ``unshare`` and every ``clone``
+# with a namespace flag stays denied, and so do ``setns``, ``mount``, ``pivot_root`` and
+# ``chroot``. The command is started under a second filter that denies even this call.
+UNSHARE_PID_USER = CLONE_NEWUSER | CLONE_NEWPID
+
 ARCH_VALUES = {"x86_64": AUDIT_ARCH_X86_64, "aarch64": AUDIT_ARCH_AARCH64}
 
 # Requirement 9.2 followed by the additional privileged and watch calls.
@@ -173,6 +180,7 @@ def build_program(arch: str) -> bytes:
     emit(LD_ABS, OFFSET_NR)
     if arch == "x86_64":
         emit(JGE_K, X32_SYSCALL_BIT, "eperm", 0)
+    emit(JEQ_K, table["unshare"], "unshare", 0)
     for name in denied_for_arch(arch):
         emit(JEQ_K, table[name], "eperm", 0)
     emit(JEQ_K, table["socket"], "socket", 0)
@@ -197,6 +205,11 @@ def build_program(arch: str) -> bytes:
     emit(JEQ_K, 0, 0, "eperm")
     emit(LD_ABS, OFFSET_ARGS)
     emit(JEQ_K, PER_LINUX, "allow", "eperm")
+    label("unshare")
+    emit(LD_ABS, OFFSET_ARGS + 4)
+    emit(JEQ_K, 0, 0, "eperm")
+    emit(LD_ABS, OFFSET_ARGS)
+    emit(JEQ_K, UNSHARE_PID_USER, "allow", "eperm")
     label("clone")
     emit(LD_ABS, OFFSET_ARGS)
     emit(JSET_K, NS_FLAGS, "eperm", "allow")

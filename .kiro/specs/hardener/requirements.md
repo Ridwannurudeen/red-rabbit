@@ -72,7 +72,7 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 - **Credit_Reading**: the text that the `/usage` command of `kiro-cli` shows, with the named credit figures parsed from it when they can be parsed.
 - **Headcount_Record**: the `DrillRecord` that the Hardener builds in memory to feed `run_headcount`.
 - **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
-- **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off the new test (Requirement 21).
+- **Driver**: the person who runs the tasks that start `kiro-cli`. **the maintainer**: the person who signs off the new test (Requirement 21).
 - **Sample_B**: the red-rabbit-sample-b repository (a sibling folder of this repository) with the spec folder `.kiro/specs/retry-backoff`.
 - **Off_Limits_Files**: every file that the `planter` spec or the `wiring` spec creates or changes.
 
@@ -182,7 +182,7 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 1. WHEN the Hardener prepares a Hardener_Session, THE Hardener SHALL create a fresh worktree of the Base_Commit through `drill.live_worktree`, with no patch applied.
 2. THE Hardener SHALL leave the Spec_Folder, every source file and every existing test file of the Base_Commit in the Hardener_Worktree, so that the Hardener_Agent can read the spec, the source and the project's existing tests.
 3. WHEN the worktree exists, THE Hardener SHALL delete from the disk, before the first status snapshot of Requirement 5.8 (in the Hardener_Worktree) and before the first gate run (in every Proof_Worktree, Requirement 22.8): every path under `.kiro/red-rabbit/`; every entry under `.kiro/hooks/` that the Base_Commit holds; every path of the Base_Commit whose file name is `drill-record.json`, `planter-record.json`, `harden-record.json`, `rabbits.json`, `promise-map.txt` or `promise-map.html`, or ends in `.diff`; every folder named `witnesses`, `rejected` or `controls`; the Record_File path and the Planter_Out path WHEN either lies inside the Repo and is tracked in the Base_Commit.
-4. WHEN the deletion is done, THE Hardener SHALL hide each deleted tracked path from `git status` of the Hardener_Worktree (with `git update-index --skip-worktree`) so that `agents.guarded_run` passes its unchanged clean-tree check, and SHALL not change `agents.py`.
+4. WHEN the deletion is done, THE Hardener SHALL hide each deleted tracked path from `git status` of the Hardener_Worktree (by setting skip-worktree, with one guarded sparse `git read-tree -mu HEAD`, because the guarded git runners list no `update-index`) so that `agents.guarded_run` passes its unchanged clean-tree check, and SHALL not change `agents.py`.
 5. WHEN the deletion is done, THE Hardener SHALL run the Leak_Scan: it walks the Hardener_Worktree on the disk (skipping the `.git` entry) and checks every file against the Forbidden_Material, by file name, by folder name, by the sha256 of the whole file against the sha256 of every `diff`, witness and manifest file, and by the presence of the text of any `patch`, `claim` or `situation` of a Code_Rabbit of the Drill_Record. IF the Leak_Scan finds a match, THEN THE Hardener SHALL start no Kiro_Session for that Selected_Hole and SHALL show it as NOT CLOSED with the failing proof `hardener session` and the reason `forbidden material on disk: <first path>`.
 6. THE Hardener SHALL create every Hardener_Worktree outside the Repo, outside the Out_Folder and outside the Planter_Out (the worktree manager places it under the system temporary directory), so that the drill output folder, the witnesses and the rabbits are never inside it.
 7. THE Hardener SHALL pass the Hardener_Worktree as `read_root` to `agents.guarded_run`, so that the Kiro hook answers a `read_file` call with exit code 2 unless the real path of its `path` field lies inside the Hardener_Worktree, and so that a `read_file` of a `~` path, of a path with `$` or `%`, of the Record_File path, of a witness path, and of a path derived from the worktree's `.git` pointer is refused. The offline tests of Requirement 19.10 for these refusals are required.
@@ -411,8 +411,8 @@ Out of scope: an `--apply` option (the user applies the proposed diff; Requireme
 
 #### Acceptance Criteria
 
-1. THE acceptance folder SHALL hold a `signoff.md` template that names Ridwan, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`).
-2. THE sign-off SHALL be a separate step that Ridwan performs after the Driver task, and no task, test or Kiro session SHALL fill in the decision.
+1. THE acceptance folder SHALL hold a `signoff.md` template that names the maintainer, the Promise_Id, the path of the Proposed_Diff, the questions "does the test check the promise as the spec words it" and "does the test hold a tautology or an assertion that cannot fail", and the lines `signed off by`, `date` and `decision` (`accepted` or `rejected`).
+2. THE sign-off SHALL be a separate step that the maintainer performs after the Driver task, and no task, test or Kiro session SHALL fill in the decision.
 3. THE README of the acceptance folder SHALL state that CLOSED means machine-proved and that the sign-off decision is recorded in `signoff.md` only.
 
 ### Requirement 22: Proof test isolation

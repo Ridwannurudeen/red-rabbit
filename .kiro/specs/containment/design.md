@@ -501,6 +501,31 @@ For generated valid ids, creating the same id twice raises `LiveListError` and l
 
 ---
 
+## PID namespace inside an outer sandbox (AC-49)
+
+**Problem.** The exhibit-self recipe runs the whole drill under `isolate.py --backend bwrap`. Its seccomp filter (`seccomp.py`, `NS_FLAGS` on `clone`, `unshare`, `setns`, `mount` denied) stops the gate's own `bwrap --unshare-pid`, so every answer was DID_NOT_RUN. Commit 9ebbb67 dropped the namespace in a "sandbox" mode. Neon showed that this puts the command in the engine's PID namespace: `CLONE_PARENT` or a double fork gives a child the engine adopts and never kills, and `kill(getppid(), SIGKILL or SIGSTOP)` and `kill(2, SIGKILL)` reach the engine and the guest shim. That commit is reverted; no mode runs a command in the engine's namespace.
+
+**Design.** `procguard._start_posix` tries `bwrap` first. When that fails and the engine is inside an outer sandbox (`NoNewPrivs 1`, `Seccomp 2`, `/proc/net/dev` lists only `lo`) and a probe through `pidns_init.py` passes, it starts the command as:
+
+1. A launcher (`pidns_init.py`, not dumpable, `PDEATHSIG` SIGKILL) calls `unshare(CLONE_NEWUSER | CLONE_NEWPID)` and forks.
+2. The child is process 1 of the namespace. It forks the command and reaps. When the command has exited, any child still reapable or running means a process was adopted or left behind. It reports `escape` through a pipe and exits; the kernel kills every process of the namespace.
+3. The command is process 2. Before `execve` it sets `no_new_privs` and installs a filter that denies `unshare`, `setns`, `mount`, `umount2`, `pivot_root`, `chroot`, `clone3` and `clone` with any namespace flag. `execve` as a non-root uid drops the capabilities of the new user namespace.
+4. The engine reads the report in `_PosixContainer.escape_messages`, records `escape` in the ledger and raises `ContainError`.
+
+**Why it meets the requirements.** The command's parent is process 1, and the engine, the guest shim and the launcher are outside its namespace, so no number it can name reaches them (a signal resolves its number in the sender's namespace). `CLONE_PARENT` from process 2 makes a child of process 1, and a double fork is re-parented to process 1; both die with the namespace and the init reports them. Only the one `unshare` call is added to the outer filter, for the exact value `0x30000000` over the full 64-bit argument, and the command's own filter denies even that call, so it cannot create a user or mount namespace.
+
+**Rejected alternatives.**
+
+- *Keep the 9ebbb67 sandbox mode and harden it (kill adopted children, block `CLONE_PARENT`).* Rejected: the command still shares the engine's PID namespace and uid, so `kill` reaches the engine and the guest shim. Blocking `kill` would break ordinary tests and cannot be limited by seccomp to a PID range.
+- *Allow `CLONE_NEWPID` and `CLONE_NEWUSER` on `clone` and `unshare` in the outer filter.* Rejected: it lets the command create namespaces itself. A user namespace gives it capabilities that widen the kernel attack surface. The chosen rule is one call with one value, and the command runs under a filter that denies it.
+- *Allow `unshare(CLONE_NEWPID)` alone.* Rejected: it needs `CAP_SYS_ADMIN`, which the unprivileged engine does not have, so the pair with `CLONE_NEWUSER` is the narrowest set that works.
+- *Allow `setns`, `mount` or a nested `bwrap`.* Rejected: wider than needed, since `bwrap` needs `CLONE_NEWUSER`, `CLONE_NEWNS`, `mount` and `pivot_root`.
+- *Poll and kill by process tree (the Linux subreaper and `_PosixWatch`).* Rejected as the only layer: a child created with `CLONE_PARENT` has the engine as parent from birth, so the poll sees it only after it can have changed session and command line, and the watch leaves such a process alone by design.
+- *Kill the whole outer sandbox after each run.* Rejected: the engine and the drill run inside it, so it cannot end per run.
+- *Use a cgroup freezer or `pidfd` per run.* Rejected: cgroup delegation is not guaranteed inside the sandbox, and it gives no PID isolation from the guest shim.
+
+**Limits.** The namespace holds no network or IPC isolation of its own; the mode checks that the engine's sandbox already has both. A kernel with user namespaces disabled gives `pid namespace unavailable`, as before.
+
 ## Decisions (made by the driver)
 
 1. **Explicit install.** `redrabbit containment install <repo>` and `uninstall`. Replay and every drill refuse to start when containment is missing or invalid. Nothing auto-installs, and the replay target's tracked files and `.gitignore` are never edited.

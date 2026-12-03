@@ -71,7 +71,7 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 - **Headcount_Record**: the `DrillRecord` that the Planter builds in memory to feed `run_headcount`.
 - **Stand_In**: a small Python script that plays `kiro-cli` in tests. No test starts the real `kiro-cli`.
 - **Drill_Command**: the `drill` subcommand of `python -m redrabbit`.
-- **Driver**: the person who runs the tasks that start `kiro-cli`. **Ridwan**: the person who signs off each escape (Requirement 17).
+- **Driver**: the person who runs the tasks that start `kiro-cli`. **the maintainer**: the person who signs off each escape (Requirement 17).
 - **Acceptance_Run**: the run on sample B described in Requirement 17.
 
 ## Requirements
@@ -394,9 +394,9 @@ Out of scope: a hardener, guard rabbits, the hosted report and its "spot the rab
 4. THE acceptance run SHALL pass only WHEN every Rabbit of the Planter_Record carries a Clause_Quote that is a substring of the Promise text of its Promise in the Requirements_File of sample B.
 5. THE acceptance run SHALL check that the Planter_Record lists the paths under `.kiro/red-rabbit/` of sample B among the paths deleted from the Witness_Agent worktrees.
 6. THE acceptance run SHALL keep the plant Out_Folder and the drill Out_Folder in this repository under `apps/line/`, with their own README that states the command lines, the date, the counts of criterion 3 and the credits used.
-7. THE person sign-off SHALL be a separate step, done by Ridwan after the acceptance run, in which Ridwan reads each Rabbit that escaped a gate (the Rabbit diff, its Clause_Quote and the Promise text) and records one line per escape in a sign-off file in the acceptance folder: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name Ridwan.
+7. THE person sign-off SHALL be a separate step, done by the maintainer after the acceptance run, in which the maintainer reads each Rabbit that escaped a gate (the Rabbit diff, its Clause_Quote and the Promise text) and records one line per escape in a sign-off file in the acceptance folder: `real bug`, `equivalent mutant` or `wrong clause`, with the date and the name `Maintainer`.
 8. THE README of the acceptance folder SHALL claim a hole only for an escape that has a sign-off line of `real bug`, and SHALL list each other escape as `unsigned` or with its sign-off result.
-9. THE spec tasks SHALL state that the Driver runs the canary, the acceptance run and the `/usage` check, and that Ridwan does the sign-off, and no Kiro session and no test SHALL perform any of them.
+9. THE spec tasks SHALL state that the Driver runs the canary, the acceptance run and the `/usage` check, and that the maintainer does the sign-off, and no Kiro session and no test SHALL perform any of them.
 10. BEFORE the acceptance run, THE Driver SHALL run a canary: `python -m redrabbit plant --repo <sample B> --spec .kiro/specs/retry-backoff --out <folder> --promise AC-1 --per-promise 1 --confirm-credits`, with `<folder>` a new empty folder under the system temporary directory, which starts 2 Kiro sessions.
 11. THE canary SHALL pass only WHEN the Planter_Record shows both sessions with the result `ran` and with no refusal line and no changed-path reason, the folder `witnesses/` holds `card_w1.json` and `test_w1.py` (at its top level, in `original/` or in `invalid/`), and the Planter_Record holds at least one Candidate with a computed diff.
 12. THE acceptance run SHALL start only after a canary that passed, and the acceptance run SHALL be the last task of the spec.
