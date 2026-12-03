@@ -11,6 +11,7 @@ it, a missing prerequisite (docker, the image ``rr-livedrill:1``, nginx) is a fa
 from __future__ import annotations
 
 import json
+import tempfile
 import os
 import shutil
 import subprocess
@@ -57,7 +58,7 @@ def _records() -> dict[tuple[str, str], dict]:
 
 
 def _live(ctx_dir, docker: str, text: str) -> dict:
-    outcome = DockerRunner(context=ctx_dir, docker=docker).run(text.encode("utf-8"))
+    outcome = DockerRunner(context=ctx_dir, docker=docker, scratch=tempfile.mkdtemp(prefix="rrs", dir="/dev/shm")).run(text.encode("utf-8"))
     assert outcome.reason == ""
     return shape_result(outcome.data)
 

@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -63,6 +64,24 @@ def docker_argv(name: str, image: str = config.DEFAULT_IMAGE, docker: str = "doc
         "--ulimit", "nofile=256:256", "--ulimit", "core=0",
         image,
     )
+
+
+def on_tmpfs(path: str | Path, mounts: str = "/proc/mounts") -> bool:
+    """True when the folder lies on a ``tmpfs`` mount (the longest mount point that holds it decides)."""
+    try:
+        with open(mounts, encoding="utf-8") as handle:
+            table = [line.split() for line in handle]
+    except OSError:
+        return False
+    target = os.path.realpath(path)
+    best, kind = "", ""
+    for fields in table:
+        if len(fields) < 3:
+            continue
+        point = fields[1].replace("\\040", " ")
+        if (target == point or target.startswith(point.rstrip("/") + "/")) and len(point) >= len(best):
+            best, kind = point, fields[2]
+    return kind == "tmpfs"
 
 
 class CleanupUncertain(Exception):
@@ -187,12 +206,25 @@ class DockerRunner:
         self._remove(name)
         return self.absent(name)
 
-    def _grader_env(self) -> dict[str, str]:
+    def _grader_env(self, work: str) -> dict[str, str]:
         env = {k: os.environ[k] for k in _GRADER_KEYS if k in os.environ}
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        if self.scratch:
-            env.update(TMPDIR=self.scratch, TEMP=self.scratch, TMP=self.scratch)
+        env.update(TMPDIR=work, TEMP=work, TMP=work)
         return env
+
+    @staticmethod
+    def _drop(path: str) -> bool:
+        """Delete one folder this supervisor made (never following a link). True when it is gone."""
+        try:
+            if os.path.islink(path):
+                os.unlink(path)
+            else:
+                shutil.rmtree(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+        return not os.path.lexists(path)
 
     @staticmethod
     def _dnr(gid: str, name: str, reason: str) -> dict:
@@ -206,17 +238,22 @@ class DockerRunner:
         The second value is True only when every started child was reaped and every started thread
         stopped (the caller still confirms the container's absence)."""
         argv = docker_argv(container, self.image, self.docker)
-        grader_argv = [self.grader_python, str(GRADER), "--ctx", self.context, "--gate", gid]
         procs: list[subprocess.Popen] = []
         threads: list[threading.Thread] = []
         verdict: list[bytes] = []
         reason, code, failed = "", None, False
+        work = ""
         try:
+            if not self.scratch:
+                raise OSError("no scratch folder")
+            work = os.path.join(self.scratch, container)
+            os.mkdir(work, 0o700)  # exclusive: a leftover folder of this slot is never reused
+            grader_argv = [self.grader_python, str(GRADER), "--ctx", self.context, "--gate", gid, "--work", work]
             cand = self._popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, env=dict(_ENV))
             procs.append(cand)
             grader = self._popen(grader_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, env=self._grader_env())
+                                 stderr=subprocess.PIPE, env=self._grader_env(work))
             procs.append(grader)
             relay = _Relay(wire.MAX_TOTAL + (1 << 20))
 
@@ -245,6 +282,8 @@ class DockerRunner:
             failed = True
         finally:
             confirmed = self._reap(procs, threads)
+            if confirmed and work and os.path.lexists(work):
+                confirmed = self._drop(work)  # a folder that stays holds the slot
         if failed:
             return self._dnr(gid, name, config.REASONS["failed"]), confirmed
         if reason:
@@ -334,9 +373,26 @@ class DockerRunner:
         """The start-up sweep, then a successful relist with empty output. False: do not bind."""
         if self._listing("label=" + config.LABEL) is None:
             return False
+        if not self._sweep_scratch():
+            return False
         self.sweep()
         listed = self._listing("label=" + config.LABEL)
         return listed is not None and listed.strip() == ""
+
+    def _sweep_scratch(self) -> bool:
+        """Remove the stale gate folders of the slots and the legacy ``rrg*`` folders; nothing else."""
+        if not self.scratch:
+            return True
+        try:
+            entries = list(os.scandir(self.scratch))
+        except OSError:
+            return False
+        mine = set(self._free)
+        for entry in entries:
+            if entry.name in mine or entry.name.startswith("rrg"):
+                if not self._drop(entry.path):
+                    return False
+        return True
 
     def sweep(self) -> int:
         """Remove every container that carries the label. Returns how many were listed."""

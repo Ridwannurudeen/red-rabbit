@@ -1,4 +1,4 @@
-﻿"""The service with a fake runner (task 2.4; requirements 3.4, 7 and 8): limits, 503, timeouts,
+"""The service with a fake runner (task 2.4; requirements 3.4, 7 and 8): limits, 503, timeouts,
 the shape of the answer and the content of the log. The server runs on a free loopback port."""
 
 from __future__ import annotations
@@ -488,9 +488,21 @@ def test_main_refuses_to_bind_when_recovery_is_not_confirmed(monkeypatch, tmp_pa
     from livedrill import runner as runner_module
 
     monkeypatch.setattr(runner_module.DockerRunner, "recover", lambda self: False)
+    monkeypatch.setattr(entry, "on_tmpfs", lambda path: True)
     monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("must not bind"))
-    code = entry.main(["--context", str(ctx_dir), "--slots", str(tmp_path / "slots.json")])
+    code = entry.main(["--context", str(ctx_dir), "--slots", str(tmp_path / "slots.json"), "--scratch", str(tmp_path)])
     assert code == 3
+
+
+def test_main_needs_a_tmpfs_scratch_before_binding(monkeypatch, tmp_path, ctx_dir) -> None:
+    from livedrill import __main__ as entry
+
+    monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("must not bind"))
+    base = ["--context", str(ctx_dir), "--slots", str(tmp_path / "slots.json")]
+    with pytest.raises(SystemExit):
+        entry.main(base)  # --scratch is required
+    assert entry.main(base + ["--scratch", str(tmp_path)]) == 2  # a disk-backed or unverifiable folder
+    assert entry.main(base + ["--scratch", str(tmp_path / "missing")]) == 2
 
 # --- bounded validation (fix round R1, item 4) ------------------------------------------------
 

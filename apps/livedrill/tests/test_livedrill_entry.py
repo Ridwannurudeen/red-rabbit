@@ -9,9 +9,12 @@ parser must pass 28 of 28 and 42 of 42.
 
 from __future__ import annotations
 
+import atexit
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -36,6 +39,12 @@ def _records() -> dict[tuple[str, str], dict]:
     return out
 
 
+def _private_scratch() -> str:
+    path = tempfile.mkdtemp(prefix="rrs")
+    atexit.register(shutil.rmtree, path, True)
+    return path
+
+
 def make_runner(ctx: Path, layers: bool = False, **kwargs) -> DockerRunner:
     """A Runner whose ``docker run`` is the worker as a child process: the candidate side of the real path."""
     def popen(argv, **kw):
@@ -47,6 +56,7 @@ def make_runner(ctx: Path, layers: bool = False, **kwargs) -> DockerRunner:
     def run(argv, **kw):
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
+    kwargs.setdefault("scratch", _private_scratch())
     return DockerRunner(context=ctx, popen=popen, run=run, **kwargs)
 
 

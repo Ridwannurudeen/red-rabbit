@@ -1,11 +1,16 @@
-﻿"""The container Runner (task 2.3; requirement 4): the exact argument list and the process handling."""
+"""The container Runner (task 2.3; requirement 4): the exact argument list and the process handling."""
 
 from __future__ import annotations
 
+import atexit
 import io
 import json
+import os
+import shutil
+import tempfile
 import re
 import subprocess
+import sys
 import threading
 import time
 
@@ -14,6 +19,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from livedrill import config, wire
+from livedrill import runner as runner_module
 from livedrill.runner import CleanupUncertain, DockerRunner, Outcome, container_name, docker_argv, load_slots
 
 NAME = "rrdrill-" + "0123456789abcdef" * 2
@@ -189,7 +195,12 @@ class Recorder:
         return [(a, k) for a, k in self.popens if a[0] == "docker"]
 
 
+_SCRATCH = tempfile.mkdtemp(prefix="rrs")
+atexit.register(shutil.rmtree, _SCRATCH, True)
+
+
 def runner(rec: Recorder, **kwargs) -> DockerRunner:
+    kwargs.setdefault("scratch", _SCRATCH)
     return DockerRunner(context="/ctx", popen=rec.popen, run=rec.run, **kwargs)
 
 
@@ -210,8 +221,11 @@ def test_a_run_passes_the_new_file_to_each_container_as_one_frame() -> None:
     assert [a[a.index("--gate") + 1] for a in graders] == ["before", "after"]
 
 
+_FIXED_TEXT = " ".join(docker_argv(NAME)) + " " + tempfile.gettempdir() + " " + sys.executable + " " + str(runner_module.GRADER) + " --ctx /ctx --gate before after --work"
+
+
 @settings(max_examples=40, deadline=None)
-@given(st.binary(max_size=2000), st.text(max_size=100))
+@given(st.binary(max_size=2000), st.text(max_size=100).filter(lambda h: h not in _FIXED_TEXT))
 def test_no_user_string_reaches_argv(payload: bytes, hostile: str) -> None:
     """Whatever the new file holds, the argument lists and the environments are the constants."""
     rec = Recorder()
@@ -223,7 +237,7 @@ def test_no_user_string_reaches_argv(payload: bytes, hostile: str) -> None:
             name = argv[argv.index("--name") + 1]
             assert set(argv) - {name} == fixed
         else:
-            assert argv[2:] in (["--ctx", "/ctx", "--gate", "before"], ["--ctx", "/ctx", "--gate", "after"])
+            assert argv[2:6] == ["--ctx", "/ctx", "--gate", argv[5]] and argv[6] == "--work"
         assert all(isinstance(part, str) for part in argv)
         if hostile.strip():
             assert not any(hostile in part for part in argv if len(hostile) > 3)
@@ -319,7 +333,7 @@ SLOTS = ("rrdrill-" + "1" * 32, "rrdrill-" + "2" * 32)
 
 def slot_runner(fake: Docker, rec: Recorder | None = None) -> tuple[DockerRunner, Recorder]:
     rec = rec or Recorder()
-    return DockerRunner(context="/ctx", popen=rec.popen, run=fake.run, slots=SLOTS), rec
+    return DockerRunner(context="/ctx", popen=rec.popen, run=fake.run, slots=SLOTS, scratch=_SCRATCH), rec
 
 
 @pytest.mark.parametrize("rm", ["ok", "nonzero", "timeout"])
@@ -437,3 +451,105 @@ def test_a_final_listing_that_passes_the_deadline_discards_the_verdicts() -> Non
     data = json.loads(run.run(b"x").data)
     assert [(g["verdict"], g["reason"]) for g in data["gates"]] == [("DID_NOT_RUN", "timeout")] * 2
     assert sorted(run._free) == sorted(SLOTS)  # noqa: SLF001  (cleanup was confirmed)
+
+
+# --- the supervisor owns the grader's scratch (fix round R2, item 1) ---------------------------
+
+class Watching(Recorder):
+    """Records, at start time, whether the grader's --work folder exists."""
+
+    def __init__(self, *a, **k) -> None:
+        super().__init__(*a, **k)
+        self.work: list[str] = []
+        self.existed: list[bool] = []
+
+    def popen(self, argv, **kwargs):
+        if argv[0] != "docker":
+            self.work.append(argv[argv.index("--work") + 1])
+            self.existed.append(os.path.isdir(self.work[-1]))
+            assert kwargs["env"]["TMPDIR"] == kwargs["env"]["TEMP"] == kwargs["env"]["TMP"] == self.work[-1]
+        return super().popen(argv, **kwargs)
+
+
+def test_the_gate_folder_is_made_before_the_grader_starts_and_is_gone_after(tmp_path) -> None:
+    rec = Watching()
+    runner(rec, scratch=str(tmp_path)).run(b"x")
+    assert rec.existed == [True, True] and all(w.startswith(str(tmp_path)) for w in rec.work)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_timeout_and_a_partial_start_leave_no_folder(tmp_path) -> None:
+    runner(Watching(lambda gate: FakeProc(hang=True)), scratch=str(tmp_path), gate_timeout=0.2).run(b"x")
+    runner(FailingGraderStart(), scratch=str(tmp_path)).run(b"x")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_allocation_failure_starts_no_child_and_uses_no_default_temp(tmp_path) -> None:
+    rec = Watching()
+    missing = str(tmp_path / "absent" / "deeper")
+    assert runner(rec, scratch=missing).run(b"x") == Outcome(reason="the container did not report")
+    assert rec.popens == [] and not os.path.exists(missing)
+    rec = Watching()
+    assert DockerRunner(context="/ctx", popen=rec.popen, run=rec.run).run(b"x") == Outcome(reason="the container did not report")
+    assert rec.popens == []
+
+
+def test_a_failed_reap_leaves_the_folder_for_recovery_and_holds_the_slot(tmp_path) -> None:
+    rec = Recorder(lambda gate: StubbornProc(verdict_line(gate)))
+    run, rec = slot_runner(Docker(), rec)
+    run.scratch = str(tmp_path)
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    assert [p.name for p in tmp_path.iterdir()] == [SLOTS[0]]
+
+
+def test_a_failed_deletion_holds_the_slot(tmp_path, monkeypatch) -> None:
+    from livedrill import runner as module
+
+    run, rec = slot_runner(Docker())
+    run.scratch = str(tmp_path)
+    monkeypatch.setattr(module.shutil, "rmtree", lambda *a, **k: None)  # the deletion silently does nothing
+    with pytest.raises(CleanupUncertain):
+        run.run(b"x")
+    assert len(rec.docker()) == 1
+
+
+def test_recovery_removes_stale_gate_folders_and_keeps_everything_else(tmp_path) -> None:
+    (tmp_path / SLOTS[0] / "x").mkdir(parents=True)
+    (tmp_path / "rrgabc123").mkdir()
+    (tmp_path / "rrgabc123" / "f").write_text("x", encoding="utf-8")
+    (tmp_path / "sentinel").mkdir()
+    target = tmp_path / "outside"
+    target.mkdir()
+    (target / "keep").write_text("k", encoding="utf-8")
+    try:
+        os.symlink(target, tmp_path / "rrglink", target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    run, _ = slot_runner(Docker())
+    run.scratch = str(tmp_path)
+    assert run.recover() is True
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["outside", "sentinel"]
+    assert (target / "keep").read_text(encoding="utf-8") == "k"
+
+
+def test_recovery_fails_when_a_stale_folder_cannot_be_removed(tmp_path, monkeypatch) -> None:
+    from livedrill import runner as module
+
+    (tmp_path / SLOTS[0]).mkdir()
+    run, _ = slot_runner(Docker())
+    run.scratch = str(tmp_path)
+    monkeypatch.setattr(module.shutil, "rmtree", lambda *a, **k: None)
+    assert run.recover() is False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="POSIX paths")
+def test_tmpfs_check_reads_the_mount_table(tmp_path) -> None:
+    from livedrill.runner import on_tmpfs
+
+    table = tmp_path / "mounts"
+    table.write_text("overlay / overlay rw 0 0\ntmpfs /run tmpfs rw 0 0\next4 /run/disk ext4 rw 0 0\n", encoding="utf-8")
+    assert on_tmpfs("/run/rrdrill", str(table)) is True
+    assert on_tmpfs("/run/disk/x", str(table)) is False
+    assert on_tmpfs("/var/lib", str(table)) is False
+    assert on_tmpfs("/run", str(tmp_path / "missing")) is False

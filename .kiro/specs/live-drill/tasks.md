@@ -128,7 +128,7 @@ Rules for every task:
 
 - [x] 9.1 Hold admission through confirmed cleanup (R2 item 2)
 
-- [ ] 9.2 Make the supervisor own grader scratch (R2 item 1)
+- [x] 9.2 Make the supervisor own grader scratch (R2 item 1)
 
 - [ ] 9.3 Reject malformed replies before awarding a verdict (R2 item 3)
 

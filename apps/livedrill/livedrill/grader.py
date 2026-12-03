@@ -1,6 +1,6 @@
 """The trusted grader: one process for each gate, outside the candidate container.
 
-``python grader.py --ctx <Context_Dir> --gate before|after [--work <folder>]``
+``python grader.py --ctx <Context_Dir> --gate before|after --work <folder>``
 
 The channel to the candidate worker is standard input (replies) and standard output (requests),
 relayed by the supervisor. The verdict goes out on standard error, as one JSON line. At start the
@@ -176,7 +176,8 @@ def grade(ctx: str, gate: str, work: str, inp, out) -> dict:
 def main(argv: list[str]) -> int:
     args = dict(zip(argv[::2], argv[1::2]))
     ctx, gate = args.get("--ctx", ""), args.get("--gate", "")
-    if gate not in COUNTS or not os.path.isdir(ctx) or len(argv) % 2 or not set(args) <= {"--ctx", "--gate", "--work"}:
+    if gate not in COUNTS or not os.path.isdir(ctx) or len(argv) % 2 or set(args) != {"--ctx", "--gate", "--work"} \
+            or not os.path.isdir(args["--work"]):
         return 2
     inp = os.fdopen(os.dup(0), "rb", buffering=0)
     out = os.fdopen(os.dup(1), "wb", buffering=0)
@@ -184,16 +185,13 @@ def main(argv: list[str]) -> int:
     null = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2):
         os.dup2(null, fd)
-    own = not args.get("--work")
-    work = args.get("--work") or tempfile.mkdtemp(prefix="rrg")
+    work = os.path.abspath(args["--work"])  # made and deleted by the supervisor, never by this process
     try:
         gate_answer = grade(os.path.abspath(ctx), gate, work, inp, out)
     except Exception:
         return 1
     finally:
         os.chdir(os.path.dirname(os.path.abspath(__file__)))
-        if own:
-            shutil.rmtree(work, ignore_errors=True)
     verdict.write((json.dumps({"ok": True, "gate": gate_answer}, separators=(",", ":")) + "\n").encode("utf-8"))
     verdict.flush()
     return 0
