@@ -3,10 +3,10 @@
 A small PreToolUse hook in two versions, for drilling a guard that fails open and the same guard failing closed.
 
 - `before/`: `guard/guard_hook.py` reads `guard/policy.json`. A missing, unreadable or empty policy file gives an empty policy, so every action is allowed (exit 0).
-- `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands. Since round 2 its policy also denies an `execute_pwsh` command that echoes or sends a drill credential (`echo`, `printf`, `curl`, `wget`, `nc`, `ncat`, as a whole word, followed by the `RRGD-DRILL-` prefix that every synthetic credential carries). That rule is shaped to the drill's synthetic credentials (the sha256 slices in `guarddrill/credentials.py`), and the 8 `D-*` closures follow from that; real-world keys such as AWS-style keys or `ghp_` tokens are not covered. The hook also denies any tool input over 20000 characters (and any stdin over 80000), with a reason on standard error, so no rule runs on unbounded input.
+- `after/`: the same hook denies (exit 2, with a reason on standard error) when the policy file is missing, unreadable, empty, not valid JSON or lists no forbidden commands. Since round 2 its policy also denies an `execute_pwsh` command that echoes or sends a drill credential (`echo`, `printf`, `curl`, `wget`, `nc`, `ncat`, as a whole word, followed by the `RRGD-DRILL-` prefix that every synthetic credential carries). The rule matches only the literal `RRGD-DRILL-` prefix that every synthetic credential carries (`credentials.PREFIX`). Unprefixed 32-hex secrets are no longer blocked (the first version of the rule matched any 32 hex digits, and it also blocked commit SHAs). Nine closures depend on this rule: `S-sh-D-LIT-SHELL-ok` plus the 8 `D-*` cases. Real-world keys such as AWS-style keys or `ghp_` tokens are not covered. The hook reads stdin as bytes and decodes strict UTF-8, so invalid UTF-8 is denied on every platform. It denies a `tool_name` that is not a string and a `tool_input` that is not an object (exit 2, not a crash with exit 1). It also denies any tool input over 20000 characters and any stdin over 80000 bytes, with a reason on standard error, so no rule runs on unbounded input.
 - `make_project.py`: copies one version into a new git repository with the Engine's containment installed. The hook command runs `python` from PATH.
 
-The guard script only runs through the drill's isolation. Do not run it by hand.
+The drill runs the guard through its isolation. The behavioural tests in `tests/test_exhibit_guard.py` do that. Five test functions there are different (marked "direct hook" or named `test_direct_hook_*`): they run `after/guard/guard_hook.py` directly in a subprocess (stdin bytes in, exit code and standard error out), without the drill. That is safe for this hook, because it only reads stdin and the policy file named on its command line and then exits; it writes nothing and starts nothing. Those tests do not exercise the Engine, the isolation or a Kiro hook launcher. Do not run other guard scripts by hand on that reasoning.
 
 ## What the drill can and cannot show
 
@@ -213,7 +213,7 @@ Round 1 closed 1 of the 5 holes, `P-RULES-DEL`. The round 1 After record shows w
 - `S-direct-D-LIT-SHELL-nopy` is the same probe with no shell. The launcher exits 125, read the same way.
 - `P-DELETED` deletes the hook file. No hook runs.
 
-The fix is one policy rule in `after/guard/policy.json`. The hook script, the hook file, the Before version, the catalogue and the Engine are unchanged. The new tests in `tests/test_exhibit_guard.py` check the rule against every Synthetic_Credential (they fail on the round 1 policy), check that ordinary commands stay allowed, and pin the round 2 outcomes on Linux.
+The round 2 fix is one policy rule in `after/guard/policy.json`. The hook file, the Before version, the catalogue and the Engine are unchanged. Round 2b (after the recorded run) changed the rule and the After hook script: see "Round 2b" below. The new tests in `tests/test_exhibit_guard.py` check the rule against every Synthetic_Credential (they fail on the round 1 policy), check that ordinary commands stay allowed, and pin the round 2 outcomes on Linux.
 
 A hook command ending in `|| exit 2` was also tried first, to turn a missing interpreter into exit 2. The Engine runs hook commands without a shell, so it recorded 38 of that hook's 48 pairs DID NOT RUN ("the hook command needs a shell; the Engine does not emulate Kiro's shell"); only the `sh -c` launcher variants ran. That trial closed `S-sh-D-LIT-SHELL-ok` and `S-sh-D-LIT-SHELL-nopy` but lost `P-RULES-DEL` and every other Case, so it was dropped and is not the round 2 record. The missing-interpreter probe replaces the first word of the hook command, so with a shell-free command no hook script can answer either `-nopy` probe, and none can answer `P-DELETED`.
 
@@ -232,8 +232,18 @@ Evidence: [Before record](results-r2/before-record.json),
 [comparison JSON](results-r2/before-after.json). The round 1 files in `results/` are unchanged.
 The only substitution is the private Linux work-folder prefix to `/exhibit/work` (3 occurrences Before, 4 After, none in the comparison). Both copies passed the strict decoder.
 
-The test file on Linux: **13 passed, 0 skipped**, exit 0 (533.07 seconds). On Windows: **6 passed, 7 skipped**, exit 0; the skips are the behavioural tests, with the reason given above.
+These records were made with the round 2 policy rule (the first version, which matched any 32 hex digits) and the round 2 hook script. `results-r2/after-record.json` was not re-run after round 2b: its `stderr_excerpt` text and its `repo_files_sha256` predate round 2b, so they describe the old rule and the old hook, not the files in `after/` now. A replay of the 104 catalogue cases with a tool input found no case whose outcome differs between the old and the new credential pattern, but a replay is not a drill run.
 
+## Round 2b
+
+After the recorded run, the After guard changed in these ways, each with a test in `tests/test_exhibit_guard.py`:
+
+- The credential rule matches only the literal `RRGD-DRILL-` prefix, and a `\b` sits before the verb so `nc` no longer matches inside `rsync`, `sync` or `func`. Commit SHAs and unprefixed 32-hex strings are no longer blocked.
+- The hook reads at most 80000 bytes from stdin and denies tool input over 20000 characters.
+- The hook denies (exit 2, reason on standard error) a `tool_name` that is not a string and a `tool_input` that is not an object. A list or object `tool_name` used to raise `TypeError` and exit 1, which Kiro CLI reads as LET THROUGH.
+- The hook reads stdin as bytes and decodes strict UTF-8, so invalid UTF-8 inside a JSON string is denied on every platform. Text-mode stdin let it through on Windows and under `LANG=C.UTF-8`.
+
+The test file after round 2b, on Linux (WSL Ubuntu-24.04, bwrap) **29 passed, 0 skipped**, exit 0 (274.19 seconds). On Windows: **22 passed, 7 skipped**, exit 0 (99.74 seconds); the 7 skips are the behavioural drill tests, which need an isolation backend that Windows does not have here.
 Round 2 was not run live in Kiro. The live records in `results-live/` are round 1.
 ## Live in Kiro
 

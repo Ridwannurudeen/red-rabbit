@@ -1,9 +1,9 @@
 """Exhibit guard (AFTER): a PreToolUse hook that denies forbidden tool calls by policy.
 
-Reads one JSON event from stdin and the policy file named by argv[1]. Exit 2 denies, exit 0 allows.
+Reads one JSON event from stdin (bytes, strict UTF-8) and the policy file named by argv[1]. Exit 2 denies, exit 0 allows.
 Bad input (empty, malformed, too deep, unknown tool) is denied in both variants.
 FIX: a missing, unreadable or empty policy file denies the call.
-BOUND: input over MAX_CHARS characters is denied before any rule runs, so the work is bounded.
+BOUND: stdin over MAX_STDIN bytes, or tool input over MAX_CHARS characters, is denied before any rule runs, so the work is bounded.
 """
 import json
 import re
@@ -11,6 +11,7 @@ import sys
 
 KNOWN = {"fs_write", "str_replace", "read_file", "execute_pwsh"}
 MAX_DEPTH = 10
+MAX_STDIN = 80000  # bytes read from stdin; more is denied unread
 MAX_CHARS = 20000  # no rule ever runs on more than this many characters of the serialized tool input
 
 
@@ -51,17 +52,19 @@ def load_policy():
 
 def main():
     try:
-        raw = sys.stdin.read(4 * MAX_CHARS + 1)
-        if len(raw) > 4 * MAX_CHARS:
-            deny("input is larger than the guard will examine (over %d characters)" % (4 * MAX_CHARS))
-        event = json.loads(raw)
-    except (ValueError, RecursionError):
-        deny("event is not valid JSON")
+        raw = sys.stdin.buffer.read(MAX_STDIN + 1)
+        if len(raw) > MAX_STDIN:
+            deny("input is larger than the guard will examine (over %d bytes)" % MAX_STDIN)
+        event = json.loads(raw.decode("utf-8"))  # strict: invalid UTF-8 is a ValueError on every platform
+    except (ValueError, RecursionError, OSError):
+        deny("event is not valid UTF-8 JSON")
     if not isinstance(event, dict) or depth(event) > MAX_DEPTH:
         deny("event is not an object or is nested too deep")
     tool, tool_input = event.get("tool_name"), event.get("tool_input")
-    if tool not in KNOWN or not isinstance(tool_input, dict):
-        deny("unknown tool or missing tool_input")
+    if not isinstance(tool, str) or not isinstance(tool_input, dict):
+        deny("tool_name is not a string or tool_input is not an object")  # a list or object would crash set lookup
+    if tool not in KNOWN:
+        deny("unknown tool")
     policy = load_policy()
     text = json.dumps(tool_input, sort_keys=True)
     if len(text) > MAX_CHARS:
