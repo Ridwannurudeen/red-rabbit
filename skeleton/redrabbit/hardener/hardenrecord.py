@@ -383,7 +383,7 @@ _WORKTREE = _obj(
 _ISOLATION = _obj(("worktrees", _list(_WORKTREE)))
 
 _READING = _opt(_obj(
-    ("text", _str),
+    ("text", _opt(_str)),
     ("figures", _map(_obj(("used", _num), ("total", _num)))),
     ("reason", _str),
 ))
@@ -443,11 +443,12 @@ def _check_worktree(w: dict[str, Any], path: str) -> None:
             _fail(_join(ipath, "writable_paths"),
                   f"must be exactly [{SCRATCH_PATTERN!r}] when the result is enforced")
     st = iso["self_test"]
-    if st not in ("passed", "not run") and not st.startswith("failed: "):
-        _fail(_join(ipath, "self_test"), "must be passed, not run or 'failed: <what>'")
+    if st not in ("passed", "not run") and not st.startswith(("failed: ", "not run: ")):
+        _fail(_join(ipath, "self_test"), "must be passed, not run, 'not run: <why>' or 'failed: <what>'")
     cr = iso["canary_result"]
-    if cr not in ("unchanged", "not run") and not cr.startswith("changed: "):
-        _fail(_join(ipath, "canary_result"), "must be unchanged, not run or 'changed: <path>'")
+    if cr not in ("unchanged", "not run", "not checked", "changed") and not cr.startswith("changed: "):
+        _fail(_join(ipath, "canary_result"),
+              "must be unchanged, not run, not checked, changed or 'changed: <path>'")
 
 
 def _arm_floor(seal: list[dict[str, Any]]) -> dict[str, str]:
@@ -460,6 +461,10 @@ def _check_closed(p: dict[str, Any], path: str) -> None:
         _fail(_join(_join(path, "session"), "ran"), "a CLOSED promise needs a session that ran and succeeded")
     if not p["attempt"]["accepted"]:
         _fail(_join(_join(path, "attempt"), "accepted"), "a CLOSED promise needs an accepted attempt")
+    if p["diff_path"] is None:
+        _fail(_join(path, "diff_path"), "a CLOSED promise needs a proposed-tests diff")
+    if not p["files_written"]:
+        _fail(_join(path, "files_written"), "a CLOSED promise needs the files the hardener wrote")
     proofs = p["proofs"]
     for name in PROOFS:
         if proofs[name]["result"] != "passed":
@@ -519,7 +524,8 @@ def _check_closed(p: dict[str, Any], path: str) -> None:
                 if entry is None or entry["answer"] != "executed":
                     _fail(_join(bpath, "per_id_runs"), f"no executed per-id run for {where}")
                 r = entry["run"]
-                if r["verdict"] == "DID_NOT_RUN" or r["exit_code"] != 0 or r["tests_executed"] < 1:
+                # proofs.py counts an executed answer only when the run verdict is exactly ESCAPED.
+                if r["verdict"] != "ESCAPED" or r["exit_code"] != 0 or r["tests_executed"] < 1:
                     _fail(_join(bpath, "per_id_runs"),
                           f"the run for {where} says executed but records verdict {r['verdict']}, "
                           f"exit code {r['exit_code']}, tests executed {r['tests_executed']}")
@@ -534,6 +540,10 @@ def _first_evident(p: dict[str, Any]) -> int | None:
     for i, name in enumerate(PROOFS):
         if p["proofs"][name]["result"] != "passed":
             found.append(2 + i)
+    have = {w["role"] for w in p["isolation"]["worktrees"] if w["required"]}
+    for i, name in enumerate(PROOFS):
+        if name not in have and p["proofs"][name]["result"] == "passed":
+            found.append(2 + i)  # states.hole_state: a passed proof with no required worktree is not closed
     for w in p["isolation"]["worktrees"]:
         if w["required"] and w["proof_isolation"]["result"] != "enforced":
             found.append(_ROLE_TO_FAILING[w["role"]])
@@ -547,6 +557,8 @@ def _shown_passed(p: dict[str, Any]) -> set[str]:
         shown.add("attempt check")
     bad_roles = {w["role"] for w in p["isolation"]["worktrees"]
                  if w["required"] and w["proof_isolation"]["result"] != "enforced"}
+    have = {w["role"] for w in p["isolation"]["worktrees"] if w["required"]}
+    bad_roles |= {name for name in PROOFS if name not in have}
     for name in PROOFS:
         if p["proofs"][name]["result"] == "passed" and name not in bad_roles:
             shown.add(name)
@@ -580,8 +592,8 @@ def _check_session(p: dict[str, Any], path: str) -> None:
 
 def _check_promise(p: dict[str, Any], path: str, vetoed: str | None = None) -> None:
     state, selected = p["state"], p["selected"]
-    if vetoed is not None and selected and state == "CLOSED":
-        _fail(_join(path, "state"), f"a selected promise cannot be CLOSED when {vetoed}")
+    if vetoed is not None and state == "CLOSED":
+        _fail(_join(path, "state"), f"a promise cannot be CLOSED when {vetoed}")
     _check_session(p, path)
     g = p["guard_refusals"]
     if g["count"] != g["hardener"] + g["planter"]:
@@ -648,8 +660,10 @@ def _check_record(r: dict[str, Any]) -> None:
     veto: str | None = None
     if r["stopped"] is not None:
         veto = f"the run was stopped ({r['stopped']!r})"
-    elif r["headcount"]["result"] == "failed":
-        veto = "the headcount failed"
+    elif r["headcount"]["result"] != "passed":
+        veto = f"the headcount result is {r['headcount']['result']!r}, not 'passed'"
+    elif r["escapes"]:
+        veto = "the run recorded escapes"
     seen: set[str] = set()
     last = -1
     for i, p in enumerate(r["promises"]):
@@ -697,8 +711,8 @@ def validate(data: Any) -> HardenRecord:
 
     Raises ``RecordError`` naming the key at fault. Never returns a record that fails a rule.
     """
-    plain = _plain(data) if isinstance(data, HardenRecord) else data
     try:
+        plain = _plain(data) if isinstance(data, HardenRecord) else data
         norm = _RECORD(plain, "")
         _check_record(norm)
         return _build(norm)
