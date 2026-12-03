@@ -38,7 +38,7 @@ def _records() -> dict[tuple[str, str], dict]:
 def _call(ctx: Path, parser_text: str, *extra: str, timeout: int = 180) -> dict:
     parent = Path(tempfile.mkdtemp(prefix="rrw"))
     try:
-        done = subprocess.run([sys.executable, "-I", str(ctx / "entry.py"), "--root", str(ctx),
+        done = subprocess.run([sys.executable, "-I", "-B", str(ctx / "entry.py"), "--root", str(ctx),
                                "--work", str(parent / "w"), *extra],
                               input=parser_text.encode("utf-8"), capture_output=True, timeout=timeout, check=False)
     finally:
