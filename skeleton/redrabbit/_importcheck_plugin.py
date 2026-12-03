@@ -15,6 +15,21 @@ first-write-wins, so a later session cannot replace the answer of the run being 
 module with no location counts as unknown, not as outside, and ``__main__`` is skipped.
 The plugin depends only on the standard library and pytest.
 
+Role (Requirement 22.13, round 4): this plugin is a veto and nothing more. Its silence never grants an
+answer: the gate answers ESCAPED only when the boundary is enforced, the exit is green and the plugin
+raised no veto, and a missing or malformed report is DID_NOT_RUN. It cannot decide the question alone,
+because test code in the same interpreter can rebind whatever the plugin reads (three review rounds each
+found a new name to rebind). Two measures outside this process close what it cannot: on Linux the
+sandbox covers every copy of a held name that exists outside the tree with an empty folder or
+``/dev/null`` (``isolation.held_masks``, ``isolation_linux._mask``; Landlock then forbids the test to
+unmount it), and the Attempt_Check refuses before any run a test that could write a copy itself
+(``hardener/bodycheck.py``: ``exec``, ``eval``, ``compile``, ``__import__``, ``importlib``, writes to
+``sys.path`` and ``sys.modules``, file writes and the rest).
+
+KNOWN GAP (Windows): there is no mask on Windows, so the guarantee that no copy outside the tree is
+imported is NOT enforced there. This check is then a best-effort veto, the facts of the run say so
+(``isolation.OUTSIDE_COPY_NOT_ENFORCED``), and the answer of such a run does not count for the merge rule.
+
 Limit: Python code in the same interpreter has no security boundary from this plugin.
 Direct global replacement cannot clear the private history, but reflective modification
 of closures/functions, forged location metadata before any observation, direct use of

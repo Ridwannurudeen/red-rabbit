@@ -67,7 +67,8 @@ def _clean_runner(cmd, cwd, env, limit):
     report = {"reads": {n: False for n in args["reads"]},
               "writes": {n: False for n in {**args["creates"], **args["overwrites"]}},
               "gate": dict.fromkeys(sorted(isolation._GATE_CHECKS_LINUX), False), "allowed": {"write and read scratch/tmp": True,
-                                                              "import pytest, hypothesis": True}}
+                                                              "import pytest, hypothesis": True},
+              "held": {"held name " + n: False for n in args.get("held", ())}}
     return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(report) + "\n", stderr="")
 
 

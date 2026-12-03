@@ -607,6 +607,25 @@ def _bind_into(libc, newroot: str, source: str, *, read_only: bool, recursive: b
             _mount(libc, None, target, None, base)
 
 
+def _mask(libc, newroot: str, path: str) -> None:
+    """Cover ``path`` (a copy of a held name) in the new root: an empty read-only folder over a folder,
+    ``/dev/null`` over a file. Raises ``IsolationError`` when it cannot, so nothing runs without the mask.
+
+    The cover is a mount of this mount namespace, made before Landlock is applied; Landlock then
+    forbids the sandboxed process every mount operation, so the test cannot uncover it. A file
+    that is the character device ``/dev/null`` is not a regular file, so no finder lists it as a module.
+    """
+    if not isinstance(path, str) or not path.startswith("/") or "\0" in path:
+        raise IsolationError(f"bad mask path: {path!r}")
+    target = newroot + os.path.abspath(path)
+    if os.path.islink(target) or not os.path.lexists(target):
+        raise IsolationError(f"cannot mask {path}: it is not in the new root")
+    if os.path.isdir(target):
+        _mount(libc, "tmpfs", target, "tmpfs", MS_RDONLY | MS_NOSUID_NODEV_NOEXEC, "size=4k,mode=0555")
+    else:
+        _mount(libc, "/dev/null", target, None, MS_BIND)
+
+
 def _dedupe(paths) -> list[str]:
     """Absolute, de-duplicated paths with any path contained in an earlier one dropped."""
     kept: list[str] = []
@@ -680,6 +699,8 @@ def enter_namespaces(plan: dict) -> dict:
         _bind_into(libc, newroot, source, read_only=True)
     for device in DEVICE_RIGHTS:
         _bind_into(libc, newroot, device, read_only=False, recursive=False)
+    for masked in plan.get("masked", ()):  # the copies of held names outside the tree (Requirement 22.13)
+        _mask(libc, newroot, masked)
     # A fresh proc of the new PID namespace (never a bind of the host /proc, which would show the gate).
     os.makedirs(newroot + "/proc", exist_ok=True)
     _mount(libc, "proc", newroot + "/proc", "proc", MS_NOSUID_NODEV_NOEXEC)
@@ -902,5 +923,5 @@ def apply_all(plan: dict) -> dict:
     if libc.prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1:
         raise IsolationError("no_new_privs is not set after the sandbox was applied")
     return {"mechanism": f"userns+mountns+netns+pidns+ipcns+landlock-abi{abi}+seccomp+no_new_privs+setsid",
-            "abi": abi, "namespaces": ns["namespaces"], "rules": len(rules),
+            "abi": abi, "namespaces": ns["namespaces"], "rules": len(rules), "masks": len(plan.get("masked", ())),
             "protected_pids": len(pids), "protected_groups": len(pgids)}
