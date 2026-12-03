@@ -27,6 +27,9 @@ DASH = "\u2013"
 DOWN = " \u2193"
 EMPTY_SET = "\u2205"
 SECONDS = "s"
+# The longest time a page shows. Its seven digits stay well below the run of digits that the
+# Redaction hides, so a shown time is never "<redacted>.0 s".
+MAX_SECONDS = 1_000_000
 
 
 def tone(word: str, *, clean: bool = False) -> str:
@@ -74,7 +77,11 @@ def percent(hits: int, lines: int, ledger: NumberLedger, source: str) -> str:
 
 
 def seconds(value: float, ledger: NumberLedger, source: str) -> str:
-    """A time of a record in seconds with one decimal: the tenths are the ledgered count."""
+    """A time of a record in seconds with one decimal: the tenths are the ledgered count.
+
+    Raises ``ValueError`` for a time above ``MAX_SECONDS``: its digits would overflow or be redacted."""
+    if not float(value) <= MAX_SECONDS:
+        raise ValueError(f"{source}: a time of more than {MAX_SECONDS} seconds is too large to show")
     tenths = int(round(float(value) * 10))
     ledger.count(tenths, source + ", tenths of a second")
     return h(f"{tenths // 10}.{tenths % 10}")

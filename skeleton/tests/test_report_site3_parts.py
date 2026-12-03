@@ -147,6 +147,18 @@ def test_seconds_and_ranges_are_tenths_through_the_ledger():
     assert ui.time_range([], ledger, "none") == "no time recorded"
 
 
+@pytest.mark.parametrize("value", [1e308, 1e20, 1_000_000.1])
+def test_a_time_too_large_to_show_is_refused_not_redacted(value):
+    ledger = NumberLedger()
+    with pytest.raises(ValueError, match="too large to show"):
+        ui.seconds(value, ledger, "t")
+    assert ledger.entries() == ()
+
+
+def test_the_largest_time_that_can_be_shown_prints_its_digits():
+    assert ui.seconds(1_000_000, NumberLedger(), "t") == "1000000.0"
+
+
 def test_a_pin_chip_links_to_a_how_page_row_and_escapes_its_label():
     out = ui.pin(HOSTILE, "b15f143222f2", "rec-self-before")
     assert out.startswith('<a class="rr-pin" href="how.html#rec-self-before">')

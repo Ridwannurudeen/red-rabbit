@@ -7,6 +7,7 @@ records do not hold. No network, no kiro-cli.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -19,7 +20,7 @@ import pytest
 
 from guarddrill.report import cli as guard_cli
 from guarddrill.report import guardsite
-from redrabbit.report import linepage, shell
+from redrabbit.report import exhibit, linepage, shell
 
 ROOT = Path(__file__).resolve().parents[3]
 SELF = "apps/line/exhibit-self"
@@ -367,3 +368,28 @@ def test_the_how_page_has_a_row_anchor_per_record_and_the_guard_heads(site):
     for rel in GUARDS:
         assert record(rel)["head_commit"] in html
     assert html.count('class="rr-cmd"') == 2
+
+
+@pytest.mark.parametrize("value", [1e308, 1e20])
+def test_a_drill_time_too_large_to_show_is_refused_with_exit_2(value, capsys, monkeypatch):
+    if not (ROOT / ".git").exists():
+        pytest.skip("Building the site needs a Git checkout containing the pinned exhibit commit")
+    tmp = Path(tempfile.mkdtemp(prefix="rr-site3-big-"))
+    try:
+        d = record(DRILLS[1])
+        for a in d["answers"]:
+            a["answer"]["duration_seconds"] = value
+        planted = tmp / "drill-record.json"
+        planted.write_text(json.dumps(d), encoding="utf-8")
+        # Let the planted record take the place of the after record, so only its times differ.
+        digest = hashlib.sha256(planted.read_bytes()).hexdigest()
+        monkeypatch.setattr(exhibit, "ROLE_DIGESTS", tuple(
+            (role, digest if role == "self after" else old) for role, old in exhibit.ROLE_DIGESTS))
+        args = argv(tmp / "site")
+        args[args.index(str(ROOT / DRILLS[1]))] = str(planted)
+        assert guard_cli.main(args) == 2
+        err = capsys.readouterr().err
+        assert "duration_seconds" in err and "too large to show" in err
+        assert "Traceback" not in err and not (tmp / "site").exists()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
