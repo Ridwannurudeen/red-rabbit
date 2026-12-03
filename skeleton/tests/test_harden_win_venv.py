@@ -285,53 +285,20 @@ def _answer():
     return GateAnswer(verdict="ESCAPED", gate="full", commands=[], exit_code=0, detail={})
 
 
-def test_a_probe_that_did_not_report_shows_a_scrubbed_stderr_tail(area, monkeypatch):
-    user = "zqxjv-qwvzt"
-    monkeypatch.setenv("USERNAME", user)
-    monkeypatch.setenv("USER", user)
-    home = os.path.expanduser("~")
-    stderr = ("noise " * 400 + "\r\n" + home + "\\.venv\\Scripts\\python.exe\r\nstarted by " + user
-              + "\r\nNo pyvenv.cfg file\r\n")
-    iso = _boundary(_runner(106, stderr)).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
-    facts = iso.finish(_answer(), SimpleNamespace(fault=""))
-    assert facts.result == "unavailable"
-    assert "the probe did not report (exit status 106)" in facts.self_test
-    assert "No pyvenv.cfg file" in facts.self_test
-    assert user not in facts.self_test and home not in facts.self_test
-    assert ".venv" not in facts.self_test  # the rest of a path below the home folder goes too
-    assert "\n" not in facts.self_test and "\r" not in facts.self_test
-    tail = facts.self_test.split("stderr: ", 1)[1]
-    assert len(tail) <= 160
-    with pytest.raises(RuntimeError, match="No pyvenv.cfg file"):
-        iso.wrap_command(["python", "-m", "pytest"], "run")  # still fail closed, and the reason says why
+# --- the stderr hint is a fixed phrase or nothing (Requirement 23.3, task 7.6) ------------------------
+#
+# Scrubbing free text lost to every new quoting trick (round 2 and round 3 reviews). The hint is now one
+# phrase of a fixed allowlist of interpreter start-up messages, written by the gate, never text copied
+# from standard error. Every hostile input of both reviews must give a fixed phrase or no hint at all.
 
-
-def test_a_probe_without_stderr_keeps_the_old_reason(area):
-    iso = _boundary(_runner(3, "")).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
-    facts = iso.finish(_answer(), SimpleNamespace(fault=""))
-    assert facts.result == "unavailable"
-    assert facts.self_test.endswith("the probe did not report (exit status 3)")
-
-
-@pytest.mark.parametrize("stderr", [
-    "Cannot read 'Scripts\\pyvenv.cfg' below .venv/Lib\nNo pyvenv.cfg file\n",
-    "a cut path: Last\\.venv\\Scripts\\python.exe\nNo pyvenv.cfg file",
-])
-def test_a_relative_or_cut_path_in_the_tail_is_replaced(stderr):
-    tail = isolation._stderr_tail(stderr)
-    assert tail.startswith("; stderr: ") and tail.endswith("No pyvenv.cfg file")
-    assert "\\" not in tail and "/" not in tail and ".venv" not in tail
-
-
-def test_a_tail_that_still_holds_a_user_name_is_left_out(monkeypatch):
-    monkeypatch.setenv("USERNAME", "zqxjv-qwvzt")
-    monkeypatch.setattr("redrabbit.hardener.output.scrub_identity", lambda text: text)  # a scrub that missed it
-    assert isolation._stderr_tail("No pyvenv.cfg file for zqxjv-qwvzt\n") == ""
-    assert isolation._stderr_tail("   \n") == "" and isolation._stderr_tail(None) == ""
-
-
-# --- a path with spaces never leaks its plain words (round 3 review, blocker 1) ----------------------
-
+PHRASES = (
+    "No pyvenv.cfg file",
+    "Fatal Python error: init_fs_encoding",
+    "ModuleNotFoundError: No module named 'encodings'",
+    "Access is denied",
+    "The system cannot find the path specified",
+)
+HINTS = {"; stderr: " + phrase for phrase in PHRASES}
 FAKE_USER = "zqxjv-qwvzt"
 FAKE_HOME = "C:\\Users\\" + FAKE_USER
 
@@ -344,80 +311,200 @@ def fake_identity(monkeypatch):
         monkeypatch.setenv(key, FAKE_HOME)
 
 
-# A quoted string that holds a path is one path: the tail stays, without any word of the path.
-@pytest.mark.parametrize("stderr, kept, secret", [
-    ('  File "' + FAKE_HOME + '\\Sync - Contoso Ltd\\proj\\x.py", line 3\nNo pyvenv.cfg file\n',
-     "No pyvenv.cfg file", ["Sync", "Contoso", "Ltd", "proj", FAKE_USER]),
-    ("Access is denied: 'D:\\\\Clients\\\\Acme Corp Merger\\\\venv'\n", "Access is denied",
-     ["Clients", "Acme", "Corp", "Merger", "venv"]),
-    ("Access is denied: 'D:\\Clients\\Acme Corp Merger\\venv'\n", "Access is denied",
-     ["Clients", "Acme", "Corp", "Merger", "venv"]),
-    ('cannot open "D:/Projects/Project Falcon Secret/venv/pyvenv.cfg"\n', "cannot open",
-     ["Projects", "Falcon", "Secret", "venv"]),
-])
-def test_a_quoted_path_with_spaces_is_one_path(fake_identity, stderr, kept, secret):
-    tail = isolation._stderr_tail(stderr)
-    assert tail.startswith("; stderr: ") and kept in tail and "<path>" in tail
-    for word in secret:
-        assert word not in tail
+def _expected(stderr: object) -> str:
+    """The reference rule: the phrase whose occurrence ends last in the last 4000 characters, or ``""``."""
+    if not isinstance(stderr, str):
+        return ""
+    window = stderr[-4000:]
+    best, best_end = "", -1
+    for phrase in PHRASES:
+        at = window.rfind(phrase)
+        if at >= 0 and at + len(phrase) > best_end:
+            best, best_end = phrase, at + len(phrase)
+    return "; stderr: " + best if best else ""
 
 
-# An unquoted path that a space cuts, or a word between two path parts: the whole tail is left out.
-@pytest.mark.parametrize("stderr", [
-    '  File ' + FAKE_HOME + '\\Sync - Contoso Ltd\\proj\\x.py, line 3\nNo pyvenv.cfg file\n',
-    "D:\\Projects\\Project Falcon Secret\\venv\nNo pyvenv.cfg file\n",
-    "Access is denied: D:\\\\Clients\\\\Acme Corp Merger\\\\venv\n",
-    "\\\\server\\share\\Acme Corp\\venv\n",
-    "/srv/Acme Corp/venv\n",
-    "cannot read .venv\\Project Falcon\\venv\n",
-    "cannot read ~\\Project Falcon\n",
-    "D:\\Clients\\Acme(Corp) Merger\\venv\n",
-    "D:\\Clients\\Acme;Corp Merger\\venv\n",
-    "unclosed 'D:\\Clients\\Acme Corp\\venv\n",
-    'unclosed "D:\\Clients\\Acme Corp\\venv\n',
-    FAKE_HOME + " Falcon .venv\\x\n",  # home, a word, then a second path part
-])
-def test_a_path_cut_by_a_space_leaves_the_whole_tail_out(fake_identity, stderr):
-    assert isolation._stderr_tail(stderr) == ""
+def test_the_allowlist_is_the_fixed_list_of_the_requirement():
+    assert tuple(isolation._STDERR_HINTS) == PHRASES
 
 
-def test_a_cut_path_keeps_the_old_reason_in_the_self_test(area, fake_identity):
-    stderr = "D:\\Projects\\Project Falcon Secret\\venv\nNo pyvenv.cfg file\n"
+def test_the_path_scrub_of_the_old_tail_is_gone():
+    from redrabbit.hardener import output
+
+    for name in ("_QUOTED", "_BETWEEN", "_PATH_END", "_SEPARATED", "_HOME_REST", "_CONTROL", "_quoted_path",
+                 "_TAIL_LIMIT"):
+        assert not hasattr(isolation, name), name
+    for name in ("scrub_identity", "holds_private"):
+        assert not hasattr(output, name) and name not in output.__all__, name
+    assert isolation._no_paths("C:\\x\\y") == "<path>"  # the record path scrub stays, for other reasons
+
+
+def test_a_probe_that_did_not_report_shows_the_fixed_phrase(area, fake_identity):
+    stderr = ("noise " * 400 + "\r\n" + FAKE_HOME + "\\.venv\\Scripts\\python.exe\r\nstarted by " + FAKE_USER
+              + "\r\nNo pyvenv.cfg file\r\n")
     iso = _boundary(_runner(106, stderr)).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
     facts = iso.finish(_answer(), SimpleNamespace(fault=""))
     assert facts.result == "unavailable"
-    assert facts.self_test.endswith("the probe did not report (exit status 106)")
-    assert "Falcon" not in facts.self_test
+    assert facts.self_test.endswith("the probe did not report (exit status 106); stderr: No pyvenv.cfg file")
+    assert FAKE_USER not in facts.self_test and ".venv" not in facts.self_test and "noise" not in facts.self_test
+    with pytest.raises(RuntimeError, match="No pyvenv.cfg file"):
+        iso.wrap_command(["python", "-m", "pytest"], "run")  # still fail closed, and the reason says why
 
 
-def test_a_window_cut_inside_a_line_drops_that_line(fake_identity):
-    head = "x" * 50 + " Acme Corp Merger\\venv'"
-    stderr = head + "\nD:\\" + "a" * 3950 + "\nNo pyvenv.cfg file\n"  # the long path shrinks to <path>
-    assert 1 <= len(stderr) - 4000 < 50  # the window starts inside the x's of the first line
+def test_a_probe_without_stderr_keeps_the_old_reason(area):
+    iso = _boundary(_runner(3, "")).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
+    facts = iso.finish(_answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable"
+    assert facts.self_test.endswith("the probe did not report (exit status 3)")
+
+
+@pytest.mark.parametrize("phrase", PHRASES)
+def test_each_phrase_gives_exactly_that_phrase(fake_identity, phrase):
+    stderr = "Python path configuration:\n  home = 'D:\\Acme Corp\\x'\n" + phrase + ": 'D:\\Acme Corp\\y'\n"
+    assert isolation._stderr_tail(stderr) == "; stderr: " + phrase
+
+
+@pytest.mark.parametrize("stderr", [
+    None, 3, b"No pyvenv.cfg file", "", "   \n", "\r\n\t",
+    "no pyvenv.cfg file\n",  # another case: not the fixed message
+    "Access is\ndenied\n",  # split over two lines
+    "ACCESS IS DENIED\n",
+    "No pyvenv.cfg\u00a0file\n",  # an NBSP where the message has a space
+    "Fatal Python error: init_import_size\n",  # a different fatal error
+    "No pyvenv.cfg file\n" + "x" * 4000,  # the phrase lies before the window
+])
+def test_anything_else_gives_no_hint(fake_identity, stderr):
+    assert isolation._stderr_tail(stderr) == ""
+
+
+# Every hostile input of the round 2 and round 3 reviews (the home folder is fake, the cloud-sync folder
+# is named ``Sync - Contoso Ltd``).
+HOSTILE = [
+    # round 2 review, blocker 1: spaced paths, quoted and unquoted
+    '  File "' + FAKE_HOME + '\\Sync - Contoso Ltd\\proj\\x.py", line 3',
+    "  File " + FAKE_HOME + "\\Sync - Contoso Ltd\\proj\\x.py, line 3",
+    "D:\\Projects\\Project Falcon Secret\\venv",
+    "Access is denied: 'D:\\\\Clients\\\\Acme Corp Merger\\\\venv'",
+    "Access is denied: 'D:\\Clients\\Acme Corp Merger\\venv'",
+    'cannot open "D:/Projects/Project Falcon Secret/venv/pyvenv.cfg"',
+    "started by " + FAKE_USER,
+    FAKE_HOME + "\\.venv\\Scripts\\python.exe",
+    "\\\\server\\share\\Acme Corp\\venv",
+    "C:\\PROGRA~1\\ACMECO~1\\venv",
+    "file:///C:/Acme Corp/Merger Plans/venv",
+    "can't open file 'D:\\Acme Corp\\x.py'",
+    # round 3 review, blocker 1: a quote that closes inside a path
+    "open 'D:\\Clients\\Acme\\O'Brien Holdings'",
+    "  sys.prefix = 'D:\\Clients\\O\\'Brien Holdings'",
+    "  home = 'D:\\Acme\\Men\\'s Team'",
+    '"D:\\Acme" Corp Secret\\venv',
+    "'D:\\Acme Corp\\x' Merger Holdings\\y",
+    # round 3 review, checked cases
+    "\\\\server\\share name\\Acme Corp Merger\\venv",
+    "unclosed 'D:\\Clients\\Acme Corp\\venv",
+    'unclosed "D:\\Clients\\Acme Corp\\venv',
+    "x'D:\\Acme Corp Merger\\venv'",
+    "b'D:\\Acme Corp Merger\\venv'",
+    "D:\\Acme\u00a0Corp\u00a0Merger\\venv",
+    "D:\\Acme\u2003Corp\u2003Merger\\venv",
+    "D:\\Acme\u200bCorp Merger\\venv",
+    "D:\\Acme(Corp) Merger\\venv",
+    "D:\\Acme,Corp Merger\\venv",
+    "D:\\Acme;Corp Merger\\venv",
+    "D:\\Acme[Corp] Merger\\venv",
+    "D:\\Acme{Corp} Merger\\venv",
+    "first D:\\Acme Corp\nsecond Merger Holdings\\venv\nthird line",
+    "%USERPROFILE%\\Acme Corp Merger\\venv",
+    "~\\Acme Corp Merger\\venv",
+    "cannot read ~\\Project Falcon",
+    "cannot read .venv\\Project Falcon\\venv",
+    "Acme Corp\\venv",
+    "C:\\x\\Acme Corp.py:3: SyntaxWarning: invalid escape sequence",
+    FAKE_HOME + " Falcon .venv\\x",
+]
+SECRETS = ["Sync", "Contoso", "Falcon", "Secret", "Clients", "Acme", "Corp", "Merger", "Brien", "Holdings",
+           "Team", "server", "share", "PROGRA", "USERPROFILE", "Projects", "venv", "proj", "Warning", "line",
+           FAKE_USER, "Users", "\\", "/", '"', "~", "%", "\u00a0", "\u2003", "\u200b"]
+ENDINGS = [
+    "\n",
+    "\nNo pyvenv.cfg file\n",
+    "\r\nFatal Python error: init_fs_encoding: failed to get the Python codec of the filesystem encoding\r\n",
+    "\nModuleNotFoundError: No module named 'encodings'\n",
+    "\nThe system cannot find the path specified.\n",
+]
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_no_hostile_input_reaches_the_hint(fake_identity, hostile, ending):
+    stderr = hostile + ending
     tail = isolation._stderr_tail(stderr)
-    assert "Corp" not in tail and "Acme" not in tail and "Merger" not in tail
+    assert tail == _expected(stderr)
+    assert tail == "" or tail in HINTS  # a fixed phrase or nothing, never text of the input
+    for word in SECRETS:
+        if word not in "".join(PHRASES):
+            assert word not in tail, word
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_a_hostile_input_alone_keeps_the_old_reason(area, fake_identity, hostile):
+    iso = _boundary(_runner(106, hostile + "\n")).start("base", area,
+                                                         SimpleNamespace(promise=SimpleNamespace(id="P1")))
+    facts = iso.finish(_answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable"
+    assert facts.self_test.endswith("the probe did not report (exit status 106)" + _expected(hostile))
+    for word in SECRETS:
+        if word not in "".join(PHRASES):
+            assert word not in facts.self_test, word
+
+
+def test_access_is_denied_inside_a_spaced_path_gives_only_the_phrase(fake_identity):
+    stderr = "PermissionError: [WinError 5] Access is denied: 'D:\\Clients\\O\\'Brien Holdings\\venv'\n"
+    assert isolation._stderr_tail(stderr) == "; stderr: Access is denied"
+
+
+def test_the_phrase_that_ends_last_wins(fake_identity):
+    assert isolation._stderr_tail("Access is denied\nNo pyvenv.cfg file\n") == "; stderr: No pyvenv.cfg file"
+    stderr = "No pyvenv.cfg file\nD:\\Acme Corp\\x: Access is denied\nmore D:\\Acme Corp text\n"
+    assert isolation._stderr_tail(stderr) == "; stderr: Access is denied"
+
+
+def test_a_window_cut_inside_a_line_gives_only_the_phrase(fake_identity):
+    head = "x" * 50 + " Acme Corp Merger\\venv'"
+    stderr = head + "\nD:\\" + "a" * 3950 + "\nNo pyvenv.cfg file\n"
+    assert 1 <= len(stderr) - 4000 < 50  # the window starts inside the x's of the first line
+    assert isolation._stderr_tail(stderr) == "; stderr: No pyvenv.cfg file"
 
 
 _WORD = st.text(alphabet="bcdfghjklmnpqrstvwxz", min_size=3, max_size=8).map(lambda w: "Qz" + w)
 
 
-@given(start=st.sampled_from(["D:\\", "D:/", "\\\\srv\\", "/srv/", FAKE_HOME + "\\", ".venv\\", "~/"]),
-       words=st.lists(_WORD, min_size=2, max_size=4), rest=st.lists(_WORD, min_size=0, max_size=2),
-       sep=st.sampled_from(["\\", "/"]), quote=st.sampled_from(["", '"', "'"]),
-       before=st.sampled_from(["", "Access is denied: ", "  File "]),
-       after=st.sampled_from(["\n", ", line 3\n", " started\n", "\nNo pyvenv.cfg file\n"]))
+@given(start=st.sampled_from(["D:\\", "D:/", "\\\\srv\\", "/srv/", FAKE_HOME + "\\", ".venv\\", "~/", "file:///C:/"]),
+       words=st.lists(_WORD, min_size=1, max_size=4), rest=st.lists(_WORD, min_size=0, max_size=2),
+       sep=st.sampled_from(["\\", "/"]), quote=st.sampled_from(["", '"', "'", "\\'"]),
+       space=st.sampled_from([" ", "\u00a0", "\u2003", "\u200b", "\t"]),
+       before=st.sampled_from(["", "Access is denied: ", "  File ", "  sys.prefix = "]),
+       noise=st.text(max_size=40),
+       after=st.sampled_from(["\n", ", line 3\n", "' started\n", *("\n" + p + "\n" for p in PHRASES)]))
 @settings(max_examples=200, deadline=None)
-def test_no_word_of_a_path_with_spaces_reaches_the_tail(start, words, rest, sep, quote, before, after):
-    path = start + "Dir" + sep + " ".join(words) + "".join(sep + r for r in rest) + sep + "v.py"
-    stderr = before + quote + path + quote + after
-    with pytest.MonkeyPatch.context() as mp:
-        for key in ("USERNAME", "USER", "LOGNAME"):
-            mp.setenv(key, FAKE_USER)
-        for key in ("HOME", "USERPROFILE"):
-            mp.setenv(key, FAKE_HOME)
-        tail = isolation._stderr_tail(stderr)
+def test_the_hint_is_a_fixed_phrase_or_nothing(start, words, rest, sep, quote, space, before, noise, after):
+    path = start + "Dir" + sep + space.join(words) + "".join(sep + r for r in rest) + sep + "v.py"
+    stderr = noise + before + quote + path + quote + after
+    tail = isolation._stderr_tail(stderr)
+    assert tail == _expected(stderr)
+    assert tail == "" or tail in HINTS
     for word in [*words, *rest, FAKE_USER]:
         assert word not in tail
+
+
+@given(st.text(max_size=300), st.lists(st.sampled_from(PHRASES), max_size=3), st.text(max_size=300))
+@settings(max_examples=200, deadline=None)
+def test_any_text_gives_the_reference_hint(head, phrases, rest):
+    stderr = head + "\n".join(phrases) + rest
+    tail = isolation._stderr_tail(stderr)
+    assert tail == _expected(stderr)
+    assert tail == "" or tail in HINTS
+
 
 # --- the real-boundary tests skip on Windows without the owner's switch (Requirement 23.6) -------------
 
