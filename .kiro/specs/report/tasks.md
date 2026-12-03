@@ -433,23 +433,23 @@ Group 11 implements Requirement 26 and Design "Site v5". The tasks run in order.
   - Requirement 26, the design section and this group, committed before the build.
   - _Requirements: 26.1_
 
-- [ ] 11.2 Hero markup and strip
+- [x] 11.2 Hero markup and strip
   - `play.py` (and `ui.py` if needed): tagline with rule, visual from round 1, four-item strip; the Play card and bars below.
   - _Requirements: 26.2, 26.3, 26.4, 26.5, 26.6, 26.7_
 
-- [ ] 11.3 Hero styles
+- [x] 11.3 Hero styles
   - `layout2.py` and `tokens2.py`: full height, mask fade, glow, strip, breakpoints, motion budget, `PAIRS`.
   - _Requirements: 26.1, 26.8_
 
-- [ ] 11.4 Three wording fixes
+- [x] 11.4 Three wording fixes
   - `linepage.py` and `play.py`.
   - _Requirements: 26.9_
 
-- [ ] 11.5 Tests
+- [x] 11.5 Tests
   - The v4 tests that pinned old markup follow; new tests for 26.3, 26.6, 26.8, 26.9, 26.10.
   - _Requirements: 26.11_
 
-- [ ] 11.6 Rebuild `docs/`, check it and look at it
+- [x] 11.6 Rebuild `docs/`, check it and look at it
   - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots at 1440, 390 and 320 px; fixes; retake.
   - _Requirements: 26.10_
 ## Notes
