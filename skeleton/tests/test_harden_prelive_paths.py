@@ -34,6 +34,16 @@ MARK = "zqsecret"  # the private part of every probe; it must not reach the writ
 # Every probe value of the review, then one per separator the review names, the URL-encoded forms and
 # the WSL form of a Windows home folder. ``bob`` stands for a Windows user name that WSL does not know.
 PROBES = [
+    # the review's values as written
+    "`/mnt/c/Users/bob/proj`",
+    "`/srv/data/secret.txt`",
+    "-C/srv/repo",
+    "@/srv/args.txt",
+    "-C/srv/kiro",
+    "`/opt/bob/notes`",
+    "x`/srv/wt",
+    "`/etc/shadow`",
+    # the same forms with the marker, and the other separators
     f"`/mnt/c/Users/bob/{MARK}`",
     f"`/srv/data/{MARK}.txt`",
     f"-C/srv/{MARK}",
@@ -181,7 +191,7 @@ FIELDS = {
 
 def assert_public(raw: bytes) -> None:
     folded = raw.decode("utf-8").casefold()
-    for needle in (MARK, "/srv", "\\\\srv", "/mnt", "/opt", "/etc", "bob", "%2f", "%5c", "%25"):
+    for needle in (MARK, "/srv", "\\\\srv", "/mnt", "/opt", "/etc", "shadow", "bob", "%2f", "%5c", "%25"):
         assert needle not in folded, needle
 
 
