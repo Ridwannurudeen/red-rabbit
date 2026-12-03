@@ -592,10 +592,12 @@ class _Prefixes:
     place, the longest identifier that starts there: a match of a reversed identifier that ends at a
     place of the reversed text is an identifier that starts at that place of the text, and each node keeps
     the deepest identifier of its failure chain. A second pass from left to right takes the matches that
-    do not overlap. The trie is built from the sorted reversed identifiers, each one from the common prefix
-    with the one before. Building costs at most one step per character of the identifiers, and ``replace``
-    costs at most two steps per character of the text (one forward move, failure moves paid by earlier
-    forward moves), whatever prefixes the identifiers share.
+    do not overlap. Each reversed identifier is inserted into the trie directly, with no sort and no
+    comparison of one identifier with another, so building costs one step per character of the
+    identifiers. The scan is driven by the root transition dictionary and the goto and failure links: one
+    dictionary lookup per character at the root, so its cost does not grow with the number of identifiers
+    or of their distinct last characters, and at most two steps per character of the text in all (one
+    forward move, failure moves paid by earlier forward moves), whatever prefixes the identifiers share.
     """
 
     def __init__(self, pairs) -> None:
@@ -606,22 +608,18 @@ class _Prefixes:
         goto: list[dict[str, int]] = [{}]  # node -> character -> child; node 0 is the root
         depth = [0]  # length of the reversed prefix that a node stands for
         forms: list[str | None] = [None]  # the form of the identifier that ends at a node, if any
-        path = [0]  # the nodes of the previous reversed identifier, by depth
-        previous = ""
-        for reverse in sorted(raw[::-1] for raw in table):
-            common = _common_prefix(previous, reverse)
-            del path[common + 1:]
-            node = path[common]
-            for ch in reverse[common:]:
-                child = len(goto)
-                goto[node][ch] = child
-                goto.append({})
-                depth.append(depth[node] + 1)
-                forms.append(None)
-                path.append(child)
+        for raw, form in table.items():
+            node = 0
+            for ch in reversed(raw):
+                child = goto[node].get(ch)
+                if child is None:
+                    child = len(goto)
+                    goto[node][ch] = child
+                    goto.append({})
+                    depth.append(depth[node] + 1)
+                    forms.append(None)
                 node = child
-            forms[node] = table[reverse[::-1]]
-            previous = reverse
+            forms[node] = form
         fail = [0] * len(goto)
         best = [0] * len(goto)  # the deepest node with a form in a node's failure chain, or 0
         queue = deque()
@@ -639,35 +637,29 @@ class _Prefixes:
                 best[child] = child if forms[child] is not None else best[link]
                 queue.append(child)
         self._goto, self._fail, self._best, self._depth, self._forms = goto, fail, best, depth, forms
-        chars = "".join(re.escape(ch) for ch in sorted(goto[0]))
-        # The last characters of the identifiers: at the root, the scan jumps to the next of them.
-        self._ends = re.compile(f"[{chars}]") if chars else None
 
     def replace(self, text: str) -> str:
-        if self._ends is None or not text:
-            return text
         goto, fail, best, depth, forms = self._goto, self._fail, self._best, self._depth, self._forms
+        root = goto[0].get
+        if not goto[0] or not text:
+            return text
         reverse = text[::-1]
-        size = len(reverse)
-        search = self._ends.search
+        last = len(reverse) - 1
         # Matches by place of the text, in decreasing order: the start and the node of the identifier.
         starts, nodes = array("q"), array("q")
-        state = index = 0
-        while index < size:
-            if not state:
-                match = search(reverse, index)
-                if match is None:
-                    break
-                index = match.start()
-            ch = reverse[index]
-            while state and ch not in goto[state]:
-                state = fail[state]
-            state = goto[state].get(ch, 0)
-            hit = best[state]
-            if hit:
-                starts.append(size - 1 - index)
-                nodes.append(hit)
-            index += 1
+        state = 0
+        for index, ch in enumerate(reverse):
+            if state:
+                while state and ch not in goto[state]:
+                    state = fail[state]
+                state = goto[state].get(ch, 0)
+            else:
+                state = root(ch, 0)
+            if state:
+                hit = best[state]
+                if hit:
+                    starts.append(last - index)
+                    nodes.append(hit)
         if not starts:
             return text
         parts: list[str] = []
@@ -682,22 +674,6 @@ class _Prefixes:
             done = start + depth[node]
         parts.append(text[done:])
         return "".join(parts)
-
-
-def _common_prefix(first: str, second: str) -> int:
-    """The length of the common prefix of ``first`` and ``second``. Binary search with slice comparisons,
-    so the work is done in C."""
-    low, high = 0, min(len(first), len(second))
-    if second.startswith(first[:high]):
-        return high
-    while low < high:
-        mid = (low + high + 1) // 2
-        if second.startswith(first[:mid]):
-            low = mid
-        else:
-            high = mid - 1
-    return low
-
 
 def _collect_ids(node: Any, found: list[str]) -> None:
     if isinstance(node, dict):
