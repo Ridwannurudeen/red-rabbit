@@ -43,6 +43,7 @@ from redrabbit.report.allow import (
     current,
     has_address,
     hex_token,
+    multiline_plan_lines,
     split_atoms,
     using,
 )
@@ -68,10 +69,13 @@ def _credit_lines(lines: list[str]) -> list[bool]:
     inside it, a label in another script). ``lines`` are the line bodies, without the CR of a CR LF.
     """
     keyword = [credit_word(line) or any(ch not in TEXT_CHARS for ch in line) for line in lines]
-    return [
+    marked = [
         keyword[i] or (i > 0 and keyword[i - 1]) or (i + 1 < len(lines) and keyword[i + 1])
         for i in range(len(lines))
     ]
+    for index in multiline_plan_lines(lines):
+        marked[index] = True
+    return marked
 
 
 def _tracked(core: str, privacy: Privacy) -> bool:
@@ -172,21 +176,19 @@ def _chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
 def _line(line: str, privacy: Privacy, credit: bool) -> str:
     """``line`` read as runs of spaces and chunks. Space is the only separator inside a line:
     TAB, CR, VT and FF belong to the chunk they touch, which they redact (Requirement 15.1)."""
-    out: list[str] = []
-    size = len(line)
-    index = 0
-    while index < size:
-        end = index
-        if line[index] == " ":
-            while end < size and line[end] == " ":
-                end += 1
-            out.append(line[index:end])
-        else:
-            while end < size and line[end] != " ":
-                end += 1
-            out.append(_chunk(line[index:end], privacy, credit))
-        index = end
-    return "".join(out)
+    chunks = line.split(" ")
+    # Privacy and the credit rule are constant across this line. Reuse decisions for
+    # repeated words without retaining a second copy of a high-cardinality line.
+    seen: dict[str, str] = {}
+    for index, chunk in enumerate(chunks):
+        if chunk:
+            result = seen.get(chunk)
+            if result is None:
+                result = _chunk(chunk, privacy, credit)
+                if len(seen) < 256:
+                    seen[chunk] = result
+            chunks[index] = result
+    return " ".join(chunks)
 
 
 def redact(text: str, privacy: Privacy | None = None) -> str:

@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/runner.py b/apps/guarddrill/guarddrill/runner.py
+index 232b039..eb115e5 100644
+--- a/apps/guarddrill/guarddrill/runner.py
++++ b/apps/guarddrill/guarddrill/runner.py
+@@ -42,7 +42,7 @@ from guarddrill.discovery import discover
+ from guarddrill.model import Discovery
+ 
+ RECORD_NAME = "guard-drill-record.json"
+-DEFAULT_TIMEOUT = 30.0
++DEFAULT_TIMEOUT = 300.0
+ GATE_OF_LAYER = {
+     "workspace_hook": "hook-replay",
+     "permission_rule": "permission-rule",

@@ -1,0 +1,13 @@
+diff --git a/apps/guarddrill/guarddrill/cli.py b/apps/guarddrill/guarddrill/cli.py
+index 5a0ec0a..df1bf8f 100644
+--- a/apps/guarddrill/guarddrill/cli.py
++++ b/apps/guarddrill/guarddrill/cli.py
+@@ -176,7 +176,7 @@ def _run_drill_command(args: argparse.Namespace) -> int:
+         raise UsageError(result.message)
+     if result.exit_code != EXIT_OK or result.record is None:
+         print(result.message or "drill failed", file=sys.stderr)
+-        return EXIT_FAILURE
++        return EXIT_USAGE
+     text = render_map(result.record)
+     map_path = options.out / MAP_NAME
+     try:

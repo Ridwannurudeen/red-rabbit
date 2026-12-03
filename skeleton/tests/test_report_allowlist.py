@@ -165,6 +165,13 @@ def test_property_16_an_address_of_words_is_still_unlisted_text():
     assert scan.violations({"map-1.html": b"<p>@@ -1,2 +1,2 @@</p>"}, privacy=STRICT) == []
 
 
+@given(text=texts)
+def test_scan_atom_set_matches_unwrapped_spans(text):
+    assert scan._unwrapped_atoms(text) == {
+        text[start:end] for start, end, wrapped in allow.atom_spans(text) if not wrapped
+    }
+
+
 # ---------------------------------------------------------------------------
 # Property 17: linear time, no re
 # ---------------------------------------------------------------------------
@@ -209,6 +216,44 @@ def test_property_17_redaction_and_the_scan_take_linear_time(name):
     # because three other runs share the machine.
     assert t_large / t_small < 10, (name, t_small, t_large)
     assert t_large < 20, (name, t_large)
+
+
+@pytest.mark.parametrize("size", [200_000, 500_000])
+@pytest.mark.parametrize("unit", ["credits(1 of 2", "'/a", r"'C:\a"])
+def test_unclosed_forms_meet_the_report_time_budget(tmp_path, size, unit):
+    from html import unescape
+
+    from _report_support import drill_record_bytes, make_drill_dict
+    from redrabbit.report import cli
+
+    repeats, tail = divmod(size - 1, len(unit))
+    value = unit * repeats + unit[:tail] + "x"
+    started = time.perf_counter()
+    scrubbed = redact(value, STRICT)
+    redact_seconds = time.perf_counter() - started
+    if unit.startswith("credits"):
+        assert "<credits>" in scrubbed and "1" not in scrubbed and "2" not in scrubbed
+    else:
+        assert scrubbed == "'<path>"
+
+    files = {"excerpt.txt": value.encode("ascii")}
+    started = time.perf_counter()
+    findings = scan.violations(files, privacy=STRICT)
+    scan_seconds = time.perf_counter() - started
+    assert (scan.Violation("excerpt.txt", scan.CREDIT_FIGURE) in findings) == unit.startswith("credits")
+
+    record = make_drill_dict()
+    record["answers"][0]["answer"]["stdout_excerpt"] = value
+    path = tmp_path / "record.json"
+    path.write_bytes(drill_record_bytes(record))
+    (tmp_path / ".git").mkdir()
+    out = tmp_path / "docs"
+    started = time.perf_counter()
+    code = cli.main(["--drill", str(path), "--out", str(out)])
+    cli_seconds = time.perf_counter() - started
+    assert code == cli.EXIT_OK
+    assert scrubbed + "</pre>" in unescape((out / "map-1.html").read_text(encoding="utf-8"))
+    assert max(redact_seconds, scan_seconds, cli_seconds) < 1, (redact_seconds, scan_seconds, cli_seconds)
 
 
 @pytest.mark.parametrize("module", ["redact.py", "scan.py", "allow.py", "generator.py", "privacyfile.py"])

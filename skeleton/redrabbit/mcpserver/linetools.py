@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from redrabbit import _guard, inputs
-from redrabbit.drillcmd import DEFAULT_GATES, HTML_NAME, RECORD_NAME, TEXT_NAME
+from redrabbit.drillcmd import DEFAULT_GATES, HTML_NAME, RECORD_NAME, TEXT_NAME, red_baseline_lines
 from redrabbit.inputs import InputError
 from redrabbit.maptext import render_text
 from redrabbit.mcpserver import argcheck, childcmd, critfilter
@@ -249,6 +249,15 @@ def _finish_drill(info: JobInfo, exit_code: int, stderr_tail: str) -> JobResult:
         fields = job_fields(info, FAILED)
         fields["exit_code"] = exit_code
         fields["stderr"] = stderr_tail[-MAX_STDERR_TAIL_CHARS:]
+        if exit_code == 3:
+            fields["notice"] = "NOT RATED: a gate baseline was red."
+            try:
+                lines = red_baseline_lines(load_record(Path(info.record_path)))
+            except (InputError, OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+                fields["error"] = f"cannot read the red baseline notice from the drill record: {exc}"
+            else:
+                if lines:
+                    fields["notice"] = "\n".join(lines)
         return JobResult(FAILED, render_fields(fields), True)
     try:
         record = load_record(Path(info.record_path))

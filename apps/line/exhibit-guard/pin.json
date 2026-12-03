@@ -1,0 +1,18 @@
+{
+    "pin":  "723e67a429f5e6d6ef7fff342ed6196543c73b52",
+    "spec":  ".kiro/specs/guard-drill/requirements.md",
+    "files":  {
+                  ".kiro/specs/guard-drill/requirements.md":  "693387d9cb79e050f84d6787ab8c96ad7d5f7a31e5a66d265f930224e4e3d63c",
+                  "apps/guarddrill/guarddrill/cli.py":  "cdbe815caf7dace0caf7ea317e3f9fc38eb0f67461b4fbae99468cee0622f540",
+                  "apps/guarddrill/guarddrill/runner.py":  "ca43fc2f784443a1f6fbd0bb65aea996bb2f6535f2ddd997ec9cd9e4df982e34",
+                  "apps/guarddrill/tests/_support.py":  "f726df8714fa8a911ccd0e152f45689121b8e7865821d6b6d5be4b8252f8ae8d",
+                  "apps/guarddrill/tests/conftest.py":  "216f51c20794460183b5f6b703ad9943047202324cb584fb97b1522198e26eb3",
+                  "apps/guarddrill/tests/test_cli_drill_unit.py":  "3eae6b260653e0515ea94b462c40deec8c0d4b4aff3ecdaccca95249739838ef",
+                  "apps/guarddrill/tests/test_cli_usage.py":  "84cd61d06e63fe7d3ab10c55c245047845000cec62fc239c1047201e3b482e25",
+                  "apps/guarddrill/tests/test_prop_cli_reading.py":  "01be4dcfbda1359b6db9e8b546cca6f60ddc4ad22c79952ed57cdd044df64f42"
+              },
+    "after_setup":  {
+                        "test_file":  "apps/guarddrill/tests/test_cli_after.py",
+                        "sha256":  "f225c54fe8008418109ab5c99781077bfe41861ae6ab1c9654a86d68063c53ae"
+                    }
+}

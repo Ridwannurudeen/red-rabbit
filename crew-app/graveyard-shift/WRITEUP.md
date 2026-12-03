@@ -19,6 +19,8 @@ The implementation is in `graveyard_shift/`, with the manifest in `app.json`, ag
 
 The test suite includes a stand-in `redrabbit` module and canned night records. It checks command construction, report comparisons, configuration validation, scrubbing, storage, containment and server requests. This is evidence for the tested local behavior, not a demonstration of installation in Crew or execution against real Red Rabbit.
 
-The runner checks output paths and scrubs report text using bounded patterns. Those mechanisms do not prove protection against every filesystem race or every possible secret shape. Raw subprocess output tails remain in the stored drill log. The timeout does not implement separate process-tree termination.
+The runner checks output paths and keeps only allowlisted words in claims and checks the finished report with an independent verifier. Those mechanisms do not prove protection against every filesystem race or every possible secret shape. Raw subprocess output tails remain in the stored drill log. The timeout does not implement separate process-tree termination.
 
 The cron declaration does not demonstrate a running schedule. The agent tool list does not establish how Crew enforces approvals. Credit labels reflect runner configuration and status, not measured billing. UI source and build configuration do not prove SDK compatibility in a running Crew instance.
+
+Night 1 (20261202T183908Z, first night, commit cd155f6d023c, gates examples and full, Kiro credits: none used) recorded, for the six rabbits of the exhibit-self target, examples caught 2, escaped 4, did not run 0 and full caught 2, escaped 4, did not run 0; sc-rabbit-1, sc-rabbit-2, sc-rabbit-3 and sc-rabbit-5 got through both gates. The report is kept in `nights/night-1/` (`report.md`, `report.json`).

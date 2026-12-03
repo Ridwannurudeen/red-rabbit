@@ -15,6 +15,7 @@ module loads when ``forbidden.py`` is not merged yet.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -36,7 +37,7 @@ if TYPE_CHECKING:  # pragma: no cover - names for annotations only
 __all__ = [
     "JUDGE_BOOT_MODULE", "JUDGE_OUT_NAMES", "JUDGE_PLUGIN_MODULE", "RESULTS", "SCRATCH_LIMIT_BYTES",
     "Boundary", "BoundaryPlan", "IsolationFacts", "OsBoundary", "ProofIsolation", "classify",
-    "expected_judge_plugin", "judge_command", "judge_env", "judge_out_path",
+    "expected_judge_plugin", "held_masks", "held_names", "judge_command", "judge_env", "judge_out_path",
     "judge_record_fault", "plan_boundary",
 ]
 
@@ -49,6 +50,10 @@ JUDGE_PLUGIN_MODULE = "rr_judge_plugin"
 JUDGE_BOOT_MODULE = "rr_judge_boot"
 JUDGE_OUT_NAMES = {"collect": "judge-0.jsonl", "run": "judge-1.jsonl"}
 
+# Requirement 22.13: only the Linux boundary masks the copies of held names that lie outside the tree. On
+# every other platform the import check inside the test process is a best-effort veto, and the facts say so.
+OUTSIDE_COPY_NOT_ENFORCED = ("the outside-copy guarantee is not enforced on this platform (no mask); the import "
+                             "check is a best-effort veto")
 _REFUSED_ROOT = "read root holds forbidden location: "
 _REFUSED_SCRATCH = "scratch is not private: "
 
@@ -75,6 +80,7 @@ class BoundaryPlan:
     rw_roots: tuple[Path, ...]  # exactly (scratch,)
     forbidden_locations: tuple[Path, ...]
     refused: str  # "" or the reason the plan must not be used
+    masked: tuple[Path, ...] = ()  # copies of held names outside the tree, hidden in the sandbox (Req. 22.13)
 
 
 def _key(path: object) -> tuple[str, ...]:
@@ -155,6 +161,188 @@ def _unique(paths: Iterable[Path]) -> tuple[Path, ...]:
             seen.add(k)
             out.append(p)
     return tuple(out)
+
+
+# --- the mask of the held names (Requirement 22.13) --------------------------------------------------
+# A copy of a held module that already exists outside the tree (site-packages, a ``.pth`` target, an
+# editable finder) cannot be told apart from the tree's copy by any check inside the test process, which
+# can rebind what the check reads. The operating system decides instead: where the sandbox grants
+# a root, each copy of a held name in it is covered by an empty read-only folder or by ``/dev/null``,
+# and Landlock forbids a sandboxed process to change mounts, so the test cannot uncover it.
+
+MAX_MASKS = 512
+_MAX_PTH_BYTES = 1 << 16
+
+
+def held_names(tree: object) -> tuple[str, ...]:
+    """The top-level names of the importable code that the worktree ``tree`` holds. Gate process only.
+
+    The packages and modules the import check holds (``importcheck.candidate_names`` and
+    ``held_module_paths``), without a standard-library name (the check never holds one: ``click/types.py``
+    is ``click.types``, not ``types``) and without ``__main__``. Raises ``OSError`` when the tree cannot be read.
+    """
+    from redrabbit import importcheck
+    from redrabbit.gate import _import_roots
+
+    root = Path(os.fspath(tree)).resolve()  # type: ignore[call-overload]
+    roots = _import_roots(root)
+    packages, declared = importcheck.candidate_names(root, roots)
+    names = {*packages, *declared}
+    for held in importcheck.held_module_paths(roots):
+        first = held.split("/", 1)[0]
+        names.add(first[:-3] if first.endswith(".py") else first)
+    return tuple(sorted(n for n in names if n and n != "__main__" and n not in sys.stdlib_module_names))
+
+
+def _entry_matches(entry: str, name: str, suffixes: Sequence[str]) -> bool:
+    """True when the directory entry ``entry`` is a copy of, or a pointer to, the module ``name``."""
+    low, want = entry.casefold(), name.casefold()
+    if low == want:
+        return True
+    if low.startswith(want) and low[len(want):] in suffixes:
+        return True
+    if low.startswith(want + ".") and low.endswith((".so", ".pyd")):
+        return True
+    return False
+
+
+def _word(name: str) -> re.Pattern[str]:
+    return re.compile(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
+
+
+def _mentions(path: str, names: Sequence[str]) -> bool:
+    """True when the file at ``path`` names one of ``names`` as a whole word (an unreadable file counts)."""
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read(_MAX_PTH_BYTES).decode("utf-8", "replace")
+    except OSError:
+        return True  # unreadable here: treated as naming the module
+    return any(_word(n).search(text) for n in names)
+
+
+def _pointer_named(entry: str, names: Sequence[str]) -> bool:
+    """True for ``<name>-1.0-nspkg.pth``, ``<name>.egg-link`` and ``__editable__.<name>-1.0.pth`` style names."""
+    low = entry.casefold()
+    for name in names:
+        want = name.casefold()
+        if low.startswith((want + "-", want + ".")) and low.endswith((".pth", ".egg-link")):
+            return True
+        if low.startswith("__editable__") and re.match(r"__editable__[._-]*" + re.escape(want) + r"(?:[-_.]|$)", low):
+            return True
+    return False
+
+
+def _import_folders(plan: BoundaryPlan, sys_path: Sequence[str] | None, keep: Iterable[object]
+                    ) -> list[str]:
+    """The folders of the import path that the plan would let the test read, as real paths.
+
+    Each ``sys.path`` folder under a read root and, for every ``.pth`` file in one of them, each folder that
+    a line of it names (a line that is not a comment or an ``import`` line). Never a folder under ``keep``
+    (the tree, the judge folder, the scratch). Reads folders only.
+    """
+    roots = [_key(r) for r in plan.read_roots]
+    kept = [_key(_path(k)) for k in keep]
+    queue = [os.path.realpath(e) for e in (sys.path if sys_path is None else sys_path)
+             if isinstance(e, str) and e and os.path.isdir(e)]
+    seen: set[tuple[str, ...]] = set()
+    out: list[str] = []
+    while queue:
+        folder = queue.pop(0)
+        try:
+            fkey = _key(folder)
+        except (TypeError, ValueError):
+            continue
+        if fkey in seen:
+            continue
+        seen.add(fkey)
+        if not any(_within(fkey, r) for r in roots) or any(_within(fkey, k) for k in kept):
+            continue
+        out.append(folder)
+        try:
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            full = os.path.join(folder, entry)
+            if not entry.casefold().endswith(".pth") or not os.path.isfile(full):
+                continue
+            try:
+                with open(full, encoding="utf-8", errors="replace") as fh:
+                    lines = fh.read(_MAX_PTH_BYTES).splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                line = line.strip()
+                if line and not line.startswith(("#", "import ", "import\t")):
+                    target = line if os.path.isabs(line) else os.path.join(folder, line)
+                    if os.path.isdir(target):
+                        queue.append(os.path.realpath(target))
+    return out
+
+
+def held_masks(plan: BoundaryPlan, held: Iterable[str], *, sys_path: Sequence[str] | None = None,
+               keep: Iterable[object] = ()) -> BoundaryPlan:
+    """``plan`` with ``masked`` filled: every copy of a held name that the plan would let the test read.
+
+    Computed in the gate process, before any run. In each folder of ``_import_folders`` (the ``sys.path``
+    folders under a read root and the folders their ``.pth`` files name), compared case-insensitively,
+    collect ``<name>/``, ``<name>`` with every suffix of ``importlib.machinery.all_suffixes()`` (and a
+    tagged ``.so``), and the ``__editable__*``, ``.pth`` and ``.egg-link`` entries that name it. A link is
+    masked at its target. Paths under ``keep`` are never masked. A held name that is a standard-library
+    module, a mask that would cover a folder of the import path and more than ``MAX_MASKS`` masks refuse
+    the plan. Pure apart from reading folders.
+    """
+    import importlib.machinery
+
+    names = [n for n in dict.fromkeys(held) if isinstance(n, str) and n]
+    for name in names:
+        if name.split(".", 1)[0] in sys.stdlib_module_names or not name.isidentifier():
+            return dataclasses.replace(plan, refused=plan.refused or f"held name is not maskable: {name}")
+    if plan.refused or not names:
+        return plan
+    suffixes = [s.casefold() for s in importlib.machinery.all_suffixes()]
+    try:
+        roots = [_key(r) for r in plan.read_roots]
+        kept = [_key(_path(k)) for k in keep]
+        folders = _import_folders(plan, sys_path, keep)
+        folder_keys = [_key(f) for f in folders]
+    except (TypeError, ValueError, OSError):
+        return dataclasses.replace(plan, refused=plan.refused or "invalid path in the mask plan")
+    masks: dict[tuple[str, ...], Path] = {}
+    for folder in folders:
+        try:
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            full = os.path.join(folder, entry)
+            low = entry.casefold()
+            hit = any(_entry_matches(entry, n, suffixes) for n in names)
+            if not hit and (low.endswith((".pth", ".egg-link")) or low.startswith("__editable__")):
+                hit = _pointer_named(entry, names) or (os.path.isfile(full) and _mentions(full, names))
+            if not hit:
+                continue
+            target = os.path.realpath(full) if os.path.islink(full) else full
+            try:
+                tkey = _key(target)
+            except (TypeError, ValueError):
+                continue
+            if any(_within(tkey, k) for k in kept) or not any(_within(tkey, r) for r in roots):
+                continue  # the tree's own file, or a link whose target the sandbox does not grant
+            masks.setdefault(tkey, Path(target))
+    ordered = sorted(masks.values(), key=lambda p: (len(p.parts), str(p)))
+    for mask in ordered:
+        mkey = _key(mask)
+        if any(_within(fk, mkey) for fk in folder_keys):
+            return dataclasses.replace(plan, refused=plan.refused or "a held name is a folder of the import path")
+    if len(ordered) > MAX_MASKS:
+        return dataclasses.replace(plan, refused=plan.refused or f"more than {MAX_MASKS} copies of held names")
+    return dataclasses.replace(plan, masked=tuple(ordered))
+
+def _held_roots(plan: BoundaryPlan, dirs: _Dirs) -> list[str]:
+    """The folders the self-test probe tries every held name in, besides its own ``sys.path``."""
+    found = _import_folders(plan, None, (dirs.tree, dirs.judge, dirs.scratch))
+    return sorted({*found, *(str(p.parent) for p in plan.masked)})
 
 
 def _invalid(reason: str) -> BoundaryPlan:
@@ -561,7 +749,7 @@ _PROBE_SOURCE = r'''
 import json, os, sys
 args = json.loads(sys.argv[1])
 BIN = getattr(os, "O_BINARY", 0)
-out = {"reads": {}, "writes": {}, "gate": {}, "allowed": {}}
+out = {"reads": {}, "writes": {}, "gate": {}, "allowed": {}, "held": {}}
 
 def readable(path):
     try:
@@ -770,6 +958,31 @@ else:
     except OSError:
         out["gate"]["create an AF_VSOCK socket"] = False
 
+# The held names (Requirement 22.13): the probe runs with a tree that holds none, so a copy of a held name
+# that open or find_spec reaches from any root on sys.path (or from a folder the masks were taken
+# from) is an outside copy that the mask did not cover.
+if args.get("held"):
+    import importlib.machinery as _machinery
+    _suffixes = _machinery.all_suffixes()
+    _roots = [p for p in list(sys.path) + list(args.get("held_roots", ())) if isinstance(p, str) and p]
+    for _name in args["held"]:
+        _hit = False
+        for _root in _roots:
+            try:
+                _spec = _machinery.PathFinder.find_spec(_name, [_root])
+            except Exception:
+                _spec = None
+            if _spec is not None and _spec.origin not in (None, "namespace"):
+                _hit = True
+            for _rel in [os.path.join(_name, "__init__" + s) for s in _suffixes] + [_name + s for s in _suffixes]:
+                try:
+                    with open(os.path.join(_root, _rel), "rb") as _fh:
+                        if _fh.read(1):
+                            _hit = True
+                except OSError:
+                    pass
+        out["held"]["held name " + _name] = _hit
+
 try:
     path = args["scratch_file"]
     with open(path, "w", encoding="utf-8") as fh:
@@ -938,12 +1151,27 @@ class OsBoundary:
                 pass
         return out
 
-    def _make_plan(self, dirs: _Dirs) -> tuple[BoundaryPlan, list[str]]:
+    def _held(self, dirs: _Dirs) -> tuple[tuple[str, ...], str]:
+        """``(names, "")`` of the held modules of the worktree, or ``((), why not)``. Linux only."""
+        if self._platform != "linux":
+            return (), ""
+        try:
+            return held_names(dirs.tree), ""
+        except (OSError, ValueError) as exc:
+            return (), f"cannot list the held names of the worktree ({type(exc).__name__})"
+
+    def _make_plan(self, dirs: _Dirs, held: Sequence[str] | None = None) -> tuple[BoundaryPlan, list[str]]:
         interp = self._interpreter_root_list()
         plan = plan_boundary(
             interpreter_roots=interp, system_roots=self._system_roots(),
             tree=dirs.tree, scratch=dirs.scratch, private=dirs.private,
             forbidden_locations=self._forbidden(dirs), judge=dirs.judge)
+        if self._platform == "linux" and not plan.refused:
+            names, why = (tuple(held), "") if held is not None else self._held(dirs)
+            if why:
+                plan = dataclasses.replace(plan, refused=why)
+            else:
+                plan = held_masks(plan, names, keep=(dirs.tree, dirs.judge, dirs.scratch))
         return plan, interp
 
     # --- start --------------------------------------------------------------------------
@@ -1121,7 +1349,10 @@ class OsBoundary:
         (tree / "existing.txt").write_text("existing\n", encoding="utf-8")
         probe_dirs = _Dirs(run_root=base, label="tree", tree=tree, scratch=scratch, private=private,
                            judge=judge, zone=dirs.zone, zone_digests=dirs.zone_digests, siblings=False)
-        plan, interp = self._make_plan(probe_dirs)
+        names, why = self._held(dirs)
+        if why:
+            return _SelfTest("failed: " + why, mechanism=mechanism, platform=platform_text)
+        plan, interp = self._make_plan(probe_dirs, held=names)
         if plan.refused:
             return _SelfTest("failed: " + _no_paths(plan.refused), mechanism=mechanism, platform=platform_text)
         iso = _BoundaryIsolation(self, "self-test", None, probe_dirs, plan, interp, mechanism, platform_text,
@@ -1145,6 +1376,7 @@ class OsBoundary:
                             tempfile.gettempdir(), "rr-probe-" + secrets.token_hex(4))},
             "overwrites": {"open a file of tree for writing": str(tree / "existing.txt")},
             "scratch_file": str(scratch / "tmp" / "rr-probe.txt"),
+            "held": list(names), "held_roots": _held_roots(plan, probe_dirs),
             "gate_pid": os.getpid(),
             **gate_addrs,
         }
@@ -1170,24 +1402,29 @@ class OsBoundary:
             found = json.loads((done.stdout or "").strip().splitlines()[-1])
             reads_found, writes_found = found["reads"], found["writes"]
             gate_found, allowed = found["gate"], found["allowed"]
+            held_found = found.get("held", {})
+            if not isinstance(held_found, dict):
+                raise ValueError("held")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             return _SelfTest(f"failed: the probe did not report (exit status {done.returncode})",
                              mechanism=mechanism, platform=platform_text)
         read_leaks = [name for name, ok in reads_found.items() if ok]
         write_leaks = [name for name, ok in writes_found.items() if ok]
         gate_leaks = [name for name, ok in gate_found.items() if ok]
+        held_leaks = [name for name, ok in held_found.items() if ok]
         missing = [name for name in ("write and read scratch/tmp", "import pytest, hypothesis")
                    if allowed.get(name) is not True]
         problems = ([f"read allowed: {n}" for n in read_leaks] + [f"{n} allowed" for n in write_leaks]
-                    + [f"could {n}" for n in gate_leaks] + [f"{n} failed" for n in missing])
+                    + [f"could {n}" for n in gate_leaks] + [f"{n} failed" for n in missing]
+                   + [f"{n} resolves outside the tree" for n in held_leaks])
         skipped = (len(reads_found) != len(reads) or len(writes_found) != 4 or bool(gate_failed)
-                   or bool(bait_failed))
+                   or bool(bait_failed) or set(held_found) != {"held name " + n for n in names})
         if sys.platform != "win32" and set(gate_found) != _GATE_CHECKS_LINUX:  # the probe's own branch
             skipped = True  # a missing address or a missing key is a skipped check, never "not reachable"
         if skipped:
             problems.append("the probe skipped a check")
         if problems:
-            return _SelfTest("failed: " + "; ".join(problems[:4]), read_leaks, write_leaks + gate_leaks,
+            return _SelfTest("failed: " + "; ".join(problems[:4]), read_leaks + held_leaks, write_leaks + gate_leaks,
                              mechanism=mechanism, platform=platform_text)
         return _SelfTest("passed", mechanism=mechanism, platform=platform_text)
 
@@ -1244,6 +1481,7 @@ class _BoundaryIsolation:
                 "interpreter_roots": self._interp,
                 "system_roots": self._b._system_roots(),
                 "read_roots": [str(self._dirs.tree), str(self._dirs.judge)],
+                "masked": [str(p) for p in self._plan.masked],
                 "scratch": str(self._dirs.scratch), "cwd": str(self._dirs.tree),
                 "supervisor_pid": os.getpid(),
                 "newroot_parent": str(self._dirs.private),  # the transient pivot root lives here (never granted)
@@ -1387,6 +1625,8 @@ class _BoundaryIsolation:
             mechanism_error=_no_paths(mechanism_error), self_test=_no_paths(self_test), probe_leaks=list(leaks),
             canary_changed=list(canary_changed), plan=self._plan, scratch_bytes=scratch_bytes, denied=denied)
         write_leaks = tuple(test.write_leaks) if test else ()
+        if result == "enforced" and not reason and self._b._platform != "linux":
+            reason = OUTSIDE_COPY_NOT_ENFORCED
         return IsolationFacts(
             role=self._proof, path=f"{self._dirs.label}/tree", required=True,
             mechanism=self._mechanism or None, platform=self._platform or self._b._platform,

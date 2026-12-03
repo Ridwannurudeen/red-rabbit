@@ -87,7 +87,8 @@ def fake_runner(report: dict | None = None, *, marker: dict | None = None, retur
         base = {"reads": {n: False for n in args["reads"]}, "writes": {n: False for n in
                 {**args["creates"], **args["overwrites"]}},
                 "gate": dict.fromkeys(sorted(isolation._GATE_CHECKS_LINUX), False),
-                "allowed": {"write and read scratch/tmp": True, "import pytest, hypothesis": True}}
+                "allowed": {"write and read scratch/tmp": True, "import pytest, hypothesis": True},
+                "held": {"held name " + n: False for n in args.get("held", ())}}
         for key, value in (report or {}).items():
             base[key].update(value)
         _marker_of(cmd).write_text(json.dumps(marker if marker is not None else {"ok": True}),
@@ -134,7 +135,9 @@ def passed_isolation(area, boundary=None, proof="base"):
 def test_a_clean_probe_passes_the_self_test_and_the_run_is_enforced(area):
     iso = passed_isolation(area)
     facts = iso.finish(answer(), SimpleNamespace(fault=""))
-    assert (facts.result, facts.reason, facts.self_test) == ("enforced", "", "passed")
+    # Requirement 22.13: off Linux there is no mask, and the facts of an enforced run say so (known gap).
+    assert (facts.result, facts.reason, facts.self_test) == (
+        "enforced", "" if LINUX else isolation.OUTSIDE_COPY_NOT_ENFORCED, "passed")
     assert facts.required is True and facts.mechanism == "landlock"
     assert facts.readable_forbidden_paths == () and facts.canary_result == "unchanged"
     assert facts.role == "base" and facts.path == f"{area.label}/tree"

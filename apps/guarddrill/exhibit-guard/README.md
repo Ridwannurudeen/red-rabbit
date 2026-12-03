@@ -245,6 +245,7 @@ After the recorded run, the After guard changed in these ways, each with a test 
 
 The test file after round 2b, on Linux (WSL Ubuntu-24.04, bwrap) **29 passed, 0 skipped**, exit 0 (274.19 seconds). On Windows: **22 passed, 7 skipped**, exit 0 (99.74 seconds); the 7 skips are the behavioural drill tests, which need an isolation backend that Windows does not have here.
 Round 2 was not run live in Kiro. The live records in `results-live/` are round 1.
+
 ## Live in Kiro
 
 On 2026-12-02 the installed Guard Drill power ran these two drills in headless

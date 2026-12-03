@@ -10,11 +10,9 @@ Pinned against the planter as merged in this repository. The parameter lists bel
 read from the merged sources, they are not taken from the planter design (which fixes the
 names but not the lists). ``verify_pins()`` compares them with the live signatures.
 
-    Merged planter commit: 30fb9dd3fe93b16d157525b986b9b5269abea09d
-    (last commit that touched skeleton/redrabbit/planter on branch hardener-build:
-    "Planter prompts: reword phrases shared with the lane C specs", 2026-11-24).
-    ``git log`` on skeleton/redrabbit/planter also lists 9badb9a (group 5, the pipeline's
-    last change) and 89b34cb (group 1, the first planter commit).
+    The bridge is pinned to trunk's planter commit 316d958a1b13dd966814c32ce1ee7b30561f9204,
+    which added the trusted mutation grammar and context checks.
+    It replaced the earlier pin to 30fb9dd, which was on an unmerged branch.
 
 If the planter is not merged
 ----------------------------
@@ -119,8 +117,8 @@ __all__ = [
     "planter_available", "read_usage", "sanitize_promise_id", "verify_pins",
 ]
 
-# Merged planter commit these pins were read from (git log on skeleton/redrabbit/planter):
-PLANTER_COMMIT = "30fb9dd3fe93b16d157525b986b9b5269abea09d"
+# The last trunk commit that changed planter code when these pins were read.
+PLANTER_COMMIT = "316d958a1b13dd966814c32ce1ee7b30561f9204"
 PIPELINE_MODULE = "redrabbit.planter.pipeline"
 REASON_CHARS = 300
 
