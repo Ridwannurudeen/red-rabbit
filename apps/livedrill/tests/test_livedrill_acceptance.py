@@ -191,3 +191,17 @@ def test_nginx_caps_held_uploads_and_still_serves_health_and_static(nginx) -> No
     finally:
         for sock in held:
             sock.close()
+
+
+def test_the_real_container_has_no_log_driver(docker) -> None:
+    argv = list(docker_argv("rrdrill-" + "b" * 32, config.DEFAULT_IMAGE, docker))
+    argv[argv.index("--rm")] = "-d"
+    argv.remove("-i")
+    started = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=60)
+    try:
+        assert started.returncode == 0
+        shown = subprocess.run([docker, "inspect", "-f", "{{.HostConfig.LogConfig.Type}}", "rrdrill-" + "b" * 32],
+                               capture_output=True, text=True, check=False, timeout=30)
+        assert shown.stdout.strip() == "none"
+    finally:
+        subprocess.run([docker, "rm", "-f", "rrdrill-" + "b" * 32], capture_output=True, check=False, timeout=30)

@@ -21,6 +21,7 @@ NAME = "rrdrill-" + "0123456789abcdef" * 2
 EXPECTED = (
     "docker", "run", "--rm", "-i", "--pull", "never",
     "--name", NAME, "--label", "rrdrill=1",
+    "--log-driver", "none",
     "--network", "none",
     "--read-only",
     "--tmpfs", "/tmp:rw,size=64m,noexec,nosuid,nodev",
@@ -43,6 +44,7 @@ def test_every_required_flag_is_present() -> None:
     assert "--rm" in argv and "-i" in argv
     assert pairs["--pull"] == "never"
     assert pairs["--network"] == "none"
+    assert pairs["--log-driver"] == "none"
     assert "--read-only" in argv
     assert pairs["--tmpfs"] == "/tmp:rw,size=64m,noexec,nosuid,nodev"
     assert (pairs["--memory"], pairs["--memory-swap"], pairs["--cpus"], pairs["--pids-limit"]) == ("512m", "512m", "1", "128")

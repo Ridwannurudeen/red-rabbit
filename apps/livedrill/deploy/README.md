@@ -51,7 +51,7 @@ grader, both gates) is the acceptance test `apps/livedrill/tests/test_livedrill_
 check is the worker alone:
 
 ```sh
-docker run --rm -i --pull never --network none --read-only \
+docker run --rm -i --pull never --log-driver none --network none --read-only \
   --tmpfs /tmp:rw,size=64m,noexec,nosuid,nodev --memory 512m --memory-swap 512m --cpus 1 \
   --pids-limit 128 --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
   rr-livedrill:1 < /dev/null | head -c 200

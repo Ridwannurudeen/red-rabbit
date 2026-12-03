@@ -80,7 +80,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 #### Acceptance Criteria
 
-1. THE Runner SHALL start each run with `docker run` and exactly these flags: `--rm`, `-i`, `--pull never`, `--network none`, `--read-only`, `--tmpfs /tmp:rw,size=64m,noexec,nosuid,nodev`, `--memory 512m`, `--memory-swap 512m`, `--cpus 1`, `--pids-limit 128`, `--user 65534:65534`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--ulimit nofile=256:256`, `--ulimit core=0`, a `--label`, a `--name` and the image reference.
+1. THE Runner SHALL start each run with `docker run` and exactly these flags: `--rm`, `-i`, `--pull never`, `--log-driver none`, `--network none`, `--read-only`, `--tmpfs /tmp:rw,size=64m,noexec,nosuid,nodev`, `--memory 512m`, `--memory-swap 512m`, `--cpus 1`, `--pids-limit 128`, `--user 65534:65534`, `--cap-drop ALL`, `--security-opt no-new-privileges`, `--ulimit nofile=256:256`, `--ulimit core=0`, a `--label`, a `--name` and the image reference.
 2. THE Runner SHALL NOT pass `--privileged`, `--cap-add`, `--security-opt` other than `no-new-privileges`, `--volume`, `--mount`, `-v`, a device, a published port, `--pid host`, `--net host`, a Docker socket, or any host path.
 3. THE container name SHALL be one of two installation-owned slot names, each `rrdrill-` and 32 lower-case hexadecimal characters from `secrets.token_hex`, kept in a slot file across restarts, and no other part of the argument list SHALL vary between runs.
 4. THE Runner SHALL pass the new `parser.py` only on the container's standard input, and the Runner SHALL NOT place any request-derived string in any argument, environment variable or file name.

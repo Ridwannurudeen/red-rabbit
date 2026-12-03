@@ -52,6 +52,7 @@ def docker_argv(name: str, image: str = config.DEFAULT_IMAGE, docker: str = "doc
     return (
         docker, "run", "--rm", "-i", "--pull", "never",
         "--name", name, "--label", config.LABEL,
+        "--log-driver", "none",
         "--network", "none",
         "--read-only",
         "--tmpfs", "/tmp:rw,size=64m,noexec,nosuid,nodev",

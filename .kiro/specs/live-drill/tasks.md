@@ -110,3 +110,6 @@ Rules for every task:
 - [x] 8.6 Bound slow uploads and validation (item 4)
   - nginx aggregate upload cap and body timeout; two validation permits; the nginx cases are in `test_livedrill_acceptance.py`.
   - _Requirements: 7.3, 10.2_
+
+- [x] 8.7 Start the candidate container with `--log-driver none` (item 5)
+  - _Requirements: 4.1_
