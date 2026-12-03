@@ -70,6 +70,26 @@ _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 _PATH_REST = r"""[^\s"'<>|()\[\]{},;]*"""
 # An absolute path, a drive, a UNC or home-relative path, or a scheme, at the start or after a separator.
 _ABS_IN_TEXT = re.compile(r"""(?:^|[\s\[\](){}<>"'=:;,|])(?:[A-Za-z]:/|/|~/)""")
+# A path separator, also URL-encoded (``%2F``, ``%5C``, ``%252F`` and further ``%25`` levels).
+_SEP = r"(?:[/\\]|%(?:25)*(?:2[fF]|5[cC]))"
+_NAME = r"A-Za-z0-9_.+"  # characters of a path name; a separator after one of them continues a relative path
+# Where an absolute path starts (Requirement 23.8), wherever it is in a text:
+# * a separator that does not follow a name character: at the start, after white space, a backtick, a
+#   quote, ``-``, ``@``, ``*``, ``=``, ``:``, ``(`` or another separator (``/srv``, ```/srv``, ``-/srv``,
+#   ``@/srv``, ``key=/srv``, ``C:\srv``, ``\\host``, ``%2Fsrv``);
+# * an option word that runs into a separator after a letter (``-C/srv``, ``--dir/srv``);
+# * ``/mnt/<drive>/Users/`` anywhere, after a letter too, so that a Windows user name that WSL does not
+#   know never survives;
+# * ``~/`` and ``~name/`` at the start of a word.
+_ABS_START = re.compile(
+    rf"(?<![{_NAME}]){_SEP}"
+    rf"|(?<![{_NAME}\-])-[{_NAME}\-]*{_SEP}"
+    rf"|(?i:{_SEP}mnt{_SEP}[a-z]{_SEP}users{_SEP})"
+    rf"|(?<![{_NAME}])~[{_NAME}\-]*{_SEP}"
+)
+# The wrappers that ``report.redact`` keeps around a path chunk.
+_LEADING = frozenset("\"'`([{<")
+_TRAILING = frozenset("\"'`)]}>,;:.!?")
 _SHORT = 16  # hex digits of a redacted proof identifier part
 # The digest of a redacted part, left out when a form is checked (a short user name can be hex digits).
 _DIGEST_FORM = re.compile(r"<(?:redacted|private)>:[0-9a-f]+")
@@ -230,9 +250,43 @@ def _user_pattern(user: str) -> re.Pattern[str]:
     return re.compile(re.escape(user), re.IGNORECASE)
 
 
+def _has_absolute(text: str) -> bool:
+    """True when an absolute path starts anywhere in ``text`` (``_ABS_START``)."""
+    return bool(_ABS_START.search(text))
+
+
+def _mask_absolute(text: str) -> str:
+    """``text`` with each space-separated chunk that holds an absolute path replaced as ``report.redact``
+    replaces an untracked path chunk: its wrappers stay, its core becomes ``<path>``. A chunk with a
+    character outside the text set is left to ``redact``, which replaces it whole."""
+    from redrabbit.report.allow import PATH_TOKEN, TEXT_CHARS
+
+    if not _ABS_START.search(text):
+        return text
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if not _ABS_START.search(line):
+            continue
+        chunks = line.split(" ")
+        for k, chunk in enumerate(chunks):
+            if not chunk or not _ABS_START.search(chunk) or any(ch not in TEXT_CHARS for ch in chunk):
+                continue
+            start, end = 0, len(chunk)
+            while start < end and chunk[start] in _LEADING:
+                start += 1
+            while end > start and chunk[end - 1] in _TRAILING:
+                end -= 1
+            if not _ABS_START.search(chunk[start:end]):
+                start, end = 0, len(chunk)
+            chunks[k] = chunk[:start] + PATH_TOKEN + chunk[end:]
+        lines[index] = " ".join(chunks)
+    return "\n".join(lines)
+
+
 def scrub_text(text: str) -> str:
-    """``text`` with each home path and the rest of the path after it replaced by one ``<path>``, then
-    ``report.redact`` applied, then the user name replaced (Requirement 23.6)."""
+    """``text`` with each home path and the rest of the path after it replaced by one ``<path>``, each
+    chunk that holds another absolute path (``_ABS_START``) replaced the way ``report.redact`` replaces a
+    path, then ``report.redact`` applied, then the user name replaced (Requirement 23.6 and 23.8)."""
     from redrabbit.report.allow import current, fold
     from redrabbit.report.redact import PATH_TOKEN, REDACTED_TOKEN, redact
 
@@ -241,7 +295,7 @@ def scrub_text(text: str) -> str:
     homes, users = _identity()
     for home in homes:
         text = re.sub(re.escape(home) + _PATH_REST, PATH_TOKEN, text, flags=re.IGNORECASE)
-    text = redact(text)
+    text = redact(_mask_absolute(text))
     pattern = "|".join(_user_pattern(user).pattern for user in users)
     return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
 
@@ -278,7 +332,7 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
         path = text.replace("\\", "/")
         return (path.startswith(("~", "/")) or bool(re.match(r"^[a-zA-Z]:", path))
                 or bool(re.search(r"""[\s\[("'=:;,](?:[A-Za-z]:/|/|~/|\.\./)""", path))
-                or ".." in path.split("/"))
+                or ".." in path.split("/") or _has_absolute(text))
 
     def unsafe(text: str) -> bool:
         """A name or a location with a private part: a path that is not relative, an address, an identity."""
@@ -288,7 +342,7 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
         """Free text with a private part: an identity, an address, or an absolute path anywhere in it."""
         path = text.replace("\\", "/")
         return (private(text) or has_address(text) or bool(_ABS_IN_TEXT.search(path))
-                or ".." in path.split("/"))
+                or ".." in path.split("/") or _has_absolute(text))
 
     def check_name(text: str) -> None:
         if unsafe(text):
@@ -471,7 +525,7 @@ class _Ids:
         self._forms: dict[str, str] = {}  # identifier -> form
         self._owners: dict[str, str] = {}  # form -> identifier
         self._junit: dict[str, str] = {}  # junit spelling of an unsafe node id -> junit spelling of its form
-        self._swaps: list[tuple[str, str]] = []
+        self._swaps = _Prefixes(())
 
     def learn(self, node: Any) -> None:
         """Give every identifier of ``node`` its form, node ids first, then the junit spellings."""
@@ -486,8 +540,7 @@ class _Ids:
                 self._junit.setdefault(_junit_spelling(item), _junit_spelling(form))
         for item in found:
             self.public(item)
-        self._swaps = sorted(((raw, form) for raw, form in self._forms.items() if raw != form),
-                             key=lambda pair: len(pair[0]), reverse=True)
+        self._swaps = _Prefixes((raw, form) for raw, form in self._forms.items() if raw != form)
 
     def public(self, text: str) -> str:
         form = self._forms.get(text)
@@ -519,11 +572,94 @@ class _Ids:
         return form if not self._unsafe(_DIGEST_FORM.sub("<x>", form)) else f"<redacted>:{_short(text)}"
 
     def swap(self, text: str) -> str:
-        """``text`` with each unsafe identifier replaced by its form (before the display scrub)."""
-        for raw, form in self._swaps:
-            if raw in text:
-                text = text.replace(raw, form)
-        return text
+        """``text`` with each unsafe identifier replaced by its form (before the display scrub). One pass
+        from left to right: at each place the longest identifier that starts there is replaced, so the cost
+        does not grow with the number of identifiers (Requirement 23.11)."""
+        return self._swaps.replace(text)
+
+
+class _Prefixes:
+    """A compressed trie of the raw identifiers that ``_Ids.swap`` replaces.
+
+    ``replace`` finds the candidate places with one compiled character class (the first characters of
+    the identifiers) and walks the trie from each; an edge is compared with ``str.startswith``. The
+    work is one regex scan of the text plus, at each candidate place, one step per trie node on the
+    way down, and it does not depend on how many identifiers the record holds.
+    """
+
+    def __init__(self, pairs) -> None:
+        # A node is a dict: first character of an edge -> [label, child node, form or None].
+        self._root: dict[str, list] = {}
+        for raw, form in pairs:
+            if raw:
+                self._insert(raw, form)
+        chars = "".join(re.escape(ch) for ch in sorted(self._root))
+        self._starts = re.compile(f"[{chars}]") if chars else None
+
+    def _insert(self, key: str, value: str) -> None:
+        node = self._root
+        pos = 0
+        while True:
+            edge = node.get(key[pos])
+            if edge is None:
+                node[key[pos]] = [key[pos:], {}, value]
+                return
+            label = edge[0]
+            common = _common_prefix(label, key, pos)
+            if common < len(label):  # split the edge
+                edge[:] = [label[:common], {label[common]: [label[common:], edge[1], edge[2]]}, None]
+            pos += common
+            if pos == len(key):
+                edge[2] = value
+                return
+            node = edge[1]
+
+    def _longest(self, text: str, start: int) -> tuple[int, str] | None:
+        node, pos, best, size = self._root, start, None, len(text)
+        while pos < size:
+            edge = node.get(text[pos])
+            if edge is None or not text.startswith(edge[0], pos):
+                break
+            pos += len(edge[0])
+            if edge[2] is not None:
+                best = (pos, edge[2])
+            node = edge[1]
+        return best
+
+    def replace(self, text: str) -> str:
+        if self._starts is None or not text:
+            return text
+        parts: list[str] = []
+        done = pos = 0
+        while True:
+            match = self._starts.search(text, pos)
+            if match is None:
+                break
+            start = match.start()
+            hit = self._longest(text, start)
+            if hit is None:
+                pos = start + 1
+                continue
+            parts.append(text[done:start])
+            parts.append(hit[1])
+            done = pos = hit[0]
+        if not parts:
+            return text
+        parts.append(text[done:])
+        return "".join(parts)
+
+
+def _common_prefix(label: str, key: str, pos: int) -> int:
+    """The length of the common prefix of ``label`` and ``key[pos:]`` (at least 1: the first characters
+    are equal). Binary search with slice comparisons, so the work is done in C."""
+    low, high = 1, min(len(label), len(key) - pos)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if key.startswith(label[:mid], pos):
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
 def _collect_ids(node: Any, found: list[str]) -> None:
@@ -553,8 +689,18 @@ def _record_text(record: Any) -> str:
     hardenrecord.validate(parsed)
     scrubbed = _scrub_tree(parsed)
     text = json.dumps(scrubbed, indent=2) + "\n"
+    _refuse_absolute(json.loads(text))
     hardenrecord.loads(text)
     return text
+
+
+def _refuse_absolute(data: Any) -> None:
+    """The final guard (Requirement 23.10): every value and key of the serialised record, the
+    ``PRIVATE_KEYS`` included, is read again, and an absolute path in any form refuses the record."""
+    for text in _texts(data):
+        if _has_absolute(text):
+            raise ValueError("an absolute path is still in the record after scrubbing; "
+                             "the record was not written")
 
 
 def _run_stopped_for_diffs(record: Any) -> bool:
