@@ -109,3 +109,19 @@ def test_a_candidate_whose_card_the_redaction_would_change_is_not_a_round():
     assert all(hidden not in "\n".join(line.text for line in r.card.lines) for r in kept)
     with pytest.raises(InputError):
         pick_rounds(before, reviewer, controls, clean, shows=lambda text: False)
+
+
+@pytest.mark.parametrize("verdict", ["CAUGHT", "DID_NOT_RUN"])
+def test_control_selection_is_independent_of_the_reviewer_verdict(verdict):
+    before, reviewer, controls = (cli._load_drill(str(SELF / name / "drill-record.json"), n)[0]
+                                  for n, name in enumerate(("results-before", "results-reviewer", "results-controls"), 1))
+    clean = load_controls(SELF / "controls", controls.record)
+    for control in clean:
+        controls.record.answers[(control.rabbit_id, "reviewer", 0)].verdict = "ESCAPED"
+    original = pick_rounds(before, reviewer, controls, clean)
+    chosen = next(r for r in original if r.kind == "clean")
+    controls.record.answers[(chosen.rabbit_id, "reviewer", 0)].verdict = verdict
+
+    updated = pick_rounds(before, reviewer, controls, clean)
+    assert [r.rabbit_id for r in updated] == [r.rabbit_id for r in original]
+    assert next(r for r in updated if r.kind == "clean").reviewer == verdict

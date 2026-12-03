@@ -15,9 +15,13 @@ from redrabbit.report.plan import SitePlan, SpotInput
 from redrabbit.report.text import NumberLedger
 
 
+EXHIBIT = Path(__file__).resolve().parents[2] / "apps/line/exhibit-self"
+BEFORE = str(EXHIBIT / "results-before/drill-record.json")
+AFTER = str(EXHIBIT / "results-after/drill-record.json")
+
+
 def self_source():
-    record = Path(__file__).resolve().parents[2] / "apps/line/exhibit-self/results-before/drill-record.json"
-    return cli._load_drill(str(record), 1)[0]
+    return cli._load_drill(BEFORE, 1)[0]
 
 
 def test_self_drill_opens_on_the_finding_before_the_evidence_cards():
@@ -72,8 +76,7 @@ def test_finding_numbers_have_record_and_exhibit_provenance():
 
 
 def after_source(n=2):
-    path = Path(__file__).resolve().parents[2] / "apps/line/exhibit-self/results-after/drill-record.json"
-    return cli._load_drill(str(path), n)[0]
+    return cli._load_drill(AFTER, n)[0]
 
 
 def test_after_comparison_is_record_bound_and_keeps_before_spot_answers():
@@ -141,26 +144,25 @@ def test_cli_after_adds_a_map_and_rebuild_option_without_changing_spot(tmp_path,
         return SpotInput(1, ())
 
     monkeypatch.setattr(cli, "_load_spot", spot)
-    args = ["--out", str(tmp_path), "--drill", str(before.source.location),
-            "--spot", str(before.source.location), "--rabbits", "unused", "--repo", "unused",
-            "--after", str(after.source.location)]
+    args = ["--out", str(tmp_path), "--drill", BEFORE,
+            "--spot", BEFORE, "--rabbits", "unused", "--repo", "unused",
+            "--after", AFTER]
     assert cli.main(args) == 0
     assert cli.main(args + ["--check"]) == 0
     assert (tmp_path / "map-2.html").exists()
-    assert calls == [(str(before.source.location), (before.source.sha256, after.source.sha256))] * 2
+    assert calls == [(BEFORE, (before.source.sha256, after.source.sha256))] * 2
     assert "--after" in (tmp_path / "how.html").read_text(encoding="utf-8")
 
 
 def test_cli_after_requires_before_spot_and_exact_after_bytes(tmp_path, monkeypatch, capsys):
-    before, after = self_source(), after_source()
-    assert cli.main(["--out", str(tmp_path), "--drill", str(before.source.location),
-                     "--after", str(after.source.location)]) == 2
+    after = after_source()
+    assert cli.main(["--out", str(tmp_path), "--drill", BEFORE, "--after", AFTER]) == 2
     assert "--after needs --spot" in capsys.readouterr().err
     changed = tmp_path / "changed.json"
     changed.write_bytes(after.source.data + b"\n")
     monkeypatch.setattr(cli, "_load_spot", lambda *args: pytest.fail("must refuse before Git reads"))
-    assert cli.main(["--out", str(tmp_path / "site"), "--drill", str(before.source.location),
-                     "--spot", str(before.source.location), "--rabbits", "unused", "--repo", "unused",
+    assert cli.main(["--out", str(tmp_path / "site"), "--drill", BEFORE,
+                     "--spot", BEFORE, "--rabbits", "unused", "--repo", "unused",
                      "--after", str(changed)]) == 2
     assert "--after" in capsys.readouterr().err
     assert not (tmp_path / "site").exists()

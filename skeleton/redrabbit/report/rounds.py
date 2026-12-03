@@ -212,13 +212,9 @@ def pick_rounds(
 
     escaped = sorted((r for r in code if both(r.rabbit_id, "ESCAPED")), key=lambda r: _key("pick:", seed, r.rabbit_id))
     caught = sorted((r for r in code if both(r.rabbit_id, "CAUGHT")), key=lambda r: _key("pick:", seed, r.rabbit_id))
-    answered = [c for c in control_rounds
-                if eligible(c.patch)
-                and controls.record.answers.get((c.rabbit_id, REVIEWER_GATE, 0)) is not None
-                and controls.record.answers[(c.rabbit_id, REVIEWER_GATE, 0)].verdict == "ESCAPED"]
-    clean = sorted(answered, key=lambda c: _key("pick:", seed, c.rabbit_id))
+    clean = sorted((c for c in control_rounds if eligible(c.patch)), key=lambda c: _key("pick:", seed, c.rabbit_id))
     if len(escaped) < BUG_ESCAPED or len(caught) < BUG_CAUGHT or len(clean) < CLEAN:
-        raise InputError("--site-v2: the records do not hold two escaped and one caught planted change and one answered control")
+        raise InputError("--site-v2: the records do not hold two escaped and one caught planted change and one eligible control")
     chosen: list[tuple[str, str, str, str, str]] = []  # (kind, id, promise id, claim, patch)
     for rabbit in [*escaped[:BUG_ESCAPED], *caught[:BUG_CAUGHT]]:
         chosen.append((BUG, rabbit.rabbit_id, rabbit.promise_id, rabbit.claim, rabbit.patch))
@@ -241,7 +237,9 @@ def pick_rounds(
             text = _promise_text(before, promise_id)
         else:
             tests = ()
-            answer = controls.record.answers[(rabbit_id, REVIEWER_GATE, 0)]
+            answer = controls.record.answers.get((rabbit_id, REVIEWER_GATE, 0))
+            if answer is None:
+                raise InputError(f"--site-v2: no recorded reviewer answer for control {rabbit_id!r}")
             text = _promise_text(controls, promise_id)
         rounds.append(Round2(rabbit_id, kind, promise_id, text, claim, card, tests, answer.verdict, answer.reason))
     return tuple(rounds)

@@ -1,7 +1,7 @@
-"""What the how page reads from the working tree of ``--repo``: the Kiro trail and the proof table.
+"""The pinned Kiro tree and the working-tree proof table of ``--repo``.
 
-Only names and one table are read, and only from plain files and folders of the tree: the folders
-of ``.kiro``, the trial rows of ``TRIALS.md``, the table ``How each Kiro feature is used`` of
+Git supplies the names in the pinned ``.kiro`` folders. The working tree supplies
+the trial rows of ``TRIALS.md``, the table ``How each Kiro feature is used`` of
 ``README.md`` and the pin of ``apps/line/exhibit-self/pin.json``. Every file is read as UTF-8 and
 bounded. A missing piece is an ``InputError`` (exit code 2) that names it.
 """
@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from redrabbit import _guard
 from redrabbit.inputs import InputError
+from redrabbit.report.sources import read_text_file
 
 MAX_BYTES = 2_000_000
 SPECS = ".kiro/specs"
@@ -51,28 +54,24 @@ class Trail:
 
 
 def _read(root: Path, name: str) -> str:
-    path = root / name
+    return read_text_file(root / name, MAX_BYTES, f"--repo: {name}")
+
+
+def _names(root: Path, commit: str, folder: str, *, directories: bool, suffix: str = "") -> tuple[str, ...]:
+    prefix = folder + "/"
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BYTES:
-            raise InputError(f"--repo: {name} is not a plain file of at most {MAX_BYTES} bytes")
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError) as exc:
-        raise InputError(f"--repo: {name} cannot be read as UTF-8: {exc}") from exc
-
-
-def _names(root: Path, folder: str, *, directories: bool, suffix: str = "") -> tuple[str, ...]:
-    path = root / folder
-    if path.is_symlink() or not path.is_dir():
-        raise InputError(f"--repo: {folder} is not a folder")
+        listing = _guard.run_git(["ls-tree", "-z", "--full-tree", commit, "--", ":(literal)" + prefix],
+                                 str(root), max_output_bytes=MAX_BYTES)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise InputError(f"--repo: cannot list {folder} at the exhibit pin") from exc
+    if listing.returncode or not listing.stdout.endswith("\0"):
+        raise InputError(f"--repo: cannot list {folder} at the exhibit pin")
+    modes = {"040000"} if directories else {"100644", "100755"}
     found = []
-    for item in path.iterdir():
-        if item.is_symlink():
-            continue
-        if directories and item.is_dir():
-            found.append(item.name)
-        elif not directories and item.is_file() and item.name.endswith(suffix):
-            found.append(item.name)
+    for entry in listing.stdout[:-1].split("\0"):
+        metadata, _, path = entry.partition("\t")
+        if metadata.partition(" ")[0] in modes and path.startswith(prefix) and path.endswith(suffix):
+            found.append(path[len(prefix):])
     return tuple(sorted(found))
 
 
@@ -128,10 +127,10 @@ def read(root: Path) -> Trail:
     if not (isinstance(commit, str) and COMMIT.fullmatch(commit) and isinstance(after, str) and COMMIT.fullmatch(after)):
         raise InputError(f"--repo: {PIN} holds a commit that is not a full lower-case commit id")
     return Trail(
-        specs=_names(root, SPECS, directories=True),
-        steering=_names(root, STEERING, directories=False, suffix=".md"),
-        hooks=_names(root, HOOKS, directories=False, suffix=".json"),
-        agents=_names(root, AGENTS, directories=False, suffix=".json"),
+        specs=_names(root, commit, SPECS, directories=True),
+        steering=_names(root, commit, STEERING, directories=False, suffix=".md"),
+        hooks=_names(root, commit, HOOKS, directories=False, suffix=".json"),
+        agents=_names(root, commit, AGENTS, directories=False, suffix=".json"),
         powers_trial=lead,
         kiro_cli_version=version,
         proofs=_proofs(_read(root, README)),

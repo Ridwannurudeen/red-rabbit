@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from redrabbit.inputs import InputError
+from redrabbit.live import read_regular
 from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
@@ -48,13 +49,13 @@ from redrabbit.records import CodeRabbit, drill_record_from_dict
 from redrabbit.report import build, exhibit, gitblob, outdir, privacyfile, scan, site2, trail
 from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
-from redrabbit.report.controls import load_controls
+from redrabbit.report.controls import MAX_FILE_BYTES, load_controls
 from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256, SELF_PIN
 from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SiteV2, SpotInput
 from redrabbit.report.redact import redact
 from redrabbit.report.rounds import Round2, pick_rounds
 from redrabbit.report.shell import check_base_url, readme_url
-from redrabbit.report.sources import OUTSIDE, read_source
+from redrabbit.report.sources import OUTSIDE, read_source, read_text_file
 from redrabbit.report.spot import Round, build_round
 
 EXIT_OK, EXIT_FAILURE, EXIT_USAGE = 0, 1, 2
@@ -213,11 +214,7 @@ def _load_harden(path: str, n: int, drills: Sequence[DrillSource]) -> HardenSour
 
 
 def _read_text(path: Path, argument: str) -> str:
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError) as exc:
-        raise InputError(f"{argument} {path.name}: cannot read as UTF-8: {exc}") from exc
+    return read_text_file(path, MAX_FILE_BYTES, f"{argument} {path.name}")
 
 
 def _spot_checks(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSource],
@@ -226,8 +223,9 @@ def _spot_checks(spot: str, rabbits: str, repo: str, drills: Sequence[DrillSourc
     and the blob reader opens the commit. Returns the drill, its code rabbits and the reader."""
     spot_path = Path(spot)
     try:
-        with open(spot_path, "rb") as handle:
-            data = handle.read(max((len(d.source.data) for d in drills), default=0) + 1)
+        data = read_regular(spot_path, max((len(d.source.data) for d in drills), default=0))
+    except ValueError as exc:
+        raise InputError(f"--spot {spot_path.name} must be a regular file byte-identical to a --drill record") from exc
     except OSError as exc:
         raise InputError(f"--spot {spot_path.name}: cannot read: {exc.strerror or exc}") from exc
     match = next((d for d in drills if d.source.data == data), None)

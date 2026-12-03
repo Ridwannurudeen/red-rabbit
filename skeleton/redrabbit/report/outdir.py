@@ -1035,12 +1035,14 @@ def compare_site(out: Path, files: SiteFiles) -> list[str]:
         st = _lstat(path)
         if st is None:
             found.append((name, "missing"))
-        elif is_link(st) or not stat.S_ISREG(st.st_mode):
+        elif is_link(st) or not stat.S_ISREG(st.st_mode) or st.st_size != len(data):
             found.append((name, "differs"))
         else:
             try:
-                same = path.read_bytes() == data
-            except OSError:
+                with _open_nofollow(path) as handle:
+                    _plain(os.fstat(handle.fileno()), "the open site file")
+                    same = handle.read(len(data) + 1) == data
+            except (OSError, _Uncertain):
                 same = False
             if not same:
                 found.append((name, "differs"))

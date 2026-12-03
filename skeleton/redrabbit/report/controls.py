@@ -21,6 +21,7 @@ from pathlib import Path
 from redrabbit.inputs import InputError
 from redrabbit.manifest import MANIFEST_NAME, parse_manifest
 from redrabbit.records import CodeRabbit, DrillRecord
+from redrabbit.report.sources import read_text_file
 
 EVIDENCE_NAME = "evidence.json"
 MAX_FILE_BYTES = 2_000_000
@@ -37,13 +38,7 @@ class ControlRound:
 
 
 def _read(path: Path) -> str:
-    try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            raise InputError(f"--controls {path.name}: larger than {MAX_FILE_BYTES} bytes")
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError) as exc:
-        raise InputError(f"--controls {path.name}: cannot read as UTF-8: {exc}") from exc
+    return read_text_file(path, MAX_FILE_BYTES, f"--controls {path.name}")
 
 
 def _evidence(folder: Path) -> dict:

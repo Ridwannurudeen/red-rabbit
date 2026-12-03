@@ -53,6 +53,8 @@ def argv(out: Path) -> list[str]:
 
 @pytest.fixture(scope="module")
 def site():
+    if not (ROOT / ".git").exists():
+        pytest.skip("Building the site needs a Git checkout containing the pinned exhibit commit")
     tmp = Path(tempfile.mkdtemp(prefix="rr-site2-"))
     try:
         out = tmp / "site"
