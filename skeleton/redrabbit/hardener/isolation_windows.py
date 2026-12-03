@@ -90,48 +90,75 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
     return out
 
 
-# ``<who>:(flag)(flag)...(rights)`` at the end of a line of ``icacls <path>`` output. ``who`` is not
-# greedy, so the drive colon of the path on the first line never ends it.
-_ACE_LINE = re.compile(r"^(?P<who>.*?):(?P<flags>(?:\([A-Za-z,]+\))+)\s*$")
-_ACE_FLAGS = re.compile(r"\(([A-Za-z,]+)\)")
-# The principal is the whole name at the end of ``who``: after the path (first line), indentation or
-# the ``APPLICATION PACKAGE AUTHORITY\`` domain. A package SID that only *starts* with ``S-1-15-2-1``
-# (a stale entry of an earlier run) is another principal.
-_ALL_PACKAGES = re.compile(r"(?:^|[\s\\])(?:ALL APPLICATION PACKAGES|" + re.escape(ALL_APP_PACKAGES) + r")\Z",
-                           re.IGNORECASE)
-_INHERIT_WORDS = frozenset({"OI", "CI", "IO", "NP", "I", "DENY"})
+# ``<principal>:(flag)(flag)...(rights)``: one entry of ``icacls <path>`` output, after the path (first
+# line) or the indentation. The principal is the whole name, with only the exact
+# ``APPLICATION PACKAGE AUTHORITY\`` domain allowed before it. A package SID that only *starts* with
+# ``S-1-15-2-1`` (a stale entry of an earlier run) is another principal.
+_ALL_PACKAGES_ENTRY = re.compile(r"(?:APPLICATION PACKAGE AUTHORITY\\)?(?:ALL APPLICATION PACKAGES|"
+                                 + re.escape(ALL_APP_PACKAGES) + r"):(?P<groups>(?:\([^()]*\))+)")
+# Any mention of the principal. A line that mentions it but is not exactly an entry of it ends the check.
+_MENTION = re.compile(r"ALL APPLICATION PACKAGES|" + re.escape(ALL_APP_PACKAGES) + r"(?![0-9-])",
+                      re.IGNORECASE)
+_ACE_GROUP = re.compile(r"\(([^()]*)\)")
+_INHERIT_WORDS = frozenset({"OI", "CI", "IO", "NP", "I"})
+# The simple and specific rights that ``icacls`` prints. Any other word is not understood.
+_RIGHT_WORDS = frozenset({"N", "F", "M", "RX", "R", "W", "D", "DE", "RC", "WDAC", "WO", "S", "AS", "MA",
+                          "GR", "GW", "GE", "GA", "RD", "WD", "AD", "REA", "WEA", "X", "DC", "RA", "WA"})
 
 
-def _read_execute(rights: str) -> bool:
-    parts = set(rights.upper().split(","))
-    return bool(parts & {"F", "M", "RX", "GA"}) or {"GR", "GE"} <= parts
+def _read_execute(rights: frozenset[str]) -> bool:
+    return bool(rights & {"F", "M", "RX", "GA"}) or {"GR", "GE"} <= rights
 
 
-def app_packages_can_read_text(text: str, *, is_dir: bool) -> bool:
-    """True only when the ``icacls`` output ``text`` shows that ``ALL APPLICATION PACKAGES`` may read
-    and execute the object and, for a folder, every file and folder below it (Requirement 23.1).
+def _entry_text(line: str, path: str) -> str | None:
+    """The entry part of one ``icacls`` line: after ``path`` on the first line, after the indentation
+    on the others. ``None`` for a line that is neither (a summary line, a blank line, other text)."""
+    if path and line[:len(path)].lower() == path.lower() and line[len(path):len(path) + 1].isspace():
+        return line[len(path):].strip()
+    if line[:1].isspace():
+        return line.strip()
+    return None
+
+
+def app_packages_can_read_text(text: str, *, is_dir: bool, path: str) -> bool:
+    """True only when the ``icacls <path>`` output ``text`` shows that ``ALL APPLICATION PACKAGES`` may
+    read and execute the object and, for a folder, every file and folder below it (Requirement 23.1).
 
     Pure. Counts only an allow entry whose principal is exactly ``ALL APPLICATION PACKAGES`` or
-    ``S-1-15-2-1``, with full read and execute. The folder itself needs an entry without ``IO``; what
-    lies below needs one with ``OI`` and ``CI`` and without ``NP``. Any deny entry of that principal, or
-    anything not understood, is ``False``: the root is then granted to the run's own package SID, which
-    widens nothing.
+    ``S-1-15-2-1``, optionally after the exact ``APPLICATION PACKAGE AUTHORITY\\`` domain, at the start
+    of the entry, with full read and execute. The folder itself needs an entry without ``IO``; what lies
+    below needs one with ``OI`` and ``CI`` and without ``NP``. The check ends as ``False`` on any line
+    that mentions the principal but is not exactly such an entry (a look-alike principal), on any group
+    that holds ``DENY``, alone or with rights, and on any word or group it does not understand: the root
+    is then granted to the run's own package SID, which widens nothing.
     """
     self_ok = below_ok = False
     for line in text.splitlines():
-        match = _ACE_LINE.match(line.strip())
-        if match is None or not _ALL_PACKAGES.search(match.group("who").strip()):
+        if not _MENTION.search(line):
             continue
-        words = [w.upper() for w in _ACE_FLAGS.findall(match.group("flags"))]
-        flags = {w for w in words if w in _INHERIT_WORDS}
-        rights = [w for w in words if w not in _INHERIT_WORDS]
-        if "DENY" in flags:
+        entry = _entry_text(line, path)
+        match = _ALL_PACKAGES_ENTRY.fullmatch(entry) if entry is not None else None
+        if match is None:
             return False
-        if len(rights) != 1 or not _read_execute(rights[0]):
+        inherit: set[str] = set()
+        rights: list[frozenset[str]] = []
+        for group in _ACE_GROUP.findall(match.group("groups")):
+            words = group.split(",")
+            if "DENY" in words:
+                return False
+            if len(words) == 1 and words[0] in _INHERIT_WORDS:
+                inherit.add(words[0])
+            elif words and all(word in _RIGHT_WORDS for word in words):
+                rights.append(frozenset(words))
+            else:
+                return False
+        if len(rights) != 1:
+            return False
+        if not _read_execute(rights[0]):
             continue
-        if "IO" not in flags:
+        if "IO" not in inherit:
             self_ok = True
-        if {"OI", "CI"} <= flags and "NP" not in flags:
+        if {"OI", "CI"} <= inherit and "NP" not in inherit:
             below_ok = True
     return self_ok and (below_ok or not is_dir)
 
@@ -349,7 +376,7 @@ class NativeLayer:
             text = self._icacls([path])
         except OSError:
             return False
-        return app_packages_can_read_text(text, is_dir=not os.path.isfile(path))
+        return app_packages_can_read_text(text, is_dir=not os.path.isfile(path), path=path)
 
     def pid_alive(self, pid: int) -> bool:
         ct = self._ct
