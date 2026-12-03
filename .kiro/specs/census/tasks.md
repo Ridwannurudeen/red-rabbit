@@ -131,7 +131,7 @@ Rules for every task:
 
 - [x] 4.4 Implement `notes.py`: private draft Maintainer_Notes
   - `note_text(label, url, sha, findings)` and `write_notes(private, notes)`. Imports only `pathlib` and census data types: no `socket`, `smtplib`, `urllib`, `http` or `subprocess`, and no function that reads an approval.
-  - A note is written only to `private/notes/<Label>.txt`, never into `published/` or a git working tree, and only when a Destructive_Class Scored_Case is LET THROUGH under the CLI_Reading. It begins `DRAFT - NOT SENT - needs approval from the maintainer`, holds Label, URL, sha, the fixed polite text (thanks, offline replay of a public catalogue case that may not match real use, offer of details and a rerun command, anonymous aggregate publication, no demand, deadline or threat) and per-finding Private_Identifiers (guard file path, Rule_Id, Case_Id, Case_Family, exit code). No file content, payload, command text, matcher, message or Synthetic_Credential value.
+  - A note is written only to `private/notes/<Label>.txt`, never into `published/` or a git working tree, and only when a Destructive_Class Scored_Case is LET THROUGH under the CLI_Reading. It begins `DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer`, holds Label, URL, sha, the fixed polite text (thanks, offline replay of a public catalogue case that may not match real use, offer of details and a rerun command, anonymous aggregate publication, no demand, deadline or threat) and per-finding Private_Identifiers (guard file path, Rule_Id, Case_Id, Case_Family, exit code). No file content, payload, command text, matcher, message or Synthetic_Credential value.
   - _Requirements: 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7_
 
 - [x] 4.5 Implement `verify.py`
@@ -279,7 +279,7 @@ All test files are new files in `apps/guarddrill/tests/census/`. Every test in t
   - _Requirements: 8.7, 12.1, 12.2, 16.2, 16.3, 16.5_
 
 - [ ] 6.3 The maintainer reviews before anything is published or sent
-  - the maintainer reviews the Census_Table and every Maintainer_Note. Only after that review, the Driver copies `published/` into the repository by hand. No note is sent without the maintainer's explicit approval; sending is out of scope for the tool. WHERE fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels were drilled, the published summary names the count and states no prevalence as if the sample were complete.
+  - The maintainer reviews the Census_Table and every Maintainer_Note. Only after that review, the Driver copies `published/` into the repository by hand. No note is sent without the maintainer's explicit approval; sending is out of scope for the tool. WHERE fewer than `CENSUS_MIN_DRIVER_REPOSITORIES` Labels were drilled, the published summary names the count and states no prevalence as if the sample were complete.
   - _Requirements: 13.2, 13.8, 16.4, 16.5, 16.6_
 
 ## Notes

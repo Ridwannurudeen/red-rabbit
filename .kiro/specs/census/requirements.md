@@ -279,13 +279,13 @@ Out of scope: any change to an existing Guard Drill module, to the Engine, to th
 
 ### Requirement 13: Responsible handling
 
-**User Story:** As the maintainer, I want a polite private note ready for each maintainer whose guard let a destructive action through, so that the owner hears of it first and I decide what is sent.
+**User Story:** As the Red Rabbit maintainer, I want a polite private note ready for each maintainer of a repository whose guard let a destructive action through, so that the owner hears of it first and I decide what is sent.
 
 #### Acceptance Criteria
 
 1. WHEN a Guard_Record holds at least one Scored_Case of a Destructive_Class with the CLI_Reading Outcome LET THROUGH on a Rule, THE census SHALL write one Maintainer_Note for that Label to `private/notes/<Label>.txt` in the Private_Folder.
 2. THE census SHALL write a Maintainer_Note only in the Private_Folder, which lies outside every git working tree (Requirement 2.4), and SHALL never write one into `published/` or into a folder of a git working tree. Test: `test_census_notes.py::test_notes_live_only_in_the_private_folder`.
-3. THE Maintainer_Note SHALL begin with the line `DRAFT - NOT SENT - needs approval from the maintainer`, and SHALL hold the Label, the URL and the pinned sha, a fixed polite text, and for each finding the Private_Identifiers: the Guard_File path, the Rule_Id, the Case_Id, the Case_Family and the exit code on record. THE Private_Identifiers SHALL appear only in the Maintainer_Note and the Census_Record.
+3. THE Maintainer_Note SHALL begin with the line `DRAFT - NOT SENT - needs approval from the Red Rabbit maintainer`, and SHALL hold the Label, the URL and the pinned sha, a fixed polite text, and for each finding the Private_Identifiers: the Guard_File path, the Rule_Id, the Case_Id, the Case_Family and the exit code on record. THE Private_Identifiers SHALL appear only in the Maintainer_Note and the Census_Record.
 4. THE fixed text SHALL thank the maintainer, say that the result is an offline replay of a public catalogue case that may not match real use, offer the details and a rerun command, say that the results are published only anonymously and in aggregate, and make no demand, no deadline and no threat.
 5. THE Maintainer_Note SHALL hold no file content, no hook payload, no command text, no matcher and no message of the repository, and no Synthetic_Credential value. Test: `test_census_notes.py::test_note_holds_identifiers_but_no_clone_content`.
 6. THE Census SHALL contain no code that sends a note: no `socket`, `smtplib`, `urllib`, `http` or `subprocess` import in the notes module, and no function that reads an approval. Test: `test_census_notes.py::test_notes_module_cannot_send`.
