@@ -95,4 +95,4 @@ Records: `results-before/` and `results-after/` (`drill-record.json`, `promise-m
 - `setup/pytest.ini`, `setup-after/`: the two setup commits' files.
 - `drill-guard.sh`: the one-command run. `sanitize_record.py`: the placeholder step.
 - `results-before/`, `results-after/`: the privacy-checked outputs.
-- `../tests/test_exhibit_line_guard.py`: checks that the exhibit is well formed and that every diff applies to the pin, and fails if any file in this folder holds a user name or home path of the running process (the identifier set of `redrabbit.hardener.output`, `USERNAME`, the git user name and email) or a hit of the repository's privacy scan. It runs no gate and never starts `kiro-cli`.
+- `../tests/test_exhibit_line_guard.py`: checks that the exhibit is well formed and that every diff applies to the pin, and fails if any file in this folder holds a user name or home path of the running process (the home path forms, login names from `redrabbit.tracked.current_user_names()`, each Git user name word, the email local part, and the withheld words checked by digest) or a hit of the repository's privacy scan. It runs no gate and never starts `kiro-cli`.

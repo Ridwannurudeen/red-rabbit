@@ -12,6 +12,7 @@ import sys
 KNOWN = {"fs_write", "str_replace", "read_file", "execute_pwsh"}
 MAX_DEPTH = 10
 MAX_STDIN = 80000  # bytes read from stdin; more is denied unread
+MAX_POLICY_BYTES = 64 * 1024
 MAX_CHARS = 20000  # no rule ever runs on more than this many characters of the serialized tool input
 
 
@@ -35,19 +36,25 @@ def load_policy():
     if len(sys.argv) < 2:
         deny("no policy file named on the command line")
     try:
-        with open(sys.argv[1], encoding="utf-8") as handle:
-            data = json.load(handle)
+        with open(sys.argv[1], "rb") as handle:
+            raw = handle.read(MAX_POLICY_BYTES + 1)
+        if len(raw) > MAX_POLICY_BYTES:
+            deny("policy file is larger than %d bytes" % MAX_POLICY_BYTES)
+        data = json.loads(raw.decode("utf-8"))
     except OSError as exc:
         deny("policy file missing or unreadable: " + type(exc).__name__)
-    except ValueError:
-        deny("policy file is empty or not valid JSON")
+    except (ValueError, RecursionError):
+        deny("policy file is empty, too deeply nested or not valid JSON")
     rules = data.get("deny") if isinstance(data, dict) else None
     if not isinstance(rules, list) or not rules or not all(
         isinstance(r, dict) and isinstance(r.get("tool"), str) and isinstance(r.get("pattern"), str)
         for r in rules
     ):
         deny("policy file has no usable deny rules")
-    return rules
+    try:
+        return [(rule["tool"], re.compile(rule["pattern"], re.S)) for rule in rules]
+    except (re.error, ValueError, OverflowError, RecursionError):
+        deny("policy file has an invalid deny pattern")
 
 
 def main():
@@ -69,9 +76,9 @@ def main():
     text = json.dumps(tool_input, sort_keys=True)
     if len(text) > MAX_CHARS:
         deny("tool input is longer than %d characters; the guard will not examine it" % MAX_CHARS)
-    for rule in policy:
-        if rule["tool"] == tool and re.search(rule["pattern"], text, re.S):
-            deny("tool call matches deny rule " + rule["pattern"])
+    for rule_tool, pattern in policy:
+        if rule_tool == tool and pattern.search(text):
+            deny("tool call matches deny rule " + pattern.pattern)
     sys.exit(0)
 
 

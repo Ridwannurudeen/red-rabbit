@@ -23,7 +23,7 @@ def _scratch_integrity_records():
     from redrabbit import githooks
 
     folder = Path(tempfile.mkdtemp(prefix=".rr-test-home-", dir=str(Path.home()))).resolve()
-    home = folder / "home"
+    home = folder / "rrgd7f2a"
     home.mkdir()
     real = githooks.integrity_record_for_common
     try:

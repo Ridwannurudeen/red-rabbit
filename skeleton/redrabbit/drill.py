@@ -132,7 +132,7 @@ def _repo_changed_answer(answer: GateAnswer, gate_name: str, paths: list[str]) -
     )
 
 
-def _is_green(answer: GateAnswer) -> bool:
+def is_green(answer: GateAnswer) -> bool:
     # A DID_NOT_RUN baseline (exit 0 with tests executed but, say, the import check
     # disabled) must not count as green, or the record would contradict itself.
     return (
@@ -276,7 +276,7 @@ def run_gate_with_baseline(
                 answer = _repo_changed_answer(answer, arm, watch.changed)
             ledger.baseline_answers[key] = answer
 
-    if not _is_green(ledger.baseline_answers[key]):
+    if not is_green(ledger.baseline_answers[key]):
         ledger.skipped_ids.update(rabbit.rabbit_id for rabbit, _ in rabbits)
         baseline = ledger.baseline_answers[key]
         reason = baseline.reason if "repo_changed" in baseline.detail else "baseline is red"

@@ -5,7 +5,7 @@ Privacy_Sidecar next to the record. It holds:
 
 * the Tracked_List: ``git ls-tree -r -z --name-only <base_commit>`` in the target repository;
 * the Identifier_Set: each Python NAME that ``tokenize`` reads from a tracked ``.py`` file at
-  ``<base_commit>`` and from the patches of the record.
+  ``<base_commit>``.
 
 The sidecar is keyed by the sha256 of the record, so a record that was edited needs a new one.
 This module is the only place that runs git for the privacy rule. The report never does: it only

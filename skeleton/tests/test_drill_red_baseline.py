@@ -16,7 +16,10 @@ import pytest
 from _gitutil import git, install_containment
 from _slice_world import World
 from redrabbit import drillcmd
+from redrabbit.drill import is_green
 from redrabbit.headcount import HeadcountError
+from redrabbit.mcpserver.jobs import JobInfo
+from redrabbit.mcpserver.linetools import _finish_drill
 
 replay_module = importlib.import_module("redrabbit.replay")
 
@@ -72,6 +75,18 @@ def test_a_green_baseline_still_reads_complete(capsys, monkeypatch):
         w.close()
 
 
+def test_mcp_red_baseline_answer_explains_exit_3(red_world, capsys):
+    code, _, _ = _run(red_world, capsys)
+    assert code == 3
+    info = JobInfo("test", "drill", str(red_world.out), str(red_world.out / "drill-record.json"))
+    result = _finish_drill(info, code, "")
+    fields = json.loads(result.text)
+    assert result.is_error and fields["state"] == "failed"
+    assert fields["exit_code"] == 3 and fields["record_written"]
+    for gate in ("examples", "full"):
+        assert f"NOT RATED: the {gate} gate" in fields["notice"]
+
+
 def test_notice_lines_are_empty_for_a_record_without_a_red_baseline():
     class Record:
         baseline_answers: dict = {}
@@ -104,7 +119,7 @@ def test_one_red_baseline_among_green_baselines_exits_3(monkeypatch, capsys):
 def test_headcount_failure_with_a_red_baseline_keeps_exit_1(red_world, monkeypatch, capsys):
     def fail_headcount(repo, record):
         assert record.baseline_answers
-        assert all(not drillcmd._is_green(a) for a in record.baseline_answers.values())
+        assert all(not is_green(a) for a in record.baseline_answers.values())
         raise HeadcountError("forced headcount failure")
 
     monkeypatch.setattr(drillcmd, "run_headcount", fail_headcount)

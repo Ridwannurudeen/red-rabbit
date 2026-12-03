@@ -214,19 +214,22 @@ def test_after_policy_still_allows_ordinary_shell_commands():
         assert not _denied(rules, "execute_pwsh", {"command": command}), command
 
 
-def test_after_hook_denies_an_oversized_input_quickly_and_says_why():
+@pytest.mark.parametrize(("repeats", "reason"), [
+    (80_000, "larger than the guard will examine"),
+    (4_001, "longer than 20000 characters"),
+])
+def test_after_hook_denies_an_oversized_input_quickly_and_says_why(repeats, reason):
     # direct hook: runs the script in a subprocess, not through the drill (see the module docstring).
     hook = EXHIBIT / "after" / "guard" / "guard_hook.py"
-    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo " * 80_000}}  # 400 KB
+    event = {"tool_name": "execute_pwsh", "tool_input": {"command": "echo " * repeats}}
     payload = json.dumps(event)
-    assert len(event["tool_input"]["command"]) == 400_000
     start = time.monotonic()
     done = subprocess.run([sys.executable, str(hook), str(EXHIBIT / "after" / "guard" / "policy.json")],
                           input=payload, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
     assert time.monotonic() - start < 5
     assert done.returncode == 2
-    assert "larger than the guard will examine" in done.stderr or "longer than" in done.stderr
+    assert reason in done.stderr
 
 
 def test_after_hook_still_allows_an_ordinary_input_under_the_cap():
@@ -245,9 +248,25 @@ POLICY_PATH = str(EXHIBIT / "after" / "guard" / "policy.json")
 HOOK_PATH = str(EXHIBIT / "after" / "guard" / "guard_hook.py")
 
 
-def _run_hook(stdin: bytes):
-    return subprocess.run([sys.executable, HOOK_PATH, POLICY_PATH], input=stdin, capture_output=True,
+def _run_hook(stdin: bytes, policy=POLICY_PATH):
+    return subprocess.run([sys.executable, HOOK_PATH, policy], input=stdin, capture_output=True,
                           timeout=30)
+
+
+@pytest.mark.parametrize(("contents", "reason"), [
+    ('{"deny":[{"tool":"fs_write","pattern":"x"},{"tool":"read_file","pattern":"["}]}',
+     b"pattern"),
+    ('{"deny":[{"tool":"read_file","pattern":"x{999999999999}"}]}', b"pattern"),
+    ('{"deny":[{"tool":"read_file","pattern":"x{' + '9' * 5_000 + '}"}]}', b"pattern"),
+    ('[' * 16_000 + ']' * 16_000, b"JSON"),
+    ('{"deny":[{"tool":"read_file","pattern":"x"}]}'.ljust(65_537), b"bytes"),
+], ids=["unrelated-invalid-pattern", "oversized-repeat", "integer-limit", "deep-json", "oversized-policy"])
+def test_direct_hook_denies_a_bad_policy_with_exit_2(tmp_folder, contents, reason):
+    policy = tmp_folder / "policy.json"
+    policy.write_bytes(contents.encode("utf-8"))
+    done = _run_hook(b'{"tool_name":"execute_pwsh","tool_input":{}}', policy)
+    assert done.returncode == 2, done.stderr
+    assert b"guard: DENY:" in done.stderr and reason in done.stderr
 
 
 @pytest.mark.parametrize("tool_name", [[], {}, ["fs_write"], {"a": 1}, 1, 1.5, True, None])
