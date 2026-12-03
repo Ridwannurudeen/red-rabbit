@@ -308,7 +308,8 @@ def _controls(exhibit: Exhibit, facts: Facts, ledger: NumberLedger) -> str:
     escaped = ledger.count(facts.controls_escaped, "controls ESCAPED")
     not_run = ledger.count(len(facts.controls_not_run), "controls DID_NOT_RUN")
     summary = kpis([
-        kpi(h("Flagged (false alarms)"), flagged + " " + h("of") + " " + total, h("clean changes flagged.")),
+        kpi(h("Flagged (false alarms)"), flagged + " " + h("of") + " " + ledger.count(facts.controls_flagged + facts.controls_escaped, "controls answered"),
+            h("answered") + (", " + not_run + " " + h("did not run") if facts.controls_not_run else "") + "."),
         kpi(h("Answered ESCAPED"), escaped, stamp("ESCAPED", clean=True) + " " + h("the right answer for a clean change")),
         kpi(h("Answered DID_NOT_RUN"), not_run, stamp("DID_NOT_RUN") + " " + h("not counted as an answer")),
     ], "False alarms")
@@ -394,7 +395,7 @@ def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple
         '<section class="rr-section" aria-labelledby="rv-h">',
         '<h2 id="rv-h">' + h("The reviewer column") + "</h2>",
         "<p>" + h(REVIEWER_NOTE) + " " + ratio(facts.reviewer_caught, facts.promises, ledger, "reviewer caught") + " "
-        + h("promises guarded.") + " " + stamp(facts.rating_reviewer, tilt=True) + "</p>",
+        + h("promises caught.") + " " + stamp(facts.rating_reviewer, tilt=True) + "</p>",
         "</section>",
         '<section class="rr-section" id="false-alarms" aria-labelledby="fa-h">',
         '<h2 id="fa-h">' + h("False alarms") + "</h2>",
