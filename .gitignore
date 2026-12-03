@@ -29,3 +29,5 @@ build/
 .DS_Store
 Thumbs.db
 
+# Raw transcripts and private copies of the hardener acceptance run (they hold absolute paths)
+apps/line/acceptance-hardener-cachetools/private/

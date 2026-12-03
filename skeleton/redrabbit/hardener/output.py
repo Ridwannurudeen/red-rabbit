@@ -10,13 +10,21 @@ Containment: nothing is written outside the Out_Folder. The write is refused, be
 created, when the Out_Folder, a promise folder or a target file is a symlink, a Windows junction or
 another reparse point, or when the resolved folder of a target is outside the resolved Out_Folder.
 
-Privacy: display text that the report site can read is scrubbed with the site's own
-``redrabbit.report.redact`` (local paths, e-mail addresses, credit figures), after the home path of
-the running process is replaced, and the user name of the running process is replaced by a token.
-``PRIVATE_KEYS`` are the keys that ``report/hardenread.py`` never reads; they stay as written.
-Promise ids, proof identifiers and generated diff names are kept exact; private identifiers
-are refused. A private judge file is represented by its digest so two different files remain
-different. A diff file is applied byte for byte, so a diff with the home path or user name is refused.
+Privacy (Requirement 23): the written record is the one that may be committed, so every field is made
+public, the keys that ``report/hardenread.py`` never reads (``PRIVATE_KEYS``) included. Display text
+of the evidence is scrubbed with the site's own ``redrabbit.report.redact`` (local paths, e-mail
+addresses, credit figures), after each home path of the running process and the rest of its path is
+replaced by ``<path>``, and the user name is replaced by a token. Other free text is scrubbed the same
+way when it holds a private part. A location (``repo``, ``record_file``, ``planter_out``, a worktree
+``path``, an item of ``kiro_cli_prefix``, ``launch_args`` and the path lists) is kept when it is
+relative and safe, else it is ``<private>``. A proof identifier with a private part (a test id
+parameter such as ``[http://x]``, ``[/etc/x]``, ``[a@example.com]``, ``[key=/v]``, or the user name)
+gets one redacted form in every field (``_Ids``), so the proofs and the acceptance checker still
+compare equal ids. Promise ids, rabbit ids and generated diff names are kept exact, and refused when
+private. A private judge file is represented by its digest so two different files remain different.
+A home path left anywhere after this refuses the record. No private copy is written (Requirement
+17.1); the console output is where the absolute paths are. A diff file is applied byte for byte, so a
+diff with the home path or user name is refused.
 
 ``record`` is a ``HardenRecord`` (``redrabbit.hardener.hardenrecord``) or the plain mapping that
 ``hardenrecord.dumps`` writes. The final JSON is revalidated by ``hardenrecord.loads`` before writing.
@@ -49,14 +57,50 @@ DIFF_NAME = "proposed-tests.diff"
 NO_DIFF_PROOFS = ("attempt check", "hardener session")
 
 # Keys of the record that the report site never reads (``report/hardenread.py`` skips them by design).
-# They stay as the run wrote them, including when nested in a promise.
+# They are made public like every other field before the record is written (Requirement 23.4).
 PRIVATE_KEYS = (
     "repo", "planter_out", "record_file", "usage", "session", "isolation", "guard_refusals",
     "escapes", "kiro_cli_prefix", "remote_snapshot",
 )
 USER_TOKEN = "<user>"
+PRIVATE_TOKEN = "<private>"
 POSIX_NOTE = "# POSIX shell (sh, bash) commands. Do not paste them into PowerShell or cmd."
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+# The rest of a path after a home path: up to white space, a quote, or a closing bracket or separator.
+_PATH_REST = r"""[^\s"'<>|()\[\]{},;]*"""
+# An absolute path, a drive, a UNC or home-relative path, or a scheme, at the start or after a separator.
+_ABS_IN_TEXT = re.compile(r"""(?:^|[\s\[\](){}<>"'=:;,|])(?:[A-Za-z]:/|/|~/)""")
+_SHORT = 16  # hex digits of a redacted proof identifier part
+# The digest of a redacted part, left out when a form is checked (a short user name can be hex digits).
+_DIGEST_FORM = re.compile(r"<(?:redacted|private)>:[0-9a-f]+")
+
+# Fixed words, digests and times of the format: kept as written (a user name may equal one of them).
+_FIXED_KEYS = frozenset({
+    "version", "base_commit", "record_sha256", "started_at", "ended_at", "sha256", "prompt_sha256",
+    "result", "cause", "arm", "verdict", "answer", "state", "failing_proof", "per_id_form", "role",
+    "old_verdict", "new_verdict", "ran",
+})
+# Proof identifiers: kept when safe, else one redacted form (Requirement 23.2).
+_ID_LIST_KEYS = ("added_test_ids", "selected_test_ids", "executed_test_ids", "failing_test_ids", "started")
+# Names that are not test ids: refused when they hold a private part.
+_NAME_KEYS = ("rabbit_id", "planter_rabbit_id", "label")
+# Display text of the evidence: always scrubbed.
+_DISPLAY_KEYS = ("reason", "detail", "bug_shape", "quote", "diff", "fault")
+# Locations: kept when relative and safe, else ``<private>`` (Requirement 23.4).
+_LOCATION_KEYS = frozenset({"repo", "planter_out", "record_file", "path"})
+_LOCATION_LIST_KEYS = frozenset({
+    "kiro_cli_prefix", "launch_args", "files_written", "paths", "deleted_paths", "readable_forbidden_paths",
+    "writable_paths",
+})
+# Texts with a fixed word, or a fixed word and a ``: `` tail (hardenrecord's self_test, canary_result).
+_STRUCTURED = {
+    "self_test": (("passed", "not run"), ("failed: ", "not run: ")),
+    "canary_result": (("unchanged", "not run", "not checked", "changed"), ("changed: ", "not run: ")),
+    "leak_scan": (("clean",), ()),
+}
+_MAP_KEYS = ("by_name", "figures")  # objects whose keys are names, not fields of the format
+_MAX_EXCERPT = 2000
+_MAX_GUARD_LINE = 300
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -187,7 +231,8 @@ def _user_pattern(user: str) -> re.Pattern[str]:
 
 
 def scrub_text(text: str) -> str:
-    """``text`` with the home path replaced, then ``report.redact`` applied, then the user name replaced."""
+    """``text`` with each home path and the rest of the path after it replaced by one ``<path>``, then
+    ``report.redact`` applied, then the user name replaced (Requirement 23.6)."""
     from redrabbit.report.allow import current, fold
     from redrabbit.report.redact import PATH_TOKEN, REDACTED_TOKEN, redact
 
@@ -195,7 +240,7 @@ def scrub_text(text: str) -> str:
         return REDACTED_TOKEN
     homes, users = _identity()
     for home in homes:
-        text = re.sub(re.escape(home), PATH_TOKEN, text, flags=re.IGNORECASE)
+        text = re.sub(re.escape(home) + _PATH_REST, PATH_TOKEN, text, flags=re.IGNORECASE)
     text = redact(text)
     pattern = "|".join(_user_pattern(user).pattern for user in users)
     return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
@@ -210,6 +255,13 @@ def _holds_identity(data: bytes) -> bool:
 
 
 def _scrub_tree(node: Any, context: str = "record") -> Any:
+    """The record with every field made public (Requirement 23). Raises ``ValueError`` when it cannot be.
+
+    Proof identifiers that hold a private part get one redacted form (``_Ids``); promise ids, rabbit ids
+    and run labels that hold one are refused. Locations become ``<private>`` unless relative and safe.
+    Display text of the evidence is always scrubbed; other free text is scrubbed when it holds a private
+    part. Fixed words, digests and times stay. A home path left anywhere refuses the record.
+    """
     from redrabbit.report.allow import current, fold, has_address
 
     privacy = current()
@@ -228,62 +280,270 @@ def _scrub_tree(node: Any, context: str = "record") -> Any:
                 or bool(re.search(r"""[\s\[("'=:;,](?:[A-Za-z]:/|/|~/|\.\./)""", path))
                 or ".." in path.split("/"))
 
-    def check_id(text: str) -> None:
-        if private(text) or outside(text) or has_address(text):
+    def unsafe(text: str) -> bool:
+        """A name or a location with a private part: a path that is not relative, an address, an identity."""
+        return private(text) or outside(text) or has_address(text)
+
+    def unsafe_text(text: str) -> bool:
+        """Free text with a private part: an identity, an address, or an absolute path anywhere in it."""
+        path = text.replace("\\", "/")
+        return (private(text) or has_address(text) or bool(_ABS_IN_TEXT.search(path))
+                or ".." in path.split("/"))
+
+    def check_name(text: str) -> None:
+        if unsafe(text):
             raise ValueError("a proof identifier holds a private path or name")
 
-    def visit(value: Any, scope: str) -> Any:
+    def mask_file(text: str) -> str:
+        """The ``<private>:<sha256>`` mask of a file. Item equality across phases is evidence, so distinct
+        files stay distinct, and a literal mask in another place cannot stand for a different file."""
+        mask = "<private>:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if masked_files.setdefault(mask, text) != text:
+            raise ValueError("private judge file mask collision")
+        return mask
+
+    ids = _Ids(unsafe, mask_file)
+
+    def plain(text: str) -> str:
+        return scrub_text(text) if text and unsafe_text(text) else text
+
+    def location(text: str) -> str:
+        return PRIVATE_TOKEN if text and unsafe(text) else text
+
+    def display(text: str) -> str:
+        return scrub_text(ids.swap(text)) if text else text
+
+    def name_key(text: str) -> str:
+        return text if not (unsafe(text) or unsafe_text(text)) else f"<private>:{_short(text)}"
+
+    def structured(key: str, text: str) -> str:
+        words, prefixes = _STRUCTURED[key]
+        if text in words:
+            return text
+        for prefix in prefixes:
+            if text.startswith(prefix):
+                return prefix + plain(text[len(prefix):])
+        return plain(text)
+
+    def public(value: Any, key: str | None = None) -> Any:
+        """The plain walk: every key that the site never reads."""
+        if isinstance(value, dict):
+            if key in _MAP_KEYS:
+                return {name_key(k): public(v) for k, v in value.items()}
+            return {k: public(v, k) for k, v in value.items()}
         if isinstance(value, list):
-            return [visit(item, scope) for item in value]
+            return [public(item, key) for item in value]
+        if not isinstance(value, str) or key in _FIXED_KEYS:
+            return value
+        if key in _LOCATION_KEYS or key in _LOCATION_LIST_KEYS:
+            return location(value)
+        if key in _STRUCTURED:
+            return structured(key, value)
+        if key == "output_excerpt":
+            return plain(value)[:_MAX_EXCERPT]
+        if key == "first":
+            return plain(value)[:_MAX_GUARD_LINE]
+        return plain(value)
+
+    def session(value: dict) -> dict:
+        result = public({k: v for k, v in value.items() if k != "prompt_text"})
+        text = value.get("prompt_text")
+        if isinstance(text, str) and text and unsafe_text(text):
+            text = scrub_text(text)
+            result["prompt_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            result["prompt_length"] = len(text)
+        result["prompt_text"] = text
+        return {k: result[k] for k in value}
+
+    def evidence(value: Any) -> Any:
+        if isinstance(value, list):
+            return [evidence(item) for item in value]
         if not isinstance(value, dict):
             return value
         result = dict(value)
-        if scope == "record":
-            if "spec_folder" in value:
-                result["spec_folder"] = scrub_text(value["spec_folder"])
-            if "promises" in value:
-                result["promises"] = visit(value["promises"], "promise")
-        elif scope == "promise":
-            pid = value.get("promise_id")
-            if isinstance(pid, str) and (private(pid) or outside(pid) or has_address(pid)):
-                raise ValueError("promise_id holds a private path, address or name")
-            rel = value.get("diff_path")
-            if rel is not None and (rel != _diff_rel(value) or private(rel)):
-                raise ValueError("diff_path must be the generated, public Out_Folder-relative name")
-            for key in ("proofs", "fresh_rabbits"):
-                if key in value:
-                    result[key] = visit(value[key], "evidence")
-            if isinstance(value.get("reason"), str):
-                result["reason"] = scrub_text(value["reason"])
-        else:
-            for key, field in value.items():
-                if key == "file" and isinstance(field, str):
-                    if private(field) or outside(field) or has_address(field):
-                        # Item equality across phases is evidence. Distinct files must stay distinct.
-                        result["file"] = "<private>:" + hashlib.sha256(field.encode("utf-8")).hexdigest()
-                    if result["file"].startswith("<private>:"):
-                        if masked_files.setdefault(result["file"], field) != field:
-                            raise ValueError("private judge file mask collision")
-                elif key in ("reason", "detail", "bug_shape", "quote", "diff", "fault") and isinstance(field, str):
-                    result[key] = scrub_text(field) if field else field
-                elif key == "errors" and isinstance(field, list):
-                    result[key] = [scrub_text(error) for error in field]
-                elif key in ("node_id", "rabbit_id", "planter_rabbit_id", "label") and isinstance(field, str):
-                    check_id(field)
-                elif key in ("added_test_ids", "selected_test_ids", "executed_test_ids", "failing_test_ids", "started"):
-                    for item in field:
-                        check_id(item)
-                elif key == "outcomes":
-                    for item, _ in field:
-                        check_id(item)
-                elif key == "phase_errors":
-                    for _, item in field:
-                        check_id(item)
-                elif isinstance(field, (list, dict)):
-                    result[key] = visit(field, "evidence")
+        for key, field in value.items():
+            if key == "file" and isinstance(field, str):
+                result["file"] = mask_file(field) if unsafe(field) else field
+                if result["file"].startswith("<private>:"):
+                    if masked_files.setdefault(result["file"], field) != field:
+                        raise ValueError("private judge file mask collision")
+            elif key in _DISPLAY_KEYS and isinstance(field, str):
+                result[key] = display(field)
+            elif key == "errors" and isinstance(field, list):
+                result[key] = [scrub_text(ids.swap(error)) for error in field]
+            elif key == "node_id" and isinstance(field, str):
+                result[key] = ids.public(field)
+            elif key in _NAME_KEYS and isinstance(field, str):
+                check_name(field)
+            elif key in _ID_LIST_KEYS:
+                result[key] = [ids.public(item) for item in field]
+            elif key == "outcomes":
+                result[key] = [[ids.public(item), word] for item, word in field]
+            elif key == "phase_errors":
+                result[key] = [[phase, ids.public(item)] for phase, item in field]
+            elif key == "patch_id" and isinstance(field, str):
+                result[key] = field if not unsafe(field) else f"<redacted>:{_short(field)}"
+            elif isinstance(field, (list, dict)):
+                result[key] = evidence(field)
+            elif isinstance(field, str) and key not in _FIXED_KEYS:
+                result[key] = plain(field)
         return result
 
-    return visit(node, context)
+    def promise(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        pid = value.get("promise_id")
+        if isinstance(pid, str) and unsafe(pid):
+            raise ValueError("promise_id holds a private path, address or name")
+        rel = value.get("diff_path")
+        if rel is not None and (rel != _diff_rel(value) or private(rel)):
+            raise ValueError("diff_path must be the generated, public Out_Folder-relative name")
+        result = dict(value)
+        for rid in value.get("escaped_rabbit_ids", ()):
+            check_name(rid)
+        for key in ("proofs", "fresh_rabbits"):
+            if key in value:
+                result[key] = evidence(value[key])
+        if isinstance(value.get("session"), dict):
+            result["session"] = session(value["session"])
+        for key in ("files_written", "attempt", "guard_refusals", "isolation"):
+            if key in value:
+                result[key] = public(value[key], key)
+        if isinstance(value.get("reason"), str):
+            result["reason"] = scrub_text(value["reason"])
+        return result
+
+    def record(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        result = dict(value)
+        if "spec_folder" in value:
+            result["spec_folder"] = scrub_text(value["spec_folder"])
+        for key in ("repo", "record_file", "planter_out", "tests_path", "kiro_cli_prefix", "usage",
+                    "headcount", "escapes", "isolation_notes", "stopped"):
+            if key in value:
+                result[key] = public(value[key], key)
+        if "promises" in value:
+            result["promises"] = [promise(p) for p in value["promises"]]
+        return result
+
+    ids.learn(node)
+    scrubbed = record(node) if context == "record" else evidence(node) if context == "evidence" else promise(node)
+    lowered = tuple(home.casefold() for home in homes)
+    for text in _texts(scrubbed):
+        folded = text.casefold()
+        if any(home in folded for home in lowered):
+            raise ValueError("a home path is still in the record after scrubbing")
+    return scrubbed
+
+
+def _short(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:_SHORT]
+
+
+def _texts(node: Any):
+    """Every text of a decoded record: values and object keys."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield key
+            yield from _texts(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _texts(value)
+
+
+class _Ids:
+    """The public form of each proof identifier of one record (Requirement 23.2).
+
+    A safe identifier is kept. An unsafe one keeps its safe parts: the file part (or the ``<private>``
+    mask that a judge ``file`` of the same file gets), each ``::`` name (or ``<redacted>:<16 hex>``),
+    and the parameter part becomes ``[<redacted>:<16 hex of the parameter text>]``. The form depends
+    only on the identifier, so equal ids stay equal and ``node_file`` still names the item's file. A
+    junit spelling (``a.b.test[...]``) of a node id of the record becomes the junit spelling of the
+    node id's form. Two identifiers with one form refuse the record.
+    """
+
+    def __init__(self, unsafe, mask_file) -> None:
+        self._unsafe = unsafe
+        self._mask_file = mask_file
+        self._forms: dict[str, str] = {}  # identifier -> form
+        self._owners: dict[str, str] = {}  # form -> identifier
+        self._junit: dict[str, str] = {}  # junit spelling of an unsafe node id -> junit spelling of its form
+        self._swaps: list[tuple[str, str]] = []
+
+    def learn(self, node: Any) -> None:
+        """Give every identifier of ``node`` its form, node ids first, then the junit spellings."""
+        from redrabbit.hardener.proofs import _junit_spelling
+
+        found: list[str] = []
+        _collect_ids(node, found)
+        nodes = [i for i in found if "::" in i.split("[", 1)[0]]
+        for item in nodes:
+            form = self.public(item)
+            if form != item:
+                self._junit.setdefault(_junit_spelling(item), _junit_spelling(form))
+        for item in found:
+            self.public(item)
+        self._swaps = sorted(((raw, form) for raw, form in self._forms.items() if raw != form),
+                             key=lambda pair: len(pair[0]), reverse=True)
+
+    def public(self, text: str) -> str:
+        form = self._forms.get(text)
+        if form is None:
+            if not self._unsafe(text):
+                form = text
+            elif text in self._junit:
+                form = self._junit[text]
+            else:
+                form = self._build(text)
+            if self._unsafe(_DIGEST_FORM.sub("<x>", form)):
+                raise ValueError("a proof identifier holds a private path or name")
+            self._forms[text] = form
+        if self._owners.setdefault(form, text) != text:
+            raise ValueError("two proof identifiers have one redacted form")
+        return form
+
+    def _build(self, text: str) -> str:
+        head, bracket, params = text.partition("[")
+        parts = head.split("::")
+        first = parts[0]
+        if self._unsafe(first):
+            first = self._mask_file(first) if len(parts) > 1 else f"<redacted>:{_short(first)}"
+        names = [name if not self._unsafe(name) else f"<redacted>:{_short(name)}" for name in parts[1:]]
+        form = "::".join([first, *names])
+        if bracket:
+            inner = params[:-1] if params.endswith("]") else params
+            form += f"[{inner}]" if not self._unsafe(f"x[{inner}]") else f"[<redacted>:{_short(inner)}]"
+        return form if not self._unsafe(_DIGEST_FORM.sub("<x>", form)) else f"<redacted>:{_short(text)}"
+
+    def swap(self, text: str) -> str:
+        """``text`` with each unsafe identifier replaced by its form (before the display scrub)."""
+        for raw, form in self._swaps:
+            if raw in text:
+                text = text.replace(raw, form)
+        return text
+
+
+def _collect_ids(node: Any, found: list[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "node_id" and isinstance(value, str):
+                found.append(value)
+            elif key in _ID_LIST_KEYS and isinstance(value, list):
+                found.extend(item for item in value if isinstance(item, str))
+            elif key == "outcomes" and isinstance(value, list):
+                found.extend(pair[0] for pair in value if isinstance(pair, (list, tuple)) and pair
+                             and isinstance(pair[0], str))
+            elif key == "phase_errors" and isinstance(value, list):
+                found.extend(pair[1] for pair in value if isinstance(pair, (list, tuple)) and len(pair) == 2
+                             and isinstance(pair[1], str))
+            else:
+                _collect_ids(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _collect_ids(value, found)
 
 
 def _record_text(record: Any) -> str:

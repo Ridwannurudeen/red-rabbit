@@ -383,6 +383,23 @@ Rules for every task:
   - Separate step, not part of this task: the maintainer reads the new test and fills in `signoff.md` (`signed off by`, `date`, `decision`) after the run. No task, test or Kiro session fills in the decision.
   - _Requirements: 3.7, 4.13, 11.1, 12.1, 13.1, 15.1, 15.4, 17.4, 20.1, 20.2, 20.3, 20.4, 20.5, 20.6, 20.7, 21.2, 21.3_
 
+## 7. Pre-live fixes (before task 6.5)
+
+- [ ] 7.1 Redact unsafe proof identifiers instead of refusing the record
+  - In `skeleton/redrabbit/hardener/output.py`, replace the refusal of `check_id` for proof identifiers by one stable redacted form (Requirement 23.2), used in every id field, in the junit spellings of `failing_test_ids` and inside the display text. Promise ids, rabbit ids and run labels stay refused. Tests first, each failing on 4934036: the four ids `test_u[http://x]`, `test_p[/etc/x]`, `test_m[a@example.com]` and `test_k[key=/v]`, an id that holds the user name, and `cli._report` writing and loading the record.
+  - _Requirements: 23.1, 23.2, 23.3_
+
+- [ ] 7.2 Make every field of the written record public
+  - In `output.py`, scrub the keys that the site never reads: locations become `<private>` unless they are relative and safe, free text is scrubbed when it holds a private part, a scrubbed prompt gets its own sha256 and length, and a home path left anywhere refuses the record. No private copy is written. `.gitignore` matches `apps/line/acceptance-hardener-cachetools/private/`, and the acceptance README says that raw transcripts go there. The checker and the site loader read none of these keys, so they do not change. Test first: a full pipeline run (stub boundary) whose repo, temp folder and `kiro-cli` stand-in sit under a home path with a synthetic user name, with no absolute path, home path or user name anywhere in the written record bytes.
+  - _Requirements: 23.4, 23.5_
+
+- [ ] 7.3 Scrub the whole path below the home path
+  - `scrub_text` replaces the home path and the rest of the path chunk by one `<path>`. Test first.
+  - _Requirements: 23.6_
+
+- [ ] 7.4 Run the acceptance checker on a pipeline-written record
+  - A test runs `apps/line/acceptance-hardener-cachetools/check_acceptance.py` on the record of the pipeline run of 7.2 (stub boundary, a sealed test with an unsafe parameter) and expects `VERDICT: PASS`.
+  - _Requirements: 23.7, 20.7_
 ## Notes
 
 - Tasks marked with `*` are optional: 1.3, 1.4, 2.4, 2.5, 2.7, 2.9, 3.8, 4.2, 4.4, 5.3 and 5.4. Everything else is required.
@@ -419,7 +436,10 @@ Rules for every task:
     { "id": 17, "tasks": ["5.7", "6.1", "6.2"] },
     { "id": 18, "tasks": ["6.3"] },
     { "id": 19, "tasks": ["6.4"] },
-    { "id": 20, "tasks": ["6.5"] }
+    { "id": 20, "tasks": ["7.1", "7.3"] },
+    { "id": 21, "tasks": ["7.2"] },
+    { "id": 22, "tasks": ["7.4"] },
+    { "id": 23, "tasks": ["6.5"] }
   ]
 }
 ```
