@@ -2,12 +2,47 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pytest
 
-from redrabbit.report.redact import PATTERNS, redact
+from redrabbit.report.redact import PATTERNS, _redact_email, redact
 from redrabbit.report.text import NumberLedger, h, pre
 
 ZW = "\u200b"
+
+
+@pytest.mark.parametrize(
+    "fragment, expected_fragment",
+    [("a.-", "a.-"), ("a.-@", "a.-@"), ("a.-@b.-", "a.-@b.-"), ("9", "9"),
+     ("a@b.co1z@d.co", "<email><email>"), ("credits-plan", "")],
+)
+def test_long_email_like_text_is_scrubbed_in_under_a_second(fragment: str, expected_fragment: str) -> None:
+    script = r"""
+import sys
+import re
+from time import perf_counter
+from redrabbit.report.redact import redact
+fragment = sys.argv[1]
+count = 200_000 // len(fragment)
+text = fragment * count
+if fragment == "credits-plan":
+    text = "credits(1 of " + "9" * 200_000
+expected = (re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", text)
+            if fragment == "a@b.co1z@d.co" else text if fragment == "credits-plan" else sys.argv[2] * count)
+started = perf_counter()
+assert redact(text) == expected
+print(perf_counter() - started)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, fragment, expected_fragment],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+    assert float(result.stdout) < 1.0, result.stdout
 
 
 @pytest.mark.parametrize(
@@ -448,11 +483,40 @@ _NAMED_PATTERNS = tuple(
     p for p in PATTERNS if p.name not in ("url", "js")
 )
 _PLAIN_TEXT = st.text("abcxyz ,.", max_size=12)
+_EMAIL_TEXT = st.text("abcXYZ019._%+-@ !", max_size=100)
 _WHOLE_ALPHABET = st.one_of(
     hostile_text(max_size=200),
     st.text(max_size=60),
     st.lists(st.sampled_from(ALPHABET_FRAGMENTS), max_size=8).map(" ".join),
 )
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=_EMAIL_TEXT)
+def test_email_scrub_preserves_the_existing_replacement(text: str) -> None:
+    expected = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", text)
+    assert _redact_email(text) == expected
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=st.lists(st.sampled_from(
+    ["0", "99", "1.2", " ", "/", "credits", "used", "of", "x", "1", "2", "\t"],
+), max_size=12).map("".join))
+def test_credit_patterns_preserve_the_existing_replacement(text: str) -> None:
+    for pattern in PATTERNS:
+        if pattern.name in ("credits_plan", "credits_ratio_used", "credits_used", "credits_of"):
+            original = re.compile(pattern.regex.pattern.replace(r"(?<!\d)", "", 1).replace("++", "+"))
+            assert pattern.regex.sub(pattern.replacement, text) == original.sub(pattern.replacement, text)
+
+
+@pytest.mark.parametrize(
+    "text", ["a@b.co1z@d.co", "a@b.co-x@y.zz", "a@b.co_x@y.zz",
+             "a@b.co+x@y.zz", "a@b.co@x@y.zz", "a@b.co@d.co"],
+)
+def test_adjacent_emails_keep_the_existing_replacement(text: str) -> None:
+    expected = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>", text)
+    assert _redact_email(text) == expected
+    assert redact(text) == expected
 
 
 # Feature: report, Property 3: Redaction is idempotent and removes what it names

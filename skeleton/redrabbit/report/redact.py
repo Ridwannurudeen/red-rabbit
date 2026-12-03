@@ -113,6 +113,32 @@ _DRIVE_START = r"[A-Za-z]:[\\/]"
 _UNC_START = r"\\\\[^\s\\/\"'`<>|]+\\"
 _TILDE_START = r"~[A-Za-z0-9._-]*[\\/]"
 
+# Find the last viable domain dot with a fixed two-letter suffix, then consume
+# the remaining letters outside the lookahead. No unbounded quantifiers overlap.
+_EMAIL_DOMAIN = r"(?=([A-Za-z0-9.-]+\.[A-Za-z]{2}))\1[A-Za-z]*"
+_EMAIL_DOMAIN_RE = re.compile(_EMAIL_DOMAIN)
+_EMAIL_LOCAL_RE = re.compile(r"[A-Za-z0-9._%+-]+")
+
+
+def _redact_email(text: str) -> str:
+    # Consume a failed local run once, but allow a new match immediately after
+    # a successful address even when its first character follows a TLD letter.
+    parts: list[str] = []
+    copied = position = 0
+    while local := _EMAIL_LOCAL_RE.search(text, position):
+        position = local.end()
+        if position == len(text) or text[position] != "@":
+            continue
+        domain = _EMAIL_DOMAIN_RE.match(text, position + 1)
+        if domain is None:
+            position += 1
+            continue
+        parts.extend((text[copied:local.start()], EMAIL_TOKEN))
+        copied = position = domain.end()
+    parts.append(text[copied:])
+    return "".join(parts)
+
+
 PATTERNS: tuple[Pattern, ...] = (
     _p("file_url", r"(?i)" + _quoted(_FILE_START) + "|" + _FILE_START + _PATH_CHAR + "*", PATH_TOKEN),
     _p(
@@ -135,17 +161,21 @@ PATTERNS: tuple[Pattern, ...] = (
         PATH_TOKEN,
     ),
     _p("tilde", _quoted(_TILDE_START) + r"|(?<![\w])" + _TILDE_START + _PATH_CHAR + "*", PATH_TOKEN),
-    _p("email", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", EMAIL_TOKEN),
-    _p("credits_plan", r"(?i)credits\s*\(\s*\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?[^)]*\)", CREDITS_TOKEN),
+    _p(
+        "email",
+        r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@" + _EMAIL_DOMAIN,
+        EMAIL_TOKEN,
+    ),
+    _p("credits_plan", r"(?i)credits\s*\(\s*\d+(?:\.\d+)?\s+of\s+\d++(?:\.\d++)?[^)]*\)", CREDITS_TOKEN),
     _p(
         "credits_ratio_used",
-        r"(?i)\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s+credits?\s+used",
+        r"(?i)(?<!\d)\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?\s+credits?\s+used",
         CREDITS_TOKEN,
     ),
-    _p("credits_used", r"(?i)\d+(?:\.\d+)?\s+credits?\s+used", CREDITS_TOKEN),
+    _p("credits_used", r"(?i)(?<!\d)\d+(?:\.\d+)?\s+credits?\s+used", CREDITS_TOKEN),
     _p(
         "credits_of",
-        r"(?i)\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\s+credits?",
+        r"(?i)(?<!\d)\d+(?:\.\d+)?\s+of\s+\d+(?:\.\d+)?\s+credits?",
         CREDITS_TOKEN,
     ),
     _p("credits_colon", r"(?i)credits?\s*:\s*\d+(?:\.\d+)?", CREDITS_TOKEN),
@@ -170,6 +200,9 @@ def redact(text: str) -> str:
     while True:
         previous = text
         for pattern in PATTERNS:
-            text = pattern.regex.sub(pattern.replacement, text)
+            if pattern.name == "email":
+                text = _redact_email(text)
+            else:
+                text = pattern.regex.sub(pattern.replacement, text)
         if text == previous:
             return text

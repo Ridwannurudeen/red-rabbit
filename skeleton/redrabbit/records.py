@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -260,6 +261,18 @@ def _commands(d: Any, key: str, what: str) -> list[list[str]]:
     return out
 
 
+def _seconds(value: Any, key: str, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{what}: key {key!r} must be a number")
+    try:
+        seconds = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{what}: key {key!r} must be finite and non-negative") from exc
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError(f"{what}: key {key!r} must be finite and non-negative")
+    return seconds
+
+
 # ---------------------------------------------------------------------------
 # Rabbit codec
 # ---------------------------------------------------------------------------
@@ -467,7 +480,7 @@ def _answer_from_dict(d: dict) -> GateAnswer:
     if exit_code is not None and (not isinstance(exit_code, int) or isinstance(exit_code, bool)):
         raise ValueError(f"{what}: key 'exit_code' must be an integer or null")
     commands = _commands(d, "commands", what)
-    duration = float(_typed(d, "duration_seconds", what, (int, float)))
+    duration = _seconds(_require(d, "duration_seconds", what), "duration_seconds", what)
 
     if "gate" in d:
         durations_raw = _typed(d, "durations", what, list)
@@ -475,28 +488,39 @@ def _answer_from_dict(d: dict) -> GateAnswer:
             isinstance(x, (int, float)) and not isinstance(x, bool) for x in durations_raw
         ):
             raise ValueError(f"{what}: key 'durations' must be a list of numbers")
+        detail = dict(_typed(d, "detail", what, dict))
+        for key in ("reply_form", "reply_line", "agent_line"):
+            if detail.get(key) is not None and not isinstance(detail[key], str):
+                raise ValueError(f"{what} detail: key {key!r} must be a string or null")
+        if "tests_executed" in detail:
+            count = _typed(detail, "tests_executed", f"{what} detail", int)
+            if count < 0:
+                raise ValueError(f"{what} detail: key 'tests_executed' must be non-negative")
         return GateAnswer(
             verdict=verdict,  # type: ignore[arg-type]
             gate=_typed(d, "gate", what, str),
             commands=commands,
             exit_code=exit_code,
             duration_seconds=duration,
-            durations=[float(x) for x in durations_raw],
+            durations=[_seconds(x, "durations", what) for x in durations_raw],
             stdout_excerpt=_typed(d, "stdout_excerpt", what, str),
             stderr_excerpt=_typed(d, "stderr_excerpt", what, str),
             reason=_typed(d, "reason", what, str),
-            detail=dict(_typed(d, "detail", what, dict)),
+            detail=detail,
         )
     if "arm" in d:
         arm = _typed(d, "arm", what, str)
         if arm not in ("examples", "full"):
             raise ValueError(f"{what}: invalid arm {arm!r}")
         warnings = _typed(d, "warnings", what, list)
+        tests_executed = _typed(d, "tests_executed", what, int)
+        if tests_executed < 0:
+            raise ValueError(f"{what}: key 'tests_executed' must be non-negative")
         detail = {
             "seed": _typed(d, "seed", what, int),
             "arm": arm,
             "tests_selected": _typed(d, "tests_selected", what, int),
-            "tests_executed": _typed(d, "tests_executed", what, int),
+            "tests_executed": tests_executed,
             "failing_test_ids": _str_list(d, "failing_test_ids", what),
             "warnings": [_seed_warning_to_dict(_seed_warning_from_dict(w)) for w in warnings],
         }
@@ -570,7 +594,7 @@ def _reviewer_settings_from_dict(d: Any) -> ReviewerSettings | None:
         agent_config=dict(_typed(d, "agent_config", what, dict)),
         trust_tools=_str_list(d, "trust_tools", what),
         launch_args=_str_list(d, "launch_args", what),
-        timeout_seconds=float(_typed(d, "timeout_seconds", what, (int, float))),
+        timeout_seconds=_seconds(_require(d, "timeout_seconds", what), "timeout_seconds", what),
         model=model,
         engine=engine,
     )
