@@ -1,0 +1,50 @@
+# systemd unit of the Red Rabbit live drill service.
+#
+# The service user is in the docker group (SupplementaryGroups=docker below), which is
+# root-equivalent on the host: anyone who can start a container can mount the host's root. The
+# service is therefore small (standard library only), strict (this unit), listens on 127.0.0.1
+# only, and never passes request text into a docker argument: the visitor's code reaches the
+# container on its standard input and nowhere else.
+
+[Unit]
+Description=Red Rabbit live drill (runs a visitor's function in a locked-down container)
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=rrdrill
+Group=rrdrill
+SupplementaryGroups=docker
+WorkingDirectory=/opt/rrdrill/app/apps/livedrill
+Environment=PYTHONPATH=/opt/rrdrill/app/skeleton:/opt/rrdrill/app/apps/livedrill
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m livedrill --context /opt/rrdrill/ctx --image rr-livedrill:1
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET
+SystemCallArchitectures=native
+ReadOnlyPaths=/opt/rrdrill
+MemoryMax=256M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

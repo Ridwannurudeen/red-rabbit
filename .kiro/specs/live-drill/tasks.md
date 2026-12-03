@@ -26,36 +26,36 @@ Rules for every task:
 
 ### 2. The service
 
-- [ ] 2.1 Create `apps/livedrill/` with `config.py`, `pin.py` and `context.py`
+- [x] 2.1 Create `apps/livedrill/` with `config.py`, `pin.py` and `context.py`
   - The Context_Dir builder verifies every pinned file against `pin.json`.
   - _Requirements: 1.3, 9.2_
 
-- [ ] 2.2 Implement `validator.py` and test every rejection path
+- [x] 2.2 Implement `validator.py` and test every rejection path
   - _Requirements: 2.1 to 2.8, 3.3_
 
-- [ ] 2.3 Implement `runner.py` and test the exact argument list
+- [x] 2.3 Implement `runner.py` and test the exact argument list
   - Includes the timeout kill, the output cap and the startup sweep, with a fake process.
   - _Requirements: 4.1 to 4.7_
 
-- [ ] 2.4 Implement `scrub.py` and `service.py` and test with a fake runner
+- [x] 2.4 Implement `scrub.py` and `service.py` and test with a fake runner
   - The queue limit, 503, timeouts, the result shape and the log content.
   - _Requirements: 3.4, 7.1 to 7.6, 8.1_
 
 ### 3. The gate entry script and the image
 
-- [ ] 3.1 Implement `entry.py` (the Entry_Script) with the two layers
+- [x] 3.1 Implement `entry.py` (the Entry_Script) with the two layers
   - _Requirements: 5.1 to 5.7, 6.1 to 6.3_
 
-- [ ] 3.2 Write the `Dockerfile` and `requirements-image.txt`
+- [x] 3.2 Write the `Dockerfile` and `requirements-image.txt`
   - _Requirements: 9.1, 9.2_
 
-- [ ] 3.3 Test the Entry_Script on Linux for the six recorded rabbits
+- [x] 3.3 Test the Entry_Script on Linux for the six recorded rabbits
   - The live answer of each gate equals the record.
   - _Requirements: 5.6, 14.2_
 
 ### 4. The deploy files
 
-- [ ] 4.1 Write `deploy/livedrill.service`, `deploy/nginx-snippet.conf` and `deploy/README.md`, and test them
+- [x] 4.1 Write `deploy/livedrill.service`, `deploy/nginx-snippet.conf` and `deploy/README.md`, and test them
   - _Requirements: 10.1 to 10.4_
 
 ### 5. The page

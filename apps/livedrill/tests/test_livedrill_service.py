@@ -1,0 +1,428 @@
+"""The service with a fake runner (task 2.4; requirements 3.4, 7 and 8): limits, 503, timeouts,
+the shape of the answer and the content of the log. The server runs on a free loopback port."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import logging
+import threading
+import time
+
+import pytest
+
+from livedrill import config
+from livedrill.runner import Outcome
+from livedrill.service import Gate, Service, check_host, make_server
+
+GOOD_LINE = json.dumps({
+    "ok": True, "layers": {"landlock": "applied, ABI 3, 12 rules", "seccomp": "applied, x86_64"},
+    "gates": [
+        {"id": "before", "name": "Tests before", "verdict": "ESCAPED", "reason": "", "failing": [], "first_error": "",
+         "selected": 28, "executed": 28, "exit_code": 0, "seconds": 0.7},
+        {"id": "after", "name": "Tests after", "verdict": "CAUGHT", "reason": "",
+         "failing": ["skeleton/tests/test_parser.py::test_x"], "first_error": "assert 1 == 2\n/tmp/w/after/skeleton/x.py:3",
+         "selected": 42, "executed": 42, "exit_code": 1, "seconds": 0.9},
+    ],
+}).encode("utf-8") + b"\n"
+
+
+class FakeRunner:
+    def __init__(self, outcome: Outcome | None = None, delay: threading.Event | None = None, boom: bool = False) -> None:
+        self.outcome = outcome or Outcome(data=GOOD_LINE)
+        self.delay = delay
+        self.boom = boom
+        self.calls: list[bytes] = []
+        self.started = threading.Semaphore(0)
+        self._lock = threading.Lock()
+
+    def run(self, parser_bytes: bytes) -> Outcome:
+        with self._lock:
+            self.calls.append(parser_bytes)
+        self.started.release()
+        if self.delay is not None:
+            self.delay.wait(30)
+        if self.boom:
+            raise RuntimeError("secret detail /home/someone/x")
+        return self.outcome
+
+
+@pytest.fixture
+def start(pin):
+    servers = []
+
+    def make(runner, gate: Gate | None = None):
+        service = Service(pin, runner, gate)
+        server = make_server(service, 0)
+        thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.02), daemon=True)
+        thread.start()
+        servers.append((server, thread))
+        return server.server_address[1], service
+
+    yield make
+    for server, thread in servers:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def call(port: int, method: str, path: str, body: bytes | None = None, headers: dict | None = None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    hdrs = {"Content-Type": "application/json"} if method == "POST" else {}
+    hdrs.update(headers or {})
+    conn.request(method, path, body=body, headers=hdrs)
+    response = conn.getresponse()
+    raw = response.read()
+    out = (response.status, dict(response.getheaders()), json.loads(raw) if raw else None)
+    conn.close()
+    return out
+
+
+def drill_body(pin, promise: str = "AC-2", edit: bool = True) -> bytes:
+    text = pin.function_texts[pin.functions[promise]]
+    if edit and promise == "AC-2":
+        text = text.replace("label or number", "number")
+    return json.dumps({"promise": promise, "source": text}).encode("utf-8")
+
+
+# --- routes and headers -----------------------------------------------------------------------
+
+def test_health(start) -> None:
+    port, _ = start(FakeRunner())
+    status, headers, data = call(port, "GET", "/api/health")
+    assert (status, data) == (200, {"ok": True})
+    assert headers["Cache-Control"] == "no-store" and headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_the_other_paths_and_methods(start) -> None:
+    port, _ = start(FakeRunner())
+    assert call(port, "GET", "/")[0] == 404
+    assert call(port, "GET", "/api/other")[0] == 404
+    assert call(port, "POST", "/api/other", b"{}")[0] == 404
+    assert call(port, "GET", "/api/drill")[0] == 405
+    assert call(port, "POST", "/api/health", b"{}")[0] == 405
+    for method in ("PUT", "DELETE", "PATCH", "OPTIONS"):
+        status, headers, data = call(port, method, "/api/drill", b"{}")
+        assert status == 405 and data["error"] == config.MESSAGES["bad_method"]
+        assert not any(k.lower().startswith("access-control") for k in headers)
+
+
+def test_no_cors_header_and_fixed_security_headers_everywhere(start, pin) -> None:
+    port, _ = start(FakeRunner())
+    for status, headers, _ in (call(port, "GET", "/api/health"), call(port, "POST", "/api/drill", drill_body(pin)),
+                               call(port, "GET", "/nope"), call(port, "POST", "/api/drill", b"{}")):
+        assert headers["Cache-Control"] == "no-store" and headers["X-Content-Type-Options"] == "nosniff"
+        assert not any(k.lower().startswith("access-control") for k in headers)
+        assert headers["Content-Type"].startswith("application/json")
+        assert "Python" not in headers.get("Server", "")
+
+
+def test_a_cross_origin_post_gets_no_permission(start, pin) -> None:
+    port, _ = start(FakeRunner())
+    status, headers, _ = call(port, "OPTIONS", "/api/drill", None, {"Origin": "https://evil.example",
+                                                                  "Access-Control-Request-Method": "POST"})
+    assert status == 405 and "Access-Control-Allow-Origin" not in headers
+
+
+def test_the_content_type_must_be_json(start, pin) -> None:
+    port, _ = start(FakeRunner())
+    for ctype in ("text/plain", "application/x-www-form-urlencoded", "application/jsonx", "multipart/form-data"):
+        assert call(port, "POST", "/api/drill", drill_body(pin), {"Content-Type": ctype})[0] == 415
+    assert call(port, "POST", "/api/drill", drill_body(pin), {"Content-Type": "application/json; charset=utf-8"})[0] == 200
+    assert call(port, "POST", "/api/drill", drill_body(pin), {"Content-Type": "Application/JSON"})[0] == 200
+
+
+def test_oversize_bodies_are_413_without_reading_them(start) -> None:
+    port, _ = start(FakeRunner())
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/api/drill")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Content-Length", "20000")
+    conn.endheaders()
+    conn.send(b"{" * 10)  # the rest is never sent: the answer must not wait for it
+    response = conn.getresponse()
+    assert response.status == 413 and json.loads(response.read())["error"] == config.MESSAGES["too_large"]
+    conn.close()
+
+
+def test_length_rules(start) -> None:
+    port, _ = start(FakeRunner())
+    status, _, data = call(port, "POST", "/api/drill", b"", {"Content-Length": "0"})
+    assert status == 400 and data["error"] == config.MESSAGES["bad_json"]
+    for value in ("-1", "abc", "1e3", "99999999999"):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.putrequest("POST", "/api/drill")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Content-Length", value)
+        conn.endheaders()
+        assert conn.getresponse().status in (400, 413)
+        conn.close()
+
+
+def test_a_non_ascii_digit_length_is_refused(start) -> None:
+    import socket
+
+    port, _ = start(FakeRunner())
+    conn = socket.create_connection(("127.0.0.1", port), timeout=10)
+    conn.sendall("POST /api/drill HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: \u0661\u0662\r\n\r\n{}".encode("utf-8"))
+    assert conn.recv(100).startswith(b"HTTP/1.0 400")
+    conn.close()
+
+
+def test_a_chunked_body_is_refused(start) -> None:
+    port, _ = start(FakeRunner())
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/api/drill")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Transfer-Encoding", "chunked")
+    conn.endheaders()
+    conn.send(b"2\r\n{}\r\n0\r\n\r\n")
+    assert conn.getresponse().status == 400
+    conn.close()
+
+
+def test_a_missing_length_is_411(start) -> None:
+    port, _ = start(FakeRunner())
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.putrequest("POST", "/api/drill")
+    conn.putheader("Content-Type", "application/json")
+    conn.endheaders()
+    assert conn.getresponse().status == 411
+    conn.close()
+
+
+def test_a_rejection_starts_no_container(start, pin) -> None:
+    runner = FakeRunner()
+    port, _ = start(runner)
+    for raw in (b"{}", b"nope", json.dumps({"promise": "AC-9", "source": "x"}).encode(),
+                json.dumps({"promise": "AC-2", "source": "import os\n"}).encode()):
+        assert call(port, "POST", "/api/drill", raw)[0] == 400
+    assert runner.calls == []
+
+
+# --- the answer ---------------------------------------------------------------------------------
+
+def test_the_result_shape(start, pin) -> None:
+    runner = FakeRunner()
+    port, _ = start(runner)
+    status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert status == 200
+    assert set(data) == {"ok", "promise", "function", "label", "seconds", "diff", "layers", "gates"}
+    assert data["ok"] is True and data["promise"] == "AC-2" and data["function"] == "_legacy_id"
+    assert data["label"] == "Live run, not a committed record"
+    assert "+    return number" in data["diff"] and data["diff"].startswith("--- pinned\n+++ yours\n")
+    assert data["layers"] == {"landlock": "applied, ABI 3, 12 rules", "seccomp": "applied, x86_64"}
+    assert [g["id"] for g in data["gates"]] == ["before", "after"]
+    assert [g["name"] for g in data["gates"]] == ["Tests before", "Tests after"]
+    assert [g["verdict"] for g in data["gates"]] == ["ESCAPED", "CAUGHT"]
+    assert set(data["gates"][0]) == {"id", "name", "verdict", "reason", "failing", "first_error", "selected", "executed",
+                                     "exit_code", "seconds"}
+    assert data["gates"][1]["failing"] == ["skeleton/tests/test_parser.py::test_x"]
+    assert "<tree>" in data["gates"][1]["first_error"] and "/tmp/w" not in data["gates"][1]["first_error"]
+    # the container got the whole new file, built by the server, on its standard input
+    assert len(runner.calls) == 1 and b"return number" in runner.calls[0]
+    assert runner.calls[0].decode("utf-8") == validate_text(pin)
+
+
+def validate_text(pin) -> str:
+    from livedrill.validator import validate
+
+    return validate(drill_body(pin), pin).parser_text
+
+
+def test_a_runner_timeout_is_did_not_run_with_the_reason(start, pin) -> None:
+    port, _ = start(FakeRunner(Outcome(reason="timeout")))
+    status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert status == 200
+    assert [g["verdict"] for g in data["gates"]] == ["DID_NOT_RUN", "DID_NOT_RUN"]
+    assert [g["reason"] for g in data["gates"]] == ["timeout", "timeout"]
+
+
+def test_output_too_large_is_did_not_run(start, pin) -> None:
+    port, _ = start(FakeRunner(Outcome(reason="output too large")))
+    _, _, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert [g["reason"] for g in data["gates"]] == ["output too large"] * 2
+
+
+@pytest.mark.parametrize("line", [b"", b"not json\n", b"{}\n", b'{"ok": true}\n', GOOD_LINE + GOOD_LINE,
+                                  GOOD_LINE.rstrip(b"\n"), b'{"ok":false,"error":"x"}\n',
+                                  GOOD_LINE.replace(b'"CAUGHT"', b'"MAYBE"'),
+                                  GOOD_LINE.replace(b'"Tests before"', b'"Other"')])
+def test_a_bad_container_line_is_502_with_a_fixed_message(start, pin, line: bytes) -> None:
+    port, _ = start(FakeRunner(Outcome(data=line)))
+    status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert status == 502 and data == {"ok": False, "error": config.MESSAGES["failed"]}
+
+
+def test_a_runner_that_raises_is_did_not_run_and_shows_nothing(start, pin) -> None:
+    port, _ = start(FakeRunner(boom=True))
+    status, _, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert status == 200  # the runner's failure becomes DID_NOT_RUN, never a detail
+    assert data["gates"][0]["reason"] == "the container did not report"
+    assert "secret" not in json.dumps(data) and "/home/" not in json.dumps(data)
+
+
+# --- the queue ------------------------------------------------------------------------------------
+
+def test_the_gate_limits_are_2_running_and_8_waiting() -> None:
+    assert (config.MAX_RUNNING, config.MAX_WAITING) == (2, 8)
+    gate = Gate()
+    assert gate.enter() and gate.enter()
+    results: list[bool] = []
+    hold = threading.Event()
+
+    def worker() -> None:
+        entered = gate.enter()
+        results.append(entered)
+        if entered:
+            hold.wait(30)
+            gate.leave()
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    deadline = time.monotonic() + 5
+    while gate.counts()[1] < 8 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert gate.counts() == (2, 8)
+    assert gate.enter() is False  # the 11th request: both limits are full
+    gate.leave()
+    gate.leave()
+    hold.set()
+    for t in threads:
+        t.join(10)
+    assert results == [True] * 8
+    assert gate.counts() == (0, 0)
+
+def test_the_gate_gives_up_after_the_queue_wait() -> None:
+    gate = Gate(running=1, waiting=2, wait_seconds=0.2)
+    assert gate.enter()
+    started = time.monotonic()
+    assert gate.enter() is False
+    assert 0.15 <= time.monotonic() - started < 3
+    assert gate.counts() == (1, 0)
+
+
+def test_the_eleventh_request_is_503_with_a_retry_after(start, pin) -> None:
+    release = threading.Event()
+    runner = FakeRunner(delay=release)
+    port, service = start(runner, Gate(running=2, waiting=8, wait_seconds=30))
+    results: list[tuple[int, dict, dict]] = []
+
+    def one() -> None:
+        results.append(call(port, "POST", "/api/drill", drill_body(pin)))
+
+    threads = [threading.Thread(target=one) for _ in range(10)]
+    for t in threads:
+        t.start()
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and service.gate.counts() != (2, 8):
+        time.sleep(0.02)
+    assert service.gate.counts() == (2, 8)
+    status, headers, data = call(port, "POST", "/api/drill", drill_body(pin))
+    assert status == 503 and data == {"ok": False, "error": config.MESSAGES["busy"]}
+    assert headers["Retry-After"] == str(config.RETRY_AFTER_SECONDS)
+    release.set()
+    for t in threads:
+        t.join(30)
+    assert [r[0] for r in results].count(200) == 10
+    assert len(runner.calls) == 10  # the 503 started no container
+
+
+def test_at_most_two_runs_at_once(start, pin) -> None:
+    state = {"now": 0, "peak": 0}
+    lock = threading.Lock()
+
+    class Counting(FakeRunner):
+        def run(self, parser_bytes: bytes) -> Outcome:
+            with lock:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+            try:
+                time.sleep(0.15)
+                return self.outcome
+            finally:
+                with lock:
+                    state["now"] -= 1
+
+    port, _ = start(Counting(), Gate(2, 8, 30))
+    threads = [threading.Thread(target=lambda: call(port, "POST", "/api/drill", drill_body(pin))) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert state["peak"] == 2
+
+
+# --- the log and storage --------------------------------------------------------------------------
+
+def test_the_log_line_holds_only_time_promise_verdicts_duration_and_bytes(start, pin, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    secret = "SECRETMARK_" + "x" * 12
+    text = pin.function_texts["_legacy_id"].replace("label or number", f"number  # {secret}")
+    raw = json.dumps({"promise": "AC-2", "source": text}).encode("utf-8")
+    port, _ = start(FakeRunner())
+    status, *_ = call(port, "POST", "/api/drill", raw, {"X-Forwarded-For": "203.0.113.77", "User-Agent": "UA-MARK"})
+    assert status == 200
+    records = [r for r in caplog.records if r.name == "livedrill"]
+    assert len(records) == 1
+    line = records[0].getMessage()
+    assert line == f"run promise=AC-2 verdicts=ESCAPED,CAUGHT seconds={line.split('seconds=')[1].split(' ')[0]} bytes={len(text.encode())}"
+    everything = " ".join(r.getMessage() for r in caplog.records) + caplog.text
+    for forbidden in (secret, "127.0.0.1", "203.0.113.77", "UA-MARK", "label or number", "def _legacy_id", "return"):
+        assert forbidden not in everything
+    assert len(caplog.records) == 1  # nothing else (access log, errors) is written
+
+
+def test_a_rejected_request_logs_nothing(start, pin, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    port, _ = start(FakeRunner())
+    call(port, "POST", "/api/drill", b'{"promise": "AC-2", "source": "SECRETMARK_zzz"}')
+    assert "SECRETMARK" not in caplog.text and "SECRETMARK" not in " ".join(r.getMessage() for r in caplog.records)
+
+
+def test_a_503_and_a_502_log_one_line_without_the_source(start, pin, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    port, _ = start(FakeRunner(Outcome(data=b"garbage\n")))
+    assert call(port, "POST", "/api/drill", drill_body(pin))[0] == 502
+    lines = [r.getMessage() for r in caplog.records if r.name == "livedrill"]
+    assert len(lines) == 1 and lines[0].startswith("run promise=AC-2 verdicts=error seconds=")
+    assert "return" not in lines[0]
+
+
+def test_the_service_keeps_no_state_of_a_request() -> None:
+    import inspect
+
+    from livedrill import service
+
+    text = inspect.getsource(service)
+    for banned in ("open(", "sqlite", "pickle", "shelve", "write_text", "write_bytes", "os.environ"):
+        assert banned not in text, banned
+
+
+# --- binding ----------------------------------------------------------------------------------------
+
+def test_only_loopback_can_be_bound(pin) -> None:
+    for host in ("0.0.0.0", "", "::", "localhost", "192.168.1.5", "::1", "127.0.0.2"):
+        with pytest.raises(ValueError):
+            check_host(host)
+        with pytest.raises(ValueError):
+            make_server(Service(pin, FakeRunner()), 0, host)
+    assert check_host("127.0.0.1") == "127.0.0.1"
+    assert (config.HOST, config.PORT) == ("127.0.0.1", 8787)
+
+
+def test_the_main_module_has_no_host_option() -> None:
+    import inspect
+
+    from livedrill import __main__ as entry
+
+    assert "--host" not in inspect.getsource(entry).replace("There is no ``--host`` option", "")
+
+
+def test_the_server_really_listens_on_loopback(start) -> None:
+    port, _ = start(FakeRunner())
+    import socket
+
+    conn = socket.create_connection(("127.0.0.1", port), timeout=5)
+    conn.close()

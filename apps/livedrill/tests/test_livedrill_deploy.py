@@ -1,0 +1,94 @@
+"""The deploy files and the Dockerfile (tasks 3.2 and 4.1; requirements 9 and 10)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+APP = Path(__file__).resolve().parents[1]
+DEPLOY = APP / "deploy"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def unit() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for raw in read(DEPLOY / "livedrill.service").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "[")) or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        out.setdefault(key, []).append(value)
+    return out
+
+
+def test_the_unit_has_the_required_hardening() -> None:
+    u = unit()
+    assert u["User"] == ["rrdrill"]
+    assert u["NoNewPrivileges"] == ["yes"]
+    assert u["ProtectSystem"] == ["strict"]
+    assert u["ProtectHome"] == ["yes"]
+    assert u["PrivateTmp"] == ["yes"]
+    assert u["SupplementaryGroups"] == ["docker"]
+    assert u["CapabilityBoundingSet"] == [""]
+    assert "AF_INET6" not in u["RestrictAddressFamilies"][0] and "AF_UNIX" in u["RestrictAddressFamilies"][0]
+
+
+def test_the_unit_starts_the_module_with_no_host_option_and_a_loopback_only_service() -> None:
+    exec_start = unit()["ExecStart"][0]
+    assert "-m livedrill" in exec_start and "--context /opt/rrdrill/ctx" in exec_start
+    assert "--host" not in exec_start and "0.0.0.0" not in read(DEPLOY / "livedrill.service")
+
+
+def test_the_unit_says_why_the_docker_group_matters() -> None:
+    assert "root-equivalent" in read(DEPLOY / "livedrill.service")
+
+
+def test_the_nginx_snippet_limits() -> None:
+    text = read(DEPLOY / "nginx-snippet.conf")
+    drill = text[text.index("location = /api/drill"):text.index("location = /api/health")]
+    health = text[text.index("location = /api/health"):]
+    assert "proxy_pass http://127.0.0.1:8787;" in drill and "proxy_pass http://127.0.0.1:8787;" in health
+    assert re.search(r"limit_except POST \{\s*deny all;\s*\}", drill)
+    assert "client_max_body_size 16k;" in drill
+    assert "limit_req zone=rrdrill burst=3" in drill
+    assert re.search(r"limit_except GET \{\s*deny all;\s*\}", health)
+    code = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+    assert "limit_req_zone" not in code  # an http-level directive: it lives in nginx-zone.conf
+    zone = read(DEPLOY / "nginx-zone.conf")
+    assert "limit_req_zone $binary_remote_addr zone=rrdrill:10m rate=6r/m;" in zone
+
+
+def test_nginx_proxies_nothing_else() -> None:
+    text = read(DEPLOY / "nginx-snippet.conf")
+    assert re.findall(r"^location (.*) \{$", text, re.M) == ["= /api/drill", "= /api/health"]
+    assert len(re.findall(r"proxy_pass", text)) == 2
+
+
+def test_the_deploy_readme_has_the_commands_and_the_warning() -> None:
+    text = read(DEPLOY / "README.md")
+    assert "root-equivalent" in text
+    for needle in ("python3 -m livedrill.context", "docker build -f apps/livedrill/Dockerfile", "systemctl enable --now livedrill.service",
+                   "nginx -t", "connect-src 'self'", "--build-arg BASE", "rr-livedrill:1"):
+        assert needle in text, needle
+    assert "usermod" in text and "Do not" in text
+
+
+def test_the_dockerfile() -> None:
+    text = read(APP / "Dockerfile")
+    assert re.search(r"^ARG BASE=python:3\.12-slim$", text, re.M) and "FROM ${BASE}" in text
+    assert re.search(r"^USER 65534:65534$", text, re.M)
+    assert 'ENTRYPOINT ["python", "-I", "/opt/rr/entry.py"]' in text
+    assert "requirements-image.txt" in text
+    for copied in ("tree", "after", "setup", "setup-after"):
+        assert f"COPY {copied} /opt/rr/{copied}" in text
+    assert "pytest.__version__, hypothesis.__version__) == ('9.2.0', '6.150.0')" in text
+    assert "ADD " not in text and "curl" not in text and "http://" not in text.replace("# ", "")
+
+
+def test_the_image_requirements_pin_every_package() -> None:
+    lines = [ln for ln in read(APP / "requirements-image.txt").splitlines() if ln.strip()]
+    assert lines[:2] == ["pytest==9.2.0", "hypothesis==6.150.0"]
+    assert all(re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*", ln) for ln in lines)
