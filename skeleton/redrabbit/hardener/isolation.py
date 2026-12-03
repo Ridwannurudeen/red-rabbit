@@ -23,6 +23,7 @@ import secrets
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -61,6 +62,49 @@ OUTSIDE_COPY_NOT_ENFORCED = ("the outside-copy guarantee is not enforced on this
 BIND_FAULT_NAME = "judge-bind-fault.txt"  # written into the scratch by judge_boot.py when the start state differs
 _REFUSED_ROOT = "read root holds forbidden location: "
 _REFUSED_SCRATCH = "scratch is not private: "
+
+# Requirement 23.9: how long the self-test waits for the probe. The wait covers the launcher's sweep, profile
+# and grants, a cold interpreter start inside the sandbox that reads a large venv, the probe itself and the
+# removal of the grants. The driver may set another budget (whole or decimal seconds, 10 to 3600).
+SELF_TEST_BUDGET_SECONDS = 180.0
+SELF_TEST_BUDGET_ENV = "RR_SELF_TEST_BUDGET_SECONDS"
+_BUDGET_MIN, _BUDGET_MAX = 10.0, 3600.0
+_BUDGET_TEXT = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,3})?\Z", re.ASCII)
+
+
+def self_test_budget(env: Mapping[str, str] | None = None) -> float:
+    """The self-test budget in seconds: ``SELF_TEST_BUDGET_SECONDS``, or the value of ``RR_SELF_TEST_BUDGET_SECONDS``
+    when it is a plain ASCII number from 10 to 3600. Any other value leaves the constant."""
+    raw = (os.environ if env is None else env).get(SELF_TEST_BUDGET_ENV)
+    if not isinstance(raw, str) or not _BUDGET_TEXT.match(raw.strip()):
+        return SELF_TEST_BUDGET_SECONDS
+    value = float(raw.strip())
+    return value if _BUDGET_MIN <= value <= _BUDGET_MAX else SELF_TEST_BUDGET_SECONDS
+
+
+def unused_base_site(prefix: str, base_prefix: str, candidates: Iterable[object], keep: Iterable[object]) -> list[str]:
+    """The base site-packages folders that a venv interpreter does not read (Requirement 23.10).
+
+    ``candidates`` are the base install's site-packages folders; ``keep`` are the interpreter roots, the entries
+    of ``sys.path`` and the absence roots. A candidate is left out only when the interpreter is a venv
+    (``prefix`` differs from ``base_prefix``) and no path of ``keep`` is that folder or lies inside it. Lexical.
+    """
+    def key(path: str) -> str:
+        return os.path.normcase(os.path.normpath(path))
+
+    if key(prefix) == key(base_prefix):
+        return []
+    kept = [key(p) for p in keep if isinstance(p, str) and p]
+    out: list[str] = []
+    for item in candidates:
+        if not isinstance(item, str) or not item:
+            continue
+        k = key(item)
+        if any(p == k or p.startswith(k.rstrip(os.sep) + os.sep) for p in kept):
+            continue
+        if all(key(o) != k for o in out):
+            out.append(item)
+    return out
 
 # Windows: a drive is one ASCII letter and a colon, a share is ``\\server\share`` (``_WIN_UNC``, matched on
 # the drive part that ``splitroot`` returns); a name may not hold these characters, and
@@ -1359,7 +1403,9 @@ class OsBoundary:
                  planter_out: object | None = None, out_folder: object | None = None,
                  origin_check_required: bool = True, protect_supervisor: bool = True,
                  runner=None, platform_probe=None, platform_name: str | None = None,
-                 interpreter_roots: Sequence[object] | None = None):
+                 interpreter_roots: Sequence[object] | None = None,
+                 interpreter_skip: Sequence[object] | None = None, windows_layer=None,
+                 grant_journal: object | None = None):
         self.repo = repo
         self.record_file = record_file
         self.planter_out = planter_out
@@ -1371,6 +1417,9 @@ class OsBoundary:
         self._platform = platform_name or ("windows" if sys.platform == "win32"
                                            else "linux" if sys.platform.startswith("linux") else sys.platform)
         self._interpreter_roots = interpreter_roots
+        self._interpreter_skip = interpreter_skip
+        self._windows_layer_given = windows_layer  # tests: a fake Windows OS layer for the gate's own cleanup
+        self._grant_journal = grant_journal
         self._probed: tuple[str, str, str] | None = None
         self._self_tests: dict[tuple[str, str], _SelfTest] = {}
         self._protected = ""
@@ -1444,6 +1493,42 @@ class OsBoundary:
         from redrabbit.hardener import isolation_linux
 
         return list(isolation_linux.SYSTEM_PATHS)
+
+    def _interpreter_skip_list(self, interp: Sequence[str]) -> list[str]:
+        """Windows: the base site-packages that the venv interpreter does not read (Requirement 23.10). The grants
+        of a run leave them out, so no grant walks them. Empty elsewhere, and for injected roots (tests)."""
+        if self._platform != "windows":
+            return []
+        if self._interpreter_skip is not None:
+            return [os.fspath(p) for p in self._interpreter_skip]  # type: ignore[call-overload]
+        if self._interpreter_roots is not None or sys.platform != "win32":
+            return []
+        import sysconfig
+
+        base = {"base": sys.base_prefix, "platbase": sys.base_exec_prefix}
+        candidates = []
+        for name in ("purelib", "platlib"):
+            try:
+                path = sysconfig.get_path(name, "nt", base)
+            except (KeyError, ValueError):
+                continue
+            if path and os.path.isdir(path):
+                candidates.append(os.path.normpath(os.path.realpath(path)))
+        keep = [*interp, *(os.path.realpath(p) for p in sys.path if isinstance(p, str) and p),
+                *_absence_roots(interp, ())]
+        return unused_base_site(sys.prefix, sys.base_prefix, candidates, keep)
+
+    def _journal_path(self) -> str:
+        if self._grant_journal is not None:
+            return os.fspath(self._grant_journal)  # type: ignore[call-overload]
+        return str(Path(tempfile.gettempdir()) / "rr-proof-grants.json")
+
+    def _windows_layer(self):
+        if self._windows_layer_given is not None:
+            return self._windows_layer_given
+        from redrabbit.hardener import isolation_windows
+
+        return isolation_windows.NativeLayer()
 
     def _forbidden(self, dirs: _Dirs) -> list[str]:
         out = [os.fspath(p) for p in (self.repo, self.record_file, self.planter_out, self.out_folder)  # type: ignore[call-overload]
@@ -1706,19 +1791,28 @@ class OsBoundary:
         }
         command = iso.launch([sys.executable, "-I", "-c", _PROBE_SOURCE, json.dumps(args)], "self-test")
         env = iso.adjust_env(dict(os.environ))
+        budget = self_test_budget()
+        started = time.monotonic()
+        left = 0
         try:
             if self._runner is not None:
-                done = self._runner(command, tree, env, 120.0)
+                done = self._runner(command, tree, env, budget)
             else:
                 from redrabbit.procguard import run_contained
 
-                done = run_contained(command, tree, env, 120.0)
+                done = run_contained(command, tree, env, budget)
         finally:
+            elapsed = time.monotonic() - started
             for closer in gate_closers:
                 closer.close()
-        error = iso.mechanism_errors()
+            # The job is terminated by now (run_contained kills it on every path), so a launcher that was
+            # killed before its own ``finally`` left its grants and its profile to the gate (Requirement 23.7).
+            left = iso.release_grants()
         if done is None:
-            return _SelfTest("failed: the probe timed out", mechanism=mechanism, platform=platform_text)
+            return _SelfTest(f"failed: the probe timed out after {elapsed:.0f} s (start-up budget {budget:.0f} s)"
+                             + (f"; the grants of the run could not all be removed ({left} left)" if left else ""),
+                             mechanism=mechanism, platform=platform_text)
+        error = iso.mechanism_errors()
         if error:
             denied = "profile refused" in error and "PermissionError" in error
             return _SelfTest("failed: " + error, mechanism=mechanism, platform=platform_text, denied=denied)
@@ -1840,13 +1934,14 @@ class _BoundaryIsolation:
             data = {
                 "version": 1, "platform": self._b._platform, "run_id": self._run_id,
                 "interpreter_roots": self._interp,
+                "interpreter_skip": self._b._interpreter_skip_list(self._interp),
                 "system_roots": self._b._system_roots(),
                 "read_roots": [str(self._dirs.tree), str(self._dirs.judge)],
                 "masked": [str(p) for p in self._plan.masked],
                 "scratch": str(self._dirs.scratch), "cwd": str(self._dirs.tree),
                 "supervisor_pid": os.getpid(),
                 "newroot_parent": str(self._dirs.private),  # the transient pivot root lives here (never granted)
-                "journal": str(Path(tempfile.gettempdir()) / "rr-proof-grants.json"),
+                "journal": self._b._journal_path(),
             }
             path = self._dirs.private / f"plan-{self._run_id}.json"
             with open(path, "x", encoding="utf-8") as fh:
@@ -1917,9 +2012,37 @@ class _BoundaryIsolation:
 
     # --- finish -------------------------------------------------------------------------
 
+    def release_grants(self) -> int:
+        """Windows: remove what a killed launch of this isolation left (Requirement 23.7). Returns the number of
+        journalled grants (or the profile, counted as one) that are still in the journal afterwards.
+
+        Called after ``run_contained`` returned or raised, so the job that held the launcher and the sandboxed
+        tree is terminated. When the journal does not name this run's profile the launcher cleaned up itself
+        and the OS layer is not used at all.
+        """
+        if self._b._platform != "windows" or self._plan_path is None:
+            return 0
+        try:
+            from redrabbit.hardener import isolation_windows as wn
+
+            journal = wn.Journal(self._b._journal_path())
+            profile = wn.profile_name(self._run_id)
+            if profile not in journal.runs():
+                return 0
+            wn.remove_run(self._b._windows_layer(), journal, profile)
+            left = journal.runs().get(profile)
+        except Exception:  # noqa: BLE001 - a cleanup that cannot run leaves the run for the next sweep
+            return 1
+        if left is None:
+            return 0
+        return max(1, len(left.get("grants", []) if isinstance(left, dict) else []))
+
     def mechanism_errors(self) -> str:
         """The launch markers of this isolation: errors, missing markers, grants that were not removed."""
         problems: list[str] = []
+        left = self.release_grants()
+        if left:
+            problems.append(f"the grants of the run could not all be removed ({left} left)")
         for phase, marker in self._markers:
             try:
                 from redrabbit.hardener.proofarea import read_regular

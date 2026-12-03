@@ -335,7 +335,7 @@ def test_the_tree_job_kills_the_command_and_what_it_started():
         proc.stdin.write("go\n")
         proc.stdin.flush()
         assert int(proc.stdout.readline()) > 0
-        assert job.active() == 2
+        assert job.active() >= 2  # the command and its child (a venv python.exe adds the base one)
         assert job.terminate() is True  # waits until no process of the job is left
         assert job.active() == 0
         assert proc.wait(timeout=10) == 1

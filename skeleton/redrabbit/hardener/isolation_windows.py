@@ -12,12 +12,18 @@ owns the whole tree):
    its profile.
 2. Create a per-run AppContainer profile ``redrabbit-proof-<run id>`` (a fresh package SID, no
    capability: no network, and no ``ALL APPLICATION PACKAGES`` write).
-3. Grant that SID read and execute on the tree, the judge folder and every interpreter root that
-   ``ALL APPLICATION PACKAGES`` cannot read already, and modify on the scratch. Each grant is written
-   to the journal **before** ``icacls`` runs, so a crash between the two is still swept.
-4. ``CreateProcessW`` with ``PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`` (the child inherits the Job
-   Object and the three standard handles), wait, take its exit code.
-5. In ``finally``: remove every grant and the profile, and mark the journal.
+3. Grant that SID read and execute on the tree, the judge folder and what the interpreter needs of every
+   root that ``ALL APPLICATION PACKAGES`` cannot read already (``grant_list``: the outermost roots only,
+   and none of the base site-packages that a venv does not read), and modify on the scratch. Each grant is
+   written to the journal **before** ``icacls`` runs, so a crash between the two is still swept.
+4. ``CreateProcessW`` with ``PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES``, suspended, into a Job Object of
+   the launcher (``TreeJob``, nested in ``procguard``'s job; the child inherits the three standard handles),
+   resume, wait, take its exit code.
+5. In ``finally``: kill the whole tree of the command (``kill_tree``), remove every grant and the profile,
+   check each removed path, and mark the journal.
+
+When ``procguard`` kills the launcher itself (a timeout), step 5 does not run; the gate then does it from
+the journal (``isolation._BoundaryIsolation.release_grants``, Requirement 23.7).
 
 An AppContainer token must pass the access check as the user *and* as the package SID, so an object
 whose ACL does not name that SID (the Repo, the user profile, OneDrive, the Planter_Out, the Out_Folder,
@@ -34,6 +40,7 @@ No new binary and no administrator right. A blocked profile or a missing right t
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import re
 import sys
@@ -43,7 +50,10 @@ PROFILE_PREFIX = "redrabbit-proof-"
 JOURNAL_VERSION = 1
 _RUN_ID = re.compile(r"[a-z0-9]{1,32}\Z")
 RIGHTS_READ = "(OI)(CI)(RX)"
+RIGHTS_SELF = "(RX)"  # the object itself, no inheritance: nothing below it is rewritten (Requirement 23.10)
 RIGHTS_MODIFY = "(OI)(CI)(M)"
+MAX_GRANTS = 4096
+TREE_KILL_WAIT_SECONDS = 10.0
 ALL_APP_PACKAGES = "S-1-15-2-1"
 PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -64,24 +74,70 @@ def profile_name(run_id: str) -> str:
     return PROFILE_PREFIX + run_id
 
 
-def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
-    """``[(path, rights)]`` for one run: read and execute on the interpreter roots (those that
-    ``ALL APPLICATION PACKAGES`` cannot read already), the tree and the judge folder; modify on the scratch.
+def _key(path: str) -> str:
+    """A Windows path as a lexical, case-folded key (``ntpath`` on every platform: this is Windows logic)."""
+    return ntpath.normcase(ntpath.normpath(path))
 
-    Pure apart from ``layer.app_packages_can_read``. Never grants a path twice.
+
+def _below(child: str, parent: str) -> bool:
+    """True when the key ``child`` lies strictly inside the key ``parent``."""
+    return child != parent and child.startswith(parent.rstrip("\\") + "\\")
+
+
+def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
+    """``[(path, rights)]`` for one run: read and execute on what the interpreter needs (Requirement 23.10),
+    the tree and the judge folder; modify on the scratch.
+
+    An interpreter root that ``ALL APPLICATION PACKAGES`` can read already needs nothing. Of the others,
+    a root inside another one gets no grant (the inheritable grant of the outer root covers it). A root
+    that holds a left-out folder (``plan["interpreter_skip"]``: the base site-packages that a venv does
+    not read) is split: the root and each folder on the way down get ``RIGHTS_SELF`` on themselves only,
+    each file there ``RIGHTS_SELF``, each other folder ``RIGHTS_READ``, and the left-out folder nothing,
+    so no grant walks it. A left-out folder that is a root or holds one is not left out.
+
+    Pure apart from ``layer.app_packages_can_read`` and ``layer.list_dir`` (only for a split folder).
+    Never grants a path twice. Raises ``Unavailable`` for a folder that cannot be listed or for more
+    than ``MAX_GRANTS`` grants.
     """
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
 
     def add(path: str, rights: str) -> None:
-        key = os.path.normcase(os.path.normpath(path))
+        key = _key(path)
         if key not in seen:
             seen.add(key)
             out.append((path, rights))
+            if len(out) > MAX_GRANTS:
+                raise Unavailable(f"the interpreter would need more than {MAX_GRANTS} grants")
 
-    for path in [*plan.get("interpreter_roots", ()), *plan.get("system_roots", ())]:
-        if not layer.app_packages_can_read(path):
-            add(path, RIGHTS_READ)
+    need = [path for path in [*plan.get("interpreter_roots", ()), *plan.get("system_roots", ())]
+            if not layer.app_packages_can_read(path)]
+    need_keys = [_key(path) for path in need]
+    skips = {_key(path) for path in plan.get("interpreter_skip", ()) if isinstance(path, str) and path}
+    skips = {s for s in skips if not any(k == s or _below(k, s) for k in need_keys)}
+
+    def cover(folder: str) -> None:
+        key = _key(folder)
+        if key in skips:
+            return
+        if not any(_below(s, key) for s in skips):
+            add(folder, RIGHTS_READ)
+            return
+        add(folder, RIGHTS_SELF)
+        try:
+            entries = layer.list_dir(folder)
+        except Exception as exc:  # noqa: BLE001 - a folder the gate cannot list is not granted by guess
+            raise Unavailable(f"cannot list a folder of the interpreter: {type(exc).__name__}") from None
+        for name, is_dir in entries:
+            child = ntpath.join(folder, name)
+            if is_dir:
+                cover(child)
+            elif _key(child) not in skips:
+                add(child, RIGHTS_SELF)
+
+    for path, key in zip(need, need_keys):
+        if not any(_below(key, other) for other in need_keys):
+            cover(path)
     for path in plan.get("read_roots", ()):
         add(path, RIGHTS_READ)
     scratch = plan.get("scratch")
@@ -216,11 +272,12 @@ class Journal:
             run["grants"].append(path)
         _save(self.path, data)
 
-    def forget_grant(self, profile: str, path: str) -> None:
+    def keep_grants(self, profile: str, paths: list[str]) -> None:
+        """Leave only ``paths`` as the grants of ``profile`` (one write for the whole removal)."""
         data = _load(self.path)
         run = data["runs"].get(profile)
-        if run and path in run["grants"]:
-            run["grants"].remove(path)
+        if run is not None:
+            run["grants"] = [p for p in run.get("grants", []) if p in paths]
             _save(self.path, data)
 
     def close_run(self, profile: str) -> None:
@@ -233,24 +290,50 @@ class Journal:
         return list(run.get("grants", []))
 
 
+def grant_present_text(text: str, sid: str) -> bool:
+    """True when the ``icacls <path>`` output ``text`` still names the package SID ``sid`` (as a whole SID,
+    not as the start of a longer one). Pure."""
+    if not isinstance(text, str) or not sid:
+        return False
+    return re.search(r"(?<![0-9A-Za-z-])" + re.escape(sid) + r"(?![0-9-])", text, re.IGNORECASE) is not None
+
+
 def remove_run(layer, journal: Journal, profile: str) -> list[str]:
-    """Remove every grant and the profile of ``profile``. Returns the errors; an error leaves the
-    grant (or the whole run) in the journal for the next sweep."""
+    """Remove every grant and the profile of ``profile``, then check each removed path (Requirement 23.7).
+
+    Returns the errors. A grant that could not be removed, or whose path still names the package SID
+    after the profile is deleted, stays in the journal for the next sweep, and so does the run."""
     errors: list[str] = []
     run = journal.runs().get(profile, {})
     sid = run.get("sid", "")
-    for path in list(run.get("grants", [])):
+    grants = list(run.get("grants", []))
+    left: list[str] = []
+    removed: list[str] = []
+    for path in grants:
         try:
             if sid:
                 layer.revoke(path, sid)
-            journal.forget_grant(profile, path)
+            removed.append(path)
         except Exception as exc:  # noqa: BLE001 - recorded, retried by the next sweep
             errors.append(f"could not remove the grant on {os.path.basename(path)}: {type(exc).__name__}")
+            left.append(path)
     try:
         layer.delete_profile(profile)
     except Exception as exc:  # noqa: BLE001
         errors.append(f"could not delete the profile: {type(exc).__name__}")
-    if not errors:
+    if sid:
+        for path in removed:  # checked after: the ACL of every removed path no longer names the SID
+            try:
+                still = bool(layer.grant_present(path, sid))
+            except Exception:  # noqa: BLE001 - a path that cannot be checked is not known to be clean
+                still = True
+            if still:
+                errors.append(f"the grant on {os.path.basename(path)} still names the package SID")
+                left.append(path)
+    if errors:
+        if left != grants:
+            journal.keep_grants(profile, left)
+    else:
         journal.close_run(profile)
     return errors
 
@@ -270,11 +353,13 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
     """The whole Windows run: sweep, profile, grants, process, cleanup in ``finally``.
 
     Returns ``(exit code of the command, cleanup errors, facts)``. Raises ``Unavailable`` when the
-    profile or a grant cannot be made (the cleanup still runs first).
+    profile or a grant cannot be made (the cleanup still runs first). In ``finally`` the process tree of
+    the command is killed (``layer.kill_tree``) before the first grant is removed (Requirement 23.8).
     """
     profile = profile_name(plan["run_id"])
     sweep_errors = sweep(layer, journal)
     journal.open_run(profile)
+    started = time.monotonic()
     try:
         try:
             sid = layer.create_profile(profile)
@@ -290,11 +375,17 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
                 raise Unavailable(f"cannot grant the package SID on {os.path.basename(path)}: "
                                   f"{type(exc).__name__}") from None
             granted += 1
+        grant_seconds = round(time.monotonic() - started, 1)
         code = layer.create_process(command, plan["cwd"], sid)
         facts = {"mechanism": "appcontainer+icacls", "profile": profile, "grants": granted,
-                 "sweep_errors": len(sweep_errors)}
+                 "grant_seconds": grant_seconds, "sweep_errors": len(sweep_errors)}
     finally:
-        errors = remove_run(layer, journal, profile)
+        errors: list[str] = []
+        try:
+            layer.kill_tree()
+        except Exception as exc:  # noqa: BLE001 - the grants are removed all the same
+            errors.append(f"the process tree of the command did not end: {type(exc).__name__}")
+        errors += remove_run(layer, journal, profile)
     return code, [*sweep_errors, *errors], facts
 
 
@@ -310,6 +401,25 @@ class NativeLayer:
     def __init__(self):
         import ctypes  # noqa: F401  (fails at once on a platform without it)
         self._ct = ctypes
+        self._job: TreeJob | None = None  # the Job Object of the running command (Requirement 23.8)
+
+    # the process tree
+    def kill_tree(self) -> None:
+        """Terminate the Job Object of the command and everything in it, and wait until it is empty.
+        Raises ``OSError`` when a process is left after ``TREE_KILL_WAIT_SECONDS``. No job: nothing to do."""
+        job, self._job = self._job, None
+        if job is None:
+            return
+        try:
+            if not job.terminate():
+                raise OSError("a process of the command is still alive")
+        finally:
+            job.close()
+
+    def list_dir(self, path: str) -> list[tuple[str, bool]]:
+        """``[(name, is_dir)]`` of one folder, sorted. A link counts as a file (it is granted on itself)."""
+        with os.scandir(path) as entries:
+            return sorted((entry.name, entry.is_dir(follow_symlinks=False)) for entry in entries)
 
     # profile
     def create_profile(self, name: str) -> str:
@@ -370,6 +480,16 @@ class NativeLayer:
 
     def revoke(self, path: str, sid: str) -> None:
         self._icacls([path, "/remove", f"*{sid}", "/Q"])
+
+    def grant_present(self, path: str, sid: str) -> bool:
+        """True when the ACL of ``path`` still names ``sid``. A path that is gone names nothing."""
+        try:
+            text = self._icacls([path])
+        except OSError:
+            if not os.path.lexists(path):
+                return False
+            raise
+        return grant_present_text(text, sid)
 
     def app_packages_can_read(self, path: str) -> bool:
         try:
@@ -446,12 +566,27 @@ class NativeLayer:
             kernel.CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ct.c_void_p, ct.c_void_p,
                                               wintypes.BOOL, wintypes.DWORD, ct.c_void_p, wintypes.LPCWSTR,
                                               ct.c_void_p, ct.POINTER(PROCESS_INFORMATION)]
+            # The command starts suspended, joins a Job Object of the launcher (nested in procguard's job)
+            # and only then runs, so everything it starts is in that job and ``kill_tree`` ends it all
+            # before a grant is removed (Requirement 23.8).
+            self._job = TreeJob()
             ok = kernel.CreateProcessW(None, line, None, None, True,
-                                       EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                                       EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                                        None, cwd, ct.byref(info), ct.byref(proc))
             if not ok:
                 raise OSError(f"CreateProcessW failed: {ct.get_last_error()}")
             try:
+                kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+                try:
+                    self._job.assign(proc.hProcess)
+                except OSError:
+                    kernel.TerminateProcess(proc.hProcess, 1)
+                    raise
+                kernel.ResumeThread.argtypes = [wintypes.HANDLE]
+                kernel.ResumeThread.restype = wintypes.DWORD
+                if kernel.ResumeThread(proc.hThread) == 0xFFFFFFFF:
+                    kernel.TerminateProcess(proc.hProcess, 1)
+                    raise OSError(f"ResumeThread failed: {ct.get_last_error()}")
                 kernel.WaitForSingleObject(proc.hProcess, 0xFFFFFFFF)
                 code = wintypes.DWORD(1)
                 kernel.GetExitCodeProcess(proc.hProcess, ct.byref(code))
@@ -467,6 +602,111 @@ class NativeLayer:
 def _quote_command(command: list[str]) -> str:
     import subprocess
     return subprocess.list2cmdline([str(c) for c in command])
+
+
+CREATE_SUSPENDED = 0x00000004
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_BASIC_ACCOUNTING = 1
+_JOB_EXTENDED_LIMITS = 9
+
+
+def _job_structures():
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimit(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class ExtendedLimit(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BasicLimit), ("IoInfo", IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    class BasicAccounting(ctypes.Structure):
+        _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+    return ExtendedLimit, BasicAccounting
+
+
+class TreeJob:
+    """A Job Object of the launcher, kill on close, that holds the command and everything it starts
+    (Requirement 23.8). It nests inside ``procguard``'s job, so that job still owns the whole tree.
+
+    Only a Job Object: it makes no profile, changes no ACL and runs no ``icacls``.
+    """
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self._ct = ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k.SetInformationJobObject.restype = wintypes.BOOL
+        k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.QueryInformationJobObject.restype = wintypes.BOOL
+        k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                                ctypes.c_void_p]
+        k.AssignProcessToJobObject.restype = wintypes.BOOL
+        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k.TerminateJobObject.restype = wintypes.BOOL
+        k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k.CloseHandle.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._k = k
+        self._limits, self._accounting = _job_structures()
+        handle = k.CreateJobObjectW(None, None)
+        if not handle:
+            raise OSError(f"CreateJobObjectW failed: {ctypes.get_last_error()}")
+        self._handle = handle
+        limits = self._limits()
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k.SetInformationJobObject(handle, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
+            error = ctypes.get_last_error()
+            self.close()
+            raise OSError(f"SetInformationJobObject failed: {error}")
+
+    def assign(self, process_handle) -> None:
+        if not self._handle or not self._k.AssignProcessToJobObject(self._handle, process_handle):
+            raise OSError(f"AssignProcessToJobObject failed: {self._ct.get_last_error()}")
+
+    def active(self) -> int:
+        """The number of live processes in the job (0 once closed)."""
+        if not self._handle:
+            return 0
+        info = self._accounting()
+        if not self._k.QueryInformationJobObject(self._handle, _JOB_BASIC_ACCOUNTING, self._ct.byref(info),
+                                                 self._ct.sizeof(info), None):
+            raise OSError(f"QueryInformationJobObject failed: {self._ct.get_last_error()}")
+        return int(info.ActiveProcesses)
+
+    def terminate(self) -> bool:
+        """Kill every process of the job and wait until none is left. True when the job is empty."""
+        if not self._handle:
+            return True
+        self._k.TerminateJobObject(self._handle, 1)
+        deadline = time.monotonic() + TREE_KILL_WAIT_SECONDS
+        while self.active() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self.active() == 0
+
+    def close(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle:
+            self._k.CloseHandle(handle)  # kill on close is the backstop
 
 
 # --- the probe ----------------------------------------------------------------------------
