@@ -22,6 +22,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from redrabbit.hardener import isolation, proofarea
 from redrabbit.hardener import isolation_windows as wn
@@ -63,18 +65,67 @@ def _acl(*entries: str, path: str = VENV) -> str:
 # --- the grant decision counts only ALL APPLICATION PACKAGES ------------------------------------------
 
 def test_a_stale_package_sid_that_starts_with_the_all_packages_sid_does_not_count():
-    assert wn.app_packages_can_read_text(STALE, is_dir=True) is False
+    assert wn.app_packages_can_read_text(STALE, is_dir=True, path=VENV) is False
 
 
-@pytest.mark.parametrize("text", [
-    PROGRAM_FILES,
-    _acl("APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(I)(OI)(CI)(RX)"),
-    _acl("ALL APPLICATION PACKAGES:(OI)(CI)(F)"),
-    _acl("S-1-15-2-1:(OI)(CI)(RX)"),
-    _acl("S-1-15-2-1:(RX)", "S-1-15-2-1:(OI)(CI)(IO)(GA)"),
+SPACED = "C:\\Program Files\\Python312"
+
+
+@pytest.mark.parametrize("text, path", [
+    (PROGRAM_FILES, BASE),
+    (PROGRAM_FILES.replace(BASE + " ", SPACED + " "), SPACED),  # a path with a space on the first line
+    (_acl("APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(I)(OI)(CI)(RX)", path=SPACED), SPACED),
+    (_acl("APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(I)(OI)(CI)(RX)"), VENV),
+    (_acl("ALL APPLICATION PACKAGES:(OI)(CI)(F)"), VENV),
+    (_acl("S-1-15-2-1:(OI)(CI)(RX)"), VENV),
+    (_acl("S-1-15-2-1:(RX)", "S-1-15-2-1:(OI)(CI)(IO)(GA)"), VENV),
 ])
-def test_an_exact_all_packages_entry_that_reaches_the_folder_and_everything_below_counts(text):
-    assert wn.app_packages_can_read_text(text, is_dir=True) is True
+def test_an_exact_all_packages_entry_that_reaches_the_folder_and_everything_below_counts(text, path):
+    assert wn.app_packages_can_read_text(text, is_dir=True, path=path) is True
+
+
+# The hostile entries of the round 3 review: a deny inside the rights group, a word the parse does not
+# know, and a principal that only ends in the name. Each is tried as the first entry (after the path)
+# and as an indented entry below another principal.
+HOSTILE_ENTRIES = [
+    "ALL APPLICATION PACKAGES:(OI)(CI)(DENY,RX)",
+    "ALL APPLICATION PACKAGES:(OI)(CI)(RX,DENY)",
+    "APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(OI)(CI)(DENY,RX)",
+    "ALL APPLICATION PACKAGES:(OI)(CI)(DENY)",
+    "ALL APPLICATION PACKAGES:(OI)(CI)(RX,QQ)",
+    "ALL APPLICATION PACKAGES:(OI)(CI)(ZZ)(RX)",
+    "ALL APPLICATION PACKAGES:(OI,CI)(RX)",
+    "ALL APPLICATION PACKAGES:(OI)(CI)(RX)(F)",
+    "EVIL\\ALL APPLICATION PACKAGES:(OI)(CI)(RX)",
+    "DOM\\x ALL APPLICATION PACKAGES:(OI)(CI)(RX)",
+    "xAPPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(OI)(CI)(RX)",
+    "EVIL\\APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(OI)(CI)(RX)",
+    "EVIL\\S-1-15-2-1:(OI)(CI)(RX)",
+    "x S-1-15-2-1:(OI)(CI)(RX)",
+]
+
+
+@pytest.mark.parametrize("entry", HOSTILE_ENTRIES)
+def test_a_hostile_entry_alone_does_not_count(entry):
+    assert wn.app_packages_can_read_text(_acl(entry), is_dir=True, path=VENV) is False
+    assert wn.app_packages_can_read_text(_acl("NT AUTHORITY\\SYSTEM:(OI)(CI)(F)", entry),
+                                         is_dir=True, path=VENV) is False
+    assert wn.app_packages_can_read_text(_acl(entry), is_dir=False, path=VENV) is False
+
+
+@pytest.mark.parametrize("entry", HOSTILE_ENTRIES)
+def test_a_hostile_entry_next_to_a_good_one_ends_the_check(entry):
+    good = "APPLICATION PACKAGE AUTHORITY\\ALL APPLICATION PACKAGES:(OI)(CI)(RX)"
+    assert wn.app_packages_can_read_text(_acl(good, entry), is_dir=True, path=VENV) is False
+    assert wn.app_packages_can_read_text(_acl(entry, good), is_dir=True, path=VENV) is False
+
+
+def test_the_first_line_must_start_with_the_path_that_was_asked_about():
+    text = _acl("ALL APPLICATION PACKAGES:(OI)(CI)(RX)", path="D:\\other")
+    assert wn.app_packages_can_read_text(text, is_dir=True, path=VENV) is False
+    # without the path, the first entry cannot be told apart from a principal that ends in the name
+    assert wn.app_packages_can_read_text("ALL APPLICATION PACKAGES:(OI)(CI)(RX)\n", is_dir=True,
+                                         path=VENV) is False
 
 
 @pytest.mark.parametrize("text", [
@@ -92,12 +143,13 @@ def test_an_exact_all_packages_entry_that_reaches_the_folder_and_everything_belo
     "garbage without an entry\n",
 ])
 def test_any_other_entry_does_not_count_and_the_root_is_granted(text):
-    assert wn.app_packages_can_read_text(text, is_dir=True) is False
+    assert wn.app_packages_can_read_text(text, is_dir=True, path=VENV) is False
 
 
 def test_a_file_needs_only_the_entry_on_itself():
-    assert wn.app_packages_can_read_text(_acl("ALL APPLICATION PACKAGES:(I)(RX)"), is_dir=False) is True
-    assert wn.app_packages_can_read_text(STALE, is_dir=False) is False
+    assert wn.app_packages_can_read_text(_acl("ALL APPLICATION PACKAGES:(I)(RX)"), is_dir=False,
+                                         path=VENV) is True
+    assert wn.app_packages_can_read_text(STALE, is_dir=False, path=VENV) is False
 
 
 class _CannedLayer(wn.NativeLayer):
@@ -154,6 +206,15 @@ def test_the_native_layer_does_not_skip_a_venv_with_stale_package_entries():
     assert layer.app_packages_can_read(VENV) is False
     assert layer.app_packages_can_read(BASE) is True
 
+
+def test_the_native_layer_grants_a_root_whose_only_entry_is_a_look_alike_or_a_deny(tmp_path):
+    acls = _acls()
+    acls[BASE] = _acl("EVIL\\ALL APPLICATION PACKAGES:(OI)(CI)(RX)", path=BASE)
+    acls[BASE_LIB] = _acl("ALL APPLICATION PACKAGES:(OI)(CI)(RX,DENY)", path=BASE_LIB)
+    layer = _CannedLayer(acls)
+    assert layer.app_packages_can_read(BASE) is False and layer.app_packages_can_read(BASE_LIB) is False
+    granted = [path for path, _ in wn.grant_list(_plan(tmp_path), layer)]
+    assert granted[:4] == [VENV, SITE, BASE, BASE_LIB]
 
 def test_the_venv_and_its_site_packages_are_granted_read_and_nothing_wider(tmp_path):
     layer = _CannedLayer(_acls())
@@ -229,7 +290,7 @@ def test_a_probe_that_did_not_report_shows_a_scrubbed_stderr_tail(area, monkeypa
     monkeypatch.setenv("USERNAME", user)
     monkeypatch.setenv("USER", user)
     home = os.path.expanduser("~")
-    stderr = ("noise " * 400 + "\r\n" + home + "\\.venv\\Scripts\\python.exe started by " + user
+    stderr = ("noise " * 400 + "\r\n" + home + "\\.venv\\Scripts\\python.exe\r\nstarted by " + user
               + "\r\nNo pyvenv.cfg file\r\n")
     iso = _boundary(_runner(106, stderr)).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
     facts = iso.finish(_answer(), SimpleNamespace(fault=""))
@@ -268,6 +329,95 @@ def test_a_tail_that_still_holds_a_user_name_is_left_out(monkeypatch):
     assert isolation._stderr_tail("No pyvenv.cfg file for zqxjv-qwvzt\n") == ""
     assert isolation._stderr_tail("   \n") == "" and isolation._stderr_tail(None) == ""
 
+
+# --- a path with spaces never leaks its plain words (round 3 review, blocker 1) ----------------------
+
+FAKE_USER = "zqxjv-qwvzt"
+FAKE_HOME = "C:\\Users\\" + FAKE_USER
+
+
+@pytest.fixture
+def fake_identity(monkeypatch):
+    for key in ("USERNAME", "USER", "LOGNAME"):
+        monkeypatch.setenv(key, FAKE_USER)
+    for key in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(key, FAKE_HOME)
+
+
+# A quoted string that holds a path is one path: the tail stays, without any word of the path.
+@pytest.mark.parametrize("stderr, kept, secret", [
+    ('  File "' + FAKE_HOME + '\\Sync - Contoso Ltd\\proj\\x.py", line 3\nNo pyvenv.cfg file\n',
+     "No pyvenv.cfg file", ["Sync", "Contoso", "Ltd", "proj", FAKE_USER]),
+    ("Access is denied: 'D:\\\\Clients\\\\Acme Corp Merger\\\\venv'\n", "Access is denied",
+     ["Clients", "Acme", "Corp", "Merger", "venv"]),
+    ("Access is denied: 'D:\\Clients\\Acme Corp Merger\\venv'\n", "Access is denied",
+     ["Clients", "Acme", "Corp", "Merger", "venv"]),
+    ('cannot open "D:/Projects/Project Falcon Secret/venv/pyvenv.cfg"\n', "cannot open",
+     ["Projects", "Falcon", "Secret", "venv"]),
+])
+def test_a_quoted_path_with_spaces_is_one_path(fake_identity, stderr, kept, secret):
+    tail = isolation._stderr_tail(stderr)
+    assert tail.startswith("; stderr: ") and kept in tail and "<path>" in tail
+    for word in secret:
+        assert word not in tail
+
+
+# An unquoted path that a space cuts, or a word between two path parts: the whole tail is left out.
+@pytest.mark.parametrize("stderr", [
+    '  File ' + FAKE_HOME + '\\Sync - Contoso Ltd\\proj\\x.py, line 3\nNo pyvenv.cfg file\n',
+    "D:\\Projects\\Project Falcon Secret\\venv\nNo pyvenv.cfg file\n",
+    "Access is denied: D:\\\\Clients\\\\Acme Corp Merger\\\\venv\n",
+    "\\\\server\\share\\Acme Corp\\venv\n",
+    "/srv/Acme Corp/venv\n",
+    "cannot read .venv\\Project Falcon\\venv\n",
+    "cannot read ~\\Project Falcon\n",
+    "D:\\Clients\\Acme(Corp) Merger\\venv\n",
+    "D:\\Clients\\Acme;Corp Merger\\venv\n",
+    "unclosed 'D:\\Clients\\Acme Corp\\venv\n",
+    'unclosed "D:\\Clients\\Acme Corp\\venv\n',
+    FAKE_HOME + " Falcon .venv\\x\n",  # home, a word, then a second path part
+])
+def test_a_path_cut_by_a_space_leaves_the_whole_tail_out(fake_identity, stderr):
+    assert isolation._stderr_tail(stderr) == ""
+
+
+def test_a_cut_path_keeps_the_old_reason_in_the_self_test(area, fake_identity):
+    stderr = "D:\\Projects\\Project Falcon Secret\\venv\nNo pyvenv.cfg file\n"
+    iso = _boundary(_runner(106, stderr)).start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
+    facts = iso.finish(_answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable"
+    assert facts.self_test.endswith("the probe did not report (exit status 106)")
+    assert "Falcon" not in facts.self_test
+
+
+def test_a_window_cut_inside_a_line_drops_that_line(fake_identity):
+    head = "x" * 50 + " Acme Corp Merger\\venv'"
+    stderr = head + "\nD:\\" + "a" * 3950 + "\nNo pyvenv.cfg file\n"  # the long path shrinks to <path>
+    assert 1 <= len(stderr) - 4000 < 50  # the window starts inside the x's of the first line
+    tail = isolation._stderr_tail(stderr)
+    assert "Corp" not in tail and "Acme" not in tail and "Merger" not in tail
+
+
+_WORD = st.text(alphabet="bcdfghjklmnpqrstvwxz", min_size=3, max_size=8).map(lambda w: "Qz" + w)
+
+
+@given(start=st.sampled_from(["D:\\", "D:/", "\\\\srv\\", "/srv/", FAKE_HOME + "\\", ".venv\\", "~/"]),
+       words=st.lists(_WORD, min_size=2, max_size=4), rest=st.lists(_WORD, min_size=0, max_size=2),
+       sep=st.sampled_from(["\\", "/"]), quote=st.sampled_from(["", '"', "'"]),
+       before=st.sampled_from(["", "Access is denied: ", "  File "]),
+       after=st.sampled_from(["\n", ", line 3\n", " started\n", "\nNo pyvenv.cfg file\n"]))
+@settings(max_examples=200, deadline=None)
+def test_no_word_of_a_path_with_spaces_reaches_the_tail(start, words, rest, sep, quote, before, after):
+    path = start + "Dir" + sep + " ".join(words) + "".join(sep + r for r in rest) + sep + "v.py"
+    stderr = before + quote + path + quote + after
+    with pytest.MonkeyPatch.context() as mp:
+        for key in ("USERNAME", "USER", "LOGNAME"):
+            mp.setenv(key, FAKE_USER)
+        for key in ("HOME", "USERPROFILE"):
+            mp.setenv(key, FAKE_HOME)
+        tail = isolation._stderr_tail(stderr)
+    for word in [*words, *rest, FAKE_USER]:
+        assert word not in tail
 
 # --- the real-boundary tests skip on Windows without the owner's switch (Requirement 23.6) -------------
 
