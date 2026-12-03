@@ -18,6 +18,8 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from redrabbit.hardener import output
+from redrabbit.hardener import hardenrecord
+import test_harden_record as codec_cases
 from _gitutil import remove_tree
 
 REPO = Path("/placeholder/repo")
@@ -26,15 +28,29 @@ FAILING = (None, "hardener session", "attempt check", "base", "escape", "fresh",
 
 def entry(position, pid, *, selected=True, state="CLOSED", failing=None, with_path=True):
     rel = output.promise_folder_name(position, pid) + "/proposed-tests.diff"
-    return {
-        "promise_id": pid, "promise_position": position, "selected": selected, "state": state,
-        "failing_proof": failing, "diff_path": rel if with_path and selected else None,
-    }
+    ent = codec_cases.closed_promise(pid, position) if selected else codec_cases.unselected_promise(pid, position)
+    ent.update(state=state, failing_proof=failing, diff_path=rel if with_path and selected else None)
+    if ent["diff_path"] is None:
+        ent["diff"] = None
+    if failing == "hardener session":
+        ent["session"]["ran"] = False
+    elif failing == "attempt check":
+        ent["attempt"]["accepted"] = False
+    elif failing:
+        ent["proofs"][failing]["result"] = "failed"
+    return ent
 
 
 def record(entries, **extra):
-    return {"version": "1", "promises": entries, "stopped": None,
-            "headcount": {"result": "passed"}, **extra}
+    rec = codec_cases.record(entries)
+    if "headcount" in extra:
+        extra["headcount"] = {**rec["headcount"], **extra["headcount"]}
+    rec.update(extra)
+    if rec["stopped"] is not None or rec["headcount"]["result"] == "failed":
+        for ent in entries:
+            if ent["selected"]:
+                ent.update(state="NOT CLOSED", failing_proof="hardener session")
+    return rec
 
 
 @pytest.fixture
@@ -57,8 +73,8 @@ def test_promise_folder_name_sanitizes_the_id():
 def test_atomic_write_bytes_keeps_bytes_and_leaves_no_temp_file(out):
     out.mkdir(parents=True)
     target = out / "x.bin"
-    output.atomic_write_bytes(target, b"a\r\nb\x00")
-    output.atomic_write_bytes(target, b"c\r\n")
+    output.atomic_write_bytes(target, b"a\r\nb\x00", root=out)
+    output.atomic_write_bytes(target, b"c\r\n", root=out)
     assert target.read_bytes() == b"c\r\n"
     assert [p.name for p in out.iterdir()] == ["x.bin"]
 
@@ -235,7 +251,7 @@ def test_atomic_write_bytes_refuses_a_target_below_a_link(out, outside):
     before = snapshot(outside)
     with pytest.raises(ValueError, match="link"):
         output.atomic_write_bytes(out / "sub" / "x.bin", b"data", root=out)
-    with pytest.raises(ValueError, match="link"):
+    with pytest.raises(TypeError):
         output.atomic_write_bytes(out / "sub" / "x.bin", b"data")
     assert snapshot(outside) == before
 
@@ -277,10 +293,12 @@ def private_record():
     ent = entry(1, "AC-1")
     ent.update({"reason": f"failed in {WIN_HOME}\\proj\\t.py and {HOME}/proj/t.py, run by alice",
                 "proofs": {"base": {"result": "passed", "reason": f"see {HOME}/x"}},
-                "fresh_rabbits": [{"rabbit_id": "f", "quote": f"{WIN_HOME}\\a.py", "diff": f"+# {HOME}/b",
-                                   "bug_shape": "alice's shape", "runs": [{"reason": f"{HOME}/r"}]}]})
-    return record([ent], spec_folder=f"{HOME}/proj/spec", started_at="t0",
-                   repo=f"{HOME}/proj", session={"log": f"{WIN_HOME}\\log"})
+                "fresh_rabbits": [{**codec_cases.FRESH_RABBIT, "quote": f"{WIN_HOME}\\a.py", "diff": f"+# {HOME}/b",
+                                   "bug_shape": "alice's shape"}]})
+    ent["proofs"] = codec_cases.proofs_closed()
+    ent["proofs"]["base"]["reason"] = f"see {HOME}/x"
+    ent["session"] = codec_cases.session(prompt=f"read {HOME}/x")
+    return record([ent], spec_folder=f"{HOME}/proj/spec", repo=f"{HOME}/proj")
 
 
 def strings(node, skip=()):
@@ -308,16 +326,16 @@ def test_the_private_keys_stay_as_written_and_the_site_never_reads_them(out, syn
     from redrabbit.report.hardenread import load_harden
 
     rec = private_record()
-    rec.update({"version": "1", "base_commit": "a" * 40, "record_sha256": "b" * 64, "ended_at": "t1",
+    rec.update({"version": "1", "base_commit": "a" * 40, "record_sha256": "b" * 64,
                 "spec_folder": "specs/x"})
     ent = rec["promises"][0]
-    ent.update({"diff": {"sha256": "c" * 64}, "failing_proof": None,
-                "proofs": {n: {"result": "passed", "reason": "ok"} for n in ("base", "escape", "fresh", "collateral")},
+    ent.update({"diff": {"sha256": "c" * 64, "bytes": 1, "files": 1}, "failing_proof": None,
+                "proofs": codec_cases.proofs_closed(),
                 "fresh_rabbits": []})
     output.write_out_folder(out, rec, {"AC-1": b"d"})
     raw = (out / "harden-record.json").read_bytes()
     data = json.loads(raw.decode("utf-8"))
-    assert data["repo"] == f"{HOME}/proj" and data["session"] == {"log": f"{WIN_HOME}\\log"}
+    assert data["repo"] == f"{HOME}/proj" and data["promises"][0]["session"] == ent["session"]
     assert "alice" not in repr(load_harden(raw))
 
 
@@ -345,3 +363,163 @@ def test_apply_lines_start_with_a_posix_note_and_have_none_when_nothing_is_close
     rec = record([entry(1, "AC-1")])
     assert output.apply_lines(rec, REPO)[0].startswith("# POSIX shell")
     assert output.apply_lines(record([entry(1, "AC-1", state="NOT CLOSED", failing="base")]), REPO) == []
+
+
+# ---- round 3 regressions -----------------------------------------------------------------------
+
+def test_round3_atomic_requires_explicit_root(out):
+    out.mkdir()
+    with pytest.raises(TypeError):
+        output.atomic_write_bytes(out / "x", b"x")
+
+
+def test_round3_parent_parts_are_refused(out):
+    (out / "sub").mkdir(parents=True)
+    with pytest.raises(ValueError):
+        output._check_inside(out, out / "sub" / ".." / "..")
+
+
+def test_round3_full_resolved_path_is_checked(out, monkeypatch):
+    out.mkdir()
+    target = out / "x"
+    real = os.path.realpath
+    monkeypatch.setattr(os.path, "realpath", lambda p: str(out.parent / "outside") if Path(p) == target else real(p))
+    with pytest.raises(ValueError, match="outside"):
+        output._check_inside(out, target)
+
+
+def test_round3_post_mkstemp_failure_closes_before_unlink(out, monkeypatch):
+    out.mkdir()
+    real_check, real_mkstemp, real_unlink = output._check_inside, tempfile.mkstemp, os.unlink
+    opened = []
+    def mkstemp(**kwargs):
+        result = real_mkstemp(**kwargs)
+        opened.append(result[0])
+        return result
+    def check(root, path):
+        if str(path).endswith(".tmp"):
+            raise ValueError("injected check failure")
+        real_check(root, path)
+    def unlink(path):
+        with pytest.raises(OSError):
+            os.fstat(opened[0])
+        real_unlink(path)
+    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(output, "_check_inside", check)
+    monkeypatch.setattr(os, "unlink", unlink)
+    try:
+        with pytest.raises(ValueError, match="injected"):
+            output.atomic_write_bytes(out / "x", b"x", root=out)
+    finally:
+        for fd in opened:
+            try:
+                os.fstat(fd)
+            except OSError:
+                continue
+            os.close(fd)
+
+
+@pytest.mark.parametrize("operation", ["mkstemp", "replace", "mkdir", "mkdir-promise"])
+def test_round3_folder_identity_is_pinned(out, monkeypatch, operation):
+    out.mkdir()
+    folder = out / "p1-AC-1" if operation == "mkdir-promise" else out
+    if folder != out:
+        folder.mkdir()
+    moved = folder.with_name("moved")
+    swapped = False
+    def swap():
+        nonlocal swapped
+        if not swapped:
+            folder.rename(moved)
+            swapped = True
+            folder.mkdir()
+    if operation == "mkstemp":
+        real = tempfile.mkstemp
+        def hook(**kwargs):
+            swap()
+            return real(**kwargs)
+        monkeypatch.setattr(tempfile, "mkstemp", hook)
+    elif operation == "replace":
+        real = os.replace
+        def hook(src, dst):
+            real(src, dst)
+            swap()
+        monkeypatch.setattr(os, "replace", hook)
+    else:
+        real = Path.mkdir
+        def hook(path, *args, **kwargs):
+            if path == folder:
+                swap()
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(Path, "mkdir", hook)
+    with pytest.raises(ValueError, match="changed"):
+        if operation.startswith("mkdir"):
+            output.write_out_folder(out, record([entry(1, "AC-1")]), {"AC-1": b"diff"})
+        else:
+            output.atomic_write_bytes(out / "x", b"x", root=out)
+
+
+@pytest.mark.parametrize("source", ["USERNAME", "USER", "LOGNAME", "home"])
+def test_round3_all_identity_sources(out, monkeypatch, synthetic_user, source):
+    fake = "neonperson"
+    for key in ("USERNAME", "USER", "LOGNAME"):
+        monkeypatch.setenv(key, "alice")
+    if source == "home":
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/placeholder") / fake))
+    else:
+        monkeypatch.setenv(source, fake)
+    assert fake not in output.scrub_text(fake)
+    assert output._holds_identity(fake.encode())
+
+
+@pytest.mark.parametrize("text", ["alice_repo", "test_alice.py", "alice123"])
+def test_round3_compound_identity_is_private(synthetic_user, text):
+    assert "alice" not in output.scrub_text(text)
+    assert output._holds_identity(text.encode())
+
+
+def test_round3_prompt_and_private_nested_fields_stay_exact(out, synthetic_user):
+    ent = codec_cases.closed_promise()
+    ent["session"] = codec_cases.session(prompt="read /placeholder/home/alice/test at https://example.invalid")
+    ent["session"]["output_excerpt"] = "alice output"
+    ent["guard_refusals"]["first"] = ["alice refusal"]
+    rec = codec_cases.record([ent])
+    output.write_out_folder(out, hardenrecord.loads(json.dumps(rec)), {})
+    written = hardenrecord.load_file(out / output.RECORD_NAME)
+    assert written.promises[0].session == ent["session"]
+    assert written.promises[0].guard_refusals == ent["guard_refusals"]
+
+
+@pytest.mark.parametrize("user", ["passed", "clean"])
+def test_round3_enum_identity_preserves_schema_and_scrubs_display(out, monkeypatch, synthetic_user, user):
+    monkeypatch.setattr(getpass, "getuser", lambda: user)
+    rec = codec_cases.record([codec_cases.closed_promise()])
+    rec["promises"][0]["reason"] = f"{user}_repo"
+    output.write_out_folder(out, hardenrecord.loads(json.dumps(rec)), {})
+    written = hardenrecord.load_file(out / output.RECORD_NAME)
+    assert written.promises[0].proofs["base"]["result"] == "passed"
+    assert user not in written.promises[0].reason
+
+
+def test_round3_scrubbed_record_is_revalidated_before_writes(out, monkeypatch):
+    rec = hardenrecord.loads(json.dumps(codec_cases.record([])))
+    real = output._scrub_tree
+    def corrupt(node, *args, **kwargs):
+        scrubbed = real(node, *args, **kwargs)
+        if isinstance(scrubbed, dict) and "version" in scrubbed:
+            scrubbed["version"] = "invalid"
+        return scrubbed
+    monkeypatch.setattr(output, "_scrub_tree", corrupt)
+    with pytest.raises(hardenrecord.RecordError, match="version"):
+        output.write_out_folder(out, rec, {})
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("stop", [{"stopped": "stopped"}, {"stopped": ""}, {"headcount": {"result": "failed"}}])
+def test_round3_j2_veto_writes_only_record(out, stop):
+    rec = record([entry(1, "AC-1")], **stop)
+    output.write_out_folder(out, hardenrecord.loads(json.dumps(rec)), {"AC-1": b"diff"})
+    assert listing(out) == {output.RECORD_NAME}
+    written = hardenrecord.load_file(out / output.RECORD_NAME)
+    assert written.promises[0].failing_proof == "hardener session"
+    assert output.apply_lines(written, REPO) == []
