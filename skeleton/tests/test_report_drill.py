@@ -290,3 +290,35 @@ def test_the_ci_site_command_rebuilds_drill_html_byte_exact_and_check_exits_0(tm
     assert (tmp_path / "site" / "drill.html").read_bytes() == (DOCS / "drill.html").read_bytes()
     checked = _site("docs", "--check")
     assert checked.returncode == 0, checked.stderr
+
+
+# ---------------------------------------------------------------------------
+# Codespaces (Requirement 13)
+
+
+def test_the_dev_container_is_python_3_12_and_builds_the_venv_from_requirements_dev():
+    import json
+
+    spec = json.loads((ROOT / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8"))
+    assert "python:1-3.12" in spec["image"]
+    assert spec["postCreateCommand"] == "python -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt"
+    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").split() == ["pytest", "hypothesis==6.150.0"]
+
+
+def test_the_how_page_and_the_readme_hold_the_codespaces_commands():
+    how = _page("how.html")
+    section = how[how.index('<section class="rr-section" id="codespaces"'):]
+    section = section[:section.index("</section>")]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Try it in Codespaces" in readme
+    assert "](https://codespaces.new/Ridwannurudeen/red-rabbit)" in readme
+    for _what, command in livepage.CODESPACES_COMMANDS:
+        path = command.split()[-1]
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--error-unmatch", "--", path],
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        assert listed.returncode == 0, path  # the privacy record lists it as tracked, so it must be
+        assert html.escape(command, quote=True) in section
+        assert html.escape(command, quote=True) in _page("drill.html")
+        assert command in readme
+    assert '<a href="how.html#rebuild">' in section
+    assert "--check" in readme and "http" not in re.sub(r'href="https://github.com/Ridwannurudeen/red-rabbit[^"]*"', "", section)

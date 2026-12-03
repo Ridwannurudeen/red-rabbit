@@ -20,6 +20,36 @@ python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder
 python -m guarddrill drill --project <absolute repo path> --out <output folder>
 ```
 
+## Try it in Codespaces
+
+[Open in GitHub Codespaces](https://codespaces.new/Ridwannurudeen/red-rabbit)
+
+The codespace runs `.devcontainer/devcontainer.json`: Python 3.12, a `.venv` built from `requirements-dev.txt`, and `PYTHONPATH` set to the engine and the two applications. Nothing is installed on your machine. Run these in its terminal:
+
+```bash
+# Run the six recorded rabbits through both live test gates and compare each answer with its record
+python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py
+# Re-check that the exhibit records and diffs are what the pin says
+python -m pytest -q apps/line/tests/test_exhibit_self.py
+# Check that docs/ is what the builder makes from the committed records (writes nothing, exit 0)
+python -m guarddrill.report --out docs \
+  --drill apps/line/exhibit-self/results-before/drill-record.json \
+  --drill apps/line/exhibit-self/results-after/drill-record.json \
+  --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
+  --drill apps/line/exhibit-self/results-controls/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
+  --guard apps/guarddrill/exhibit-guard/results/before-record.json \
+  --guard apps/guarddrill/exhibit-guard/results/after-record.json \
+  --repo-url https://github.com/Ridwannurudeen/red-rabbit \
+  --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
+  --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
+  --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
+```
+
+The live drill page of the site (`docs/drill.html`, "Drill it") runs the same two test gates on a function you edit. Its service is `apps/livedrill/`.
+
 ## Links
 
 - The self-drill exhibit: [`apps/line/exhibit-self/README.md`](apps/line/exhibit-self/README.md)

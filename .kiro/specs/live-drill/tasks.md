@@ -77,7 +77,7 @@ Rules for every task:
 
 ### 6. Codespaces
 
-- [ ] 6.1 Add `.devcontainer/devcontainer.json`, the README section and the how page section
+- [x] 6.1 Add `.devcontainer/devcontainer.json`, the README section and the how page section
   - _Requirements: 13.1 to 13.3_
 
 ### 7. The Driver's task

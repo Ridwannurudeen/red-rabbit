@@ -148,7 +148,8 @@ def privacy_of(live: LiveInput) -> Privacy:
         for text in (promise.pinned, promise.recorded):
             names.update(split_atoms(text))  # the words of the comments of the pinned function
     names.add(BACKSLASH.strip("{}"))
-    return Privacy(tracked=frozenset({PARSER_PATH}), identifiers=frozenset(names), digests=commit_digests(live.pin))
+    shown = {PARSER_PATH, *(command.split()[-1] for _what, command in CODESPACES_COMMANDS)}  # tracked test files
+    return Privacy(tracked=frozenset(shown), identifiers=frozenset(names), digests=commit_digests(live.pin))
 
 
 def encode_text(text: str) -> str:
@@ -206,7 +207,7 @@ def _editor(live: LiveInput, ledger: NumberLedger) -> str:
     first = live.promises[0]
     return "\n".join([
         '<div class="rr-ed">',
-        '<p class="rr-code-head"><span>' + h("Editing") + ' <code id="rr-fn">' + h(first.function) + "</code> "
+        '<p class="rr-code-head"><span>' + h("Editing") + ' <code id="rr-editing">' + h(first.function) + "</code> "
         + h("in") + ' <span class="rr-code-path">' + h(first.path) + "</span></span>"
         + '<span id="rr-size" class="rr-size" aria-live="off"></span></p>',
         '<div class="rr-ed-body">',
