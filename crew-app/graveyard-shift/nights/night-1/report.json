@@ -1,0 +1,86 @@
+{
+  "code_changed": false,
+  "commit": "cd155f6d023c",
+  "counted_rabbits": 6,
+  "credits_used": false,
+  "fell_asleep": [],
+  "fell_asleep_count": 0,
+  "first_night": true,
+  "gates": [
+    "examples",
+    "full"
+  ],
+  "got_through": [
+    {
+      "caught_by": [],
+      "claim": "The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.",
+      "did_not_run": [],
+      "got_past": [
+        "examples",
+        "full"
+      ],
+      "got_past_all_gates": true,
+      "promise_id": "AC-1",
+      "rabbit_id": "sc-rabbit-1"
+    },
+    {
+      "caught_by": [],
+      "claim": "The promise id from a bracket label is upper-cased instead of used verbatim.",
+      "did_not_run": [],
+      "got_past": [
+        "examples",
+        "full"
+      ],
+      "got_past_all_gates": true,
+      "promise_id": "AC-2",
+      "rabbit_id": "sc-rabbit-2"
+    },
+    {
+      "caught_by": [],
+      "claim": "The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.",
+      "did_not_run": [],
+      "got_past": [
+        "examples",
+        "full"
+      ],
+      "got_past_all_gates": true,
+      "promise_id": "AC-3",
+      "rabbit_id": "sc-rabbit-3"
+    },
+    {
+      "caught_by": [],
+      "claim": "An indented line that belongs to no criterion is dropped without a ParseWarning.",
+      "did_not_run": [],
+      "got_past": [
+        "examples",
+        "full"
+      ],
+      "got_past_all_gates": true,
+      "promise_id": "AC-6",
+      "rabbit_id": "sc-rabbit-5"
+    }
+  ],
+  "got_through_count": 4,
+  "label": "exhibit-self",
+  "night": "20261202T183908Z",
+  "not_compared": 0,
+  "not_drilled": 0,
+  "previous_night": null,
+  "status": "ok",
+  "totals": {
+    "examples": {
+      "caught": 2,
+      "did_not_run": 0,
+      "escaped": 4,
+      "total": 6
+    },
+    "full": {
+      "caught": 2,
+      "did_not_run": 0,
+      "escaped": 4,
+      "total": 6
+    }
+  },
+  "woke_up": [],
+  "woke_up_count": 0
+}
