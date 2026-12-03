@@ -298,7 +298,7 @@ Group 7 supersedes the pattern list of tasks 1.1 and 1.4. Where those tasks name
   - _Requirements: 15.13_
 
 - [x] 7.10 Keep private words out of the public sidecar
-  - In `tracked.py`, `spec_words` skips every chunk with `/`, `\`, a drive letter, `@` or a dot between atoms, drops the Login_Name atoms of the spec text and the home and temp path parts, and `write_public_sidecar` exits with code 2 (`TrackedError`) when a candidate identifier equals the current user name or any atom of it (privacyfile.current_user_names keeps the whole name, the name joined by _ and every atom split at hyphen, underscore, dot, space or any other non-alphanumeric character, atoms of any length, so it fails closed); eport/cli.py adds the same names to the Login_Names of the Output_Scan. Tests plant hyphenated, spaced, dotted and underscored synthetic user names. Tests in `skeleton/tests/test_report_sidecar_site.py` plant a user name in a spec path and a host-like word, and patch the environment to a planted current user. The parser pin of `apps/line/exhibit-self/pin.json` reaches `site_privacy` as a digest.
+  - In `tracked.py`, `spec_words` skips every chunk with `/`, `\`, a drive letter, `@` or a dot between atoms, drops the Login_Name atoms of the spec text and the home and temp path parts, and `write_public_sidecar` exits with code 2 (`TrackedError`) when a candidate identifier equals the current user name or any atom of it (privacyfile.current_user_names keeps the whole name, the name joined by _ and every atom split at hyphen, underscore, dot, space or any other non-alphanumeric character, atoms of any length, so it fails closed); `report/cli.py` adds the same names to the Login_Names of the Output_Scan. Tests plant hyphenated, spaced, dotted and underscored synthetic user names. Tests in `skeleton/tests/test_report_sidecar_site.py` plant a user name in a spec path and a host-like word, and patch the environment to a planted current user. The parser pin of `apps/line/exhibit-self/pin.json` reaches `site_privacy` as a digest.
   - _Requirements: 15.11, 15.12, 15.13, 15.16_
 
 - [x] 7.11 Never mint an identifier or a tracked path from diff text
@@ -356,6 +356,75 @@ Group 8 implements Requirement 23 and Design "Site v2". Nothing in groups 1 to 7
 - [x] 8.12 Tests
   - `skeleton/tests/`: `test_report_site2_parts.py` (tokens, stamps, cards, the eligibility rule of the rounds, the script), `test_report_controls_round.py`, `test_report_spotref.py` (a clone without the setup commit), `test_report_site2_scan.py` (the Repo anchor and the scripts by page). `apps/guarddrill/tests/test_report_site2.py`: the whole v2 build from the committed records (pages, nav, relative links, removed pages, hero and result-card figures equal to the records, the guard pair, the committed `docs/`).
   - _Requirements: 23.1 to 23.19_
+
+### 9. Site v3 (design of 3 Dec, build of 4 Dec)
+
+Group 9 implements Requirement 24 and Design "Site v3". Nothing in groups 1 to 8 is relaxed: the allowlist Redaction, the scan, the sidecars and `--check` keep their rules. The tasks run in order.
+
+- [x] 9.1 Amend the spec first
+  - Requirement 24, the design section "Site v3" (with the components, motion and micro-copy rules, wireframes and the consistency pass) and this group, before any code.
+  - _Requirements: 24.1 to 24.20_
+
+- [x] 9.2 The v3 tokens and Stylesheet
+  - `tokens2.py` (palette, type, space, radius, motion, `PAIRS`) and `layout2.py` (the whole v3 Stylesheet: header bar, skip link, footer, ruled grids, stamps in five tones, code cards, charts and fills, tables that stack, drawers, toggles, focus rings, reduced motion). No `/` or `\`, no colour outside the tokens.
+  - _Requirements: 24.2, 24.3, 24.17, 24.18_
+
+- [x] 9.3 The shared components and the shell
+  - `ui.py` (stamp tones, code card with header, patch card, seconds and time ranges through the ledger, pin chip, metadata strip, KPI card, method box, chart rows and legend), `shell.py` (`SCRIPT_PAGES` with `line.html`, skip link, header bar, `<main id="main">`, footer) and `site2.py` (footer, scripts, bars).
+  - _Requirements: 24.3, 24.4, 24.10, 24.14, 24.15, 24.19_
+
+- [x] 9.4 The Play page
+  - `play.py` and `playscript.py`: hero with the two links, game deck with the progress rail and the seed, kept choice, red false alarm, method strip, results ledger, spoiler table, proof cards.
+  - _Requirements: 24.5, 24.6, 24.7_
+
+- [x] 9.5 The Line page and the gate-vs-gate compare view
+  - `linepage.py` and `LINE_SCRIPT`: dossier header, metadata strip, KPI deck, gate chart with time ranges and method box, the compare table and its pickers, false-alarm ledger, gap line, drawers with patch cards.
+  - _Requirements: 24.8, 24.9, 24.10, 24.16_
+
+- [x] 9.6 The cachetools page
+  - `ctpage.py`: dossier header, metadata strip, KPI deck with time ranges, method box, per-change table with evidence links, heartbeat panel, gap line, drawers.
+  - _Requirements: 24.12, 24.16_
+
+- [x] 9.7 The Guard page
+  - `guardsite.py`: dossier header and metadata strip from fixed tables, KPI deck, family chart, Crack the Hook toggles with Show all and Clear, pins of the two head commits.
+  - _Requirements: 24.11, 24.16_
+
+- [x] 9.8 The how page
+  - `howpage2.py`: jump index, command box, placeholders list, method box, trail counter strip, proof table, pins with the guard head commits, records table with row anchors, versions, privacy, hashes.
+  - _Requirements: 24.13, 24.15_
+
+- [x] 9.9 Tests
+  - `skeleton/tests/test_report_site3_parts.py` (token pairs, stamp tones, code and patch cards, seconds, pin chip, method box, escaping of record text through every component, the line script), `skeleton/tests/test_report_site3_scan.py` (the line page as a script page, no external request in any page or the Stylesheet), `apps/guarddrill/tests/test_report_site3.py` (the whole build: figures of every page equal the records, the compare table, chart widths, family table, anchors, footer, no record text in attributes). The v2 tests that pinned the v2 look follow the amended criteria.
+  - _Requirements: 24.18, 24.19, 24.20_
+
+- [x] 9.10 Rebuild `docs/`, check it and look at it
+  - The CI `site` command without `--check` writes `docs/`; the `--check` form exits 0; headless Chrome screenshots of every page at 1440 and 390 px, and fixes for what looks wrong.
+  - _Requirements: 24.1, 24.5, 24.18_
+
+### 10. Site v4 (visual pass)
+
+Group 10 implements Requirement 25 and Design "Site v4". The tasks run in order.
+
+- [x] 10.1 Amend the spec first
+  - Requirement 25, the design section and this group, committed before the build.
+  - _Requirements: 25.1_
+
+- [x] 10.2 Dark tokens, type scale and section rhythm
+  - `tokens2.py` and `layout2.py`: dark values, the scale, 1200 px container, 128 px sections, `PAIRS` for every surface.
+  - _Requirements: 25.1, 25.2, 25.3, 25.4_
+
+- [x] 10.3 Markup: hero chip, number block, numbered cards, verdict tile rows, final band
+  - `ui.py`, `play.py`, `linepage.py`, `ctpage.py`, `howpage2.py`, `site2.py` and `guardsite.py` only where the markup must change.
+  - _Requirements: 25.5, 25.6, 25.7, 25.8, 25.9, 25.10_
+
+- [x] 10.4 Tests
+  - Contrast on every surface, custom properties defined and used, no external request, escape tile size, state word on every tile; the v3 tests that pinned old values follow.
+  - _Requirements: 25.2, 25.12_
+
+- [x] 10.5 Rebuild `docs/`, check it and look at it
+  - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots of every page at 1440, 390 and 320 px; fixes; retake.
+  - _Requirements: 25.11_
+
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -395,7 +464,12 @@ Group 8 implements Requirement 23 and Design "Site v2". Nothing in groups 1 to 7
     { "id": 21, "tasks": ["8.4", "8.5", "8.6"] },
     { "id": 22, "tasks": ["8.7", "8.8", "8.9", "8.10"] },
     { "id": 23, "tasks": ["8.11"] },
-    { "id": 24, "tasks": ["8.12"] }
+    { "id": 24, "tasks": ["8.12"] },
+    { "id": 25, "tasks": ["9.1"] },
+    { "id": 26, "tasks": ["9.2", "9.3"] },
+    { "id": 27, "tasks": ["9.4", "9.5", "9.6", "9.7", "9.8"] },
+    { "id": 28, "tasks": ["9.9"] },
+    { "id": 29, "tasks": ["9.10"] }
   ]
 }
 ```

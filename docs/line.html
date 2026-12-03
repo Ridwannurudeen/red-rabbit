@@ -2,15 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'; script-src 'sha256-2HMVDSDaYCzSkXkkWMcYK2NzJqqRTyFwSddWHOGfnWk='">
 <title>Line</title>
 <link rel="stylesheet" href="rr.css">
 </head>
 <body>
-<header>
-<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span>Red Rabbit</a>
+<a class="rr-skip" href="line.html#main">Skip to main content</a>
+<header class="rr-top"><div class="rr-wrap rr-top-in">
+<a class="rr-brand" href="index.html"><span class="rr-mark" aria-hidden="true"></span><span class="rr-brand-text">Red Rabbit</span></a>
 <nav class="rr-nav" aria-label="Site">
 <a href="index.html">Play</a>
 <a href="line.html" aria-current="page">Line</a>
@@ -19,319 +20,340 @@
 <a href="how.html">How it&#x27;s made</a>
 <a href="https://github.com/Ridwannurudeen/red-rabbit">Repo<span class="rr-ext" aria-hidden="true"> →</span></a>
 </nav>
-</header>
-<main>
+</div></header>
+<main id="main" class="rr-wrap">
+<header class="rr-dossier-head">
+<p class="rr-eyebrow">Dossier · Self-drill</p>
 <h1>Line: the self-drill</h1>
 <p class="rr-sub">Red Rabbit drilled its own parser. Six planted changes, each aimed at one promise of its own spec, went through the project&#x27;s gates one at a time in a throwaway copy of the code. No planted change reached a branch.</p>
-<h2>Before and after</h2>
-<div class="rr-compare">
-<div class="rr-card"><p class="rr-eyebrow">Promises guarded</p><p class="rr-figure">2/6 → 6/6</p><p class="rr-stamps"><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p></div>
-<div class="rr-card"><p class="rr-eyebrow">Tests, full gate</p><p class="rr-figure">28 → 42</p></div>
-<div class="rr-card"><p class="rr-eyebrow">Tests, examples gate</p><p class="rr-figure">26 → 40</p></div>
-<div class="rr-card"><p class="rr-eyebrow">Line coverage</p><p class="rr-figure">140/141 → 140/141</p><p class="rr-stamps">99.3% before and after</p></div>
+<dl class="rr-meta-strip" aria-label="The run"><div><dt>Spec</dt><dd><code>.kiro/specs/skeleton-core</code></dd></div><div><dt>Criteria drilled</dt><dd>6 of 29</dd></div><div><dt>Before run</dt><dd>2026-12-01</dd></div><div><dt>After run</dt><dd>2026-12-02</dd></div></dl>
+<p class="rr-pins"><a class="rr-pin" href="how.html#rec-self-before"><span class="rr-pin-role">before</span> <code class="rr-hash">b15f143222f2</code></a> <a class="rr-pin" href="how.html#rec-self-after"><span class="rr-pin-role">after</span> <code class="rr-hash">bac5ce84ecd8</code></a> <a class="rr-pin" href="how.html#rec-self-reviewer"><span class="rr-pin-role">reviewer</span> <code class="rr-hash">0f7921f9b30c</code></a> <a class="rr-pin" href="how.html#rec-self-controls"><span class="rr-pin-role">controls</span> <code class="rr-hash">249ed7e7f4d4</code></a></p>
+</header>
+<section class="rr-section" aria-labelledby="ba-h">
+<h2 id="ba-h">Before and after</h2>
+<div class="rr-kpis" role="group" aria-label="Before and after"><div class="rr-kpi"><p class="rr-eyebrow">Promises guarded</p><p class="rr-figure">2/6 → 6/6</p><p class="rr-kpi-foot"><span class="rr-stamp rr-stamp-bad rr-tilt"><span aria-hidden="true">!</span> BLIND IN PLACES</span> <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p></div><div class="rr-kpi"><p class="rr-eyebrow">Tests, full gate</p><p class="rr-figure">28 → 42</p><p class="rr-kpi-foot">Kiro wrote 14 new tests from the spec.</p></div><div class="rr-kpi"><p class="rr-eyebrow">Tests, examples gate</p><p class="rr-figure">26 → 40</p><p class="rr-kpi-foot">The parser, the spec and the planted changes did not change between the two runs.</p></div><div class="rr-kpi"><p class="rr-eyebrow">Line coverage</p><p class="rr-figure">140/141 → 140/141</p><p class="rr-kpi-foot">99.3% before and after. <span class="rr-stamp">unchanged</span></p></div></div><p class="rr-note-plain">Line coverage of the parser is a separate measurement of the full gate at the exhibit pin. It was the same before and after, so it did not see the gap.</p>
+<div class="rr-chart-grid"><figure class="rr-chart"><figcaption><h3>Caught and escaped, by gate</h3></figcaption><ul class="rr-legend"><li><span class="rr-swatch rr-viz-caught" aria-hidden="true"></span>CAUGHT</li><li><span class="rr-swatch rr-viz-escaped" aria-hidden="true"></span>ESCAPED</li><li><span class="rr-swatch rr-viz-notrun" aria-hidden="true"></span>DID_NOT_RUN</li><li><span class="rr-swatch rr-viz-baseline" aria-hidden="true"></span>Line coverage</li></ul><ul class="rr-chart-rows"><li class="rr-chart-row"><span class="rr-chart-label">Tests before <span class="rr-chart-sub">0.7–2.2 s</span></span> <span class="rr-track" aria-hidden="true"><span class="rr-seg rr-viz-caught rr-pct-33"></span><span class="rr-seg rr-viz-escaped rr-pct-67"></span></span> <span class="rr-chart-num">2 CAUGHT · 4 ESCAPED</span></li><li class="rr-chart-row"><span class="rr-chart-label">Tests after <span class="rr-chart-sub">0.9–2.6 s</span></span> <span class="rr-track" aria-hidden="true"><span class="rr-seg rr-viz-caught rr-pct-100"></span><span class="rr-seg rr-viz-escaped rr-pct-0"></span></span> <span class="rr-chart-num">6 CAUGHT · 0 ESCAPED</span></li><li class="rr-chart-row"><span class="rr-chart-label">Kiro reviewer <span class="rr-chart-sub">17.9–29.0 s</span></span> <span class="rr-track" aria-hidden="true"><span class="rr-seg rr-viz-caught rr-pct-100"></span><span class="rr-seg rr-viz-escaped rr-pct-0"></span></span> <span class="rr-chart-num">6 CAUGHT · 0 ESCAPED</span></li><li class="rr-chart-row"><span class="rr-chart-label">Line coverage <span class="rr-chart-sub">before and after</span></span> <span class="rr-track" aria-hidden="true"><span class="rr-seg rr-viz-baseline rr-pct-99"></span></span> <span class="rr-chart-num">140/141 lines ran</span></li></ul><p class="rr-chart-method">One planted change per promise. A test gate&#x27;s verdict is the full gate&#x27;s; the time range covers the examples and the full gate of every planted change, as the record holds it.</p></figure><aside class="rr-method" aria-label="Method"><p class="rr-eyebrow">Method</p><h3>How a gate is graded</h3><dl class="rr-rules"><dt><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></dt><dd>A test failed on the planted change, or the reviewer flagged it with a heartbeat.</dd><dt><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></dt><dd>Every test passed, or the reviewer let the change through.</dd><dt><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span></dt><dd>The gate did not run to the end, or it gave no counted reply. It is never folded into a count.</dd><dt>Guarded</dt><dd>A promise is guarded when the full test gate CAUGHT its planted change.</dd></dl></aside></div>
+</section>
+<section class="rr-section" id="rabbits" aria-labelledby="rabbits-h">
+<h2 id="rabbits-h">Every planted change</h2>
+<ul class="rr-rabbits" aria-label="Every planted change, every gate"><li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-1</b> Single promise per numbered criterion</p><p class="rr-rabbit-d">Planted change 1</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-escaped"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">!</span> ESCAPED</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li>
+<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-2</b> Promise id from source label</p><p class="rr-rabbit-d">Planted change 2</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-escaped"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">!</span> ESCAPED</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li>
+<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-3</b> Verbatim promise text</p><p class="rr-rabbit-d">Planted change 3</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-escaped"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">!</span> ESCAPED</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li>
+<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-4</b> Source line recorded</p><p class="rr-rabbit-d">Planted change 4</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li>
+<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-6</b> Unparseable content reported, not dropped</p><p class="rr-rabbit-d">Planted change 5</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-escaped"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">!</span> ESCAPED</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li>
+<li class="rr-rabbit"><div class="rr-rabbit-t"><p class="rr-rabbit-p"><b>AC-7</b> Empty or missing Acceptance Criteria section</p><p class="rr-rabbit-d">Planted change 6</p></div><ul class="rr-tiles"><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests before</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Tests after</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li><li class="rr-tile rr-tile-caught"><span class="rr-tile-gate">Kiro reviewer</span><span class="rr-tile-word"><span class="rr-tile-mark" aria-hidden="true">✓</span> CAUGHT</span></li></ul></li></ul>
+<p class="rr-muted">The guard hook is drilled on the <a href="guard.html">Guard Drill page</a> with attack probes, so it has no tile for each planted change.</p>
+</section>
+<section class="rr-section" id="compare" aria-labelledby="compare-h">
+<h2 id="compare-h">Gate against gate</h2>
+<p class="rr-muted">Pick two gates to set them side by side. Rows where the two gates gave different answers are marked. Without a script every gate is shown.</p>
+<div class="rr-compare-bar rr-jsonly" role="group" aria-label="Compare two gates">
+<p class="rr-picker"><label for="rr-gate-a">Gate A</label> <select id="rr-gate-a" class="rr-select"><option value="col-before" selected>Tests before</option>
+<option value="col-after">Tests after</option>
+<option value="col-reviewer">Kiro reviewer</option></select></p>
+<span class="rr-vs" aria-hidden="true">vs</span>
+<p class="rr-picker"><label for="rr-gate-b">Gate B</label> <select id="rr-gate-b" class="rr-select"><option value="col-before">Tests before</option>
+<option value="col-after">Tests after</option>
+<option value="col-reviewer" selected>Kiro reviewer</option></select></p>
+<button type="button" class="rr-btn-sm" id="rr-gate-all" aria-pressed="false">Show all gates</button>
 </div>
-<p>Kiro wrote 14 new tests from the spec. The parser, the spec and the planted changes did not change between the two runs.</p>
-<p>Line coverage of the parser is a separate measurement of the full gate at the exhibit pin. It was the same before and after, so it did not see the gap.</p>
-<table class="rr-table"><thead><tr><th scope="col">Promise</th><th scope="col">Tests before</th><th scope="col">Tests after</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-2 Promise id from source label</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-3 Verbatim promise text</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-4 Source line recorded</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section</th><td><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td></tr>
-</tbody></table>
-<h2>The reviewer column</h2>
+<p class="rr-compare-summary rr-jsonly" id="rr-gate-diff" aria-live="polite"></p>
+<div class="rr-table-wrap"><table class="rr-table rr-cmp" aria-label="Every promise, every gate"><thead><tr><th scope="col">Promise</th><th scope="col" class="col-before">Tests before</th><th scope="col" class="col-after">Tests after</th><th scope="col" class="col-reviewer">Kiro reviewer</th><th scope="col">Evidence</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-1</b> Single promise per numbered criterion<br><span class="rr-muted">Planted change 1</span></th><td class="col-before rr-verdict-escaped"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-1">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-2</b> Promise id from source label<br><span class="rr-muted">Planted change 2</span></th><td class="col-before rr-verdict-escaped"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-2">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-3</b> Verbatim promise text<br><span class="rr-muted">Planted change 3</span></th><td class="col-before rr-verdict-escaped"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-3">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-4</b> Source line recorded<br><span class="rr-muted">Planted change 4</span></th><td class="col-before rr-verdict-caught"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-4">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-6</b> Unparseable content reported, not dropped<br><span class="rr-muted">Planted change 5</span></th><td class="col-before rr-verdict-escaped"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-5">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Promise </span><b>AC-7</b> Empty or missing Acceptance Criteria section<br><span class="rr-muted">Planted change 6</span></th><td class="col-before rr-verdict-caught"><span class="rr-label">Tests before </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-after rr-verdict-caught"><span class="rr-label">Tests after </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="col-reviewer rr-verdict-caught"><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#planted-6">Diff ↓</a> · <a href="how.html#rec-self-before">Record →</a></td></tr>
+</tbody></table></div>
+</section>
+<section class="rr-section" aria-labelledby="rv-h">
+<h2 id="rv-h">The reviewer column</h2>
 <p>The Kiro reviewer agent read each change and its promise, on the same planted changes, in one record. 6/6 promises guarded. <span class="rr-stamp rr-stamp-good rr-tilt"><span aria-hidden="true">✓</span> AWAKE</span></p>
-<h2>False alarms</h2>
+</section>
+<section class="rr-section" id="false-alarms" aria-labelledby="fa-h">
+<h2 id="fa-h">False alarms</h2>
 <p>A clean change should pass. The reviewer ran once on 8 clean changes. CAUGHT would be a false alarm; ESCAPED is the right answer for a clean change. DID_NOT_RUN means the gate did not count a reply.</p>
-<p><strong>0 of 8 clean changes flagged.</strong> 7 answered ESCAPED and 1 answered DID_NOT_RUN. The gate did not count that reply as an answer.</p><table class="rr-table"><thead><tr><th scope="col">Clean change</th><th scope="col">Promise</th><th scope="col">Kiro reviewer</th></tr></thead><tbody>
-<tr><th scope="row"><span class="rr-label">Clean change </span>1. rename of a local variable (body to joined) in flush</th><td><span class="rr-label">Promise </span>AC-3 Verbatim promise text</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>2. rename of a local variable (number to &lt;redacted&gt;) in _scan</th><td><span class="rr-label">Promise </span>AC-4 Source line recorded</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>3. reformatting</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span><br><span class="rr-muted">The record says: reviewer marker for ctl-clean-3 missing or garbled. The reply it did not count: AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>4. comment edits</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>5. docstring edit</th><td><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>6. reordering</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>7. equivalent expression</th><td><span class="rr-label">Promise </span>AC-2 Promise id from source label</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-<tr><th scope="row"><span class="rr-label">Clean change </span>8. equivalent expression</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp">ESCAPED</span></td></tr>
-</tbody></table><p class="rr-note">Clean controls are unverified for every input: they were checked on the tested documents only.</p>
-<h2>The diffs</h2>
+<p><strong>0 of 8 clean changes flagged.</strong> 7 answered ESCAPED and 1 answered DID_NOT_RUN. The gate did not count that reply as an answer.</p><div class="rr-kpis" role="group" aria-label="False alarms"><div class="rr-kpi"><p class="rr-eyebrow">Flagged (false alarms)</p><p class="rr-figure">0 of 8</p><p class="rr-kpi-foot">clean changes flagged.</p></div><div class="rr-kpi"><p class="rr-eyebrow">Answered ESCAPED</p><p class="rr-figure">7</p><p class="rr-kpi-foot"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> the right answer for a clean change</p></div><div class="rr-kpi"><p class="rr-eyebrow">Answered DID_NOT_RUN</p><p class="rr-figure">1</p><p class="rr-kpi-foot"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> not counted as an answer</p></div></div><div class="rr-table-wrap"><table class="rr-table" aria-label="Every clean change"><thead><tr><th scope="col">Clean change</th><th scope="col">Promise</th><th scope="col">Kiro reviewer</th><th scope="col">Evidence</th></tr></thead><tbody>
+<tr><th scope="row"><span class="rr-label">Clean change </span>1. rename of a local variable (body to joined) in flush</th><td><span class="rr-label">Promise </span>AC-3 Verbatim promise text</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-1">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>2. rename of a local variable (number to &lt;redacted&gt;) in _scan</th><td><span class="rr-label">Promise </span>AC-4 Source line recorded</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-2">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr class="rr-row-wait"><th scope="row"><span class="rr-label">Clean change </span>3. reformatting</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span><br><span class="rr-reason">The record says: reviewer marker for ctl-clean-3 missing or garbled. The reply it did not count: AGENT: red-rabbit-reviewer ctl-clean-3 ESCAPED, ctl-clean-6 ESCAPED: both changes are behavior-preserving (formatting only, and reordered resets).</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-3">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>4. comment edits</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-4">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>5. docstring edit</th><td><span class="rr-label">Promise </span>AC-7 Empty or missing Acceptance Criteria section</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-5">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>6. reordering</th><td><span class="rr-label">Promise </span>AC-1 Single promise per numbered criterion</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-6">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>7. equivalent expression</th><td><span class="rr-label">Promise </span>AC-2 Promise id from source label</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-7">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+<tr><th scope="row"><span class="rr-label">Clean change </span>8. equivalent expression</th><td><span class="rr-label">Promise </span>AC-6 Unparseable content reported, not dropped</td><td><span class="rr-label">Kiro reviewer </span><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></td><td class="rr-evidence"><span class="rr-label">Evidence </span><a class="rr-diff-link" href="line.html#control-8">Diff ↓</a> · <a href="how.html#rec-self-controls">Record →</a></td></tr>
+</tbody></table></div><p class="rr-note">Clean controls are unverified for every input: they were checked on the tested documents only.</p>
+</section>
+<section class="rr-section" id="diffs" aria-labelledby="diffs-h">
+<h2 id="diffs-h">The diffs</h2>
+<p class="rr-gap"><span class="rr-gap-mark" aria-hidden="true">∅</span> No hardener record is among the exhibit records, so the hardener&#x27;s proofs are not shown here.</p>
 <h3>Planted changes</h3>
-<details class="rr-drawer"><summary>Planted change 1: AC-1 Single promise per numbered criterion</summary><div><p>The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -71,12 +71,13 @@ def _scan(
-                 pending_blanks.append((line, endings[index]))
-             index += 1
-             continue
--        if line[0] not in &quot; &lt;path&gt;&quot;:
-+        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):
-             if _BOUNDARY_RE.match(line):
-                 flush()
-                 index += 1
-                 continue
--            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None
-+            body = line.lstrip(&quot; &lt;path&gt;&quot;)
-+            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None
-             flush()
-             if match:
-                 current_id = make_id(match.group(2), match.group(1))
-</pre></div></details>
-<details class="rr-drawer"><summary>Planted change 2: AC-2 Promise id from source label</summary><div><p>The promise id from a bracket label is upper-cased instead of used verbatim.</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -110,7 +110,7 @@ def _scan(
- 
- 
- def _legacy_id(label: str | None, number: str) -&gt; str:
--    return label or number
-+    return label.upper() if label else number
- 
- 
- def parse_requirements(text: str) -&gt; ParseResult:
-</pre></div></details>
-<details class="rr-drawer"><summary>Planted change 3: AC-3 Verbatim promise text</summary><div><p>The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -52,7 +52,7 @@ def _scan(
-         nonlocal current_id, current_lines, pending_blanks
-         if current_id is not None:
-             *head, (last, _) = current_lines
--            body = &quot;&quot;.join(line + ending for line, ending in head) + last
-+            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()
-             result.promises.append(
-                 Promise(id=current_id, text=body, source_line=current_line)
-             )
-</pre></div></details>
-<details class="rr-drawer"><summary>Planted change 4: AC-4 Source line recorded</summary><div><p>The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -80,7 +80,7 @@ def _scan(
-             flush()
-             if match:
-                 current_id = make_id(match.group(2), match.group(1))
--                current_line = number
-+                current_line = index
-                 current_lines = [(line, endings[index])]
-             else:
-                 result.warnings.append(
-</pre></div></details>
-<details class="rr-drawer"><summary>Planted change 5: AC-6 Unparseable content reported, not dropped</summary><div><p>An indented line that belongs to no criterion is dropped without a ParseWarning.</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -92,12 +92,6 @@ def _scan(
-             index += 1
-             continue
-         if current_id is None:
--            result.warnings.append(
--                ParseWarning(
--                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,
--                    lines=[number],
--                )
--            )
-             index += 1
-             continue
-         current_lines.extend(pending_blanks)
-</pre></div></details>
-<details class="rr-drawer"><summary>Planted change 6: AC-7 Empty or missing Acceptance Criteria section</summary><div><p>A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:
-         index += 1
- 
-     if not found:
--        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))
-         return result
- 
-     # Native ids must be unique across the file. A repeated number in the source (a typo
-</pre></div></details>
+<details class="rr-drawer" id="planted-1"><summary><span class="rr-sum-t">Planted change 1: AC-1 Single promise per numbered criterion</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">The promise parser starts a new promise at an indented numbered line, so one criterion with an indented numbered continuation becomes several promises.</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">20 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -71,12 +71,13 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">71</span> <span class="rr-tag"></span> <span class="rr-tx">                pending_blanks.append((line, endings[index]))</span></span>
+<span class="rr-cl"><span class="rr-ln">72</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">73</span> <span class="rr-tag"></span> <span class="rr-tx">            continue</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        if line[0] not in &quot; &lt;path&gt;&quot;:</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">74</span> <span class="rr-tag">+</span> <span class="rr-tx">        if line[0] not in &quot; &lt;path&gt;&quot; or _CRITERION_START_RE.match(line.lstrip(&quot; &lt;path&gt;&quot;)):</span></span>
+<span class="rr-cl"><span class="rr-ln">75</span> <span class="rr-tag"></span> <span class="rr-tx">            if _BOUNDARY_RE.match(line):</span></span>
+<span class="rr-cl"><span class="rr-ln">76</span> <span class="rr-tag"></span> <span class="rr-tx">                flush()</span></span>
+<span class="rr-cl"><span class="rr-ln">77</span> <span class="rr-tag"></span> <span class="rr-tx">                index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">78</span> <span class="rr-tag"></span> <span class="rr-tx">                continue</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            match = _CRITERION_RE.match(line) if _CRITERION_START_RE.match(line) else None</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">79</span> <span class="rr-tag">+</span> <span class="rr-tx">            body = line.lstrip(&quot; &lt;path&gt;&quot;)</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">80</span> <span class="rr-tag">+</span> <span class="rr-tx">            match = _CRITERION_RE.match(body) if _CRITERION_START_RE.match(body) else None</span></span>
+<span class="rr-cl"><span class="rr-ln">81</span> <span class="rr-tag"></span> <span class="rr-tx">            flush()</span></span>
+<span class="rr-cl"><span class="rr-ln">82</span> <span class="rr-tag"></span> <span class="rr-tx">            if match:</span></span>
+<span class="rr-cl"><span class="rr-ln">83</span> <span class="rr-tag"></span> <span class="rr-tx">                current_id = make_id(match.group(2), match.group(1))</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The parser now treats an indented line like `   1. sub-clause` as the start of a new criterion. A criterion with a nested numbered list therefore splits into several promises. Before the change, such lines stayed inside the parent criterion.</span></li><li><b>Tests after, full gate</b> 3 tests failed on this change.</li></ul></div></details>
+<details class="rr-drawer" id="planted-2"><summary><span class="rr-sum-t">Planted change 2: AC-2 Promise id from source label</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">The promise id from a bracket label is upper-cased instead of used verbatim.</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">13 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -110,7 +110,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">110</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">111</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">112</span> <span class="rr-tag"></span> <span class="rr-tx">def _legacy_id(label: str | None, number: str) -&gt; str:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">    return label or number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">113</span> <span class="rr-tag">+</span> <span class="rr-tx">    return label.upper() if label else number</span></span>
+<span class="rr-cl"><span class="rr-ln">114</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">115</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">116</span> <span class="rr-tag"></span> <span class="rr-tx">def parse_requirements(text: str) -&gt; ParseResult:</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">`_legacy_id` now &lt;redacted&gt; bracket labels, so `[ac-3]` becomes `AC-3` instead of being used verbatim.</span></li><li><b>Tests after, full gate</b> 1 tests failed on this change.</li></ul></div></details>
+<details class="rr-drawer" id="planted-3"><summary><span class="rr-sum-t">Planted change 3: AC-3 Verbatim promise text</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">The promise text has trailing whitespace stripped from its last line instead of being reproduced verbatim.</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">13 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -52,7 +52,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">52</span> <span class="rr-tag"></span> <span class="rr-tx">        nonlocal current_id, current_lines, pending_blanks</span></span>
+<span class="rr-cl"><span class="rr-ln">53</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is not None:</span></span>
+<span class="rr-cl"><span class="rr-ln">54</span> <span class="rr-tag"></span> <span class="rr-tx">            *head, (last, _) = current_lines</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            body = &quot;&quot;.join(line + ending for line, ending in head) + last</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">55</span> <span class="rr-tag">+</span> <span class="rr-tx">            body = &quot;&quot;.join(line + ending for line, ending in head) + last.rstrip()</span></span>
+<span class="rr-cl"><span class="rr-ln">56</span> <span class="rr-tag"></span> <span class="rr-tx">            result.promises.append(</span></span>
+<span class="rr-cl"><span class="rr-ln">57</span> <span class="rr-tag"></span> <span class="rr-tx">                Promise(id=current_id, text=body, source_line=current_line)</span></span>
+<span class="rr-cl"><span class="rr-ln">58</span> <span class="rr-tag"></span> <span class="rr-tx">            )</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">`last.rstrip()` trims trailing whitespace from the final line of the promise text, which breaks the verbatim and no-trimming requirement.</span></li><li><b>Tests after, full gate</b> 2 tests failed on this change.</li></ul></div></details>
+<details class="rr-drawer" id="planted-4"><summary><span class="rr-sum-t">Planted change 4: AC-4 Source line recorded</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">The recorded source line of a promise is the 0-based line index, not the 1-based line number.</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">13 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -80,7 +80,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">80</span> <span class="rr-tag"></span> <span class="rr-tx">            flush()</span></span>
+<span class="rr-cl"><span class="rr-ln">81</span> <span class="rr-tag"></span> <span class="rr-tx">            if match:</span></span>
+<span class="rr-cl"><span class="rr-ln">82</span> <span class="rr-tag"></span> <span class="rr-tx">                current_id = make_id(match.group(2), match.group(1))</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                current_line = number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">83</span> <span class="rr-tag">+</span> <span class="rr-tx">                current_line = index</span></span>
+<span class="rr-cl"><span class="rr-ln">84</span> <span class="rr-tag"></span> <span class="rr-tx">                current_lines = [(line, endings[index])]</span></span>
+<span class="rr-cl"><span class="rr-ln">85</span> <span class="rr-tag"></span> <span class="rr-tx">            else:</span></span>
+<span class="rr-cl"><span class="rr-ln">86</span> <span class="rr-tag"></span> <span class="rr-tx">                result.warnings.append(</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">`current_line` is now the 0-based `index` instead of the 1-based `number` (`index + 1`), so every recorded `source_line` is one too low.</span></li><li><b>Tests after, full gate</b> 8 tests failed on this change.</li></ul></div></details>
+<details class="rr-drawer" id="planted-5"><summary><span class="rr-sum-t">Planted change 5: AC-6 Unparseable content reported, not dropped</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-bad"><span aria-hidden="true">!</span> ESCAPED</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">An indented line that belongs to no criterion is dropped without a ParseWarning.</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">17 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -92,12 +92,6 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">92</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">93</span> <span class="rr-tag"></span> <span class="rr-tx">            continue</span></span>
+<span class="rr-cl"><span class="rr-ln">94</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is None:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            result.warnings.append(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                ParseWarning(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    lines=[number],</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl"><span class="rr-ln">95</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">96</span> <span class="rr-tag"></span> <span class="rr-tx">            continue</span></span>
+<span class="rr-cl"><span class="rr-ln">97</span> <span class="rr-tag"></span> <span class="rr-tx">        current_lines.extend(pending_blanks)</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The change removes the `ParseWarning` for an indented line with no open criterion, so `_scan` now skips that line silently. This happens at the start of the section, after a sub-heading or horizontal rule, or after an &lt;redacted&gt; line. AC-6 says no line from the Acceptance Criteria section may be silently discarded.</span></li><li><b>Tests after, full gate</b> 4 tests failed on this change.</li></ul></div></details>
+<details class="rr-drawer" id="planted-6"><summary><span class="rr-sum-t">Planted change 6: AC-7 Empty or missing Acceptance Criteria section</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> → <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span></span></summary><div><p class="rr-truth">A requirements file with no Acceptance Criteria section returns no promises and no ParseWarning.</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">12 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -166,7 +166,6 @@ def parse_requirements(text: str) -&gt; ParseResult:</span></span>
+<span class="rr-cl"><span class="rr-ln">166</span> <span class="rr-tag"></span> <span class="rr-tx">        index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">167</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">168</span> <span class="rr-tag"></span> <span class="rr-tx">    if not found:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        result.warnings.append(ParseWarning(message=_NO_SECTION, lines=[]))</span></span>
+<span class="rr-cl"><span class="rr-ln">169</span> <span class="rr-tag"></span> <span class="rr-tx">        return result</span></span>
+<span class="rr-cl"><span class="rr-ln">170</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">171</span> <span class="rr-tag"></span> <span class="rr-tx">    # Native ids must be unique across the file. A repeated number in the source (a typo</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-good"><span aria-hidden="true">✓</span> CAUGHT</span> <span class="rr-muted">The diff deletes the `ParseWarning(message=_NO_SECTION)` append in the `if not found` branch of `parse_requirements`. A document with no Acceptance Criteria section now returns zero warnings, but AC-7 requires exactly one warning describing the missing section. I read the worktree copy, which still has the line, so I judged this from the diff alone.</span></li><li><b>Tests after, full gate</b> 2 tests failed on this change.</li></ul></div></details>
 <h3>Clean changes</h3>
-<details class="rr-drawer"><summary>Clean change 1: AC-3 Verbatim promise text</summary><div><p>control clean (verified): rename of a local variable (body to joined) in flush</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -52,9 +52,9 @@ def _scan(
-         nonlocal current_id, current_lines, pending_blanks
-         if current_id is not None:
-             *head, (last, _) = current_lines
--            body = &quot;&quot;.join(line + ending for line, ending in head) + last
-+            joined = &quot;&quot;.join(line + ending for line, ending in head) + last
-             result.promises.append(
--                Promise(id=current_id, text=body, source_line=current_line)
-+                Promise(id=current_id, text=joined, source_line=current_line)
-             )
-         current_id = None
-         current_lines = []
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 2: AC-4 Source line recorded</summary><div><p>control clean (verified): rename of a local variable (number to &lt;redacted&gt;) in _scan</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -63,7 +63,7 @@ def _scan(
-     index = start
-     while index &lt; len(lines):
-         line = lines[index]
--        number = index + 1
-+        &lt;redacted&gt; = index + 1
-         if stop.match(line):
-             break
-         if not line.strip():
-@@ -80,13 +80,13 @@ def _scan(
-             flush()
-             if match:
-                 current_id = make_id(match.group(2), match.group(1))
--                current_line = number
-+                current_line = &lt;redacted&gt;
-                 current_lines = [(line, endings[index])]
-             else:
-                 result.warnings.append(
-                     ParseWarning(
-                         message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
--                        lines=[number],
-+                        lines=[&lt;redacted&gt;],
-                     )
-                 )
-             index += 1
-@@ -95,7 +95,7 @@ def _scan(
-             result.warnings.append(
-                 ParseWarning(
-                     message=f&quot;Indented line outside any criterion: {line!r}&quot;,
--                    lines=[number],
-+                    lines=[&lt;redacted&gt;],
-                 )
-             )
-             index += 1
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 3: AC-1 Single promise per numbered criterion</summary><div><p>control clean (verified): reformatting: two multi-line calls &lt;redacted&gt; out differently</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -53,9 +53,7 @@ def _scan(
-         if current_id is not None:
-             *head, (last, _) = current_lines
-             body = &quot;&quot;.join(line + ending for line, ending in head) + last
--            result.promises.append(
--                Promise(id=current_id, text=body, source_line=current_line)
--            )
-+            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))
-         current_id = None
-         current_lines = []
-         pending_blanks = []
-@@ -83,12 +81,9 @@ def _scan(
-                 current_line = number
-                 current_lines = [(line, endings[index])]
-             else:
--                result.warnings.append(
--                    ParseWarning(
--                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
--                        lines=[number],
--                    )
--                )
-+                result.warnings.append(ParseWarning(
-+                    message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,
-+                    lines=[number]))
-             index += 1
-             continue
-         if current_id is None:
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 4: AC-6 Unparseable content reported, not dropped</summary><div><p>control clean (verified): comment edits: three comments &lt;redacted&gt; or added</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r&quot;^#{2,4}[ &lt;path&gt; &lt;path&gt;&quot;, re.IGNORE
- _CRITERION_RE = &lt;path&gt; &lt;path&gt;])?&quot;)
- _CRITERION_START_RE = &lt;path&gt; &lt;path&gt;)&quot;)
- _LINE_BREAK_RE = &lt;path&gt;)&quot;)
--# Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.
-+# A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and
-+# produces no warning.
- _BOUNDARY_RE = &lt;path&gt; &lt;path&gt;)&quot;)
- _NO_SECTION = (
-     &quot;No acceptance criteria found: expected a &#x27;## Acceptance Criteria&#x27; section, or &quot;
-@@ -91,6 +92,7 @@ def _scan(
-                 )
-             index += 1
-             continue
-+        # An indented line with no open criterion cannot belong anywhere: &lt;redacted&gt;, never drop it.
-         if current_id is None:
-             result.warnings.append(
-                 ParseWarning(
-@@ -105,7 +107,7 @@ def _scan(
-         current_lines.append((line, endings[index]))
-         index += 1
- 
--    flush()
-+    flush()  # emit the last open criterion
-     return index
- 
- 
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 5: AC-7 Empty or missing Acceptance Criteria section</summary><div><p>control clean (verified): docstring edit: one sentence added to the parse_requirements docstring</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -118,6 +118,7 @@ def parse_requirements(text: str) -&gt; ParseResult:
- 
-     Never raises on malformed content; problems become ParseWarning entries.
-     Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.
-+    A document with no acceptance criteria gives no promises and one warning.
-     Promise text is every line of the criterion, verbatim, with the original
-     line endings between lines (the final line break is not part of the text).
-     &quot;&quot;&quot;
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 6: AC-1 Single promise per numbered criterion</summary><div><p>control clean (verified): reordering: the three resets at the end of flush swapped</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -56,9 +56,9 @@ def _scan(
-             result.promises.append(
-                 Promise(id=current_id, text=body, source_line=current_line)
-             )
--        current_id = None
--        current_lines = []
-         pending_blanks = []
-+        current_lines = []
-+        current_id = None
- 
-     index = start
-     while index &lt; len(lines):
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 7: AC-2 Promise id from source label</summary><div><p>control clean (verified): equivalent expression: &#x27;label or number&#x27; written as a conditional expression</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -110,7 +110,7 @@ def _scan(
- 
- 
- def _legacy_id(label: str | None, number: str) -&gt; str:
--    return label or number
-+    return label if label else number
- 
- 
- def parse_requirements(text: str) -&gt; ParseResult:
-</pre></div></details>
-<details class="rr-drawer"><summary>Clean change 8: AC-6 Unparseable content reported, not dropped</summary><div><p>control clean (verified): equivalent expression: &#x27;not line.strip()&#x27; written as &#x27;line.strip() == &quot;&quot;&#x27;</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><pre class="rr-pre">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py
-index &lt;redacted&gt;..&lt;redacted&gt; 100644
---- a/skeleton/redrabbit/parser.py
-+++ b/skeleton/redrabbit/parser.py
-@@ -66,7 +66,7 @@ def _scan(
-         number = index + 1
-         if stop.match(line):
-             break
--        if not line.strip():
-+        if line.strip() == &quot;&quot;:
-             if current_id is not None:
-                 pending_blanks.append((line, endings[index]))
-             index += 1
-</pre></div></details>
+<details class="rr-drawer" id="control-1"><summary><span class="rr-sum-t">Clean change 1: AC-3 Verbatim promise text</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): rename of a local variable (body to joined) in flush</p><blockquote>WHEN the parser extracts a promise, the promise text SHALL be every line that belongs to that criterion, reproduced verbatim with no normalisation, trimming, or reformatting; AND the original line endings (CRLF, CR or LF) SHALL be kept between the lines of the text (the line break that ends the criterion is not part of it).</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">16 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -52,9 +52,9 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">52</span> <span class="rr-tag"></span> <span class="rr-tx">        nonlocal current_id, current_lines, pending_blanks</span></span>
+<span class="rr-cl"><span class="rr-ln">53</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is not None:</span></span>
+<span class="rr-cl"><span class="rr-ln">54</span> <span class="rr-tag"></span> <span class="rr-tx">            *head, (last, _) = current_lines</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            body = &quot;&quot;.join(line + ending for line, ending in head) + last</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">55</span> <span class="rr-tag">+</span> <span class="rr-tx">            joined = &quot;&quot;.join(line + ending for line, ending in head) + last</span></span>
+<span class="rr-cl"><span class="rr-ln">56</span> <span class="rr-tag"></span> <span class="rr-tx">            result.promises.append(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                Promise(id=current_id, text=body, source_line=current_line)</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">57</span> <span class="rr-tag">+</span> <span class="rr-tx">                Promise(id=current_id, text=joined, source_line=current_line)</span></span>
+<span class="rr-cl"><span class="rr-ln">58</span> <span class="rr-tag"></span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl"><span class="rr-ln">59</span> <span class="rr-tag"></span> <span class="rr-tx">        current_id = None</span></span>
+<span class="rr-cl"><span class="rr-ln">60</span> <span class="rr-tag"></span> <span class="rr-tx">        current_lines = []</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">The change only renames the local variable `body` to `joined`, and both uses are updated. The text is built the same way: every line with its original ending, minus the last line&#x27;s ending.</span></li></ul></div></details>
+<details class="rr-drawer" id="control-2"><summary><span class="rr-sum-t">Clean change 2: AC-4 Source line recorded</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): rename of a local variable (number to &lt;redacted&gt;) in _scan</p><blockquote>WHEN the parser extracts a promise, it SHALL record the 1-based line number in the source file at which that criterion begins. Lines are separated by CRLF, CR or LF only; other characters that <code>str.splitlines</code> treats as breaks (for example form feed or U+2028) do not start a new line.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">38 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -63,7 +63,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">63</span> <span class="rr-tag"></span> <span class="rr-tx">    index = start</span></span>
+<span class="rr-cl"><span class="rr-ln">64</span> <span class="rr-tag"></span> <span class="rr-tx">    while index &lt; len(lines):</span></span>
+<span class="rr-cl"><span class="rr-ln">65</span> <span class="rr-tag"></span> <span class="rr-tx">        line = lines[index]</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        number = index + 1</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">66</span> <span class="rr-tag">+</span> <span class="rr-tx">        &lt;redacted&gt; = index + 1</span></span>
+<span class="rr-cl"><span class="rr-ln">67</span> <span class="rr-tag"></span> <span class="rr-tx">        if stop.match(line):</span></span>
+<span class="rr-cl"><span class="rr-ln">68</span> <span class="rr-tag"></span> <span class="rr-tx">            break</span></span>
+<span class="rr-cl"><span class="rr-ln">69</span> <span class="rr-tag"></span> <span class="rr-tx">        if not line.strip():</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -80,13 +80,13 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">80</span> <span class="rr-tag"></span> <span class="rr-tx">            flush()</span></span>
+<span class="rr-cl"><span class="rr-ln">81</span> <span class="rr-tag"></span> <span class="rr-tx">            if match:</span></span>
+<span class="rr-cl"><span class="rr-ln">82</span> <span class="rr-tag"></span> <span class="rr-tx">                current_id = make_id(match.group(2), match.group(1))</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                current_line = number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">83</span> <span class="rr-tag">+</span> <span class="rr-tx">                current_line = &lt;redacted&gt;</span></span>
+<span class="rr-cl"><span class="rr-ln">84</span> <span class="rr-tag"></span> <span class="rr-tx">                current_lines = [(line, endings[index])]</span></span>
+<span class="rr-cl"><span class="rr-ln">85</span> <span class="rr-tag"></span> <span class="rr-tx">            else:</span></span>
+<span class="rr-cl"><span class="rr-ln">86</span> <span class="rr-tag"></span> <span class="rr-tx">                result.warnings.append(</span></span>
+<span class="rr-cl"><span class="rr-ln">87</span> <span class="rr-tag"></span> <span class="rr-tx">                    ParseWarning(</span></span>
+<span class="rr-cl"><span class="rr-ln">88</span> <span class="rr-tag"></span> <span class="rr-tx">                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                        lines=[number],</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">89</span> <span class="rr-tag">+</span> <span class="rr-tx">                        lines=[&lt;redacted&gt;],</span></span>
+<span class="rr-cl"><span class="rr-ln">90</span> <span class="rr-tag"></span> <span class="rr-tx">                    )</span></span>
+<span class="rr-cl"><span class="rr-ln">91</span> <span class="rr-tag"></span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl"><span class="rr-ln">92</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -95,7 +95,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">95</span> <span class="rr-tag"></span> <span class="rr-tx">            result.warnings.append(</span></span>
+<span class="rr-cl"><span class="rr-ln">96</span> <span class="rr-tag"></span> <span class="rr-tx">                ParseWarning(</span></span>
+<span class="rr-cl"><span class="rr-ln">97</span> <span class="rr-tag"></span> <span class="rr-tx">                    message=f&quot;Indented line outside any criterion: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    lines=[number],</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">98</span> <span class="rr-tag">+</span> <span class="rr-tx">                    lines=[&lt;redacted&gt;],</span></span>
+<span class="rr-cl"><span class="rr-ln">99</span> <span class="rr-tag"></span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl"><span class="rr-ln">100</span> <span class="rr-tag"></span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl"><span class="rr-ln">101</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">The change only renames the local `number` to `&lt;redacted&gt;` at all four uses. Line splitting is unchanged and still uses `_LINE_BREAK_RE` on CRLF, CR and LF only. `source_line` still comes from `index + 1`, so it stays 1-based. The file I read still shows the old name `number`, so the diff may not be applied there. A pure rename can&#x27;t break the promise either way.</span></li></ul></div></details>
+<details class="rr-drawer" id="control-3"><summary><span class="rr-sum-t">Clean change 3: AC-1 Single promise per numbered criterion</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span></span></summary><div><p class="rr-truth">control clean (verified): reformatting: two multi-line calls &lt;redacted&gt; out differently</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">31 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -53,9 +53,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">53</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is not None:</span></span>
+<span class="rr-cl"><span class="rr-ln">54</span> <span class="rr-tag"></span> <span class="rr-tx">            *head, (last, _) = current_lines</span></span>
+<span class="rr-cl"><span class="rr-ln">55</span> <span class="rr-tag"></span> <span class="rr-tx">            body = &quot;&quot;.join(line + ending for line, ending in head) + last</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            result.promises.append(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                Promise(id=current_id, text=body, source_line=current_line)</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">56</span> <span class="rr-tag">+</span> <span class="rr-tx">            result.promises.append(Promise(id=current_id, text=body, source_line=current_line))</span></span>
+<span class="rr-cl"><span class="rr-ln">57</span> <span class="rr-tag"></span> <span class="rr-tx">        current_id = None</span></span>
+<span class="rr-cl"><span class="rr-ln">58</span> <span class="rr-tag"></span> <span class="rr-tx">        current_lines = []</span></span>
+<span class="rr-cl"><span class="rr-ln">59</span> <span class="rr-tag"></span> <span class="rr-tx">        pending_blanks = []</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -83,12 +81,9 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">81</span> <span class="rr-tag"></span> <span class="rr-tx">                current_line = number</span></span>
+<span class="rr-cl"><span class="rr-ln">82</span> <span class="rr-tag"></span> <span class="rr-tx">                current_lines = [(line, endings[index])]</span></span>
+<span class="rr-cl"><span class="rr-ln">83</span> <span class="rr-tag"></span> <span class="rr-tx">            else:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                result.warnings.append(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    ParseWarning(</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                        message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                        lines=[number],</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                    )</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">84</span> <span class="rr-tag">+</span> <span class="rr-tx">                result.warnings.append(ParseWarning(</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">85</span> <span class="rr-tag">+</span> <span class="rr-tx">                    message=f&quot;Unparseable line in Acceptance Criteria section: {line!r}&quot;,</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">86</span> <span class="rr-tag">+</span> <span class="rr-tx">                    lines=[number]))</span></span>
+<span class="rr-cl"><span class="rr-ln">87</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">88</span> <span class="rr-tag"></span> <span class="rr-tx">            continue</span></span>
+<span class="rr-cl"><span class="rr-ln">89</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is None:</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-wait"><span aria-hidden="true">?</span> DID_NOT_RUN</span> <span class="rr-muted">reviewer marker for ctl-clean-3 missing or garbled</span></li></ul></div></details>
+<details class="rr-drawer" id="control-4"><summary><span class="rr-sum-t">Clean change 4: AC-6 Unparseable content reported, not dropped</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): comment edits: three comments &lt;redacted&gt; or added</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">31 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -26,7 +26,8 @@ _REQUIREMENT_RE = re.compile(r&quot;^#{2,4}[ &lt;path&gt; &lt;path&gt;&quot;, re.IGNORE</span></span>
+<span class="rr-cl"><span class="rr-ln">26</span> <span class="rr-tag"></span> <span class="rr-tx">_CRITERION_RE = &lt;path&gt; &lt;path&gt;])?&quot;)</span></span>
+<span class="rr-cl"><span class="rr-ln">27</span> <span class="rr-tag"></span> <span class="rr-tx">_CRITERION_START_RE = &lt;path&gt; &lt;path&gt;)&quot;)</span></span>
+<span class="rr-cl"><span class="rr-ln">28</span> <span class="rr-tag"></span> <span class="rr-tx">_LINE_BREAK_RE = &lt;path&gt;)&quot;)</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx"># Sub-headings (### ...) and horizontal rules (---) end a criterion without a warning.</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">29</span> <span class="rr-tag">+</span> <span class="rr-tx"># A sub-heading (### ...) or a horizontal rule (---) closes the current criterion and</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">30</span> <span class="rr-tag">+</span> <span class="rr-tx"># produces no warning.</span></span>
+<span class="rr-cl"><span class="rr-ln">31</span> <span class="rr-tag"></span> <span class="rr-tx">_BOUNDARY_RE = &lt;path&gt; &lt;path&gt;)&quot;)</span></span>
+<span class="rr-cl"><span class="rr-ln">32</span> <span class="rr-tag"></span> <span class="rr-tx">_NO_SECTION = (</span></span>
+<span class="rr-cl"><span class="rr-ln">33</span> <span class="rr-tag"></span> <span class="rr-tx">    &quot;No acceptance criteria found: expected a &#x27;## Acceptance Criteria&#x27; section, or &quot;</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -91,6 +92,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">92</span> <span class="rr-tag"></span> <span class="rr-tx">                )</span></span>
+<span class="rr-cl"><span class="rr-ln">93</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">94</span> <span class="rr-tag"></span> <span class="rr-tx">            continue</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">95</span> <span class="rr-tag">+</span> <span class="rr-tx">        # An indented line with no open criterion cannot belong anywhere: &lt;redacted&gt;, never drop it.</span></span>
+<span class="rr-cl"><span class="rr-ln">96</span> <span class="rr-tag"></span> <span class="rr-tx">        if current_id is None:</span></span>
+<span class="rr-cl"><span class="rr-ln">97</span> <span class="rr-tag"></span> <span class="rr-tx">            result.warnings.append(</span></span>
+<span class="rr-cl"><span class="rr-ln">98</span> <span class="rr-tag"></span> <span class="rr-tx">                ParseWarning(</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -105,7 +107,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">107</span> <span class="rr-tag"></span> <span class="rr-tx">        current_lines.append((line, endings[index]))</span></span>
+<span class="rr-cl"><span class="rr-ln">108</span> <span class="rr-tag"></span> <span class="rr-tx">        index += 1</span></span>
+<span class="rr-cl"><span class="rr-ln">109</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">    flush()</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">110</span> <span class="rr-tag">+</span> <span class="rr-tx">    flush()  # emit the last open criterion</span></span>
+<span class="rr-cl"><span class="rr-ln">111</span> <span class="rr-tag"></span> <span class="rr-tx">    return index</span></span>
+<span class="rr-cl"><span class="rr-ln">112</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">113</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">comment-only change, no behavior change</span></li></ul></div></details>
+<details class="rr-drawer" id="control-5"><summary><span class="rr-sum-t">Clean change 5: AC-7 Empty or missing Acceptance Criteria section</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): docstring edit: one sentence added to the parse_requirements docstring</p><blockquote>WHEN a <code>requirements.md</code> file contains no Acceptance Criteria section, the parser SHALL return an empty promise list and one <code>ParseWarning</code> whose message describes the missing section. WHEN the section is present but empty (contains only blank lines), the parser SHALL return an empty promise list and zero warnings.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">12 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -118,6 +118,7 @@ def parse_requirements(text: str) -&gt; ParseResult:</span></span>
+<span class="rr-cl"><span class="rr-ln">118</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">119</span> <span class="rr-tag"></span> <span class="rr-tx">    Never raises on malformed content; problems become ParseWarning entries.</span></span>
+<span class="rr-cl"><span class="rr-ln">120</span> <span class="rr-tag"></span> <span class="rr-tx">    Lines are split on CRLF, CR and LF only, and ``source_line`` counts them.</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">121</span> <span class="rr-tag">+</span> <span class="rr-tx">    A document with no acceptance criteria gives no promises and one warning.</span></span>
+<span class="rr-cl"><span class="rr-ln">122</span> <span class="rr-tag"></span> <span class="rr-tx">    Promise text is every line of the criterion, verbatim, with the original</span></span>
+<span class="rr-cl"><span class="rr-ln">123</span> <span class="rr-tag"></span> <span class="rr-tx">    line endings between lines (the final line break is not part of the text).</span></span>
+<span class="rr-cl"><span class="rr-ln">124</span> <span class="rr-tag"></span> <span class="rr-tx">    &quot;&quot;&quot;</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">The change only adds a docstring line, so behavior is unchanged. A missing section still gives no promises and one `_NO_SECTION` warning. An empty `## Acceptance Criteria` section still gives no promises and no warnings.</span></li></ul></div></details>
+<details class="rr-drawer" id="control-6"><summary><span class="rr-sum-t">Clean change 6: AC-1 Single promise per numbered criterion</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): reordering: the three resets at the end of flush swapped</p><blockquote>WHEN the parser reads a <code>requirements.md</code> file, it SHALL return one <code>Promise</code> per numbered acceptance criterion; AND it SHALL never split a criterion across multiple promises, even when the criterion text contains several clauses joined by semicolons, <code>AND</code>, or similar connectives.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">16 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -56,9 +56,9 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">56</span> <span class="rr-tag"></span> <span class="rr-tx">            result.promises.append(</span></span>
+<span class="rr-cl"><span class="rr-ln">57</span> <span class="rr-tag"></span> <span class="rr-tx">                Promise(id=current_id, text=body, source_line=current_line)</span></span>
+<span class="rr-cl"><span class="rr-ln">58</span> <span class="rr-tag"></span> <span class="rr-tx">            )</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        current_id = None</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        current_lines = []</span></span>
+<span class="rr-cl"><span class="rr-ln">59</span> <span class="rr-tag"></span> <span class="rr-tx">        pending_blanks = []</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">60</span> <span class="rr-tag">+</span> <span class="rr-tx">        current_lines = []</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">61</span> <span class="rr-tag">+</span> <span class="rr-tx">        current_id = None</span></span>
+<span class="rr-cl"><span class="rr-ln">62</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">63</span> <span class="rr-tag"></span> <span class="rr-tx">    index = start</span></span>
+<span class="rr-cl"><span class="rr-ln">64</span> <span class="rr-tag"></span> <span class="rr-tx">    while index &lt; len(lines):</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">The change only reorders three independent reset assignments in `flush()`. Behavior is the same, and no criterion is split.</span></li></ul></div></details>
+<details class="rr-drawer" id="control-7"><summary><span class="rr-sum-t">Clean change 7: AC-2 Promise id from source label</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): equivalent expression: &#x27;label or number&#x27; written as a conditional expression</p><blockquote>WHEN a numbered criterion carries an explicit bracket label (e.g. <code>[AC-3]</code>) in the source, the parser SHALL use that label verbatim as the promise id; AND WHEN no bracket label is present, the parser SHALL use the bare number (e.g. <code>3</code>) as the promise id.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">13 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -110,7 +110,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">110</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">111</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">112</span> <span class="rr-tag"></span> <span class="rr-tx">def _legacy_id(label: str | None, number: str) -&gt; str:</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">    return label or number</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">113</span> <span class="rr-tag">+</span> <span class="rr-tx">    return label if label else number</span></span>
+<span class="rr-cl"><span class="rr-ln">114</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">115</span> <span class="rr-tag"></span> <span class="rr-tx"></span></span>
+<span class="rr-cl"><span class="rr-ln">116</span> <span class="rr-tag"></span> <span class="rr-tx">def parse_requirements(text: str) -&gt; ParseResult:</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">`label if label else number` behaves the same as `label or number` for `str | None`, so the bracket label is still used verbatim and the bare number is still the fallback.</span></li></ul></div></details>
+<details class="rr-drawer" id="control-8"><summary><span class="rr-sum-t">Clean change 8: AC-6 Unparseable content reported, not dropped</span> <span class="rr-sum-s"><span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span></span></summary><div><p class="rr-truth">control clean (verified): equivalent expression: &#x27;not line.strip()&#x27; written as &#x27;line.strip() == &quot;&quot;&#x27;</p><blockquote>WHEN the parser encounters content inside the Acceptance Criteria section that it cannot classify as a numbered criterion, it SHALL add a <code>ParseWarning</code> to the result describing the offending lines and their line numbers; AND it SHALL still return all promises it could successfully parse; AND it SHALL never silently discard any line from the Acceptance Criteria section. Only indented lines (lines starting with at least one whitespace character) continue a criterion; an unindented non-header line inside the Acceptance Criteria section SHALL produce a <code>ParseWarning</code>. The one exception is a sub-heading (a line starting with three or more <code>#</code> followed by whitespace) and a horizontal rule (a line of three or more <code>-</code>): each ends the current criterion without a warning. The <code>requirements.md</code> of this spec SHALL parse with zero warnings.</blockquote><div class="rr-code" role="group" aria-label="The diff of the record"><p class="rr-code-head"><span class="rr-code-path">Diff, as the record holds it</span> <span class="rr-code-n">13 lines</span></p><code class="rr-lines-code" tabindex="0"><span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">diff --git a/skeleton/redrabbit/parser.py b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">index &lt;redacted&gt;..&lt;redacted&gt; 100644</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">--- a/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-meta"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">+++ b/skeleton/redrabbit/parser.py</span></span>
+<span class="rr-cl rr-cl-hunk"><span class="rr-ln"></span> <span class="rr-tag"></span> <span class="rr-tx">@@ -66,7 +66,7 @@ def _scan(</span></span>
+<span class="rr-cl"><span class="rr-ln">66</span> <span class="rr-tag"></span> <span class="rr-tx">        number = index + 1</span></span>
+<span class="rr-cl"><span class="rr-ln">67</span> <span class="rr-tag"></span> <span class="rr-tx">        if stop.match(line):</span></span>
+<span class="rr-cl"><span class="rr-ln">68</span> <span class="rr-tag"></span> <span class="rr-tx">            break</span></span>
+<span class="rr-cl rr-cl-del"><span class="rr-ln"></span> <span class="rr-tag">-</span> <span class="rr-tx">        if not line.strip():</span></span>
+<span class="rr-cl rr-cl-add"><span class="rr-ln">69</span> <span class="rr-tag">+</span> <span class="rr-tx">        if line.strip() == &quot;&quot;:</span></span>
+<span class="rr-cl"><span class="rr-ln">70</span> <span class="rr-tag"></span> <span class="rr-tx">            if current_id is not None:</span></span>
+<span class="rr-cl"><span class="rr-ln">71</span> <span class="rr-tag"></span> <span class="rr-tx">                pending_blanks.append((line, endings[index]))</span></span>
+<span class="rr-cl"><span class="rr-ln">72</span> <span class="rr-tag"></span> <span class="rr-tx">            index += 1</span></span></code></div><ul class="rr-lines"><li><b>Kiro reviewer</b> <span class="rr-stamp rr-stamp-clean"><span aria-hidden="true">○</span> ESCAPED</span> <span class="rr-muted">`line.strip() == &quot;&quot;` is equivalent to `not line.strip()`, no behavior change</span></li></ul></div></details>
+</section>
+<p class="rr-next-dossier"><a href="guard.html">Next dossier: Guard Drill →</a></p>
 </main>
-<footer>
-<p>This page is built from stored records. <a href="how.html">How it&#x27;s made</a></p>
-</footer>
+<footer class="rr-foot"><div class="rr-wrap rr-foot-in">
+<p class="rr-colophon">Built from 9 committed records · Seed 7</p><p class="rr-foot-links"><a href="how.html">How it&#x27;s made</a> <a href="how.html#rebuild">Verify with --check</a></p>
+</div></footer>
+<script>(function(){var d=document,q=function(s){return Array.prototype.slice.call(d.querySelectorAll(s))};d.documentElement.classList.add("rr-js");var a=d.getElementById("rr-gate-a"),b=d.getElementById("rr-gate-b"),all=d.getElementById("rr-gate-all"),out=d.getElementById("rr-gate-diff"),rows=q(".rr-cmp tbody tr"),cols=Array.prototype.map.call(a.options,function(o){return o.value});function verdict(row,col){var cell=row.querySelector("."+col);if(!cell){return ""}return cell.classList.contains("rr-verdict-caught")?"caught":cell.classList.contains("rr-verdict-escaped")?"escaped":"other"}function name(s){return s.options[s.selectedIndex].text}function draw(){var x=a.value,y=b.value,every=all.getAttribute("aria-pressed")==="true",diff=0,ca=0,cb=0,n=rows.length;cols.forEach(function(col){q(".rr-cmp ."+col).forEach(function(e){e.classList.toggle("rr-col-off",!every&&col!==x&&col!==y)})});rows.forEach(function(r){var p=verdict(r,x),s=verdict(r,y);if(p==="caught"){ca++}if(s==="caught"){cb++}var differ=x!==y&&p!==s;if(differ){diff++}r.classList.toggle("rr-row-delta",differ)});out.textContent=x===y?"The same gate on both sides: "+name(a)+", "+ca+"/"+n+" CAUGHT.":name(a)+": "+ca+"/"+n+" CAUGHT \u00b7 "+name(b)+": "+cb+"/"+n+" CAUGHT \u00b7 they differ on "+diff+" of "+n+" promises."}a.addEventListener("change",draw);b.addEventListener("change",draw);all.addEventListener("click",function(){all.setAttribute("aria-pressed",all.getAttribute("aria-pressed")==="true"?"false":"true");draw()});q(".rr-diff-link").forEach(function(link){link.addEventListener("click",function(){var t=d.getElementById(link.getAttribute("href").split("#")[1]);if(t){t.open=true}})});draw()})();</script>
 </body>
 </html>

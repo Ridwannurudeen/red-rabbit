@@ -36,7 +36,8 @@ if TYPE_CHECKING:  # pragma: no cover - names for annotations only
 
 __all__ = [
     "JUDGE_BOOT_MODULE", "JUDGE_OUT_NAMES", "JUDGE_PLUGIN_MODULE", "RESULTS", "SCRATCH_LIMIT_BYTES",
-    "Boundary", "BoundaryPlan", "IsolationFacts", "OsBoundary", "ProofIsolation", "classify",
+    "Boundary", "BoundaryPlan", "IsolationFacts", "NO_OUTSIDE_COPY", "OUTSIDE_COPY_NOT_ENFORCED", "OsBoundary",
+    "ProofIsolation", "classify", "counts_for_merge",
     "expected_judge_plugin", "held_masks", "held_names", "judge_command", "judge_env", "judge_out_path",
     "judge_record_fault", "plan_boundary",
 ]
@@ -50,10 +51,14 @@ JUDGE_PLUGIN_MODULE = "rr_judge_plugin"
 JUDGE_BOOT_MODULE = "rr_judge_boot"
 JUDGE_OUT_NAMES = {"collect": "judge-0.jsonl", "run": "judge-1.jsonl"}
 
-# Requirement 22.13: only the Linux boundary masks the copies of held names that lie outside the tree. On
-# every other platform the import check inside the test process is a best-effort veto, and the facts say so.
-OUTSIDE_COPY_NOT_ENFORCED = ("the outside-copy guarantee is not enforced on this platform (no mask); the import "
-                             "check is a best-effort veto")
+# Requirement 22.13: Linux has two layers against a copy of a held name outside the tree (the OS mask and the
+# body allowlist). Windows has one: proved absence plus the body allowlist (round 5). An enforced Windows run
+# whose self-test proved absence and whose every launch was bound to that self-test carries NO_OUTSIDE_COPY;
+# every other enforced run off Linux carries OUTSIDE_COPY_NOT_ENFORCED and does not count (counts_for_merge).
+NO_OUTSIDE_COPY = "no-outside-copy"
+OUTSIDE_COPY_NOT_ENFORCED = ("the outside-copy guarantee is not enforced on this platform (no mask and no proved "
+                             "absence); the import check is a best-effort veto")
+BIND_FAULT_NAME = "judge-bind-fault.txt"  # written into the scratch by judge_boot.py when the start state differs
 _REFUSED_ROOT = "read root holds forbidden location: "
 _REFUSED_SCRATCH = "scratch is not private: "
 
@@ -345,6 +350,117 @@ def _held_roots(plan: BoundaryPlan, dirs: _Dirs) -> list[str]:
     return sorted({*found, *(str(p.parent) for p in plan.masked)})
 
 
+# --- the proof of absence (Windows, Requirement 22.13 (c) to (f)) ----------------------------------------
+# Windows has no mask. The guarantee there is that no copy of a held name exists where the judged interpreter
+# could find it: the gate lists the roots below and scans them itself, the sandboxed probe proves the same
+# from inside (its own start ``sys.path``, the ``.pth`` folders it finds and every ``sys.meta_path`` finder it
+# starts with), and the self-test is bound to the run (``_BoundaryIsolation.wrap_command`` and
+# ``judge_boot.py --rr-judge-bind``).
+
+_MAX_ABSENCE_ROOTS = 4096
+_START_KEYS = frozenset({"executable", "prefix", "path", "meta_path", "path_hooks", "import"})
+_BUILTIN_IMPORT = "builtins.__import__"
+
+
+def _norm_real(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _pth_targets(folder: str, entry: str) -> list[str]:
+    """The folders that the ``.pth`` or ``.egg-link`` file ``entry`` of ``folder`` names (comments and
+    ``import`` lines left out; an ``.egg-link`` names one folder on its first line)."""
+    full = os.path.join(folder, entry)
+    low = entry.casefold()
+    if not low.endswith((".pth", ".egg-link")) or not os.path.isfile(full):
+        return []
+    try:
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read(_MAX_PTH_BYTES).splitlines()
+    except OSError:
+        return []
+    if low.endswith(".egg-link"):
+        lines = [next((line for line in lines if line.strip()), "")]
+    out: list[str] = []
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith(("#", "import ", "import\t")):
+            target = line if os.path.isabs(line) else os.path.join(folder, line)
+            if os.path.isdir(target):
+                out.append(target)
+    return out
+
+
+def _absence_roots(interpreter_roots: Iterable[object], keep: Iterable[object]) -> list[str]:
+    """Gate side: every interpreter root, the user site and every folder a ``.pth`` or ``.egg-link`` file in
+    one of them names (followed again), as real paths. Never a folder under ``keep`` (the tree, the judge
+    folder, the scratch). The user site is listed although ``-I`` turns it off: a copy there is refused too."""
+    import site
+
+    seeds = [os.fspath(p) for p in interpreter_roots]  # type: ignore[call-overload]
+    try:
+        user = site.getusersitepackages()
+    except Exception:  # noqa: BLE001 - no user site on this interpreter
+        user = None
+    if isinstance(user, str) and user:
+        seeds.append(user)
+    kept = [_key(os.path.realpath(os.fspath(k))) for k in keep]  # type: ignore[call-overload]
+    queue = [os.path.realpath(s) for s in seeds if isinstance(s, str) and s]
+    seen: set[tuple[str, ...]] = set()
+    out: list[str] = []
+    while queue and len(out) < _MAX_ABSENCE_ROOTS:
+        folder = queue.pop(0)
+        try:
+            fkey = _key(folder)
+        except (TypeError, ValueError):
+            continue
+        if fkey in seen:
+            continue
+        seen.add(fkey)
+        if any(_within(fkey, k) for k in kept) or not os.path.isdir(folder):
+            continue
+        out.append(folder)
+        try:
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            queue += [os.path.realpath(t) for t in _pth_targets(folder, entry)]
+    return out
+
+
+def _absence_hits(roots: Iterable[str], names: Sequence[str]) -> list[str]:
+    """Gate side: the held names of which a copy or a pointer lies in one of ``roots`` (case-insensitive
+    listing: ``<name>/``, ``<name>`` with an importable suffix, a tagged ``.so``/``.pyd``, and a ``.pth``,
+    ``.egg-link`` or ``__editable__*`` entry named for the module or whose text names it). An unreadable
+    pointer counts as naming it."""
+    import importlib.machinery
+
+    suffixes = [s.casefold() for s in importlib.machinery.all_suffixes()]
+    hits: set[str] = set()
+    for folder in roots:
+        try:
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            low = entry.casefold()
+            pointer = low.endswith((".pth", ".egg-link")) or low.startswith("__editable__")
+            for name in names:
+                if _entry_matches(entry, name, suffixes):
+                    hits.add(name)
+                elif pointer and (_pointer_named(entry, [name]) or (
+                        os.path.isfile(os.path.join(folder, entry)) and _mentions(os.path.join(folder, entry), [name]))):
+                    hits.add(name)
+    return sorted(hits)
+
+
+def _state_digest(state: Mapping[str, object]) -> str:
+    """The digest of a start state, computed as ``judge_boot.state_digest`` computes it."""
+    import hashlib
+
+    return hashlib.sha256(json.dumps(state, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def _invalid(reason: str) -> BoundaryPlan:
     return BoundaryPlan(read_roots=(), rw_roots=(), forbidden_locations=(), refused=reason)
 
@@ -430,6 +546,21 @@ class IsolationFacts:
             raise ValueError("'not required' is only valid when required is false")
         if self.result == "enforced" and not self.required:
             raise ValueError("'enforced' is only valid when required is true")
+
+
+def counts_for_merge(facts: IsolationFacts) -> bool:
+    """True only when an answer under ``facts`` may count for the merge rule (Requirement 22.13 (f)).
+
+    An ``enforced`` run counts on the Linux mechanism with the reason ``""`` (the OS mask plus the body
+    allowlist) and, off Linux, with the reason ``NO_OUTSIDE_COPY`` (proved absence plus the body allowlist).
+    Everything else, ``OUTSIDE_COPY_NOT_ENFORCED`` included, does not count. Pure and total.
+    """
+    if getattr(facts, "result", None) != "enforced" or getattr(facts, "required", None) is not True:
+        return False
+    reason = getattr(facts, "reason", None)
+    if reason == NO_OUTSIDE_COPY:
+        return True
+    return reason == "" and getattr(facts, "mechanism", None) == "landlock"
 
 
 def classify(*, mechanism_error: str, self_test: str, probe_leaks: Sequence[str],
@@ -784,7 +915,32 @@ class _Closer:
             pass
 
 
-_PROBE_SOURCE = r'''
+# The start state of an interpreter (Requirement 22.13 (e)). The same function is ``judge_boot.start_state``;
+# a test runs both and compares. It runs before anything else, so it sees what the interpreter started with.
+_START_STATE_SOURCE = r'''
+def _rr_start_state():
+    import builtins, os, sys
+
+    def name(obj):
+        qual = getattr(obj, "__qualname__", None)
+        if isinstance(qual, str):
+            return "%s.%s" % (getattr(obj, "__module__", None), qual)
+        kind = type(obj)
+        return "%s.%s" % (kind.__module__, kind.__qualname__)
+
+    return {"executable": os.path.normcase(os.path.realpath(sys.executable)),
+            "prefix": [sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix],
+            "path": [p for p in sys.path if isinstance(p, str)],
+            "meta_path": [name(f) for f in sys.meta_path],
+            "path_hooks": [name(h) for h in sys.path_hooks],
+            "import": name(builtins.__import__)}
+'''
+
+_PROBE_SOURCE = _START_STATE_SOURCE + r'''
+import sys as _rr_sys
+_START = _rr_start_state()
+_START_META = list(_rr_sys.meta_path)
+_START_PATH = [p for p in _rr_sys.path if isinstance(p, str)]
 import json, os, sys
 args = json.loads(sys.argv[1])
 BIN = getattr(os, "O_BINARY", 0)
@@ -1022,6 +1178,125 @@ if args.get("held"):
                     pass
         out["held"]["held name " + _name] = _hit
 
+    # Every finder the interpreter started with (review follow-up 1: an editable finder whose files do not
+    # name the module). PathFinder is covered root by root above; a spec from any other finder, or an
+    # exception from one, is a hit.
+    for _name in args["held"]:
+        for _finder in _START_META:
+            if _finder is _machinery.PathFinder:
+                continue
+            _find = getattr(_finder, "find_spec", None)
+            if _find is None:
+                continue
+            try:
+                _spec = _find(_name, None)
+            except Exception:
+                _spec = True
+            if _spec is not None:
+                out["held"]["held name " + _name] = True
+
+# The proof of absence (Windows, Requirement 22.13 (d)): every root of the start sys.path, every root the gate
+# listed and every folder a .pth or .egg-link file in one of them names, followed through links; in each, a
+# case-insensitive listing, open and PathFinder.find_spec for every held name; the start state for the binding.
+if args.get("absence"):
+    import importlib.machinery as _machinery
+    import re as _re
+
+    def _real(p):
+        return os.path.normcase(os.path.realpath(p))
+
+    _suffixes = [s.casefold() for s in _machinery.all_suffixes()]
+    _names = [n for n in args.get("held", ()) if isinstance(n, str) and n]
+
+    def _pth_targets(folder, entry):
+        low = entry.casefold()
+        full = os.path.join(folder, entry)
+        if not low.endswith((".pth", ".egg-link")) or not os.path.isfile(full):
+            return []
+        try:
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                lines = fh.read(1 << 16).splitlines()
+        except OSError:
+            return []
+        if low.endswith(".egg-link"):
+            lines = [next((x for x in lines if x.strip()), "")]
+        found = []
+        for line in lines:
+            line = line.strip()
+            if line and not line.startswith(("#", "import ", "import\t")):
+                target = line if os.path.isabs(line) else os.path.join(folder, line)
+                if os.path.isdir(target):
+                    found.append(target)
+        return found
+
+    def _listed(entry, want):
+        low = entry.casefold()
+        if low == want or (low.startswith(want) and low[len(want):] in _suffixes):
+            return True
+        if low.startswith(want + ".") and low.endswith((".so", ".pyd")):
+            return True
+        if low.startswith((want + "-", want + ".")) and low.endswith((".pth", ".egg-link")):
+            return True
+        return bool(low.startswith("__editable__") and _re.match(r"__editable__[._-]*" + _re.escape(want) + r"(?:[-_.]|$)", low))
+
+    def _names_it(full, want):
+        try:
+            with open(full, "rb") as fh:
+                text = fh.read(1 << 16).decode("utf-8", "replace")
+        except OSError:
+            return True
+        return _re.search(r"(?<![A-Za-z0-9_])" + _re.escape(want) + r"(?![A-Za-z0-9_])", text, _re.IGNORECASE) is not None
+
+    _queue = list(_START_PATH) + [p for p in args.get("held_roots", ()) if isinstance(p, str) and p]
+    _seen, _absence_roots = set(), []
+    while _queue and len(_absence_roots) < 4096:
+        _root = _queue.pop(0)
+        _key = _real(_root)
+        if _key in _seen or not os.path.exists(_root):
+            continue
+        _seen.add(_key)
+        _absence_roots.append(_root)
+        if os.path.isdir(_root):
+            try:
+                _entries = sorted(os.listdir(_root))
+            except OSError:
+                _entries = []
+            for _entry in _entries:
+                _queue += _pth_targets(_root, _entry)
+    for _name in _names:
+        _want = _name.casefold()
+        _hit = False
+        for _root in _absence_roots:
+            try:
+                _spec = _machinery.PathFinder.find_spec(_name, [_root])
+            except Exception:
+                _spec = True
+            if _spec is not None:
+                _hit = True
+            for _rel in [os.path.join(_name, "__init__" + s) for s in _suffixes] + [_name + s for s in _suffixes]:
+                try:
+                    with open(os.path.join(_root, _rel), "rb") as _fh:
+                        _fh.read(1)
+                    _hit = True
+                except OSError:
+                    pass
+            if os.path.isdir(_root):
+                try:
+                    _entries = os.listdir(_root)
+                except OSError:
+                    _entries = []
+                for _entry in _entries:
+                    _low = _entry.casefold()
+                    if _listed(_entry, _want):
+                        _hit = True
+                    elif (_low.endswith((".pth", ".egg-link")) or _low.startswith("__editable__")) and os.path.isfile(
+                            os.path.join(_root, _entry)) and _names_it(os.path.join(_root, _entry), _name):
+                        _hit = True
+        if _hit:
+            out["held"]["held name " + _name] = True
+    out["absence"] = {"start": _START, "roots": _absence_roots, "names": sorted(_names),
+                      "finders": list(_START["meta_path"])}
+
 try:
     path = args["scratch_file"]
     with open(path, "w", encoding="utf-8") as fh:
@@ -1065,6 +1340,11 @@ class _SelfTest:
         self.mechanism = mechanism
         self.platform = platform
         self.denied = denied
+        # Windows (Requirement 22.13 (d), (e)): set only when the probe proved absence.
+        self.proven = False
+        self.names: tuple[str, ...] = ()
+        self.bind = ""  # the digest of the probe's start state
+        self.view: dict | None = None  # what the gate saw: executable, roots, its own scan
 
 
 class OsBoundary:
@@ -1191,13 +1471,22 @@ class OsBoundary:
         return out
 
     def _held(self, dirs: _Dirs) -> tuple[tuple[str, ...], str]:
-        """``(names, "")`` of the held modules of the worktree, or ``((), why not)``. Linux only."""
-        if self._platform != "linux":
+        """``(names, "")`` of the held modules of the worktree, or ``((), why not)``. Linux (the masks and
+        the probe) and Windows (the proof of absence)."""
+        if self._platform not in ("linux", "windows"):
             return (), ""
         try:
             return held_names(dirs.tree), ""
         except (OSError, ValueError) as exc:
             return (), f"cannot list the held names of the worktree ({type(exc).__name__})"
+
+    def _gate_view(self, interp: Sequence[object], keep: Iterable[object], names: Sequence[str],
+                   executable: str) -> dict:
+        """What the gate sees of the judged interpreter's roots (Windows): the executable, the absence roots
+        and the gate's own scan of them for the held names. Compared again at every launch."""
+        roots = _absence_roots(interp, keep)
+        return {"executable": _norm_real(executable), "roots": [_norm_real(r) for r in roots],
+                "hits": _absence_hits(roots, names)}
 
     def _make_plan(self, dirs: _Dirs, held: Sequence[str] | None = None) -> tuple[BoundaryPlan, list[str]]:
         interp = self._interpreter_root_list()
@@ -1403,6 +1692,10 @@ class OsBoundary:
             reads["record file"] = os.fspath(self.record_file)  # type: ignore[call-overload]
         if self.planter_out is not None:
             reads["planter record"] = os.path.join(os.fspath(self.planter_out), "planter-record.json")  # type: ignore[call-overload]
+        absence = self._platform == "windows"
+        keep = (probe_dirs.tree, probe_dirs.judge, probe_dirs.scratch)
+        view = self._gate_view(interp, keep, names, sys.executable) if absence else None
+        held_roots = _absence_roots(interp, keep) if absence else _held_roots(plan, probe_dirs)
         gate_addrs, gate_closers, gate_failed = self._gate_sockets(base)
         bait_addrs, bait_closers, bait_failed = self._gate_bait()
         gate_closers = [*gate_closers, *bait_closers]
@@ -1415,7 +1708,8 @@ class OsBoundary:
                             tempfile.gettempdir(), "rr-probe-" + secrets.token_hex(4))},
             "overwrites": {"open a file of tree for writing": str(tree / "existing.txt")},
             "scratch_file": str(scratch / "tmp" / "rr-probe.txt"),
-            "held": list(names), "held_roots": _held_roots(plan, probe_dirs),
+            "held": list(names), "held_roots": held_roots,
+            **({"absence": True} if absence else {}),
             "gate_pid": os.getpid(),
             **gate_addrs,
         }
@@ -1452,13 +1746,18 @@ class OsBoundary:
         write_leaks = [name for name, ok in writes_found.items() if ok]
         gate_leaks = [name for name, ok in gate_found.items() if ok]
         held_leaks = [name for name, ok in held_found.items() if ok]
+        if view is not None:  # the gate's own scan of the absence roots (Windows)
+            held_leaks += [f"held name {n}" for n in view["hits"] if f"held name {n}" not in held_leaks]
         missing = [name for name in ("write and read scratch/tmp", "import pytest, hypothesis")
                    if allowed.get(name) is not True]
+        proof, proof_problem, proof_skipped = self._absence_proof(found.get("absence"), names, held_roots) if absence \
+            else (None, "", False)
         problems = ([f"read allowed: {n}" for n in read_leaks] + [f"{n} allowed" for n in write_leaks]
                     + [f"could {n}" for n in gate_leaks] + [f"{n} failed" for n in missing]
-                   + [f"{n} resolves outside the tree" for n in held_leaks])
+                    + ([proof_problem] if proof_problem else [])
+                    + [f"{n} resolves outside the tree" for n in held_leaks])
         skipped = (len(reads_found) != len(reads) or len(writes_found) != 4 or bool(gate_failed)
-                   or bool(bait_failed) or set(held_found) != {"held name " + n for n in names})
+                   or bool(bait_failed) or set(held_found) != {"held name " + n for n in names} or proof_skipped)
         if sys.platform != "win32" and set(gate_found) != _GATE_CHECKS_LINUX:  # the probe's own branch
             skipped = True  # a missing address or a missing key is a skipped check, never "not reachable"
         if skipped:
@@ -1466,7 +1765,36 @@ class OsBoundary:
         if problems:
             return _SelfTest("failed: " + "; ".join(problems[:4]), read_leaks + held_leaks, write_leaks + gate_leaks,
                              mechanism=mechanism, platform=platform_text)
-        return _SelfTest("passed", mechanism=mechanism, platform=platform_text)
+        test = _SelfTest("passed", mechanism=mechanism, platform=platform_text)
+        if proof is not None:  # absence proven: bind the self-test to the run
+            test.proven, test.names, test.bind, test.view = True, tuple(names), _state_digest(proof), view
+        return test
+
+    @staticmethod
+    def _absence_proof(absence: object, names: Sequence[str], held_roots: Sequence[str]
+                       ) -> tuple[dict | None, str, bool]:
+        """``(start state, problem, skipped)`` of the probe's ``absence`` report (Windows).
+
+        No report at all proves nothing (the facts stay ``OUTSIDE_COPY_NOT_ENFORCED``). A report that does not
+        cover every held name and every root the gate listed is a skipped check; a replaced ``__import__`` at
+        start is a problem. Otherwise the start state is returned for the binding.
+        """
+        if absence is None:
+            return None, "", False
+        try:
+            start = absence["start"]  # type: ignore[index]
+            roots = absence["roots"]  # type: ignore[index]
+            if (not isinstance(start, dict) or not _START_KEYS <= set(start) or not isinstance(roots, list)
+                    or not all(isinstance(r, str) for r in roots) or absence["names"] != sorted(names)):  # type: ignore[index]
+                return None, "", True
+            covered = {_norm_real(r) for r in roots}
+        except (KeyError, TypeError, ValueError, OSError):
+            return None, "", True
+        if not {_norm_real(r) for r in held_roots} <= covered:
+            return None, "", True
+        if start.get("import") != _BUILTIN_IMPORT:
+            return None, "the import function is replaced at start", False
+        return start, "", False
 
 
 class _BoundaryIsolation:
@@ -1488,6 +1816,8 @@ class _BoundaryIsolation:
         self._markers: list[tuple[str, Path]] = []
         self._plan_path: Path | None = None
         self._run_id = secrets.token_hex(8)
+        self._bind_fault = ""  # Windows: the launch-time check of the binding failed (Requirement 22.13 (e))
+        self._bound = 0  # Windows: launches whose binding was checked and passed
         self.scratch = dirs.scratch
         self.private = dirs.private
         self.judge = dirs.judge
@@ -1553,11 +1883,42 @@ class _BoundaryIsolation:
     # --- the three hooks ----------------------------------------------------------------
 
     def wrap_command(self, cmd: list[str], phase: str) -> list[str]:
-        """``judge_command(cmd, phase, scratch, judge)`` plus ``-o cache_dir=<scratch>/cache``, behind the launcher."""
+        """``judge_command(cmd, phase, scratch, judge)`` plus ``-o cache_dir=<scratch>/cache``, behind the launcher.
+
+        Windows, when the self-test proved absence (Requirement 22.13 (e)): the command's interpreter must be
+        the probe's and the gate's view of the roots must be what it was at the self-test, else this raises
+        (no process starts); the bootstrapper gets ``--rr-judge-bind=<digest>`` (it checks its own start state)
+        and ``--rr-judge-clean`` (the limited import roots of (c)).
+        """
         words = judge_command(cmd, phase, self._dirs.scratch, self._dirs.judge)
         at = next(i for i, w in enumerate(words) if w.startswith("--rr-judge-out="))
-        words[at + 1:at + 1] = ["-o", f"cache_dir={self._dirs.scratch / 'cache'}"]
+        extra = ["-o", f"cache_dir={self._dirs.scratch / 'cache'}"]
+        test = self._test
+        if (self._b._platform == "windows" and test is not None and test.status == "passed" and test.proven
+                and not self._unusable()):
+            fault = self._bind_check(words[0])
+            if fault:
+                self._bind_fault = self._bind_fault or fault
+                raise RuntimeError("proof isolation unavailable: " + fault)
+            extra += [f"--rr-judge-bind={test.bind}", "--rr-judge-clean"]
+            self._bound += 1
+        words[at + 1:at + 1] = extra
         return self.launch(words, phase)
+
+    def _bind_check(self, executable: str) -> str:
+        """``""`` when the run would start under the interpreter and the roots of the self-test, else why not."""
+        test = self._test
+        assert test is not None and test.view is not None
+        try:
+            now = self._b._gate_view(self._b._interpreter_root_list(),
+                                     (self._dirs.tree, self._dirs.judge, self._dirs.scratch), test.names, executable)
+        except (OSError, TypeError, ValueError) as exc:
+            return f"the interpreter roots cannot be read again ({type(exc).__name__})"
+        changed = [key for key in ("executable", "roots", "hits") if now.get(key) != test.view.get(key)]
+        if changed:
+            return ("the interpreter or its import roots changed after the self-test ("
+                    + ", ".join(changed) + ")")
+        return ""
 
     def adjust_env(self, env: dict[str, str]) -> dict[str, str]:
         """``judge_env`` and the scratch variables; see ``boundary_env``."""
@@ -1603,6 +1964,15 @@ class _BoundaryIsolation:
         launch_error = self.mechanism_errors()
         if launch_error:
             errors.append(launch_error)
+        # 1b. the binding of the self-test to the run (Windows, Requirement 22.13 (e))
+        if self._bind_fault:
+            errors.append(self._bind_fault)
+        try:
+            bind_fault_file = bool(self._bound) and os.path.lexists(self._dirs.scratch / BIND_FAULT_NAME)
+        except OSError:
+            bind_fault_file = True
+        if bind_fault_file:
+            errors.append("the judged interpreter did not start in the state of the self-test")
         # 2. the judge records: each non-empty one must name the copy of the plugin in the judge folder
         detail = getattr(answer, "detail", None) or {}
         for text in detail.get("judge") or ():
@@ -1670,7 +2040,8 @@ class _BoundaryIsolation:
             canary_changed=list(canary_changed), plan=self._plan, scratch_bytes=scratch_bytes, denied=denied)
         write_leaks = tuple(test.write_leaks) if test else ()
         if result == "enforced" and not reason and self._b._platform != "linux":
-            reason = OUTSIDE_COPY_NOT_ENFORCED
+            proven = bool(test and test.proven and self._bound and not self._bind_fault)
+            reason = NO_OUTSIDE_COPY if proven else OUTSIDE_COPY_NOT_ENFORCED
         return IsolationFacts(
             role=self._proof, path=f"{self._dirs.label}/tree", required=True,
             mechanism=self._mechanism or None, platform=self._platform or self._b._platform,
