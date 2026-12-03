@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Sequence
 
 from guarddrill.record import RecordError, decode_record
+from guarddrill.report.guardsite import GuardPairProvider
 from guarddrill.report.provider import GuardProvider, default_label
 from redrabbit.inputs import InputError
 from redrabbit.report import cli as report_cli
@@ -74,6 +75,28 @@ def load_providers(paths: Sequence[str]) -> tuple[Provider, ...]:
     return tuple(providers)
 
 
+def load_pair(paths: Sequence[str]) -> tuple[Provider, ...]:
+    """The one ``GuardPairProvider`` of a v2 site: the first ``--guard`` is the before run, the second the after run."""
+    if len(paths) != 2:
+        raise InputError("--site-v2 needs exactly two --guard records: the before run, then the after run")
+    loaded = []
+    try:
+        for path in paths:
+            source = read_source("guard", Path(path))
+            try:
+                loaded.append((source, decode_record(source.data.decode("utf-8"))))
+            except UnicodeDecodeError as exc:
+                raise InputError(f"--guard {source.name}: $: cannot read as UTF-8: {exc}") from exc
+            except RecordError as exc:
+                raise InputError(f"--guard {source.name}: {exc.path}: {exc.message}") from exc
+            except ValueError as exc:
+                raise InputError(f"--guard {source.name}: $: {exc}") from exc
+    except InputError as exc:
+        raise InputError(_diagnostic(str(exc))) from exc
+    (before_source, before), (after_source, after) = loaded
+    return (GuardPairProvider(before_source, before, after_source, after),)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command and return its exit code (0, 1 or 2)."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -86,7 +109,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return exc.code if isinstance(exc.code, int) else report_cli.EXIT_USAGE
     paths = tuple(known.guard)
 
+    v2 = "--site-v2" in rest
+
     def load() -> tuple[Provider, ...]:
-        return load_providers(paths)
+        return load_pair(paths) if v2 else load_providers(paths)
 
     return report_cli.main(rest, providers=load)

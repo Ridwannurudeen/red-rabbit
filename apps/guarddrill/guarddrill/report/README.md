@@ -27,6 +27,11 @@ labels are generated as `Guard <n>`.
 
 ## Modules
 
+- `guardsite.py`: `GuardPairProvider(before, after)` for `--site-v2` (Requirement 23.13). Two
+  `--guard` records (before, after) give one page, `guard.html`: the probe `P-RULES-DEL` before
+  and after, the holes still open and the exit code of `guarddrill.compare.compare`, and "Crack
+  the Hook", which lists only the probes the records hold and shows their recorded CLI and IDE
+  words. Its one script is checked by the scan byte for byte.
 - `guardview.py`: `build_guard_view(record, label)` builds the Guard_View. Every
   count comes from `guardmap._contributions`, the function that
   `guardmap.render_map` counts with, so the page and the text table agree.
