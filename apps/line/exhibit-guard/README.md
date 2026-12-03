@@ -5,7 +5,7 @@ This exhibit points the Line drill at the Guard Drill application's own tests. T
 ## Pinned commit
 
 ```
-4f6ca49605b98be31c0e19ed83f3505e8d943620
+723e67a429f5e6d6ef7fff342ed6196543c73b52
 ```
 
 `pin.json` records the sha256 of every file the exhibit depends on at the pin: the spec, the two source files the rabbits touch, the three test files the gate runs, and the test `conftest.py` and `_support.py`. The drill reads `requirements.md` from the HEAD of the checkout it is given. The script makes a depth-1 checkout of the pin and adds one setup commit on top.

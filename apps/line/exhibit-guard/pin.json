@@ -1,8 +1,8 @@
 {
-    "pin":  "4f6ca49605b98be31c0e19ed83f3505e8d943620",
+    "pin":  "723e67a429f5e6d6ef7fff342ed6196543c73b52",
     "spec":  ".kiro/specs/guard-drill/requirements.md",
     "files":  {
-                  ".kiro/specs/guard-drill/requirements.md":  "ea09c0ccc4adb27ae99898af794a2662c028ed7d134f667e46ef64b4cdc83674",
+                  ".kiro/specs/guard-drill/requirements.md":  "693387d9cb79e050f84d6787ab8c96ad7d5f7a31e5a66d265f930224e4e3d63c",
                   "apps/guarddrill/guarddrill/cli.py":  "cdbe815caf7dace0caf7ea317e3f9fc38eb0f67461b4fbae99468cee0622f540",
                   "apps/guarddrill/guarddrill/runner.py":  "ca43fc2f784443a1f6fbd0bb65aea996bb2f6535f2ddd997ec9cd9e4df982e34",
                   "apps/guarddrill/tests/_support.py":  "f726df8714fa8a911ccd0e152f45689121b8e7865821d6b6d5be4b8252f8ae8d",
