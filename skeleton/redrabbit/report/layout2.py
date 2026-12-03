@@ -893,7 +893,7 @@ kbd {
   .rr-brand {
     font-size: 0;
     gap: 0;
-    min-height: var(--rr-header-small);
+    min-height: calc(var(--rr-header-small) - 1px);
   }
 
   .rr-brand .rr-mark {
@@ -934,7 +934,7 @@ kbd {
   }
 
   .rr-nav a {
-    min-height: var(--rr-header-small);
+    min-height: calc(var(--rr-header-small) - 1px);
   }
 
   h1 {
