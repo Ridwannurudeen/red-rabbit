@@ -438,7 +438,7 @@ Rules for every task:
   - `isolation_windows.py`: `grant_list` grants only the outermost roots and splits a root above a left-out folder (`RIGHTS_SELF` on the folder and its files, `RIGHTS_READ` on its other folders), with `MAX_GRANTS`.
   - _Requirements: 23.2, 23.9, 23.10_
 
-- [ ] 7.10 Write the failing tests for the round 5 review (fakes only)
+- [x] 7.10 Write the failing tests for the round 5 review (fakes only)
   - In `skeleton/tests/test_harden_isolation_windows.py`, `skeleton/tests/test_harden_win_venv.py` and `skeleton/tests/test_harden_boundary.py`. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
   - No widening: a link or junction in a listed folder is `Unavailable` and never granted; a protected entry is not granted and not listed; a state that cannot be read is `Unavailable`; a property test over random trees that the reach of the new grants is a subset of the reach of trunk's grants; the native layer adds `/L` for a link.
   - Journal: an unreadable or malformed journal raises and no grant is made; the lock is exclusive and held across a read-modify-write; a reopened profile keeps its outstanding paths; an ACL read error after a removal keeps the path, also when the path is gone.
@@ -448,11 +448,11 @@ Rules for every task:
   - Linux: the gate thread lives through a probe longer than 120 s and a vanished thread fails the self-test.
   - _Requirements: 23.5, 23.11, 23.12, 23.13, 23.14, 23.15, 23.16_
 
-- [ ] 7.11 No widening and a journal that fails closed
+- [x] 7.11 No widening and a journal that fails closed
   - `isolation_windows.py`: `grant_list` inspects every listed entry (`layer.inspect`); `NativeLayer.inspect`, `/L` in `grant`, `revoke` and `grant_present`; `JournalError`, the lock file, the strict load, the merging `open_run`, `mark_compromised`; `grant_present` raises on every read error.
   - _Requirements: 23.11, 23.12_
 
-- [ ] 7.12 Cleanup order, the budget, fixed texts and the Linux gate thread
+- [x] 7.12 Cleanup order, the budget, fixed texts and the Linux gate thread
   - `gateruns.py`: `finish` and `release_grants` on every exception path. `isolation_windows.run_sandboxed`: no revoke when `kill_tree` fails. `isolation.release_grants` leaves a compromised run. `self_test_budget` checks the raw value. Fixed failure texts in `isolation_windows.py` and `isolate_launcher.py`, and `mechanism_errors` copies only fixed marker texts. `_gate_bait` holds the thread until the self-test ends and the self-test fails when it is gone.
   - _Requirements: 23.13, 23.14, 23.15, 23.16_
 
