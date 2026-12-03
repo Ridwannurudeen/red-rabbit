@@ -387,7 +387,7 @@ Group 9 implements Requirement 24 and Design "Site v3". Nothing in groups 1 to 8
   - _Requirements: 24.12, 24.16_
 
 - [ ] 9.7 The Guard page
-  - `guardsite.py`: dossier header and metadata strip from fixed tables, KPI deck, family chart and `bars()`, Crack the Hook toggles with Show all and Clear, pins of the two head commits.
+  - `guardsite.py`: dossier header and metadata strip from fixed tables, KPI deck, family chart, Crack the Hook toggles with Show all and Clear, pins of the two head commits.
   - _Requirements: 24.11, 24.16_
 
 - [ ] 9.8 The how page

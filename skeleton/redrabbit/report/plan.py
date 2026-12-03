@@ -80,6 +80,7 @@ class BuildContext:
     nav: tuple[NavItem, ...]
     ledger: NumberLedger
     v2: bool = False  # a v2 site: the provider renders with ``shell.render_v2`` and the Repo_Url is ``repo_url``
+    footer: str | None = None  # the footer markup of a v2 site (Requirement 24.4), passed to ``shell.render_v2``
 
 
 @runtime_checkable
