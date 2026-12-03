@@ -1,5 +1,5 @@
 """Pre-live fixes, round 2: no absolute path in the written record, and a record write that cannot hang
-(Requirement 24.8 to 24.12, tasks 8.5 to 8.8).
+(Requirement 24.8 to 24.12, tasks 8.5 to 8.8 and 8.10).
 
 * An absolute path is found wherever it starts: after a backtick, a quote, ``-``, ``@``, ``*``, ``=``,
   ``:``, ``(`` or a letter, and in its URL-encoded (``%2F``) form. ``/mnt/<drive>/Users/<name>/`` is
@@ -8,16 +8,20 @@
   still there.
 * ``_Ids.swap`` is near linear: 100k ids and 20k texts take seconds.
 * ``_Prefixes`` is linear in the worst case: ids that share long prefixes over a long text of the same
-  character take seconds too, and it gives the result of a plain leftmost-longest reference.
+  character take seconds too, and it gives the result of a plain leftmost-longest reference. Its build is
+  linear in the ids (no sort, no comparison of one id with another), and its scan does not grow with the
+  number of distinct id endings.
 
 The user names and paths here are synthetic. No test starts kiro-cli, git or an OS sandbox.
 """
 
 from __future__ import annotations
 
+import builtins
 import getpass
 import hashlib
 import json
+import random
 import tempfile
 import time
 from pathlib import Path
@@ -409,3 +413,80 @@ def _reference(pairs: dict[str, str], text: str) -> str:
        st.text("ab[/]:c", max_size=60))
 def test_prefixes_replace_equals_a_plain_leftmost_longest_reference(pairs, text):
     assert output._Prefixes(pairs.items()).replace(text) == _reference(pairs, text)
+
+
+# ---------------------------------------------------------------------------------------------
+# 8.10 a linear build and a scan whose cost does not grow with the number of ids (review round 3)
+# ---------------------------------------------------------------------------------------------
+
+LONG = 200_000
+
+
+def _timed_build(pairs) -> tuple[float, object]:
+    started = time.perf_counter()
+    swaps = output._Prefixes(pairs)
+    return time.perf_counter() - started, swaps
+
+
+def test_two_long_ids_that_share_their_last_characters_are_built_in_linear_time(monkeypatch):
+    # Two ids of LONG characters that share their last LONG - 1: a sort followed by a common-prefix
+    # search compares about LONG / 2 characters on each of log LONG steps. The build must insert each
+    # reversed id directly: no sort, no comparison of one id with another.
+    tail = "x" * (LONG - 1)
+    pairs = [("a" + tail, "<A>"), ("b" + tail, "<B>")]
+    calls: list[str] = []
+    monkeypatch.setattr(output, "sorted", lambda *a, **k: calls.append("sorted") or builtins.sorted(*a, **k),
+                        raising=False)
+    if hasattr(output, "_common_prefix"):
+        real = output._common_prefix
+        monkeypatch.setattr(output, "_common_prefix", lambda *a: calls.append("_common_prefix") or real(*a))
+    elapsed, swaps = _timed_build(pairs)
+    monkeypatch.undo()
+    assert calls == [], calls
+    # Tight bound: no slower than building one id of the same total length (2 * LONG distinct steps).
+    baseline = min(_timed_build([("y" * (2 * LONG), "<Y>")])[0] for _ in range(3))
+    assert elapsed <= 2 * baseline + 0.05, (elapsed, baseline)
+    assert elapsed < 2.0, elapsed
+    assert swaps.replace("a" + tail + "b" + tail) == "<A><B>"
+    assert swaps.replace(tail + tail) == tail + tail
+
+
+SCAN_LENGTH = 30_000
+
+
+def _ending_ids(count: int) -> list[str]:
+    """Ids whose last characters are ``count`` distinct non-BMP characters, no two next to each other."""
+    return [f"t::t[/]{chr(0x10000 + 2 * i)}" for i in range(count)]
+
+
+def _best_scan(count: int, text: str) -> float:
+    swaps = output._Prefixes((raw, "<f>") for raw in _ending_ids(count))
+    best = float("inf")
+    for _ in range(7):
+        started = time.perf_counter()
+        result = swaps.replace(text)
+        best = min(best, time.perf_counter() - started)
+        assert result == text
+    return best
+
+
+def test_a_scan_with_no_match_does_not_grow_with_the_number_of_distinct_id_endings():
+    # Non-BMP characters that are never an id ending (odd offsets), so nothing matches anywhere.
+    text = "".join(chr(0x10001 + 2 * (i % 4096)) for i in range(SCAN_LENGTH))
+    small = _best_scan(32, text)
+    big = _best_scan(4096, text)
+    assert big <= 4 * small + 0.005, (small, big)
+
+
+def test_prefixes_replace_equals_a_naive_reference_on_seeded_random_cases():
+    rng = random.Random(20261203)
+    alphabet = "ab:[/" + chr(0x1F600) + chr(0x10001)
+    for _ in range(3000):
+        endings = ["".join(rng.choices(alphabet, k=rng.randint(1, 3))) for _ in range(rng.randint(1, 3))]
+        pairs: dict[str, str] = {}
+        for i in range(rng.randint(0, 12)):
+            raw = "".join(rng.choices(alphabet, k=rng.randint(0, 6))) + rng.choice(endings)
+            pairs[raw] = f"<{i}>"
+        pieces = list(pairs) + endings + list(alphabet)
+        text = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 25)))
+        assert output._Prefixes(pairs.items()).replace(text) == _reference(pairs, text), (pairs, text)
