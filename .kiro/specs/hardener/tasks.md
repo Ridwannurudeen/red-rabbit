@@ -415,7 +415,7 @@ Rules for every task:
   - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts. (Replaced by task 7.6: the path scrub is gone.)
   - _Requirements: 23.1, 23.3, 23.4, 23.5_
 
-- [ ] 7.6 Replace the scrubbed stderr tail with a fixed allowlist of start-up messages (round 4 review)
+- [x] 7.6 Replace the scrubbed stderr tail with a fixed allowlist of start-up messages (round 4 review)
   - Tests first in `skeleton/tests/test_harden_win_venv.py`: every hostile stderr input of both reviews (a quote that closes inside a path, `\'` in the path-config dump, mixed quotes, spaced paths quoted and unquoted, UNC, `file:///`, an unclosed quote, NBSP, em space and zero-width space, brackets and `;` inside a path, multi-line input, `%USERPROFILE%`, `~\`, the home path, a window cut inside a line) gives either exactly one allowlist phrase or no hint, and no character of the input outside that phrase; a property test over random text and paths around the phrases says the same.
   - `isolation._stderr_tail`: return `"; stderr: " + phrase` for the allowlist phrase whose occurrence ends last in the last 4000 characters, else `""`. Remove `_QUOTED`, `_BETWEEN`, `_PATH_END`, `_SEPARATED`, `_HOME_REST`, `_CONTROL`, `_quoted_path` and `_TAIL_LIMIT`, and `output.scrub_identity` and `output.holds_private`, which nothing else uses.
   - _Requirements: 23.3, 23.4, 23.5_
