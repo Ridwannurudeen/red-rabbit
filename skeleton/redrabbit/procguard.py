@@ -26,6 +26,20 @@ after the headcount has looked. :func:`run_contained` closes that gap:
   available or the user namespace cannot be created, :func:`run_contained` raises
   :class:`ContainError` with the reason ``pid namespace unavailable`` and the gate
   answers ``DID_NOT_RUN``; there is no fallback to the poll alone.
+* Linux, inside an outer sandbox: where the engine itself runs under a seccomp filter that
+  denies the calls ``bwrap`` needs for a PID namespace (``isolate.py --backend bwrap``), the
+  command starts through ``pidns_init.py`` instead. That script makes the namespace with
+  ``unshare(CLONE_NEWUSER | CLONE_NEWPID)``, the one namespace call the outer filter allows,
+  and runs the command as process 2 of it, under its own seccomp filter that denies every
+  namespace call, ``mount``, ``chroot`` and ``clone3``, with no capability. Process 1 of the
+  namespace is a small init: the command, its descendants and anything made with
+  ``CLONE_PARENT`` or a double fork stay inside, nothing outside has a process id the command
+  can use (the engine and the guest shim cannot be signalled), and a process still alive when
+  the command exits is killed with the namespace and reported as an escape. This mode is used
+  only when ``bwrap`` cannot make the namespace, and only when the engine is already in a
+  sandbox with ``no_new_privs``, a seccomp filter and a network namespace of its own; any
+  other host answers ``pid namespace unavailable`` as before. There is no mode in which the
+  command shares the engine's PID namespace.
 * Windows, second layer: a process snapshot (``CreateToolhelp32Snapshot``) is taken
   before and after the run. A process that is new, belongs to the current user and
   is still alive afterwards is an escape only when it can be attributed to the run:
@@ -362,6 +376,7 @@ def _run_contained(
             watch.abandon()
             if container is not None:
                 container.kill()
+                container.escape_messages()  # closes the report descriptor
             if isinstance(exc, live_list.LiveListError):
                 raise ContainError(f"the run cannot be recorded in the live list: {exc}") from exc
             raise
@@ -374,10 +389,13 @@ def _run_contained(
                 timed_out = True
         except BaseException:
             watch.abandon()  # stop the poll thread; the container is killed below
+            container.kill()
+            container.escape_messages()  # closes the report descriptor
             raise
         finally:
             container.kill()
         escaped, unattributed = watch.finish(container)
+        escaped = escaped + container.escape_messages()
         if escaped:
             message = "a process escaped the container: " + "; ".join(escaped)
             _record_escape(message)
@@ -389,6 +407,13 @@ def _run_contained(
             raise ContainError("; ".join(unattributed))
         if timed_out:
             return None
+        if getattr(container, "report_missing", False):
+            # The namespace init never said "ok": it was stopped, killed or failed to start (a
+            # signal to the launcher, an unshare that failed at run time). The command's status
+            # is not the command's own, so the run is refused instead of answered.
+            raise ContainError(
+                "the PID namespace init gave no report (exit status "
+                f"{container.proc.returncode}); the run is refused")
         out.seek(0)
         err.seek(0)
         return subprocess.CompletedProcess(
@@ -447,14 +472,133 @@ def _pidns_available() -> bool:
 
 
 def _reset_pidns_probe() -> None:
-    """Forget the cached probe result (tests only)."""
-    global _pidns_probe
+    """Forget the cached probe results (tests only)."""
+    global _pidns_probe, _init_probe
     _pidns_probe = None
+    _init_probe = None
 
+
+# The second way to a PID namespace, for an engine that runs inside an outer sandbox whose
+# seccomp filter denies what ``bwrap`` needs (AC-49 of .kiro/specs/containment). ``pidns_init.py`` starts the
+# command as process 2 of a namespace made with ``unshare(CLONE_NEWUSER | CLONE_NEWPID)``,
+# the one namespace call that filter allows.
+_PIDNS_INIT = Path(__file__).with_name("pidns_init.py")
+_init_probe: bool | None = None
+_PROBE_COMMAND = (
+    "import ctypes, os, sys\n"
+    "libc = ctypes.CDLL(None, use_errno=True)\n"
+    "caps = [l for l in open('/proc/self/status') if l.startswith('CapEff')][0].split()[1]\n"
+    "both = libc.unshare(0x30000000)\n"
+    "user = libc.unshare(0x10000000)\n"
+    "ok = (os.getpid() == 2 and os.getppid() == 1 and int(caps, 16) == 0\n"
+    "      and both == -1 and user == -1)\n"
+    "sys.exit(0 if ok else 3)\n"
+)
+
+
+def _read_proc(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def _outer_sandbox_problems() -> list[str]:
+    """Why this engine is not inside an outer sandbox that already isolates network and IPC.
+
+    ``pidns_init.py`` gives the command a PID namespace and nothing else, so these facts must
+    hold already: ``no_new_privs``, a seccomp filter (the one that denies the rest of the
+    namespace calls to the engine) and a network namespace with no interface but loopback.
+    """
+    problems: list[str] = []
+    try:
+        status = dict(
+            line.split(":", 1) for line in _read_proc("/proc/self/status").splitlines() if ":" in line)
+        if status.get("NoNewPrivs", "").strip() != "1":
+            problems.append("NoNewPrivs is not 1")
+        if status.get("Seccomp", "").strip() != "2":
+            problems.append("no seccomp filter")
+    except OSError as exc:
+        problems.append(f"/proc/self/status unreadable: {exc}")
+    try:
+        names = [line.split(":", 1)[0].strip()
+                 for line in _read_proc("/proc/net/dev").splitlines()[2:] if ":" in line]
+        if names != ["lo"]:
+            problems.append("a network interface other than lo exists")
+    except OSError as exc:
+        problems.append(f"/proc/net/dev unreadable: {exc}")
+    return problems
+
+def _init_argv(report_fd: int, cmd) -> list[str]:
+    return [sys.executable, "-I", "-B", str(_PIDNS_INIT), str(report_fd), "--", *list(cmd)]
+
+
+def _init_available() -> bool:
+    """True when the outer sandbox facts hold and ``pidns_init.py`` makes a namespace here."""
+    global _init_probe
+    if _init_probe is None:
+        _init_probe = False
+        if sys.platform.startswith("linux") and not _outer_sandbox_problems():
+            try:
+                read, write = os.pipe()
+                try:
+                    done = subprocess.run(
+                        _init_argv(write, [sys.executable, "-c", _PROBE_COMMAND]),
+                        pass_fds=(write,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=30, check=False)
+                finally:
+                    os.close(write)
+                    os.close(read)
+                _init_probe = done.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                _init_probe = False
+    return _init_probe
+
+
+def containment_mode() -> str | None:
+    """``"bwrap"``, ``"pidns-init"`` or ``None`` (the run is refused). ``bwrap`` is preferred."""
+    if _pidns_available():
+        return "bwrap"
+    return "pidns-init" if _init_available() else None
 
 class _PosixContainer:
-    def __init__(self, proc: subprocess.Popen) -> None:
+    def __init__(self, proc: subprocess.Popen, report_fd: int | None = None) -> None:
         self.proc = proc
+        self.report_fd = report_fd
+        self.report_missing = False
+
+    def escape_messages(self) -> list[str]:
+        """What the namespace init reported: a process was still alive when the command ended.
+
+        On a ``pidns_init`` run a report that is not ``ok`` or ``escape`` sets ``report_missing``.
+        """
+        fd, self.report_fd = self.report_fd, None
+        if fd is None:
+            return []
+        data = b""
+        try:
+            os.set_blocking(fd, False)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                try:
+                    chunk = os.read(fd, 256)
+                except BlockingIOError:
+                    time.sleep(0.01)
+                    continue
+                if not chunk:
+                    break
+                data += chunk
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+        first = data.split()[:1]
+        self.report_missing = first not in ([b"ok"], [b"escape"])
+        if first != [b"escape"]:
+            return []
+        return [
+            "a process was still alive in the PID namespace when the command ended (it was "
+            "re-parented to the namespace init, or its parent exited); the namespace ended "
+            "and killed it"
+        ]
 
     def kill(self) -> None:
         try:
@@ -465,24 +609,41 @@ class _PosixContainer:
 
 
 def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
-    if not _pidns_available():
+    mode = containment_mode()
+    if mode is None:
         raise ContainError("pid namespace unavailable")
     guarded = {k: v for k, v in env.items() if k not in _HIDDEN_SOCKET_ENV}
-    namespaced = _pidns_argv(cmd, cwd)
+    report_read = report_write = None
+    if mode == "bwrap":
+        namespaced = _pidns_argv(cmd, cwd)
+    else:
+        report_read, report_write = os.pipe()
+        namespaced = _init_argv(report_write, cmd)
     # live_list.launch adds the run marker and, with a delegated cgroup, the stop-exec
     # wrapper around the whole bwrap command, so the namespace starts inside the run cgroup.
-    launched, run_env, cgroup = live_list.launch(namespaced, guarded)
-    proc = subprocess.Popen(
-        launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
-        stdout=out, stderr=err, start_new_session=True,
-    )
+    try:
+        launched, run_env, cgroup = live_list.launch(namespaced, guarded)
+        proc = subprocess.Popen(
+            launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
+            stdout=out, stderr=err, start_new_session=True,
+            pass_fds=() if report_write is None else (report_write,),
+        )
+    except BaseException:
+        if report_read is not None:
+            os.close(report_read)
+        raise
+    finally:
+        if report_write is not None:
+            os.close(report_write)
     if cgroup is not None:
         try:
             live_list.join_cgroup(proc.pid, cgroup)
         except live_list.LiveListError:
             proc.wait()  # join_cgroup killed it
+            if report_read is not None:
+                os.close(report_read)
             raise
-    return _PosixContainer(proc)
+    return _PosixContainer(proc, report_read)
 
 
 # ---------------------------------------------------------------- Linux watch
@@ -837,6 +998,9 @@ if sys.platform == "win32":
             self.proc = proc
             self.job = job
             self.drained = False  # True once the job had no active process
+
+        def escape_messages(self) -> list[str]:
+            return []  # the Job Object has no namespace init to report
 
         def _active(self) -> int:
             info = _BasicAccounting()
@@ -1206,6 +1370,16 @@ if sys.platform == "win32":
         count = min(int(info.NumberOfProcessIdsInList), 512)
         return [int(info.ProcessIdList[i]) for i in range(count)]
 
+    def _pid_created(pid: int) -> int | None:
+        """Creation time of a running process, or None when it cannot be opened."""
+        handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            return _creation_time(handle)
+        finally:
+            _k32.CloseHandle(handle)
+
     def _procs_now() -> dict[int, tuple[int, str]]:
         """Map pid to ``(parent pid, exe name)`` for every running process; opens no handles."""
         snap = _k32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
@@ -1244,14 +1418,15 @@ if sys.platform == "win32":
 
         def __init__(self, paths: Sequence[Path | str] = ()) -> None:
             self.sid = _own_sid()
-            self.schedule_pid = _schedule_service_pid()
+            schedule_pid = _schedule_service_pid()
+            self.scheduler = (schedule_pid, _pid_created(schedule_pid) or 0) if schedule_pid else None
             self.needles = _path_needles(paths)
             self.before = set(_snapshot())
             self._lock = threading.Lock()
-            self.seen: dict[int, set[str]] = {}
-            # pid -> parent pid, for each process first seen after the watch began.
-            self.parents: dict[int, int] = {}
-            self.tree: dict[int, int] = {}  # pid -> creation time of the run's processes
+            self.seen: dict[tuple[int, int], set[str]] = {}
+            # Zero denotes an unreadable birth time. Keep all links in that ambiguous case.
+            self.parents: dict[tuple[int, int], set[tuple[int, int]]] = {}
+            self.tree: dict[int, frozenset[int]] = {}  # all run creation times for each pid
             # Tree members not yet written to the live entry (a reader may hold it open).
             self.unrecorded: list[tuple[int, int]] = []
             self.record_error: str | None = None
@@ -1271,14 +1446,30 @@ if sys.platform == "win32":
                 pass
             with self._lock:
                 self.container = container
-                self.tree[container.proc.pid] = created
+                pid = container.proc.pid
+                self.tree[pid] = self.tree.get(pid, frozenset()) | {created}
 
         def _note(self, procs: dict[int, tuple[int, str]], first: bool = False) -> None:
             with self._lock:
+                births = {pid: _pid_created(pid) or 0 for pid in procs}
                 for pid, (ppid, name) in procs.items():
-                    if not first and pid not in self.seen:
-                        self.parents[pid] = ppid
-                    self.seen.setdefault(pid, set()).add(name)
+                    key = (pid, births[pid])
+                    self.seen.setdefault(key, set()).add(name)
+                    if first or key in self.before:
+                        continue
+                    if ppid not in births:
+                        births[ppid] = _pid_created(ppid) or 0
+                    parent = (ppid, births[ppid])
+                    links = self.parents.setdefault(key, set())
+                    if not key[1]:
+                        links.add(parent)
+                    elif not links or (ppid, 0) in links:
+                        # A younger owner cannot be the parent. Leave the birth
+                        # unknown so the walk can consult earlier observations.
+                        if parent[1] > key[1]:
+                            parent = (ppid, 0)
+                        links.discard((ppid, 0))
+                        links.add(parent)
                 self._grow_tree(procs)
 
         def _grow_tree(self, procs: dict[int, tuple[int, str]]) -> None:
@@ -1289,21 +1480,39 @@ if sys.platform == "win32":
             while grew:
                 grew = False
                 for pid, (ppid, _name) in procs.items():
-                    if pid in self.tree or pid == me or not (ppid in self.tree or pid in in_job):
+                    if pid == me or not (ppid in self.tree or pid in in_job):
                         continue
-                    handle = _k32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-                    if not handle:
+                    created = _pid_created(pid)
+                    times = self.tree.get(pid, frozenset())
+                    if created is None or created in times or (pid, created) in self.before:
                         continue
-                    try:
-                        created = _creation_time(handle)
-                    finally:
-                        _k32.CloseHandle(handle)
-                    if created is None or (pid, created) in self.before:
+                    if pid not in in_job and self._parent_reused(pid, created, ppid):
                         continue
-                    self.tree[pid] = created
+                    self.tree[pid] = times | {created}
                     self.unrecorded.append((pid, created))
                     grew = True
             self._flush(retry=False)  # one attempt per poll, so a held entry never stalls the watch
+
+        def _parent_reused(self, pid: int, child_created: int | None, ppid: int) -> bool:
+            """True when the parent pid of the child ``(pid, child_created)`` named another process then (lock held).
+
+            The record must be this child's own (same pid and creation time, same parent
+            pid). The other process must also be no younger than the child: a parent pid
+            taken over after the child's birth proves nothing. Any unreadable time attributes.
+            """
+            want = self.tree.get(ppid)
+            if not want or 0 in want or not child_created:
+                return False
+            if min(want) > child_created:
+                return True
+            # Run owner, stranger, run owner on one PID: if the first observation
+            # sees only the younger run owner, the older one could be the parent.
+            # Attribute the child even though the intervening stranger may have started it.
+            links = self.parents.get((pid, child_created))
+            return bool(links) and all(
+                parent == ppid and 0 < born <= child_created and born not in want
+                for parent, born in links
+            )
 
         def _flush(self, retry: bool) -> None:
             """Write the unrecorded tree members to the live entry; keep the rest on failure (lock held)."""
@@ -1329,36 +1538,6 @@ if sys.platform == "win32":
                 except Exception as exc:  # noqa: BLE001 - reported by finish, so the run proves nothing
                     self.poll_error = f"{type(exc).__name__}: {exc}"
 
-        def _is_launcher(self, pid: int, live: dict[int, str]) -> bool:
-            with self._lock:
-                names = set(self.seen.get(pid, ()))
-            if pid in live:
-                names.add(live[pid])
-            return bool(names & _LAUNCHER_PARENTS) or (
-                self.schedule_pid is not None and pid == self.schedule_pid)
-
-        def _launcher_parent(self, ppid: int, live: dict[int, str]) -> bool:
-            """True when walking the recorded parent links upward from ``ppid`` reaches a launcher.
-
-            A middle process that started after the watch began and has since exited is
-            still in ``parents``. One that lived less than one poll was never seen.
-            """
-            visited: set[int] = set()
-            while ppid and ppid not in visited:
-                visited.add(ppid)
-                if self._is_launcher(ppid, live):
-                    return True
-                with self._lock:
-                    ppid = self.parents.get(ppid, 0)
-            return False
-
-        def _parent_image(self, ppid: int, live: dict[int, str]) -> str:
-            with self._lock:
-                names = set(self.seen.get(ppid, ()))
-            if ppid in live:
-                names.add(live[ppid])
-            return "/".join(sorted(names)) or "unknown image"
-
         def _suspects(self) -> tuple[
             dict[tuple[int, int], tuple[int, str, str | None]],
             dict[tuple[int, int], tuple[int, str, str | None, str]],
@@ -1372,58 +1551,104 @@ if sys.platform == "win32":
             self._note(_procs_now())
             after = _snapshot()
             by_pid = {key[0]: key for key in after}
-            live = {key[0]: info[1] for key, info in after.items()}
             me = os.getpid()
             with self._lock:
                 tree = dict(self.tree)
+                parents = {key: set(links) for key, links in self.parents.items()}
+                names = {key: set(images) for key, images in self.seen.items()}
+            for key, (ppid, image, _sid) in after.items():
+                names.setdefault(key, set()).add(image)
+                if key not in self.before and not parents.get(key):
+                    parents[key] = {(ppid, 0)}
+
+            owners: dict[int, set[int]] = {}
+            for pid, times in tree.items():
+                owners[pid] = set(times)
+            for pid, born in names:
+                owners.setdefault(pid, set()).add(born)
+
+            def parent_keys(child):
+                keys = set()
+                links = parents.get(child) or parents.get((child[0], 0), ())
+                for pid, born in links:
+                    if born:
+                        keys.add((pid, born))
+                        continue
+                    live_parent = by_pid.get(pid)
+                    if live_parent and live_parent[1] and (not child[1] or live_parent[1] <= child[1]):
+                        keys.add(live_parent)
+                        continue
+                    # A missing birth time leaves every observed owner old enough to
+                    # be the parent possible, including one that has since exited.
+                    possible = {t for t in owners.get(pid, ()) if not child[1] or t <= child[1]}
+                    keys.update((pid, t) for t in possible or {0})
+                return keys
+
+            def is_launcher(key):
+                images = names.get(key) or names.get((key[0], 0), set())
+                return bool(images & _LAUNCHER_PARENTS) or (
+                    self.scheduler is not None and key[0] == self.scheduler[0]
+                    and (not key[1] or not self.scheduler[1] or key == self.scheduler))
+
+            def ancestry(key):
+                pending = [(key, parent) for parent in parent_keys(key)]
+                visited = {key}
+                while pending:
+                    child, parent = pending.pop()
+                    yield child, parent
+                    if parent in visited:
+                        continue
+                    visited.add(parent)
+                    if parent not in self.before:
+                        pending.extend((parent, grandparent) for grandparent in parent_keys(parent))
+
             new = {
                 key: info for key, info in after.items()
                 if key not in self.before and info[2] == self.sid and key[0] != me
             }
             # (b) started by a remote-creation launcher and naming the run's paths.
             launched: dict[tuple[int, int], tuple[int, str, str | None]] = {}
+            launcher_children = {key for key in new if key[1] not in tree.get(key[0], ())
+                                 and any(is_launcher(parent) for _, parent in ancestry(key))}
             for key, info in new.items():
-                if key[0] in tree or not self._launcher_parent(info[0], live):
+                if key not in launcher_children:
                     continue
                 line = _command_line(key[0])
                 if line is not None and _names_path(line, self.needles):
                     launched[key] = info
-            launched_pids = {key[0] for key in launched}
 
-            def chain_attributed(parent: int) -> bool:
-                """(a) walk the parents through the snapshot taken after the run."""
-                visited: set[int] = set()
-                while parent and parent not in visited:
-                    visited.add(parent)
-                    if parent in launched_pids:
+            def chain_attributed(key):
+                for child, parent in ancestry(key):
+                    if parent in launched:
                         return True
-                    anc = by_pid.get(parent)
-                    if parent in tree:
-                        # Present now with another creation time: the pid was reused.
-                        return anc is None or tree[parent] == 0 or anc[1] == tree[parent]
-                    if anc is None or anc in self.before:
-                        return False
-                    parent = after[anc][0]
+                    times = tree.get(parent[0])
+                    if not times:
+                        continue
+                    if child[1] and 0 not in times and min(times) > child[1]:
+                        continue
+                    if not parent[1] or not child[1] or 0 in times or parent[1] in times:
+                        return True
                 return False
 
             flagged = dict(launched)
             for key, info in new.items():
-                if key not in flagged and chain_attributed(info[0]):
+                if key not in flagged and chain_attributed(key):
                     flagged[key] = info
             unattributed: dict[tuple[int, int], tuple[int, str, str | None, str]] = {}
             system_root = os.environ.get("SystemRoot")
             for key, info in new.items():
-                if key in flagged or key[0] in tree or not self._launcher_parent(info[0], live):
+                if key in flagged or key not in launcher_children:
                     continue
                 # Windows task host housekeeping: started directly by the Task Scheduler's
                 # service host or by a launcher, image in System32. Anything it starts
                 # still counts (its parent is then a launcher and it is judged as usual).
                 if (
                     _is_housekeeping_image(info[1], _image_path(key[0]), system_root)
-                    and self._is_launcher(info[0], live)
+                    and all(is_launcher(parent) for parent in parent_keys(key))
                 ):
                     continue
-                unattributed[key] = (*info, self._parent_image(info[0], live))
+                images = {image for parent in parent_keys(key) for image in names.get(parent, ())}
+                unattributed[key] = (*info, "/".join(sorted(images)) or "unknown image")
             return flagged, unattributed
 
         def finish(self, container) -> tuple[list[str], list[str]]:

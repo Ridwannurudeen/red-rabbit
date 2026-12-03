@@ -25,6 +25,7 @@ python -m guarddrill drill --project <absolute repo path> --out <output folder>
 - The self-drill exhibit: [`apps/line/exhibit-self/README.md`](apps/line/exhibit-self/README.md)
 - [Run Guard Drill](#run-guard-drill)
 - The Kiro feature table: [#how-each-kiro-feature-is-used](#how-each-kiro-feature-is-used)
+- Rebuilding `docs/`: the how page gives the command; the privacy sidecars it reads, and how to rewrite them with `python -m redrabbit.tracked --repo . --record <drill-record.json> --public HEAD`, are in [`skeleton/redrabbit/report/README.md`](skeleton/redrabbit/report/README.md)
 
 ## Status
 
@@ -110,7 +111,7 @@ Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Window
 
    `python -m line` is the slice drill's own command line. `python -m redrabbit drill` takes the same options, runs the same engine code and gives the same exit codes, so existing scripts keep working. Optional flags: `--gates examples full reviewer` (default: all three), `--seeds 0`, `--reviewer-agent .kiro/agents/<name>.json`, `--kiro-cli <program> [<argument> ...]`, `--confirm-credits`. The `examples` and `full` gates need no Kiro. The `reviewer` gate starts `kiro-cli`, which needs a login and spends credits, so a drill that selects it (the default gates do) needs `--confirm-credits`. Without the flag the drill prints its plan and the credit gates, exits with code 2 and starts nothing. The second line above runs only the two test gates and needs no flag.
 
-   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished and the headcount passed, whatever the verdicts. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong, or `--confirm-credits` is missing for a gate that spends credits, and nothing was started.
+   The drill writes `drill-record.json`, `promise-map.txt` and `promise-map.html` to the output folder. Exit code 0 means the drill finished, the headcount passed and no clean gate baseline was red, whatever the rabbit verdicts. A gate whose clean baseline is red (for example a pytest collection error) is not rated: the drill writes the record and both maps, exits with code 3, prints `NOT RATED:` for that gate with the reason and the start of pytest's output, says that no rabbit was tested against it, and ends with `drill finished with a red baseline, not a rating` in place of `drill complete`. The notice follows the table. Exit code 1 means containment is missing, the headcount failed or a worktree could not be removed. Exit code 2 means an input is wrong, or `--confirm-credits` is missing for a gate that spends credits, and nothing was started. Codes 1 and 2 take precedence over code 3.
 
 4. Render the maps again from a stored record:
 
@@ -245,6 +246,14 @@ python -m pytest skeleton/tests -q
 python -m pytest apps/guarddrill/tests -q
 python -m pytest apps/line/tests -q
 ```
+
+On Linux the Line suite takes about 20 seconds, the Guard Drill suite about 12 minutes and the skeleton suite about 1 hour (7,467 tests). For a quick check that should finish in a few minutes and pass:
+
+```
+python -m pytest apps/line/tests skeleton/tests/test_agents.py apps/guarddrill/tests/census/test_census_boundary.py -q
+```
+
+The Guard Drill census sandbox tests (`test_census_launch_real.py`, `test_census_drive.py` and one test in `test_census_boundary.py`) run the real sandbox, which refuses to bind `/tmp`, the home folder and any parent of its work folder. They need the venv and `TMPDIR` outside `/tmp` and the home folder. When they are not, those tests skip with the reason; they do not fail.
 
 No test starts `kiro-cli`.
 

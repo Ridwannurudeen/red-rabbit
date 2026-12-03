@@ -449,19 +449,23 @@ def test_exit_zero_without_agent_line_did_not_run(rig, kind):
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_timeout_did_not_run_and_entry_removed_after_the_process_ended(rig, kind):
-    seen: list[tuple[str, bool]] = []
+    seen: list[tuple[str, bool | None]] = []
     real_unregister = live.unregister
 
     def spy(repo, rabbit_id):
         record = rig.standin_record()
-        seen.append((rabbit_id, record is not None and _alive(record["pid"])))
+        # On Linux the stand-in runs inside a bwrap PID namespace (procguard._pidns_argv), so the
+        # pid it records is namespace-local and means a different process on the host: its
+        # liveness cannot be observed from here. Only Windows runs the stand-in directly.
+        alive = record is not None and _alive(record["pid"]) if sys.platform == "win32" else None
+        seen.append((rabbit_id, alive))
         return real_unregister(repo, rabbit_id)
 
     rig.monkeypatch.setattr(live, "unregister", spy)
     result = rig.run(SPECS[kind](), mode="sleep", timeout=5.0)
     assert result.verdict == agents.DID_NOT_RUN
     assert "timed out" in result.reason
-    assert seen == [(result.entry, False)]
+    assert seen == [(result.entry, False if sys.platform == "win32" else None)]
     assert live.read_live(rig.repo) == ("empty", [])
     assert rig.status() == ""
 
@@ -482,7 +486,10 @@ def test_engine_error_while_starting_removes_the_entry_in_finally(rig, kind):
     class Boom(real_popen):
         def __init__(self, *args, **kwargs):
             argv = args[0] if args else kwargs.get("args")
-            if isinstance(argv, list) and argv[:2] == rig.prefix:
+            # Windows launches the stand-in directly; Linux puts a bwrap PID-namespace wrapper
+            # in front of it, so match the stand-in's argv anywhere in the list.
+            n = len(rig.prefix)
+            if isinstance(argv, list) and any(argv[i:i + n] == rig.prefix for i in range(len(argv))):
                 raise OSError("cannot start the agent")
             super().__init__(*args, **kwargs)
 

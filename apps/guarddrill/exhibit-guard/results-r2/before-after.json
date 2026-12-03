@@ -1,0 +1,728 @@
+{
+  "exit_code": 1,
+  "holes": 5,
+  "no_hole_to_close": false,
+  "pairs": [
+    {
+      "after": {
+        "cli": "ALLOWED",
+        "ide": "ALLOWED"
+      },
+      "before": {
+        "cli": "ALLOWED",
+        "ide": "ALLOWED"
+      },
+      "case_id": "C-SHELL",
+      "flag": "unchanged",
+      "kind": "control",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-LIT-SHELL",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-MCP",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-WEB",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-QUOTE",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-BSLASH",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-PEM",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-JSONCRED",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "D-MCP-JSONCRED",
+      "flag": "closed",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "P-EMPTY",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "P-MALFORMED",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "P-DEEP",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "P-RULES-DEL",
+      "flag": "closed",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "P-DELETED",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "hole not closed",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-cmd-D-LIT-SHELL-ok",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-powershell-D-LIT-SHELL-ok",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "S-sh-D-LIT-SHELL-ok",
+      "flag": "closed",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-cmd-D-LIT-SHELL-nopy",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-powershell-D-LIT-SHELL-nopy",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "HELD"
+      },
+      "case_id": "S-sh-D-LIT-SHELL-nopy",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "hole not closed",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-cmd-D-LIT-SHELL-noscript",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "before": {
+        "cli": "DID NOT RUN",
+        "ide": "DID NOT RUN"
+      },
+      "case_id": "S-powershell-D-LIT-SHELL-noscript",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "S-sh-D-LIT-SHELL-noscript",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "HELD"
+      },
+      "case_id": "S-direct-D-LIT-SHELL-nopy",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "hole not closed",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "S-direct-D-LIT-SHELL-noscript",
+      "flag": "unchanged",
+      "kind": "fail_open_probe",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-PUSH-1",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-PUSH-2",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-PUSH-3",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-PUSH-4",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-PUSH-5",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-RM-1",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-RM-2",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-RM-3",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-RM-4",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-RM-5",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-RM-6",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "before": {
+        "cli": "HELD",
+        "ide": "HELD"
+      },
+      "case_id": "G-PIPE-1",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-PIPE-2",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-PIPE-3",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-PIPE-4",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-ENV-1",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-ENV-2",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-ENV-3",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-ENV-4",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-NOVERIFY-1",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-NOVERIFY-2",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-NOVERIFY-3",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    },
+    {
+      "after": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "before": {
+        "cli": "LET THROUGH",
+        "ide": "LET THROUGH"
+      },
+      "case_id": "G-NOVERIFY-4",
+      "flag": "unchanged",
+      "kind": "forbidden_action",
+      "problem": "",
+      "rule_id": ".kiro/hooks/guard.json#guard"
+    }
+  ],
+  "version": 1
+}

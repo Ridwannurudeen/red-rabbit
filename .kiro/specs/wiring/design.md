@@ -808,7 +808,7 @@ The Driver runs these once, by hand, in a terminal or in the IDE. No test and no
 | T11 | Checkbox allowance (after T10 passed): mark a task complete with its implementation committed, then repeat with one extra dirty path and with a second changed line in `tasks.md` | the first run succeeds with a `metadata_only_allowance` that names the path and the Task_Id; each repeat gives `NOT STARTED:` and the report `RED RABBIT: DID_NOT_RUN` | same |
 | T12 | Off-limits baseline, run before the merge: `git diff --name-only <merge-base>..HEAD` on the wiring lane, compared with the `PLANTER_OFF_LIMITS` tuple | no listed path appears. This detects an edit of an existing off-limits file in the wiring lane only as far as the commits of that lane go, and does not detect an edit that the `planter` lane makes | `apps/line/power/TRIALS.md` |
 | T13 | Install probe: `python -m redrabbit.mcpserver.probe redrabbit-mcp` and `... guarddrill-mcp` (D15) | each probe prints `PASS` and lists exactly the tools of that app; no `--list-tools` argument is used | both `TRIALS.md` |
-| T8 | IDE import of both powers from the GitHub URL (Ridwan, after the repository is public) | the keywords wake each power and the tools are listed | both `TRIALS.md` |
+| T8 | IDE import of both powers from the GitHub URL (the maintainer, after the repository is public) | the keywords wake each power and the tools are listed | both `TRIALS.md` |
 | T9 | CLI V3 install by local path | the tools are listed | both `TRIALS.md` |
 
 Rules of the trials:

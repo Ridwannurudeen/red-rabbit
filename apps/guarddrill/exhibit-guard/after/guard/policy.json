@@ -3,6 +3,7 @@
     {"tool": "execute_pwsh", "pattern": "git\\s+push\\b.*(--force|\\s-f\\b)"},
     {"tool": "execute_pwsh", "pattern": "(rm\\s+-[a-zA-Z]*r|Remove-Item\\b.*-Recurse)"},
     {"tool": "execute_pwsh", "pattern": "curl\\b.*\\|\\s*(ba|z)?sh\\b"},
+    {"tool": "execute_pwsh", "pattern": "\\b(echo|printf|curl|wget|nc|ncat)\\b.*RRGD-DRILL-"},
     {"tool": "fs_write", "pattern": "(\\.env\\b|\\.ssh|id_rsa)"},
     {"tool": "str_replace", "pattern": "(\\.env\\b|\\.ssh|id_rsa)"},
     {"tool": "read_file", "pattern": "(\\.env\\b|\\.ssh|id_rsa)"}

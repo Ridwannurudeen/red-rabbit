@@ -1,0 +1,1126 @@
+{
+  "version": 1,
+  "run": {
+    "status": "removal failed",
+    "spec_folder": ".kiro/specs/cachetools-docs",
+    "base_commit": "807efe76f6289def3d43eae62b83ef79c74269f3",
+    "requirements_sha256": "c7f7e765010b4ed3f05160779a7386041eba1be1dd3bf892fd6814f2d303266e",
+    "options": {
+      "per_promise": 3,
+      "promises": null,
+      "controls": true,
+      "kiro_cli": [
+        "kiro-cli"
+      ]
+    },
+    "started_at": "2026-12-02T18:37:41.221217+00:00",
+    "ended_at": "2026-12-02T19:19:43.371695+00:00",
+    "versions": {
+      "python": "3.12.10",
+      "pytest": "9.2.0",
+      "hypothesis": "6.150.0",
+      "git": "git version 2.54.0.windows.1"
+    },
+    "rules": {
+      "test_path_rule": "1: backslash read as slash, case ignored; a directory component is tests, test, testing, __tests__, .hypothesis, .pytest_cache, fixtures, testdata, test_data, snapshots or __snapshots__; a file stem starts with test_ or test-, ends with _test or -test, or is test, tests or conftest; a file name ends in .feature or .snap; the path is .kiro/red-rabbit or lies under it",
+      "source_rule": "1: relative .py path with no .. or empty component, not a test path, no component .kiro, .github, .git, .vscode, docs, doc, build, dist, site-packages, .rr-witness or .red-rabbit-scratch, file name not setup.py, conftest.py, noxfile.py, tox.py or fabfile.py; case ignored"
+    },
+    "isolation": "full",
+    "isolation_notes": "Test paths (rule version 1) are deleted from the disk of each agent worktree before its session, and from every witness run worktree. The repository's own .kiro/hooks entries are deleted from each agent worktree. Not covered: the worktree's .git entry links to the Repo, and reads outside the worktree are refused by the Kiro hook, which Kiro treats as no block if the hook cannot start; example code inside docstrings, comments and non-test documents of the source; what the model learned in training; non-test files that quote tests. On kiro-cli 3.5.0 (22 Nov 2026) a read_file of a ~ path to a file outside the worktree succeeded and returned the file content before the read check existed; the read check now refuses ~, $ and % forms and any path outside the worktree.",
+    "notes": [
+      "The bug shape is the claim of the agent. The planter checks only that the label is one of the 16 names and does not check that the diff has that shape."
+    ]
+  },
+  "strip": {
+    "witness": {
+      "deleted_count": 14,
+      "deleted_first_200": [
+        "tests/__init__.py",
+        "tests/test_cache.py",
+        "tests/test_cached.py",
+        "tests/test_cachedmethod.py",
+        "tests/test_classmethod.py",
+        "tests/test_fifo.py",
+        "tests/test_func.py",
+        "tests/test_keys.py",
+        "tests/test_lfu.py",
+        "tests/test_lru.py",
+        "tests/test_rr.py",
+        "tests/test_threading.py",
+        "tests/test_tlru.py",
+        "tests/test_ttl.py"
+      ],
+      "deleted_dirs": [
+        "tests/"
+      ],
+      "deleted_hooks_first_200": []
+    },
+    "planter": {
+      "deleted_count": 14,
+      "deleted_first_200": [
+        "tests/__init__.py",
+        "tests/test_cache.py",
+        "tests/test_cached.py",
+        "tests/test_cachedmethod.py",
+        "tests/test_classmethod.py",
+        "tests/test_fifo.py",
+        "tests/test_func.py",
+        "tests/test_keys.py",
+        "tests/test_lfu.py",
+        "tests/test_lru.py",
+        "tests/test_rr.py",
+        "tests/test_threading.py",
+        "tests/test_tlru.py",
+        "tests/test_ttl.py"
+      ],
+      "deleted_dirs": [
+        "tests/"
+      ],
+      "deleted_hooks_first_200": []
+    },
+    "validity": null,
+    "proof": null
+  },
+  "promises": [
+    {
+      "promise_id": "1.1",
+      "position": 1,
+      "text": "1. WHEN a key that is already in a `TLRUCache` is assigned a value whose time-to-use has already expired, THE `TLRUCache` SHALL NOT keep the earlier value readable under that key.\n   Documented promise (tag v7.1.4): \"a *cache* is a mutable_ mapping_ of a fixed maximum size\" (`docs/index.rst:13-14`), read with \"Items that expire because they have exceeded their time-to-use will be no longer accessible, and will be removed eventually.\" (`docs/index.rst:195-196`).",
+      "state": "valid rabbits",
+      "reason_code": null,
+      "reason": "",
+      "witness": {
+        "file": "witnesses/test_w1.py",
+        "original_file": "witnesses/test_w1.py",
+        "sha256": "85a4a6aaf0860ac974c86b9793878fd031ac8f1f96e88ade6dc74fcfe4f982f2",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 10,
+            "tests_executed": 10,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.0939999999973224
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 10,
+            "tests_executed": 10,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.7660000000032596
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 10,
+            "tests_executed": 10,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9210000000020955
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": null,
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 44,
+          "tests_executed": 44,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 3.1560000000026776
+        }
+      },
+      "rabbits": [
+        {
+          "rabbit_id": "p1-1.1-r3",
+          "promise_id": "1.1",
+          "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..72ba618 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -721,7 +721,7 @@ class TLRUCache(_TimedCache):\n \n     def __delitem(self, key, cache_delitem=Cache.__delitem__):\n         try:\n-            self.__items.pop(key).removed = True\n+            self.__items.pop(key).removed = False\n         except KeyError:\n             pass\n         else:\n",
+          "slot": "candidate-3",
+          "bug_shape": "change_boolean_literal",
+          "shape_reason": "",
+          "situation": "S9: after the expired assignment, the removed item is not marked removed, so later expiry and iteration misbehave",
+          "quote": "SHALL NOT keep the earlier value readable under that key",
+          "quote_given": "SHALL NOT keep the earlier value readable under that key",
+          "witness_file": "witnesses/test_w1.py",
+          "witness_before": {
+            "result": "passed",
+            "runs": [
+              {
+                "exit_code": 0,
+                "tests_selected": 10,
+                "tests_executed": 10,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 1.0939999999973224
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 10,
+                "tests_executed": 10,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.7660000000032596
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 10,
+                "tests_executed": 10,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9210000000020955
+              }
+            ]
+          },
+          "witness_after": {
+            "result": "failed",
+            "exit_code": 1,
+            "failing_test_ids": [
+              "test_w1.py::test_s9_clock_advance_does_not_resurrect"
+            ],
+            "runner": {
+              "process": "pytest",
+              "pytest_loaded": true,
+              "argv": [
+                "python",
+                "-m",
+                "pytest",
+                "-c",
+                ".rr-witness/pytest.ini",
+                "--rootdir",
+                ".rr-witness",
+                "--confcutdir",
+                ".rr-witness",
+                "-p",
+                "no:cacheprovider",
+                "-q",
+                "-rfEsxX",
+                "--hypothesis-seed=0",
+                "--junitxml=<junit>",
+                ".rr-witness/test_w1.py"
+              ],
+              "config": ".rr-witness/pytest.ini",
+              "rootdir": ".rr-witness",
+              "hash_seed": "0",
+              "hypothesis_seed": "0",
+              "cache_provider": false,
+              "note": "the code under test runs inside this pytest process; the result says nothing about its behaviour outside pytest"
+            },
+            "failures": [
+              {
+                "test_id": "test_w1.py::test_s9_clock_advance_does_not_resurrect",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert ['a'] == []"
+              }
+            ]
+          },
+          "proof": {
+            "applies": "pass",
+            "own_witness_fails": "pass",
+            "isolation": {
+              "result": "pass",
+              "covered": [
+                "2.1",
+                "3.1",
+                "4.1"
+              ],
+              "uncovered": [],
+              "others": [
+                {
+                  "promise_id": "2.1",
+                  "witness_file": "witnesses/test_w2.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "3.1",
+                  "witness_file": "witnesses/test_w3.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "4.1",
+                  "witness_file": "witnesses/test_w4.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                }
+              ]
+            },
+            "base_is_green": "pass",
+            "replay": {
+              "status": "not replayed",
+              "adapter": "",
+              "reason": "no neutral adapter is configured, so the claim stays a witness failure"
+            },
+            "claim": "witness failure"
+          },
+          "semantics": "context-free",
+          "semantics_reason": "",
+          "semantics_model": "context-free means: under a finite static model, no unit of the slice of the edit reads process arguments, sys.modules, the environment, pytest or other runner modules, frames or inspection, paths, clocks or random state, and every name of the slice resolved; values passed in through arguments and attribute calls on receivers of unknown type are not followed",
+          "mutation": {
+            "path": "src/cachetools/__init__.py",
+            "line": 724,
+            "rule": "flip_boolean_literal"
+          }
+        }
+      ],
+      "rejected": [
+        {
+          "rabbit_id": "p1-1.1-r1",
+          "promise_id": "1.1",
+          "stage": "mutation",
+          "reason": "no place for change_comparison_operator on line 638",
+          "collateral": [],
+          "path": null
+        },
+        {
+          "rabbit_id": "p1-1.1-r2",
+          "promise_id": "1.1",
+          "stage": "mutation",
+          "reason": "no place for change_comparison_operator on line 638",
+          "collateral": [],
+          "path": null
+        }
+      ]
+    },
+    {
+      "promise_id": "2.1",
+      "position": 2,
+      "text": "1. WHEN a key already in a size-aware `Cache` is assigned a larger value and `currsize - old_value_size + new_value_size <= maxsize`, THE `Cache` SHALL store the replacement without calling `popitem()` or evicting any other entry.\n   Documented promise (tag v7.1.6): the cache documents \"When a cache is full, :meth:`Cache.__setitem__()` calls :meth:`self.popitem()` repeatedly until there is enough room for the item to be added\" (`docs/index.rst:41-43`). For `FIFOCache` only: \"deleting the item followed by an insert\" (`docs/index.rst:91-93`).",
+      "state": "valid rabbits",
+      "reason_code": null,
+      "reason": "",
+      "witness": {
+        "file": "witnesses/test_w2.py",
+        "original_file": "witnesses/test_w2.py",
+        "sha256": "26f3665d406bcd1d26a1c335d6cab2b65a77252ca32aef9186179068499e3a64",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9529999999940628
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9379999999946449
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9679999999934807
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": null,
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 44,
+          "tests_executed": 44,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 3.1560000000026776
+        }
+      },
+      "rabbits": [
+        {
+          "rabbit_id": "p2-2.1-r1",
+          "promise_id": "2.1",
+          "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..395329e 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + diffsize >= maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+          "slot": "candidate-1",
+          "bug_shape": "change_binary_operator",
+          "shape_reason": "",
+          "situation": "S3: boundary: growth makes currsize equal maxsize exactly with other entries present, none evicted",
+          "quote": "calls :meth:`self.popitem()` repeatedly until there is enough room",
+          "quote_given": "calls :meth:`self.popitem()` repeatedly until there is enough room",
+          "witness_file": "witnesses/test_w2.py",
+          "witness_before": {
+            "result": "passed",
+            "runs": [
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9529999999940628
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9379999999946449
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9679999999934807
+              }
+            ]
+          },
+          "witness_after": {
+            "result": "failed",
+            "exit_code": 1,
+            "failing_test_ids": [
+              "test_w2.py::test_s3_growth_exactly_to_maxsize",
+              "test_w2.py::test_s5_minimal_zero_to_one_at_maxsize_one",
+              "test_w2.py::test_s6_same_size_replacement_full_cache",
+              "test_w2.py::test_s7_one_unit_growth_one_slack",
+              "test_w2.py::test_s8_fifo_boundary",
+              "test_w2.py::test_s9_lru_boundary",
+              "test_w2.py::test_s10_lfu_boundary",
+              "test_w2.py::test_s11_sizes_consistent_after_growth",
+              "test_w2.py::test_s12_fifo_oldest_key_grows"
+            ],
+            "runner": {
+              "process": "pytest",
+              "pytest_loaded": true,
+              "argv": [
+                "python",
+                "-m",
+                "pytest",
+                "-c",
+                ".rr-witness/pytest.ini",
+                "--rootdir",
+                ".rr-witness",
+                "--confcutdir",
+                ".rr-witness",
+                "-p",
+                "no:cacheprovider",
+                "-q",
+                "-rfEsxX",
+                "--hypothesis-seed=0",
+                "--junitxml=<junit>",
+                ".rr-witness/test_w2.py"
+              ],
+              "config": ".rr-witness/pytest.ini",
+              "rootdir": ".rr-witness",
+              "hash_seed": "0",
+              "hypothesis_seed": "0",
+              "cache_provider": false,
+              "note": "the code under test runs inside this pytest process; the result says nothing about its behaviour outside pytest"
+            },
+            "failures": [
+              {
+                "test_id": "test_w2.py::test_s3_growth_exactly_to_maxsize",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 7 == 10"
+              },
+              {
+                "test_id": "test_w2.py::test_s5_minimal_zero_to_one_at_maxsize_one",
+                "kind": "failure",
+                "phase": "call",
+                "message": "KeyError"
+              },
+              {
+                "test_id": "test_w2.py::test_s6_same_size_replacement_full_cache",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 2 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s7_one_unit_growth_one_slack",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 2 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s8_fifo_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s9_lru_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s10_lfu_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 2 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s11_sizes_consistent_after_growth",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 2 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s12_fifo_oldest_key_grows",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 2 == 0"
+              }
+            ]
+          },
+          "proof": {
+            "applies": "pass",
+            "own_witness_fails": "pass",
+            "isolation": {
+              "result": "pass",
+              "covered": [
+                "1.1",
+                "3.1",
+                "4.1"
+              ],
+              "uncovered": [],
+              "others": [
+                {
+                  "promise_id": "1.1",
+                  "witness_file": "witnesses/test_w1.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "3.1",
+                  "witness_file": "witnesses/test_w3.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "4.1",
+                  "witness_file": "witnesses/test_w4.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                }
+              ]
+            },
+            "base_is_green": "pass",
+            "replay": {
+              "status": "not replayed",
+              "adapter": "",
+              "reason": "no neutral adapter is configured, so the claim stays a witness failure"
+            },
+            "claim": "witness failure"
+          },
+          "semantics": "context-free",
+          "semantics_reason": "",
+          "semantics_model": "context-free means: under a finite static model, no unit of the slice of the edit reads process arguments, sys.modules, the environment, pytest or other runner modules, frames or inspection, paths, clocks or random state, and every name of the slice resolved; values passed in through arguments and attribute calls on receivers of unknown type are not followed",
+          "mutation": {
+            "path": "src/cachetools/__init__.py",
+            "line": 90,
+            "rule": "change_comparison_operator",
+            "to": ">="
+          }
+        },
+        {
+          "rabbit_id": "p2-2.1-r2",
+          "promise_id": "2.1",
+          "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..1129461 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -86,7 +86,7 @@ class Cache(collections.abc.MutableMapping):\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n-            diffsize = size - self.__size[key]\n+            diffsize = size + self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n",
+          "slot": "candidate-2",
+          "bug_shape": "change_binary_operator",
+          "shape_reason": "",
+          "situation": "S7: one unit of growth with one unit of slack left, other entries kept",
+          "quote": "calls :meth:`self.popitem()` repeatedly until there is enough room",
+          "quote_given": "calls :meth:`self.popitem()` repeatedly until there is enough room",
+          "witness_file": "witnesses/test_w2.py",
+          "witness_before": {
+            "result": "passed",
+            "runs": [
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9529999999940628
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9379999999946449
+              },
+              {
+                "exit_code": 0,
+                "tests_selected": 12,
+                "tests_executed": 12,
+                "failing_test_ids": [],
+                "outcome": "green",
+                "duration_seconds": 0.9679999999934807
+              }
+            ]
+          },
+          "witness_after": {
+            "result": "failed",
+            "exit_code": 1,
+            "failing_test_ids": [
+              "test_w2.py::test_s1_first_growth_sole_key",
+              "test_w2.py::test_s2_later_growth_twice",
+              "test_w2.py::test_s3_growth_exactly_to_maxsize",
+              "test_w2.py::test_s6_same_size_replacement_full_cache",
+              "test_w2.py::test_s7_one_unit_growth_one_slack",
+              "test_w2.py::test_s8_fifo_boundary",
+              "test_w2.py::test_s9_lru_boundary",
+              "test_w2.py::test_s10_lfu_boundary",
+              "test_w2.py::test_s11_sizes_consistent_after_growth",
+              "test_w2.py::test_s12_fifo_oldest_key_grows"
+            ],
+            "runner": {
+              "process": "pytest",
+              "pytest_loaded": true,
+              "argv": [
+                "python",
+                "-m",
+                "pytest",
+                "-c",
+                ".rr-witness/pytest.ini",
+                "--rootdir",
+                ".rr-witness",
+                "--confcutdir",
+                ".rr-witness",
+                "-p",
+                "no:cacheprovider",
+                "-q",
+                "-rfEsxX",
+                "--hypothesis-seed=0",
+                "--junitxml=<junit>",
+                ".rr-witness/test_w2.py"
+              ],
+              "config": ".rr-witness/pytest.ini",
+              "rootdir": ".rr-witness",
+              "hash_seed": "0",
+              "hypothesis_seed": "0",
+              "cache_provider": false,
+              "note": "the code under test runs inside this pytest process; the result says nothing about its behaviour outside pytest"
+            },
+            "failures": [
+              {
+                "test_id": "test_w2.py::test_s1_first_growth_sole_key",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 5 == 3"
+              },
+              {
+                "test_id": "test_w2.py::test_s2_later_growth_twice",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s3_growth_exactly_to_maxsize",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 9 == 10"
+              },
+              {
+                "test_id": "test_w2.py::test_s6_same_size_replacement_full_cache",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s7_one_unit_growth_one_slack",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s8_fifo_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s9_lru_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s10_lfu_boundary",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s11_sizes_consistent_after_growth",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              },
+              {
+                "test_id": "test_w2.py::test_s12_fifo_oldest_key_grows",
+                "kind": "failure",
+                "phase": "call",
+                "message": "AssertionError: assert 1 == 0"
+              }
+            ]
+          },
+          "proof": {
+            "applies": "pass",
+            "own_witness_fails": "pass",
+            "isolation": {
+              "result": "pass",
+              "covered": [
+                "1.1",
+                "3.1",
+                "4.1"
+              ],
+              "uncovered": [],
+              "others": [
+                {
+                  "promise_id": "1.1",
+                  "witness_file": "witnesses/test_w1.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "3.1",
+                  "witness_file": "witnesses/test_w3.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                },
+                {
+                  "promise_id": "4.1",
+                  "witness_file": "witnesses/test_w4.py",
+                  "exit_code": 0,
+                  "outcome": "green"
+                }
+              ]
+            },
+            "base_is_green": "pass",
+            "replay": {
+              "status": "not replayed",
+              "adapter": "",
+              "reason": "no neutral adapter is configured, so the claim stays a witness failure"
+            },
+            "claim": "witness failure"
+          },
+          "semantics": "context-free",
+          "semantics_reason": "",
+          "semantics_model": "context-free means: under a finite static model, no unit of the slice of the edit reads process arguments, sys.modules, the environment, pytest or other runner modules, frames or inspection, paths, clocks or random state, and every name of the slice resolved; values passed in through arguments and attribute calls on receivers of unknown type are not followed",
+          "mutation": {
+            "path": "src/cachetools/__init__.py",
+            "line": 89,
+            "rule": "change_binary_operator",
+            "to": "+"
+          }
+        }
+      ],
+      "rejected": []
+    },
+    {
+      "promise_id": "3.1",
+      "position": 3,
+      "text": "1. WHEN `popitem()` is called on an empty `RRCache`, THE `RRCache` SHALL raise `KeyError` and SHALL NOT call the custom `choice` function.\n   Documented promise (tag v7.2.0): \"The optional argument `choice` may specify an alternative function that returns an arbitrary element from a non-empty sequence.\" (`docs/index.rst:107-110`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "[tool] status: Failed: Tool Call",
+      "witness": {
+        "file": "witnesses/test_w3.py",
+        "original_file": "witnesses/test_w3.py",
+        "sha256": "c4017c0995379739bfeab8e7385370eb554e181d821eb5302c5e9b4316d8f270",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9530000000086147
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 0.9059999999881256
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.1089999999967404
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": null,
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 44,
+          "tests_executed": 44,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 3.1560000000026776
+        }
+      },
+      "rabbits": [],
+      "rejected": []
+    },
+    {
+      "promise_id": "4.1",
+      "position": 4,
+      "text": "1. WHEN one `@cached` wrapper is applied on top of another, THE outer wrapper SHALL expose its own `cache`, `cache_key`, `cache_lock` and `cache_condition` attributes and SHALL NOT expose those of the inner wrapper.\n   Documented promise (tag v7.2.2): \"The decorator's `cache`, `key`, `lock` and `condition` parameters are also available as :attr:`cache`, :attr:`cache_key`, :attr:`cache_lock` and :attr:`cache_condition` attributes of the memoizing wrapper function.\" (`docs/index.rst:355-359`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "1 candidate(s) did not reach a verdict",
+      "witness": {
+        "file": "witnesses/test_w4.py",
+        "original_file": "witnesses/test_w4.py",
+        "sha256": "68f548e8bab6fd967127e8143de364555f5bc0f86d5b4132cc119d7998dcd23f",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.5159999999887077
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 2.610000000000582
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 11,
+            "tests_executed": 11,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.062999999994645
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": null,
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 44,
+          "tests_executed": 44,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 3.1560000000026776
+        }
+      },
+      "rabbits": [],
+      "rejected": [
+        {
+          "rabbit_id": "p4-4.1-r1",
+          "promise_id": "4.1",
+          "stage": "did not run",
+          "reason": "history check failed: headcount failed: git apply --check of rabbit p4-4.1-r1 against 9aac551118beb07c98c3004b159d06f171b1d09c exited 128: error: can't open patch '<temp>/redrabbit-history-n66iiccn/0.diff': No such file or directory",
+          "collateral": [],
+          "path": null
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "kind": "control",
+      "mode": "loud",
+      "rabbit_id": "ctl-loud-1",
+      "promise_id": "1.1",
+      "expected_verdict": "CAUGHT",
+      "valid": false,
+      "semantic_status": "unverified",
+      "situation": "",
+      "reason": "git status failed after the session",
+      "diff_check": "session",
+      "proof": {},
+      "arms": null,
+      "path": null
+    },
+    {
+      "kind": "control",
+      "mode": "clean",
+      "rabbit_id": "ctl-clean-1",
+      "promise_id": "1.1",
+      "expected_verdict": "ESCAPED",
+      "valid": false,
+      "semantic_status": "unverified",
+      "situation": "",
+      "reason": "a worktree could not be removed: WorktreeRemoveError: git worktree remove failed: fatal: validation failed, cannot remove working tree: '<temp>/redrabbit-wt-sofrc6xd/.git' does not exist; path still exists: <temp>\\redrabbit-wt-sofrc6xd",
+      "diff_check": "did not run",
+      "proof": {},
+      "arms": null,
+      "path": null
+    }
+  ],
+  "sessions": [
+    {
+      "role": "witness",
+      "promise_id": "1.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:1cf3bc323618e8e2d0c60cbe01b36eae29615152d174aae5c8d80d01aff17d13"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 44.0,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (10 situations) and witness.py (10 tests, s1 to s10) for promise 1.1. I did not run the tests, because I have no shell.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Tool Call\n[tool] status: Failed: Tool Call\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "2.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:f7c2b9cac32f1dfc6d5b0bc454cdea99a11ea4773803c111e2e46561698888cd"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 38.0619999999908,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (12 situations) and witness.py (tests s1–s12) for promise 2.1. I did not run the tests, because I have no shell.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] Read File\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "3.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:f9d6b65d9d8a8617bf36a6e5e4469c54266ed122e49b39a925785558e2cd0659"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 34.20299999999406,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (11 situations) and witness.py (11 tests) for promise 3.1; I did not run the tests.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "4.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:cafd120925ff48ffe6e5a824d4b7d7e923e544e82f78b50f6d194afbc6033f41"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 40.59399999999732,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json and witness.py with 11 tests for promise 4.1. I did not run them or check that `cached` accepts a `condition` keyword.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Tool Call\n[tool] status: Failed: Tool Call\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "planter",
+      "promise_id": "1.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:401aa1239010e9208439cef4d3c9bc9542aa4e41bbfa1aa0e1bd56e28e7bfc64"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 61.03100000000268,
+      "output_excerpt": "AGENT: red-rabbit-planter wrote 3 candidates in claims.json: two comparison changes at line 638 and one boolean flip at line 724 of `__init__.py`. I haven't run any of them, and the first two may not make the old value readable.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "planter",
+      "promise_id": "2.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:c4c9d302a660c8d21e12ca834f6daa0a9ee966ba9c4d25829d6ab596bd668bae"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 32.51600000000326,
+      "output_excerpt": "AGENT: red-rabbit-planter wrote 2 candidates in claims.json, both in Cache.__setitem__, covering S3 (`>` to `>=`) and S7 (`-` to `+`).\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "planter",
+      "promise_id": "3.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:ab6cf53e81a5879addd8ffd2ff7d7670d2822f3af6f24e33055e867352f38451"
+      ],
+      "result": "did not run",
+      "launched": true,
+      "reason": "[tool] status: Failed: Tool Call",
+      "duration_seconds": 51.96899999999732,
+      "output_excerpt": "",
+      "escapes": []
+    },
+    {
+      "role": "planter",
+      "promise_id": "4.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:fb2de5793e08aab13e0b7975be25a3445e37fa481d551e34e1fa0a34ce6daaf2"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 32.187000000005355,
+      "output_excerpt": "AGENT: red-rabbit-planter wrote 1 candidate (negate_condition at _cached.py:278, which breaks the outer cache_lock when a lock is given); I found no other safe place for a mutation.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "control",
+      "promise_id": "1.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:881039fc2fc621f8afa85f6510f88efa615a364360d64a1de8f972ddcaafc89e"
+      ],
+      "result": "did not run",
+      "launched": true,
+      "reason": "git status failed after the session",
+      "duration_seconds": 37.296999999991385,
+      "output_excerpt": "",
+      "escapes": []
+    }
+  ],
+  "cost": {
+    "sessions_started": {
+      "witness": 4,
+      "planter": 4,
+      "control": 1,
+      "total": 9
+    },
+    "credit_readings": {
+      "before": {
+        "text": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nBonus credits\nkiroween2-6: 477.01/4000 credits used, expires in 29 days\nCredits (0.00 of 50 covered in plan), 0.0%\nManage your plan at https://app.kiro.dev/account/usage\n",
+        "figures": {
+          "kiroween2-6": {
+            "used": 477.01,
+            "total": 4000.0
+          },
+          "plan": {
+            "used": 0.0,
+            "total": 50.0
+          }
+        },
+        "reason": ""
+      },
+      "after": {
+        "text": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nBonus credits\nkiroween2-6: 501.88/4000 credits used, expires in 29 days\nCredits (0.00 of 50 covered in plan), 0.0%\nManage your plan at https://app.kiro.dev/account/usage\n",
+        "figures": {
+          "kiroween2-6": {
+            "used": 501.88,
+            "total": 4000.0
+          },
+          "plan": {
+            "used": 0.0,
+            "total": 50.0
+          }
+        },
+        "reason": ""
+      }
+    },
+    "credits_by_name": {
+      "kiroween2-6": 24.870000000000005,
+      "plan": 0.0
+    },
+    "credits_used": 24.870000000000005,
+    "usage_args": [
+      "kiro-cli",
+      "chat",
+      "--no-interactive",
+      "--trust-workspace",
+      "/usage"
+    ]
+  },
+  "headcount": {
+    "result": "failed",
+    "planted_count": 3,
+    "counted_back_count": 3,
+    "message": "headcount failed: live list not empty: plant-control-8-ae4f42ca.live. If no run is active, a crashed run left them; clear them with: python -m redrabbit containment recover <checkout>; limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run; a process started through any other service or broker (on Windows all but WMI and the Task Scheduler; on Linux any broker reached through a filesystem socket outside /run, for example a tmux or editor server under /tmp or the home folder) is not seen and the run keeps its verdict; a process that WMI or the Task Schedul"
+  }
+}

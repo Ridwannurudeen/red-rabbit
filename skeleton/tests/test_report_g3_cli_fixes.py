@@ -258,7 +258,7 @@ def spot_inputs(tmp, monkeypatch):
 
 def test_a_complete_rabbit_folder_builds_each_verified_round(spot_inputs):
     record, rabbits, repo, _data, calls = spot_inputs
-    result = cli._load_spot(str(record), str(rabbits), str(repo), (cli._load_drill(str(record), 1),))
+    result = cli._load_spot(str(record), str(rabbits), str(repo), (cli._load_drill(str(record), 1)[0],))
     assert result.drill_n == 1
     assert [rnd.rabbit_id for rnd in result.rounds] == ["r1", "r2"]
     assert len(calls) == 2
@@ -304,7 +304,7 @@ def test_a_present_diff_must_still_match_the_record(spot_inputs):
     record, rabbits, repo, _data, calls = spot_inputs
     (rabbits / "r2.diff").write_bytes(b"+different\n")
     with pytest.raises(InputError, match="diff of rabbit 'r2' differs"):
-        cli._load_spot(str(record), str(rabbits), str(repo), (cli._load_drill(str(record), 1),))
+        cli._load_spot(str(record), str(rabbits), str(repo), (cli._load_drill(str(record), 1)[0],))
     assert calls == []
 
 

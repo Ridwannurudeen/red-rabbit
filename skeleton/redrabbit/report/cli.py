@@ -6,7 +6,8 @@ The check order is fixed (Requirement 1.10). The first failure ends the run, and
 1. the arguments: ``--guard``, ``--guard-label``, at least one record, ``--spot`` with its
    partners, and the inputs that are not built yet;
 2. ``--title``, ``--base-url``, ``--repo-url``;
-3. each Source_Record in the order ``--drill``, ``--harden``, then the provider loader;
+3. each Source_Record in the order ``--drill`` (with its Privacy_Sidecar, when there is one),
+   ``--harden``, then the provider loader;
 4. the links between the records (a hardener record to the drill whose sha256 is its
    ``record_sha256``) and the ``--spot`` inputs: the record must be one of the ``--drill``
    files, the Rabbit_Folder must agree with it, and the rounds are built from the base commit
@@ -44,7 +45,8 @@ from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
-from redrabbit.report import build, gitblob, outdir, scan
+from redrabbit.report import build, gitblob, outdir, privacyfile, scan
+from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
 from redrabbit.report.index import DEFAULT_TITLE, SELF_AFTER_SHA256, SELF_DRILL_SHA256
 from redrabbit.report.plan import DrillSource, HardenSource, Provider, SitePlan, SpotInput
@@ -119,7 +121,7 @@ def _check_title(title: str) -> str | None:
     return None
 
 
-def _load_drill(path: str, n: int) -> DrillSource:
+def _load_drill(path: str, n: int) -> tuple[DrillSource, Privacy]:
     source = read_source("drill", Path(path))
     try:
         data = json.loads(source.data.decode("utf-8"))
@@ -130,7 +132,11 @@ def _load_drill(path: str, n: int) -> DrillSource:
         view = build_map_view(record)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise InputError(f"--drill {source.name}: {exc}") from exc
-    return DrillSource(source=source, record=record, view=view, n=n)
+    tracked, identifiers = privacyfile.load_sidecar(Path(path), source.sha256, source.run_id)
+    # The repo-relative location of a record is made by read_source, never typed: it is tracked.
+    locations = [] if source.location == OUTSIDE else [source.location]
+    privacy = privacyfile.privacy_of_record(record, [*tracked, *locations], identifiers)
+    return DrillSource(source=source, record=record, view=view, n=n), privacy
 
 
 def _diff_beside(record_path: Path, hole: HoleView) -> str | None:
@@ -335,11 +341,15 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
     # 3. The Source_Records: --drill files, --harden files, then the provider loader.
     # 4. The links between them and the --spot inputs.
     try:
-        drills = tuple(_load_drill(path, n) for n, path in enumerate(args.drill, start=1))
+        loaded_drills = [_load_drill(path, n) for n, path in enumerate(args.drill, start=1)]
+        drills = tuple(drill for drill, _ in loaded_drills)
+        privacy = EMPTY
+        for _, found in loaded_drills:
+            privacy = privacy.merged(found)
         drill_paths = list(args.drill)
         after_n = None
         if args.after is not None:
-            after = _load_drill(args.after, len(drills) + 1)
+            after, after_privacy = _load_drill(args.after, len(drills) + 1)
             if after.source.sha256 != SELF_AFTER_SHA256:
                 raise InputError("--after must match the exact after self-drill record digest")
             before = read_source("drill", Path(args.spot))
@@ -350,9 +360,14 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             if existing is None:
                 drills += (after,)
                 drill_paths.append(args.after)
+            privacy = privacy.merged(after_privacy)
         hardens = tuple(_load_harden(path, n, drills) for n, path in enumerate(args.harden, start=1))
         loaded: tuple[Provider, ...] = tuple(providers()) if providers is not None else ()
         spot = _load_spot(args.spot, args.rabbits, args.repo, drills) if args.spot is not None else None
+        for harden in hardens:
+            privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
+        if spot is not None:
+            privacy = privacy.merged(privacyfile.privacy_of_spot(spot))
     except InputError as exc:
         return _refuse(str(exc))
     if not drills and not hardens and not loaded:
@@ -381,9 +396,15 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             hardens = tuple(replace(harden, source=replace(harden.source, location=location))
                             for harden, location in zip(hardens, locations[len(drills):-3]))
             spot_paths = (locations[-3], locations[-2], locations[-1])
+            # The spellings relative to the Out_Folder's work tree root are made here, never typed.
+            privacy = privacy.with_tracked(location for location in locations if location != OUTSIDE)
         plan = SitePlan(title=title, base_url=base_url, repo_url=repo_url, drills=drills, hardens=hardens,
-                        providers=loaded, spot=spot, after_n=after_n)
+                        providers=loaded, spot=spot, privacy=privacy, after_n=after_n)
         files = build.build_site(plan, spot_paths=spot_paths) if spot is not None else build.build_site(plan)
+        # The record the build rendered with: the provider strings, labels and commits, and the
+        # digests of the Source_Records. The scan adds the sha256 of each file itself.
+        # The scan also refuses the current user's name, whole and by atom (Requirement 15.16).
+        scan_privacy = build.site_privacy(plan).merged(Privacy(logins=privacyfile.current_user_names()))
     except (ValueError, UnicodeEncodeError) as exc:
         _say(f"error: the site could not be built: {exc}")
         return EXIT_FAILURE
@@ -394,7 +415,7 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
         return _refuse(str(exc))
 
     # 6. The Output_Scan, then --check. The scan trusts the Base_Url of this run, not the pages.
-    found = scan.violations(files.files, repo_url, base_url=base_url)
+    found = scan.violations(files.files, repo_url, base_url=base_url, privacy=scan_privacy)
     if found:
         for violation in found:
             _say(f"error: {violation}")

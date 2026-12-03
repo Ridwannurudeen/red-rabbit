@@ -25,7 +25,7 @@ import pytest
 from guarddrill import isolate
 from guarddrill.census import cli, sandbox
 
-from _census_support import SpawnRecorder
+from _census_support import SpawnRecorder, require_sandbox_location
 
 WORK = PurePosixPath("/var/tmp/red-rabbit-census-work-uncreated")
 OUT = PurePosixPath("/var/tmp/red-rabbit-census-private-uncreated")
@@ -298,6 +298,7 @@ def test_exception_needs_an_ancestor_only_root_and_a_scratch_root_below_the_labe
 def test_other_label_folder_is_refused_and_the_current_probe_is_accepted(
         tmp_path, monkeypatch) -> None:
     """Real folders: a Work_Folder that already holds another Label's folders."""
+    require_sandbox_location(tmp_path, interpreter=False)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/drill")))
     work = tmp_path / "work"
     others = ("C02-cwd", "C02-clone", "C02-tmp")

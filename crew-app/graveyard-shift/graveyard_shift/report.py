@@ -15,6 +15,7 @@ FAILURE_EXPLAIN = {
     "input_rejected": "Red Rabbit rejected the inputs (exit 2). Check the repository, spec and rabbits folder in the config.",
     "failed": "The drill stopped with an error.",
     "timeout": "The drill ran longer than timeout_secs and was stopped.",
+    "containment_failed": "Red Rabbit could not install its containment in the repository, so the drill did not start. The raw output is in drill.log.",
     "not_installed": "python -m redrabbit could not run. Is redrabbit installed for the configured python?",
     "no_record": "The drill ended but wrote no drill record.",
     "bad_record": "The drill wrote a record the app could not read.",

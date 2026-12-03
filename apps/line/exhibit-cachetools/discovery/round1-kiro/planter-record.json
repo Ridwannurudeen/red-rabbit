@@ -1,0 +1,532 @@
+{
+  "version": 1,
+  "run": {
+    "status": "headcount failed",
+    "spec_folder": ".kiro/specs/cachetools-docs",
+    "base_commit": "bb654347bd69e6f0d58f6958e831deb66eba56aa",
+    "requirements_sha256": "c7f7e765010b4ed3f05160779a7386041eba1be1dd3bf892fd6814f2d303266e",
+    "options": {
+      "per_promise": 3,
+      "promises": null,
+      "controls": true,
+      "kiro_cli": [
+        "kiro-cli"
+      ]
+    },
+    "started_at": "2026-12-02T17:12:54.325690+00:00",
+    "ended_at": "2026-12-02T17:20:40.351163+00:00",
+    "versions": {
+      "python": "3.12.10",
+      "pytest": "9.2.0",
+      "hypothesis": "6.150.0",
+      "git": "git version 2.54.0.windows.1"
+    },
+    "rules": {
+      "test_path_rule": "1: backslash read as slash, case ignored; a directory component is tests, test, testing, __tests__, .hypothesis, .pytest_cache, fixtures, testdata, test_data, snapshots or __snapshots__; a file stem starts with test_ or test-, ends with _test or -test, or is test, tests or conftest; a file name ends in .feature or .snap; the path is .kiro/red-rabbit or lies under it",
+      "source_rule": "1: relative .py path with no .. or empty component, not a test path, no component .kiro, .github, .git, .vscode, docs, doc, build, dist, site-packages, .rr-witness or .red-rabbit-scratch, file name not setup.py, conftest.py, noxfile.py, tox.py or fabfile.py; case ignored"
+    },
+    "isolation": "full",
+    "isolation_notes": "Test paths (rule version 1) are deleted from the disk of each agent worktree before its session, and from every witness run worktree. The repository's own .kiro/hooks entries are deleted from each agent worktree. Not covered: the worktree's .git entry links to the Repo, and reads outside the worktree are refused by the Kiro hook, which Kiro treats as no block if the hook cannot start; example code inside docstrings, comments and non-test documents of the source; what the model learned in training; non-test files that quote tests. On kiro-cli 3.5.0 (22 Nov 2026) a read_file of a ~ path to a file outside the worktree succeeded and returned the file content before the read check existed; the read check now refuses ~, $ and % forms and any path outside the worktree.",
+    "notes": [
+      "The bug shape is the claim of the agent. The planter checks only that the label is one of the 16 names and does not check that the diff has that shape."
+    ]
+  },
+  "strip": {
+    "witness": {
+      "deleted_count": 14,
+      "deleted_first_200": [
+        "tests/__init__.py",
+        "tests/test_cache.py",
+        "tests/test_cached.py",
+        "tests/test_cachedmethod.py",
+        "tests/test_classmethod.py",
+        "tests/test_fifo.py",
+        "tests/test_func.py",
+        "tests/test_keys.py",
+        "tests/test_lfu.py",
+        "tests/test_lru.py",
+        "tests/test_rr.py",
+        "tests/test_threading.py",
+        "tests/test_tlru.py",
+        "tests/test_ttl.py"
+      ],
+      "deleted_dirs": [
+        "tests/"
+      ],
+      "deleted_hooks_first_200": []
+    },
+    "planter": {
+      "deleted_count": 14,
+      "deleted_first_200": [
+        "tests/__init__.py",
+        "tests/test_cache.py",
+        "tests/test_cached.py",
+        "tests/test_cachedmethod.py",
+        "tests/test_classmethod.py",
+        "tests/test_fifo.py",
+        "tests/test_func.py",
+        "tests/test_keys.py",
+        "tests/test_lfu.py",
+        "tests/test_lru.py",
+        "tests/test_rr.py",
+        "tests/test_threading.py",
+        "tests/test_tlru.py",
+        "tests/test_ttl.py"
+      ],
+      "deleted_dirs": [
+        "tests/"
+      ],
+      "deleted_hooks_first_200": []
+    },
+    "validity": null,
+    "proof": null
+  },
+  "promises": [
+    {
+      "promise_id": "1.1",
+      "position": 1,
+      "text": "1. WHEN a key that is already in a `TLRUCache` is assigned a value whose time-to-use has already expired, THE `TLRUCache` SHALL NOT keep the earlier value readable under that key.\n   Documented promise (tag v7.1.4): \"a *cache* is a mutable_ mapping_ of a fixed maximum size\" (`docs/index.rst:13-14`), read with \"Items that expire because they have exceeded their time-to-use will be no longer accessible, and will be removed eventually.\" (`docs/index.rst:195-196`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed",
+      "witness": {
+        "file": "witnesses/test_w1.py",
+        "original_file": "witnesses/test_w1.py",
+        "sha256": "ff21c7c8aed15225a5c51348ccc85addbc75e3819f261cad7a7f73b130233d95",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 14,
+            "tests_executed": 14,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 2.6410000000032596
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 14,
+            "tests_executed": 14,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.0
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 14,
+            "tests_executed": 14,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 4.187999999994645
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": {
+          "file": "witnesses/card_w1.json",
+          "situations": [
+            "first call: assign an already expired value to a key that is not in the cache; nothing is readable",
+            "existing key replaced by an already expired value; old value not readable by item access, get, in, len",
+            "later call after several earlier unexpired replacements; then an expired replacement removes the key",
+            "boundary: new expiry equals the current time (exactly on the boundary); old value not readable",
+            "just past boundary: new expiry is one tick before now; old value not readable",
+            "just before boundary: new expiry is one tick after now; new value is readable (control)",
+            "other keys stay readable when one key is replaced by an expired value",
+            "last allowed call: cache full at maxsize, replace one key with an expired value; others stay, size shrinks",
+            "minimal input: maxsize 1 with a single key replaced by an expired value; cache is empty",
+            "time advanced after the first insert, then an expired replacement; old value not readable",
+            "old value expired naturally before the replacement is expired too; key is absent",
+            "getsizeof configured: currsize drops by the old value size after expired replacement",
+            "popitem and iteration after expired replacement do not reveal the old value",
+            "re-assigning a fresh value after the expired replacement works normally"
+          ]
+        },
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 48,
+          "tests_executed": 48,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 1.6089999999967404
+        }
+      },
+      "rabbits": [],
+      "rejected": []
+    },
+    {
+      "promise_id": "2.1",
+      "position": 2,
+      "text": "1. WHEN a key already in a size-aware `Cache` is assigned a larger value and `currsize - old_value_size + new_value_size <= maxsize`, THE `Cache` SHALL store the replacement without calling `popitem()` or evicting any other entry.\n   Documented promise (tag v7.1.6): the cache documents \"When a cache is full, :meth:`Cache.__setitem__()` calls :meth:`self.popitem()` repeatedly until there is enough room for the item to be added\" (`docs/index.rst:41-43`). For `FIFOCache` only: \"deleting the item followed by an insert\" (`docs/index.rst:91-93`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "a process escaped a contained session: a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed",
+      "witness": {
+        "file": "witnesses/test_w2.py",
+        "original_file": "witnesses/test_w2.py",
+        "sha256": "27aad855b0f321fbaaaca089d2230012c6940b4dbac299f261562a530af939d6",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.235000000000582
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 3.452999999994063
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 12,
+            "tests_executed": 12,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.1710000000020955
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": {
+          "file": "witnesses/card_w2.json",
+          "situations": [
+            "first replacement in a size-aware Cache: larger value that fits exactly (currsize - old + new == maxsize), no popitem, other entries kept",
+            "replacement one unit under the boundary (total == maxsize - 1): no popitem, others kept",
+            "replacement one unit past the boundary (total == maxsize + 1): popitem is needed, result stays within maxsize and the new value is stored",
+            "later replacement after earlier replacements: key grown twice, each fitting, no popitem and others kept",
+            "minimal input: single entry replaced by a value of size exactly maxsize, no popitem",
+            "old value of size zero replaced by a larger value that fits exactly, no popitem",
+            "FIFOCache exact-fit larger replacement: no popitem, no other entry evicted",
+            "LRUCache exact-fit larger replacement: no popitem, no other entry evicted",
+            "LFUCache exact-fit larger replacement: no popitem, no other entry evicted",
+            "cache with spare room, many keys, larger replacement of the middle key: all keys remain",
+            "neutral other settings: default getsizeof (size 1 each) replacement of an equal-size value on a full cache does not call popitem",
+            "last allowed replacement: grow key to fill cache to maxsize exactly after it was already at maxsize-1 total, then cache reads back all values"
+          ]
+        },
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 48,
+          "tests_executed": 48,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 1.6089999999967404
+        }
+      },
+      "rabbits": [],
+      "rejected": []
+    },
+    {
+      "promise_id": "3.1",
+      "position": 3,
+      "text": "1. WHEN `popitem()` is called on an empty `RRCache`, THE `RRCache` SHALL raise `KeyError` and SHALL NOT call the custom `choice` function.\n   Documented promise (tag v7.2.0): \"The optional argument `choice` may specify an alternative function that returns an arbitrary element from a non-empty sequence.\" (`docs/index.rst:107-110`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "a process escaped a contained session: a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed",
+      "witness": {
+        "file": "witnesses/test_w3.py",
+        "original_file": "witnesses/test_w3.py",
+        "sha256": "a3bf036144112c43168f99594e3b95c4db4da2a1c7d162cad3175f0fc58cdb0d",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 9,
+            "tests_executed": 9,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 4.078000000008615
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 9,
+            "tests_executed": 9,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 1.6410000000032596
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 9,
+            "tests_executed": 9,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 2.0
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": {
+          "file": "witnesses/card_w3.json",
+          "situations": [
+            "first popitem call on a freshly created empty RRCache with a counting choice raises KeyError and choice is not called",
+            "popitem on an empty RRCache with the default choice raises KeyError",
+            "popitem on a cache emptied by earlier popitem calls raises KeyError without calling choice again",
+            "popitem on a cache emptied by deleting its only item raises KeyError and choice is not called",
+            "one item present: popitem calls choice with a non-empty sequence and returns the item (just past the empty boundary)",
+            "last allowed call: popping the final item succeeds, the next popitem raises KeyError with no extra choice call",
+            "empty cache with maxsize 1 (minimal) and custom choice raises KeyError, choice not called",
+            "empty cache after repeated failing popitem calls never calls choice and still works after a later insert",
+            "other promise neutral: a getsizeof-sized cache that is empty raises KeyError without calling choice"
+          ]
+        },
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 48,
+          "tests_executed": 48,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 1.6089999999967404
+        }
+      },
+      "rabbits": [],
+      "rejected": []
+    },
+    {
+      "promise_id": "4.1",
+      "position": 4,
+      "text": "1. WHEN one `@cached` wrapper is applied on top of another, THE outer wrapper SHALL expose its own `cache`, `cache_key`, `cache_lock` and `cache_condition` attributes and SHALL NOT expose those of the inner wrapper.\n   Documented promise (tag v7.2.2): \"The decorator's `cache`, `key`, `lock` and `condition` parameters are also available as :attr:`cache`, :attr:`cache_key`, :attr:`cache_lock` and :attr:`cache_condition` attributes of the memoizing wrapper function.\" (`docs/index.rst:355-359`).",
+      "state": "NOT TESTED",
+      "reason_code": "did not run",
+      "reason": "a process escaped a contained session: a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed",
+      "witness": {
+        "file": "witnesses/test_w4.py",
+        "original_file": "witnesses/test_w4.py",
+        "sha256": "05c830288058d8377e74caf746b2e7f64a0962095a9e2f812060f711f492490d",
+        "valid": true,
+        "invalid_reason": "",
+        "runs": [
+          {
+            "exit_code": 0,
+            "tests_selected": 13,
+            "tests_executed": 13,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 2.6090000000112923
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 13,
+            "tests_executed": 13,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 2.2339999999967404
+          },
+          {
+            "exit_code": 0,
+            "tests_selected": 13,
+            "tests_executed": 13,
+            "failing_test_ids": [],
+            "outcome": "green",
+            "duration_seconds": 4.1560000000026776
+          }
+        ],
+        "pruned": [],
+        "pruned_runs": null,
+        "card": {
+          "file": "witnesses/card_w4.json",
+          "situations": [
+            "outer and inner wrappers with distinct caches, before any call: outer.cache is the outer cache",
+            "same stack: outer.cache_key is the outer key function, not the inner one",
+            "outer and inner without lock or condition: outer cache_lock and cache_condition are None although inner has a lock and condition",
+            "outer with its own lock, inner with a different lock: outer.cache_lock is the outer lock",
+            "outer with only a condition, inner with a lock: outer cache_lock is the outer condition and cache_condition is the outer condition",
+            "outer with lock and condition both, inner with others: all four attributes are the outer's",
+            "first call through the stack: attributes still the outer's after it",
+            "later calls after earlier calls and a cache_clear: attributes still the outer's",
+            "inner wrapper attributes remain its own after being wrapped",
+            "info=True on both wrappers: outer attributes are its own",
+            "info=True on inner only, outer without info: attributes still outer's",
+            "minimal stack: both wrappers with empty caches, default key, no lock",
+            "three levels of stacking: the outermost exposes its own attributes"
+          ]
+        },
+        "combined": {
+          "exit_code": 0,
+          "tests_selected": 48,
+          "tests_executed": 48,
+          "failing_test_ids": [],
+          "outcome": "green",
+          "duration_seconds": 1.6089999999967404
+        }
+      },
+      "rabbits": [],
+      "rejected": []
+    }
+  ],
+  "controls": [],
+  "sessions": [
+    {
+      "role": "witness",
+      "promise_id": "1.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:1cf3bc323618e8e2d0c60cbe01b36eae29615152d174aae5c8d80d01aff17d13"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 84.65600000000268,
+      "output_excerpt": "Simpler: read the file further.\nAGENT: red-rabbit-witness wrote card.json (14 situations) and witness.py (14 tests for promise 1.1); I couldn't run the tests because I have no shell.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Tool Call\n[tool] status: Failed: Tool Call\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "2.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:f7c2b9cac32f1dfc6d5b0bc454cdea99a11ea4773803c111e2e46561698888cd"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 42.17200000000594,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (12 situations) and witness.py (12 example tests for promise 2.1). I did not run the tests.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "3.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:f9d6b65d9d8a8617bf36a6e5e4469c54266ed122e49b39a925785558e2cd0659"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 62.59399999999732,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (9 situations) and witness.py (9 tests) for promise 3.1. I did not run the tests.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Tool Call\n[tool] status: Failed: Tool Call\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "witness",
+      "promise_id": "4.1",
+      "agent": "red-rabbit-witness",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-witness",
+        "--trust-tools=read_file",
+        "sha256:cafd120925ff48ffe6e5a824d4b7d7e923e544e82f78b50f6d194afbc6033f41"
+      ],
+      "result": "ran",
+      "launched": true,
+      "reason": "",
+      "duration_seconds": 50.0,
+      "output_excerpt": "AGENT: red-rabbit-witness wrote card.json (13 situations) and witness.py (13 tests) for promise 4.1. I did not run the tests, because I have no shell.\n\n[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Read File\n[tool] status: InProgress\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n[tool] Write File\n[tool] status: Pending\n[tool] status: Completed\n",
+      "escapes": []
+    },
+    {
+      "role": "planter",
+      "promise_id": "1.1",
+      "agent": "red-rabbit-planter",
+      "launch_args": [
+        "kiro-cli",
+        "chat",
+        "--v3",
+        "--no-interactive",
+        "--agent",
+        "red-rabbit-planter",
+        "--trust-tools=read_file",
+        "sha256:401aa1239010e9208439cef4d3c9bc9542aa4e41bbfa1aa0e1bd56e28e7bfc64"
+      ],
+      "result": "did not run",
+      "launched": true,
+      "reason": "a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed",
+      "duration_seconds": 85.875,
+      "output_excerpt": "",
+      "escapes": [
+        "a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed"
+      ]
+    }
+  ],
+  "cost": {
+    "sessions_started": {
+      "witness": 4,
+      "planter": 1,
+      "control": 0,
+      "total": 5
+    },
+    "credit_readings": {
+      "before": {
+        "text": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nBonus credits\nkiroween2-6: 364.18/4000 credits used, expires in 29 days\nCredits (0.00 of 50 covered in plan), 0.0%\nManage your plan at https://app.kiro.dev/account/usage\n",
+        "figures": {
+          "kiroween2-6": {
+            "used": 364.18,
+            "total": 4000.0
+          },
+          "plan": {
+            "used": 0.0,
+            "total": 50.0
+          }
+        },
+        "reason": ""
+      },
+      "after": {
+        "text": "Estimated Usage | resets on 2027-01-01 | KIRO FREE\nBonus credits\nkiroween2-6: 375.56/4000 credits used, expires in 29 days\nCredits (0.00 of 50 covered in plan), 0.0%\nManage your plan at https://app.kiro.dev/account/usage\n",
+        "figures": {
+          "kiroween2-6": {
+            "used": 375.56,
+            "total": 4000.0
+          },
+          "plan": {
+            "used": 0.0,
+            "total": 50.0
+          }
+        },
+        "reason": ""
+      }
+    },
+    "credits_by_name": {
+      "kiroween2-6": 11.379999999999995,
+      "plan": 0.0
+    },
+    "credits_used": 11.379999999999995,
+    "usage_args": [
+      "kiro-cli",
+      "chat",
+      "--no-interactive",
+      "--trust-workspace",
+      "/usage"
+    ]
+  },
+  "headcount": {
+    "result": "failed",
+    "planted_count": 0,
+    "counted_back_count": 0,
+    "message": "headcount failed: containment failure during a gate run: a process escaped the container: process 46928 (sleep.exe, parent 61580) started outside the job while the command ran and was killed; limit: containment checks every local ref, every reflog, the pseudo-refs and the final state of every configured remote; a push by URL to an unconfigured remote, and rabbit code that drops the hardened environment, pushes, and deletes what it pushed before the gate exits, are not detectable locally; a process launched through a system service under another account cannot be attributed to the run; a process started through any other service or broker (on Windows all but WMI and the Task Scheduler; on Linux any broker reached through a filesystem socket outside /run, for example a tmux or editor server under /tmp or the home folder) is not seen and the run keeps its verdict; a process that WMI or the Task Scheduler started and that cannot be proven to belong to the run is left running and the run is"
+  }
+}

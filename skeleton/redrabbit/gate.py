@@ -278,7 +278,9 @@ class SeededPytestGate:
 
         # The worktree is the rootdir (so a sub-folder ini cannot change the node ids of a one-id
         # run) and no conftest.py above it is read (review of the port, non-blocking 3).
-        root_flags = [f"--rootdir={worktree}", f"--confcutdir={worktree}"]
+        root_flags = [
+            f"--rootdir={worktree}", f"--confcutdir={worktree}",
+        ]
         collect_cmd = [
             sys.executable, "-m", "pytest", "--collect-only", "-q", *root_flags,
             f"--hypothesis-seed={seed}", *arm_flags, *targets,

@@ -124,7 +124,8 @@ def test_synthetic_line_numbers_cannot_be_redacted_as_credit_figures():
     lines = ("before", "credits used", "of 5 credits", "/ 10 credits used", "after")
     block = spotpage._block(lines, NumberLedger())
     assert re.findall(r'<span class="rr-ln">\s*(\d+)</span>', block) == ["1", "2", "3", "4", "5"]
-    assert "credits used" in block and "of 5 credits" in block
+    # The record digits on a credit line are <credits> (Requirement 15.3); the line numbers are not.
+    assert "credits used" in block and "of &lt;credits&gt; credits" in block
     assert scan.violations({"spot.html": block.encode("utf-8")}) == []
 
 
@@ -134,7 +135,8 @@ def test_slash_gate_and_template_punctuation_remain_distinct_text_nodes():
     data["answers"][0]["answer"]["gate"] = "/"
     source = drill_source(data)
     page = spotpage.build(SpotInput(1, rounds_of(data)), source, NumberLedger()).body
-    assert "<span>/</span>: <span>ESCAPED</span>" in page
+    # Under the allowlist a bare "/" is a path chunk and shows as <path> (Requirement 15.2).
+    assert "<span>&lt;path&gt;</span>: <span>ESCAPED</span>" in page
     assert scan.violations({"spot.html": page.encode("utf-8")}) == []
 
 

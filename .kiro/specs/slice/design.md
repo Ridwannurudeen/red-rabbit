@@ -8,7 +8,7 @@ The slice spec adds two subcommands to `python -m redrabbit`: `drill` runs every
 
 These decisions carry over from the requirements phase and are not reopened here.
 
-- **One command, validate first.** Every input is checked before containment is verified, before the first worktree exists and before anything is written (Requirement 2). Input faults exit 2, containment and headcount faults exit 1, a completed drill exits 0 whatever the verdicts are (Requirement 5).
+- **One command, validate first.** Every input is checked before containment is verified, before the first worktree exists and before anything is written (Requirement 2). Input faults exit 2, containment and headcount faults exit 1, and a completed drill exits 3 if any clean gate baseline was red, otherwise 0 whatever the rabbit verdicts are. Codes 1 and 2 take precedence over 3 (Requirement 5).
 - **Spec and agent config come from the base commit.** `requirements.md` and the User_Reviewer config are read with `git show <sha>:<path>`, never from the working tree. The config bytes are hashed, and the hash is checked again right before each agent launch.
 - **The user's agent is never written.** The gate does not write a config for a User_Reviewer. The Read_Only_Check refuses an agent that could write.
 - **One agent run per rabbit for a User_Reviewer.** The Verdict_Form carries no rabbit id, so one prompt covers one rabbit. The Built_In_Reviewer keeps one run per criterion.
@@ -99,7 +99,7 @@ sequenceDiagram
     D->>H: run_headcount(record read back)
     H-->>D: report or HeadcountError
     D->>D: render maps from the record read back, write both
-    D-->>U: text map on stdout, exit 0
+    D-->>U: text map on stdout, exit 0 (green baselines) or 3 (any red baseline)
 ```
 
 ## Components and Interfaces
@@ -650,7 +650,8 @@ Reflection on the prework: the prework produced about forty testable criteria. C
 | Patch does not apply | 1 | `error:` from the headcount mismatch, with the git error | record written; no maps; answer is `DID_NOT_RUN` |
 | `HeadcountError` | 1 | `error:` plus the path of the record | record kept; no maps |
 | Reviewer reply without a valid verdict, hook never fired, timeout, no `AGENT:` line, config hash changed | 0 | the answer is `DID_NOT_RUN` with the reason, shown in both maps | none beyond the normal outputs |
-| Any mix of `CAUGHT`, `ESCAPED` and `DID_NOT_RUN` with a passing headcount | 0 | text map on standard output, final line | three files written |
+| Any mix of `CAUGHT`, `ESCAPED` and `DID_NOT_RUN` with a passing headcount and no red clean baseline | 0 | text map on standard output, final line | three files written |
+| At least one red clean gate baseline, with no condition for exit 1 or 2 | 3 | text map, `NOT RATED:` notice with the reason, red-baseline final line | record and both maps written |
 | `render`: record missing, not JSON, fails the codec | 2 | `error:` naming the file | no file written |
 
 Every error line goes to standard error with the prefix `error: `. All checks of group 2 run before the first worktree exists, so there is nothing to clean up. After `snapshot_remotes`, `execute` removes every worktree path of the ledger in a `finally` block with `cleanup_captured`, whatever was raised. `replay._cleanup` propagates `WorktreeRemoveError`, and `run_all_gates` already retains the live-list entry of a removal it could not confirm. A propagating error in the `finally` would hide the original exception, skip the record and stop the remaining paths. `cleanup_captured` therefore tries every path, catches each `WorktreeRemoveError` with its path, leaves every live-list entry alone, and returns the errors. When the list is non-empty, `execute` still writes the record and runs `run_headcount` (a `HeadcountError` is reported as usual), prints each captured error with its path, writes neither map and returns 1. If a `ContainmentError` or another exception is already in flight, it stays the primary error and the captured cleanup errors are printed after it. The exit is a plain `return 1` with every file handle closed, so the Windows process does not end in a second traceback. Renderer exceptions are not caught inside the renderers; `run_render` turns them into exit 2 before writing, and `execute` runs the renderers before writing so a rendering failure leaves only the record.
