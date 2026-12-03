@@ -303,7 +303,7 @@ def test_a_name_inside_a_rejected_absolute_diff_path_never_becomes_an_identifier
     with_body = dataclasses.replace(harden, diff_text_by_promise={"AC-1": body})
     names = privacyfile.privacy_of_harden(with_body)
     assert name.lower() not in {x.lower() for x in names.identifiers}
-    assert "value" in names.identifiers and "ok.py" in names.tracked
+    assert names.identifiers == frozenset() and names.tracked == frozenset()  # diff text adds no name and no path
 
     plan = dataclasses.replace(
         __import__("redrabbit.report.plan", fromlist=["SitePlan"]).SitePlan(

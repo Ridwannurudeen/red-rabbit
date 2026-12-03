@@ -239,7 +239,9 @@ def test_a_good_run_with_a_harden_record_writes_the_hardener_page_and_the_links(
     assert stdout.splitlines()[-1] == "Pages: 4"
     page = (out / "harden-1.html").read_text(encoding="utf-8")
     assert "the diff file does not match the record" in page  # AC-2: its diff file is not beside the record
-    assert "+def test_two():" in page  # AC-1: the diff beside the record matches its sha256
+    # AC-1: the diff beside the record matches its sha256, so it is shown; this run has no sidecar of the
+    # drilled repository, and a name that only the diff holds (diff text never adds one) is redacted
+    assert "+def " in page and "test_two" not in page and "&lt;redacted&gt;" in page
     assert "the drill record of this run was not given" not in page
     assert '<a href="map-1.html#row-1">' in page
     assert "harden-record.json" not in page and str(tmp) not in page
