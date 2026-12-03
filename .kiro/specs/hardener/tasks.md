@@ -393,15 +393,15 @@ Rules for every task:
 - [x] 7.1 Write the failing tests for the grant decision and the self-test reason
   - Create `skeleton/tests/test_harden_win_venv.py`. Fakes only: `NativeLayer._icacls` is replaced by canned `icacls` text, and the self-test runs with a fake runner. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`.
   - A venv root whose ACL holds stale `S-1-15-2-1…` package entries and no `ALL APPLICATION PACKAGES` entry is not readable by all packages, and `grant_list` grants it, its site-packages and the base root read and execute, and grants nothing above a root. Deny, inherit-only, no-propagate and read-only entries do not count. The standard `Program Files` entries (`(RX)` and `(OI)(CI)(IO)(GR,GE)`) and an inherited `(I)(OI)(CI)(RX)` still count.
-  - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that text, and no home path, absolute path or user name.
+  - A probe that exits 106 with `No pyvenv.cfg file` on standard error gives a self-test reason with the exit status and that fixed phrase, and no home path, absolute path or user name.
   - _Requirements: 23.1, 23.2, 23.3, 23.5_
 
 - [x] 7.2 Make the grant decision exact
   - In `isolation_windows.py`, add a pure `app_packages_can_read_text(text, is_dir)` and have `NativeLayer.app_packages_can_read` use it.
   - _Requirements: 23.1, 23.2, 23.4_
 
-- [x] 7.3 Put the scrubbed stderr tail in the self-test reason
-  - In `isolation.py`, `_self_test_in` appends the tail when the probe did not report.
+- [x] 7.3 Put a stderr hint in the self-test reason
+  - In `isolation.py`, `_self_test_in` appends the hint of `_stderr_tail` when the probe did not report (since task 7.6 a fixed phrase from an allowlist, never text from standard error).
   - _Requirements: 23.3, 23.4_
 
 - [x] 7.4 Gate the real-boundary tests on Windows
@@ -412,10 +412,15 @@ Rules for every task:
 - [x] 7.5 Close the round 3 review findings (hostile icacls entries, spaced paths in the tail)
   - Tests first in `skeleton/tests/test_harden_win_venv.py`, every hostile input of the review: `(DENY,RX)`, `(RX,DENY)`, `(DENY)`, an unknown word or group, `EVIL\`, `DOM\x` and `xAPPLICATION PACKAGE AUTHORITY\` before the name, on the first line and indented, alone and next to a good entry, and a first line that does not start with the path; stderr tails with a quoted and an unquoted path with spaces (home, cloud-sync name, drive, UNC, POSIX, relative, `~`), a bracket or semicolon inside a path, an unclosed quote, a word between two path parts, a window cut inside a line, and a property test that no word of a path with spaces reaches the tail.
   - `isolation_windows.app_packages_can_read_text(text, is_dir, path)`: the entry must start with the exact name or `APPLICATION PACKAGE AUTHORITY\` and the name; a look-alike line, a group with `DENY` or an unknown word gives `False`.
-  - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts.
+  - `isolation._stderr_tail`: a quoted string that holds a path is one path; the whole tail is left out when an unquoted path word does not end its line or a plain word stays between two path parts. (Replaced by task 7.6: the path scrub is gone.)
   - _Requirements: 23.1, 23.3, 23.4, 23.5_
 
-- [ ] 7.6 Driver task: the real Windows run
+- [ ] 7.6 Replace the scrubbed stderr tail with a fixed allowlist of start-up messages (round 4 review)
+  - Tests first in `skeleton/tests/test_harden_win_venv.py`: every hostile stderr input of both reviews (a quote that closes inside a path, `\'` in the path-config dump, mixed quotes, spaced paths quoted and unquoted, UNC, `file:///`, an unclosed quote, NBSP, em space and zero-width space, brackets and `;` inside a path, multi-line input, `%USERPROFILE%`, `~\`, the home path, a window cut inside a line) gives either exactly one allowlist phrase or no hint, and no character of the input outside that phrase; a property test over random text and paths around the phrases says the same.
+  - `isolation._stderr_tail`: return `"; stderr: " + phrase` for the allowlist phrase whose occurrence ends last in the last 4000 characters, else `""`. Remove `_QUOTED`, `_BETWEEN`, `_PATH_END`, `_SEPARATED`, `_HOME_REST`, `_CONTROL`, `_quoted_path` and `_TAIL_LIMIT`, and `output.scrub_identity` and `output.holds_private`, which nothing else uses.
+  - _Requirements: 23.3, 23.4, 23.5_
+
+- [ ] 7.7 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6_
 
@@ -459,7 +464,8 @@ Rules for every task:
     { "id": 21, "tasks": ["7.1"] },
     { "id": 22, "tasks": ["7.2", "7.3", "7.4"] },
     { "id": 23, "tasks": ["7.5"] },
-    { "id": 24, "tasks": ["7.6"] }
+    { "id": 24, "tasks": ["7.6"] },
+    { "id": 25, "tasks": ["7.7"] }
   ]
 }
 ```
