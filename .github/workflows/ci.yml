@@ -191,6 +191,42 @@ jobs:
                   *exclusions, *paths,
               ], check=True)
 
+  site:
+    name: Site matches the records (report --check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # --spot-ref reads the exhibit pin, a commit of the history; a shallow clone would not hold it.
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Check docs against the committed records
+        shell: bash
+        env:
+          PYTHONPATH: skeleton:apps/guarddrill:apps/line
+        run: |
+          set -euo pipefail
+          # The --check command printed on docs/how.html. It writes nothing and exits 0 only when
+          # every file of docs/ is what the builder makes from the committed records.
+          python -m guarddrill.report --out docs \
+            --drill apps/line/exhibit-self/results-before/drill-record.json \
+            --drill apps/line/exhibit-self/results-after/drill-record.json \
+            --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
+            --drill apps/line/exhibit-self/results-controls/drill-record.json \
+            --drill apps/line/exhibit-cachetools/results/drill-record.json \
+            --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
+            --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
+            --guard apps/guarddrill/exhibit-guard/results/before-record.json \
+            --guard apps/guarddrill/exhibit-guard/results/after-record.json \
+            --repo-url https://github.com/Ridwannurudeen/red-rabbit \
+            --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
+            --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
+            --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
+
   scans:
     name: Privacy and output scans
     runs-on: ubuntu-latest
