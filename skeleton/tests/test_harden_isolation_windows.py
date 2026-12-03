@@ -572,16 +572,25 @@ def test_a_link_in_a_listed_folder_is_never_granted_and_the_run_is_unavailable(t
 
 
 def test_a_protected_entry_is_not_granted_and_not_listed(tmp_path):
-    kinds = {BASE_LIB: "protected", BASE + "\\python.exe": "protected", BASE + "\\tcl": "protected"}
+    kinds = {BASE_LIB + "\\encodings": "protected", BASE + "\\python.exe": "protected", BASE + "\\tcl": "protected"}
     layer = FakeLayer(folders=BASE_FOLDERS, kinds=kinds)
     grants = wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
-    paths = [p for p, _ in grants]
-    assert grants[:3] == [(BASE, wn.RIGHTS_SELF), (BASE + "\\DLLs", wn.RIGHTS_READ),
-                          (BASE + "\\python312.dll", wn.RIGHTS_SELF)]
-    assert not [p for p in paths if p in kinds or p.startswith(BASE_LIB + "\\")]
-    assert [c[1] for c in layer.calls if c[0] == "list_dir"] == [BASE]  # the protected Lib is not listed
+    assert grants[:7] == [(BASE, wn.RIGHTS_SELF), (BASE + "\\DLLs", wn.RIGHTS_READ), (BASE_LIB, wn.RIGHTS_SELF),
+                          (BASE_LIB + "\\os.py", wn.RIGHTS_SELF), (BASE_LIB + "\\test", wn.RIGHTS_READ),
+                          (BASE + "\\python312.dll", wn.RIGHTS_SELF), (VENV, wn.RIGHTS_READ)]
+    assert not [p for p, _ in grants if p in kinds]
     inspected = [c[1] for c in layer.calls if c[0] == "inspect"]
-    assert sorted(inspected) == sorted(BASE + "\\" + n for n, _ in BASE_FOLDERS[BASE])
+    assert sorted(inspected) == sorted([BASE + "\\" + n for n, _ in BASE_FOLDERS[BASE]]
+                                       + [BASE_LIB + "\\" + n for n, _ in BASE_FOLDERS[BASE_LIB]])
+    # a protected folder that is not an interpreter root is not listed and nothing below it is granted
+    layer = FakeLayer(folders=BASE_FOLDERS, kinds={BASE_LIB: "protected"})
+    grants = wn.grant_list(plan_for(tmp_path, interpreter_roots=[BASE], interpreter_skip=[BASE_SITE]), layer)
+    assert not [p for p, _ in grants if p == BASE_LIB or p.startswith(BASE_LIB + "\\")]
+    assert [c[1] for c in layer.calls if c[0] == "list_dir"] == [BASE]
+    # a protected folder that is an interpreter root was granted by name before, and still is
+    layer = FakeLayer(folders=BASE_FOLDERS, kinds={BASE_LIB: "protected"})
+    grants = wn.grant_list(venv_plan(tmp_path, interpreter_skip=[BASE_SITE]), layer)
+    assert (BASE_LIB, wn.RIGHTS_SELF) in grants
 
 
 def test_an_entry_whose_state_cannot_be_read_is_unavailable(tmp_path):
