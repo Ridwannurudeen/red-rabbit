@@ -61,7 +61,7 @@ The script runs inside private mount and network namespaces. It copies the venv 
 
 ## Results
 
-Run on WSL Ubuntu-24.04 (Linux boundary), from a fresh clone of the branch, seed 0, gates `examples` and `full`, no reviewer. Both drills printed `drill complete: 6 rabbits, 12 answers` and exited 0.
+Run on WSL Ubuntu-24.04 (Linux boundary), from a fresh clone of the branch after trunk's spec scrub was merged in, seed 0, gates `examples` and `full`, no reviewer. Both drills printed `drill complete: 6 rabbits, 12 answers` and exited 0.
 
 | Gate | Before: caught of 6, rating | After: caught of 6, rating | Tests before | Tests after |
 | --- | --- | --- | --- | --- |
@@ -95,4 +95,4 @@ Records: `results-before/` and `results-after/` (`drill-record.json`, `promise-m
 - `setup/pytest.ini`, `setup-after/`: the two setup commits' files.
 - `drill-guard.sh`: the one-command run. `sanitize_record.py`: the placeholder step.
 - `results-before/`, `results-after/`: the privacy-checked outputs.
-- `../tests/test_exhibit_line_guard.py`: checks that the exhibit is well formed and that every diff applies to the pin. It runs no gate and never starts `kiro-cli`.
+- `../tests/test_exhibit_line_guard.py`: checks that the exhibit is well formed and that every diff applies to the pin, and fails if any file in this folder holds a user name or home path of the running process (the identifier set of `redrabbit.hardener.output`, `USERNAME`, the git user name and email) or a hit of the repository's privacy scan. It runs no gate and never starts `kiro-cli`.

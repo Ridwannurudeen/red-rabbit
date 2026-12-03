@@ -148,3 +148,61 @@ def test_exhibit_files_hold_no_user_or_scratch_path():
         text = _text(path)
         for pattern in patterns:
             assert pattern.search(text) is None, f"{path.relative_to(EXHIBIT)}: {pattern.pattern}"
+
+def _load_devhooks():
+    import importlib.util
+
+    helper = ROOT / ".kiro" / "dev-hooks" / "devhooks.py"
+    spec = importlib.util.spec_from_file_location("devhooks_exhibit_guard", helper)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _identifier_set() -> tuple[list[str], list[str]]:
+    """Home path forms and user names of this process: the repo's own set plus USERNAME."""
+    from redrabbit.hardener.output import _identity
+
+    homes, users = _identity()
+    users = [*users, os.environ.get("USERNAME", ""), *_git_identity_words()]
+    return homes, sorted({u for u in users if len(u) >= 3})
+
+
+def _git_identity_words() -> list[str]:
+    """First word of the git user name and the local part of the git user email, when set.
+
+    Words shorter than four characters are left out (a short word is too common to count as a name).
+    """
+    words: list[str] = []
+    for key, pick in (("user.name", lambda v: v.split()[0:1]), ("user.email", lambda v: v.split("@")[0:1])):
+        proc = _git(["config", "--get", key])
+        value = proc.stdout.decode("utf-8", errors="replace").strip() if proc.returncode == 0 else ""
+        words.extend(w for w in pick(value) if len(w) >= 4)
+    return words
+
+
+def _identifier_hits(text: str, homes: list[str], users: list[str]) -> int:
+    lowered = text.lower()
+    count = sum(lowered.count(home.lower()) for home in homes)
+    count += sum(lowered.count(user.lower()) for user in users)
+    return count + len(_load_devhooks().scan_text(text))
+
+
+def test_identifier_check_sees_a_name_and_a_path(monkeypatch):
+    monkeypatch.setenv("USERNAME", "zq" + "xjv")
+    homes, users = _identifier_set()
+    assert "zq" + "xjv" in users
+    assert _identifier_hits("owner zq" + "xjv wrote this", homes, users) >= 1
+    assert _identifier_hits("clean text, no identifiers", homes, users) == 0
+
+
+def test_recorded_files_hold_no_name_or_path_from_the_identifier_set():
+    homes, users = _identifier_set()
+    files = [p for p in EXHIBIT.rglob("*") if p.is_file()]
+    assert any(p.parent.name.startswith("results-") for p in files)
+    hits = {}
+    for path in files:
+        count = _identifier_hits(_text(path), homes, users)
+        if count:
+            hits[str(path.relative_to(EXHIBIT))] = count
+    assert hits == {}, f"{sum(hits.values())} identifier hit(s) in {sorted(hits)}"

@@ -1,7 +1,7 @@
 Red Rabbit promise map
 spec:      .kiro/specs/guard-drill
-commit:    92c546641f93
-started:   2026-12-03T07:02:14.937503+00:00
+commit:    0ea4a62bddd9
+started:   2026-12-03T09:47:07.250446+00:00
 reviewer:  none
 
 ID     Criterion                                                          examples      full
@@ -1253,12 +1253,12 @@ ID     Criterion                                                          exampl
        `blocked`), and SHALL leave the match flags of the hold results
        of Guard_A unaffected by those Controls.
 20.11  11. THE acceptance task SHALL hold a place for five hook           no rabbit     no rabbit
-       exit-code trials that Ridwan runs in the Kiro IDE on Mon 23. Each
-       trial SHALL run a Stand_In hook with one stated exit code, the
-       five exit codes SHALL be five different values that include 0, 1
-       and 2, and each trial SHALL record the exit code and whether the
-       IDE blocked the action (`blocked`, `not blocked` or `not
-       recorded`).
+       exit-code trials that the maintainer runs in the Kiro IDE on Mon
+       23. Each trial SHALL run a Stand_In hook with one stated exit
+       code, the five exit codes SHALL be five different values that
+       include 0, 1 and 2, and each trial SHALL record the exit code and
+       whether the IDE blocked the action (`blocked`, `not blocked` or
+       `not recorded`).
 20.12  12. WHEN all five trials are recorded and, for each trial,         no rabbit     no rabbit
        `blocked` was observed exactly when the exit code is not 0, THE
        Guard_Map SHALL drop the label `per documentation, not confirmed`
