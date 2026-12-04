@@ -32,7 +32,8 @@ import subprocess
 if __package__:
     from . import bridge, landlock, seccomp
 else:  # started from a --ro-bind-data copy, so the sibling modules sit next to this file
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, _here)
     import bridge  # type: ignore[no-redef]
     import landlock  # type: ignore[no-redef]
     import seccomp  # type: ignore[no-redef]
@@ -251,15 +252,15 @@ def step_fds(ctx: Context) -> None:
     for fd in ctx.found_fds:
         try:
             os.close(fd)
-        except OSError as error:
-            raise Refuse("cannot close descriptor %d: %s" % (fd, error)) from None
+        except OSError as failure:
+            raise Refuse("cannot close descriptor %d: %s" % (fd, failure)) from None
         ctx.closed_fds.append(fd)
     for fd in ctx.closed_fds:
         try:
             os.fstat(fd)
-        except OSError as error:
-            if error.errno != errno.EBADF:
-                raise Refuse("cannot verify descriptor closure: %s" % error) from None
+        except OSError as failure:
+            if failure.errno != errno.EBADF:
+                raise Refuse("cannot verify descriptor closure: %s" % failure) from None
             continue
         raise Refuse("descriptor remains open: %d" % fd)
 
@@ -372,6 +373,7 @@ def step_report_landlock(ctx: Context) -> None:
 
 
 def step_seccomp(ctx: Context) -> None:
+    """Install the filter; the text of a ``SeccompError`` becomes the reason."""
     try:
         seccomp.install(ctx.program, ctx.prctl)
     except seccomp.SeccompError as failure:
@@ -665,9 +667,10 @@ def _abort(ctx: Context, step: str, reason: str) -> int:
             ctx.send("refused", step=step, reason=clean_reason(reason))
         else:
             ctx.send("exit", code=None, signal=None)
-        ctx.send("end", records=ctx.seq)
+        total = ctx.seq
+        ctx.send("end", records=total)
     except (NoRecord, bridge.BridgeError):
-        pass
+        pass  # nothing more can be said on a Bridge that cannot be written
     return REFUSED
 
 

@@ -803,7 +803,7 @@ def _status_exit(collected: _Collected, code: int) -> int:
         _say("census-launcher: status stream rejected: %s" % error)
         raise Refused("status stream rejected" if collected.status
                       else "bridge incomplete") from None
-    if terminal != code:
+    if code != terminal:
         _say("census-launcher: terminal exit %d != return code %d" % (terminal, code))
         raise Refused("status exit differs from the return code", startup_seen=True,
                       terminal=terminal)

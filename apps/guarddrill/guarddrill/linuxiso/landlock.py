@@ -280,11 +280,13 @@ def build_rules(read_exec: Sequence[str],
         if not isinstance(path, str) or path not in DEVICE_FILES:
             raise LandlockError("rule path %s is not a granted device file" % (path,))
         put(path, access, bind=False)
-    return rules
+    return rules  # in the order: read paths, scratch paths, /tmp, device files
 
 
 @dataclass(frozen=True)
 class Applied:
+    """What ``apply`` did: the ABI, the handled names and the paths that got a rule."""
+
     abi: int
     handled: tuple[str, ...]  # in ABI order
     applied: tuple[str, ...]  # the paths that got a rule
@@ -303,10 +305,10 @@ def apply(rules: Sequence[Rule],
           abi: int,
           syscall: Syscall | None = None,
           *,
-          withhold: frozenset[str] = frozenset(),
           opener: Callable[[str], int] | None = None,
           closer: Callable[[int], None] | None = None,
-          is_dir: Callable[[int], bool] | None = None) -> Applied:
+          is_dir: Callable[[int], bool] | None = None,
+          withhold: frozenset[str] = frozenset()) -> Applied:
     """Make one ruleset, add a rule per path and restrict the calling thread, once.
 
     A right is never traded away to make a call succeed: any failing call raises. ``withhold``
