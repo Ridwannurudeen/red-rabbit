@@ -19,19 +19,29 @@ readonly BUILD_USER="rrbuild"
 # An existing account must hold none of these groups, or it is refused.
 readonly PRIVILEGED_GROUPS="root sudo wheel admin docker"
 
-# Refuses (returns 1) unless sudo itself reports that the account may not run sudo. Run as root,
-# non-interactive, in the C locale. Any grant, any error and any unexpected answer is a refusal,
-# because the account is then not proven to be unprivileged.
+# Refuses (returns 1) unless sudo itself denies the account. Run non-interactive, in the C locale.
+# Accepted only when sudo exits with SUDO_DENIAL_STATUS and its whole output (stdout and stderr
+# together) is exactly one line: "User <name> is not allowed to run sudo on <host>." with the name
+# exact. Any grant listing, extra line (a host-resolution warning), prompt, empty answer or other
+# status is a refusal, because the account is then not proven to be unprivileged.
+# Real sudo 1.9 (Ubuntu 24.04) prints that line and exits 0 for -l -U of an account with no grant.
+readonly SUDO_DENIAL_STATUS=0
 require_no_sudo_grant() {
-  local user="$1" answer
-  answer="$(LC_ALL=C sudo -n -l -U "$user" 2>&1)" || true
-  case "$answer" in
-    *"is not allowed to run sudo"*) return 0 ;;
-  esac
+  local user="$1" raw answer status
+  # The status is appended after the output, so trailing newlines of the output stay visible.
+  raw="$(LC_ALL=C sudo -n -l -U "$user" 2>&1 && printf 'rc=0' || printf 'rc=%s' "$?")"
+  status="${raw##*rc=}"
+  answer="${raw%rc=*}"
+  if [ "$status" = "$SUDO_DENIAL_STATUS" ] && [[ "$answer" == *$'\n' ]]; then
+    answer="${answer%$'\n'}"
+    if [[ "$answer" != *$'\n'* ]] \
+      && [[ "$answer" =~ ^"User ${user} is not allowed to run sudo on "[^[:space:]]+\.$ ]]; then
+      return 0
+    fi
+  fi
   echo "refused: build account $user has a sudo grant, or sudo could not prove it has none" >&2
   return 1
 }
-
 # Refuses (returns 1) an account that is root, has primary group 0, or belongs to a privileged group.
 require_unprivileged() {
   local user="$1" uid gid group member
