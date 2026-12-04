@@ -14,6 +14,10 @@ from redrabbit.report import howpage, livepage
 from redrabbit.report.exhibit import ROLE_DIGESTS, Exhibit
 from redrabbit.report.plan import SourceInfo
 from redrabbit.report.redact import redact
+from redrabbit.report.redactionpage import (REDACTION_CLAIM, REDACTION_HELP, REDACTION_INTRO, REDACTION_LIMITS,  # noqa: F401
+                                            REDACTION_LINK_1, REDACTION_LINK_2, REDACTION_LINK_3, REDACTION_NAME,
+                                            REDACTION_NOJS_1, REDACTION_NOJS_2, REDACTION_PROFILES, REDACTION_SCRIPT,
+                                            build_redaction, link_paragraph)
 from redrabbit.report.rounds import SEED
 from redrabbit.report.shell import HOW_NAME, Page, link
 from redrabbit.report.sources import OUTSIDE
@@ -273,8 +277,10 @@ def _files(hashes: Mapping[str, str]) -> str:
 
 def build(exhibit: Exhibit, trail: Trail, infos: Sequence[SourceInfo], hashes: Mapping[str, str],
           repo_url: str | None, ledger: NumberLedger, *, title: str, paths: Mapping[str, str], spot_ref: str,
-          guard_commits: Sequence[str] = ()) -> Page:
-    """The Page ``how.html``. ``hashes`` holds every file of the Site but ``how.html`` and the manifest."""
+          guard_commits: Sequence[str] = (), redaction: bool = False) -> Page:
+    """The Page ``how.html``. ``hashes`` holds every file of the Site but ``how.html`` and the manifest.
+
+    ``redaction`` adds the link to ``redaction.html`` to the privacy section; it is off until that page is built."""
     command, placeholders = _command(infos, ledger, title=title, repo_url=repo_url, paths=paths, spot_ref=spot_ref)
     seed = ledger.count(SEED, "seed of the rounds")
     rules = [(stamp(word), h(text)) for word, text in METHOD_RULES]
@@ -312,6 +318,7 @@ def build(exhibit: Exhibit, trail: Trail, infos: Sequence[SourceInfo], hashes: M
         '<h2 id="privacy-h">' + h("Privacy") + "</h2>",
         "<p>" + h(howpage.PRIVACY) + "</p>",
         '<p class="rr-note">' + h(NO_LEDGER_NOTE) + "</p>",
+        *([link_paragraph()] if redaction else []),
         "</section>",
         '<section class="rr-section" id="checksums" aria-labelledby="files-h">',
         '<h2 id="files-h">' + h("The files of this site") + "</h2>",
