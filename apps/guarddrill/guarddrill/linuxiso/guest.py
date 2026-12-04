@@ -73,10 +73,12 @@ class NoRecord(Exception):
     """The command line or the Bridge is unusable: exit 125 and write nothing."""
 
 
+_BLANKED = {code: " " for code in (*range(32), 127)}
+
+
 def clean_reason(text: object) -> str:
     """One line of at most ``REASON_LIMIT`` characters: control characters turn into blanks."""
-    line = "".join(" " if (ord(c) < 32 or ord(c) == 127) else c for c in str(text))
-    return line[:REASON_LIMIT]
+    return str(text).translate(_BLANKED)[:REASON_LIMIT]
 
 
 # ------------------------------------------------------------------ the shared state
@@ -158,12 +160,16 @@ class Context:
     def send(self, kind: str, **fields) -> None:
         """Encode a record, write it to the Bridge and count it."""
         frame = bridge.encode(self.seq, kind, **fields)
-        try:
-            bridge.write_all(self.bridge_fd, frame, os.write)
-        except OSError:
-            raise NoRecord() from None
-        else:
-            self.seq += 1
+        _put_frame(self.bridge_fd, frame)
+        self.seq += 1
+
+
+def _put_frame(fd: int, frame: bytes) -> None:
+    """Write one whole frame to the Bridge descriptor; a failed write leaves no way to report."""
+    try:
+        bridge.write_all(fd, frame, os.write)
+    except OSError:
+        raise NoRecord() from None
 
 
 def _close_quietly(fd: int) -> None:
@@ -235,14 +241,13 @@ def _open_fds(bridge_fd: int) -> list[int]:
 
 
 def _stdio_to_null() -> None:
-    devnull = os.open("/dev/null", os.O_RDWR | os.O_CLOEXEC)
+    null_fd = os.open("/dev/null", os.O_RDWR | os.O_CLOEXEC)
     try:
-        for std in (0, 1, 2):
-            if std != devnull:
-                os.dup2(devnull, std, inheritable=True)
+        for target in sorted({0, 1, 2} - {null_fd}):
+            os.dup2(null_fd, target, inheritable=True)
     finally:
-        if devnull > 2:
-            os.close(devnull)
+        if null_fd > 2:
+            os.close(null_fd)
 
 
 def step_fds(ctx: Context) -> None:
@@ -330,7 +335,7 @@ def step_prctl(ctx: Context) -> None:
 
 
 def _device_rules() -> dict[str, frozenset[str]]:
-    return {path: access for path, access in landlock.DEVICE_FILES.items()
+    return {path: landlock.DEVICE_FILES[path] for path in landlock.DEVICE_FILES
             if os.path.exists(path)}
 
 
@@ -368,16 +373,19 @@ def step_landlock(ctx: Context) -> None:
 
 
 def step_report_landlock(ctx: Context) -> None:
-    record = ctx.landlock_record
-    ctx.send("landlock", **record)
+    fields = dict(ctx.landlock_record)
+    ctx.send("landlock", **fields)
 
 
 def step_seccomp(ctx: Context) -> None:
     """Install the filter; the text of a ``SeccompError`` becomes the reason."""
+    problem = None
     try:
         seccomp.install(ctx.program, ctx.prctl)
     except seccomp.SeccompError as failure:
-        raise Refuse(str(failure)) from None
+        problem = str(failure)
+    if problem is not None:
+        raise Refuse(problem)
 
 
 def step_report_seccomp(ctx: Context) -> None:
@@ -477,12 +485,16 @@ class _OutputPump:
 
     def _adopt(self) -> None:
         pipes = self.ctx.pipes
-        self.stdin_fd = pipes.pop("in_w")
+        # A descriptor leaves ``ctx.pipes`` only after the pump holds it, so a failure while
+        # taking it over leaves it in the table that ``_drop_pipes`` closes.
+        self.stdin_fd = pipes["in_w"]
         self.feeding = True
+        del pipes["in_w"]
         for key, name in (("out_r", "stdout"), ("err_r", "stderr")):
-            stream = _Stream(pipes.pop(key), name)
-            self.open[stream.fd] = stream
+            stream = _Stream(pipes[key], name)
             self.everything.append(stream)
+            self.open[stream.fd] = stream
+            del pipes[key]
 
     def _arm(self) -> None:
         self.poller = select.poll()
@@ -639,18 +651,20 @@ STEP_FUNCS = {name: globals()["step_" + name.replace("-", "_")] for name in STEP
 # ------------------------------------------------------------------ refusal and main
 
 
+def _attempt_quietly(errors: tuple, call, *args, **kwargs) -> None:
+    """Call ``call``; an exception of the types in ``errors`` is dropped, any other passes."""
+    try:
+        call(*args, **kwargs)
+    except errors:
+        return
+
+
 def _kill_guard(ctx: Context) -> None:
     proc = ctx.proc
     if proc is None:
         return
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=1)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    _attempt_quietly((OSError,), os.killpg, proc.pid, signal.SIGKILL)
+    _attempt_quietly((OSError, subprocess.TimeoutExpired), proc.wait, timeout=1)
 
 
 def _drop_pipes(ctx: Context) -> None:
@@ -659,18 +673,20 @@ def _drop_pipes(ctx: Context) -> None:
         _close_quietly(ctx.pipes.popitem()[1])
 
 
+def _tell_bridge(ctx: Context, step: str, reason: str) -> None:
+    if ctx.started:
+        kind, fields = "exit", {"code": None, "signal": None}
+    else:
+        kind, fields = "refused", {"step": step, "reason": clean_reason(reason)}
+    ctx.send(kind, **fields)
+    ctx.send("end", records=ctx.seq)
+
+
 def _abort(ctx: Context, step: str, reason: str) -> int:
     """Stop the guard if there is one, tell the Bridge why, and give the failure code."""
     _kill_guard(ctx)
-    try:
-        if not ctx.started:
-            ctx.send("refused", step=step, reason=clean_reason(reason))
-        else:
-            ctx.send("exit", code=None, signal=None)
-        total = ctx.seq
-        ctx.send("end", records=total)
-    except (NoRecord, bridge.BridgeError):
-        pass  # nothing more can be said on a Bridge that cannot be written
+    # Nothing more can be said on a Bridge that cannot be written.
+    _attempt_quietly((NoRecord, bridge.BridgeError), _tell_bridge, ctx, step, reason)
     return REFUSED
 
 
@@ -678,20 +694,26 @@ def _attempt(ctx: Context, name: str) -> int | None:
     """Run one step. ``None`` means it passed; anything else is the shim's exit code."""
     try:
         STEP_FUNCS[name](ctx)
+    except Refuse as error:
+        return _abort(ctx, name, error.reason)
     except NoRecord:
         _kill_guard(ctx)
         return REFUSED
-    except Refuse as error:
-        return _abort(ctx, name, error.reason)
     except Exception as error:  # noqa: BLE001 - any fault is a refusal, never a start
         return _abort(ctx, name, "%s: %s" % (type(error).__name__, error))
     return None
 
 
-def main(argv: list[str]) -> int:
+def _context_for(argv: list[str]) -> Context | None:
     try:
-        ctx = Context(list(argv))
+        return Context(list(argv))
     except NoRecord:
+        return None
+
+
+def main(argv: list[str]) -> int:
+    ctx = _context_for(argv)
+    if ctx is None:
         return REFUSED
     try:
         for name in STEPS:

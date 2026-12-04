@@ -40,9 +40,9 @@ from collections.abc import Callable, Mapping, Sequence
 SYS_CREATE = 444
 SYS_ADD_RULE = 445
 SYS_RESTRICT = 446
-CREATE_RULESET_VERSION = 1
-RULE_PATH_BENEATH = 1
 MAX_ABI = 6  # the newest ABI this module knows; a newer kernel counts as this one
+RULE_PATH_BENEATH = 1
+CREATE_RULESET_VERSION = 1
 
 # Linux errno numbers, written out so that the module also imports on Windows.
 ENOSYS, EOPNOTSUPP, EINVAL = 38, 95, 22
@@ -158,21 +158,21 @@ class PathBeneathAttr(ctypes.Structure):
 Syscall = Callable[..., int]
 
 
+def _c_argument(arg):
+    """One system call argument as a ctypes value: None is a null pointer, a structure is passed
+    by reference and anything else as a long."""
+    if isinstance(arg, ctypes.Structure):
+        return ctypes.byref(arg)
+    return ctypes.c_void_p(None) if arg is None else ctypes.c_long(int(arg))
+
+
 def _libc_syscall() -> Syscall:
     """A ``syscall(number, *args)`` over libc: the result, or ``-errno`` on failure."""
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
 
     def call(number: int, *args) -> int:
-        wrapped = []
-        for arg in args:
-            if arg is None:
-                wrapped.append(ctypes.c_void_p(None))
-            elif isinstance(arg, ctypes.Structure):
-                wrapped.append(ctypes.byref(arg))
-            else:
-                wrapped.append(ctypes.c_long(int(arg)))
-        result = libc.syscall(ctypes.c_long(number), *wrapped)
+        result = libc.syscall(ctypes.c_long(number), *map(_c_argument, args))
         return -ctypes.get_errno() if result < 0 else int(result)
 
     return call
@@ -184,7 +184,7 @@ def _open_path(path: str) -> int:
 
 
 def _is_dir(fd: int) -> bool:
-    return stat.S_ISDIR(os.fstat(fd).st_mode)
+    return stat.S_IFMT(os.fstat(fd).st_mode) == stat.S_IFDIR
 
 
 def detect_abi(syscall: Syscall | None = None) -> int:
@@ -269,8 +269,9 @@ def build_rules(read_exec: Sequence[str],
             raise LandlockError("rule path %r is not a clean absolute path" % (path,))
         if path in seen:
             raise LandlockError("rule path %s is listed twice" % path)
+        rule = Rule(path, _kept_rights(access, handled))
+        rules.append(rule)
         seen.add(path)
-        rules.append(Rule(path, _kept_rights(access, handled)))
 
     for path in read_exec:
         put(path, READ_EXEC - {"EXECUTE"} if path == "/proc" else READ_EXEC, bind=True)
@@ -283,21 +284,25 @@ def build_rules(read_exec: Sequence[str],
     return rules  # in the order: read paths, scratch paths, /tmp, device files
 
 
+_Names = tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class Applied:
     """What ``apply`` did: the ABI, the handled names and the paths that got a rule."""
 
     abi: int
-    handled: tuple[str, ...]  # in ABI order
-    applied: tuple[str, ...]  # the paths that got a rule
-    not_supported: tuple[str, ...]
-    covered_by: Mapping[str, str] = field(default_factory=dict)
+    handled: _Names  # in ABI order
+    applied: _Names  # the paths that got a rule
+    not_supported: _Names
+    covered_by: Mapping[str, str] = field(default_factory=dict, repr=True)
 
 
 def _mask(names, table: Mapping[str, int]) -> int:
+    wanted = [table[name] for name in names]
     mask = 0
-    for name in names:
-        mask |= table[name]
+    for bit in wanted:
+        mask |= bit
     return mask
 
 

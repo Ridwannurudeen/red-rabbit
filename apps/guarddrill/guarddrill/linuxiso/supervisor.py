@@ -29,11 +29,14 @@ import json
 import math
 import time
 import base64
+import contextlib
 import hashlib
 import secrets
 import tempfile
+import re
 import selectors
 import subprocess
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -60,7 +63,6 @@ REFUSABLE_STEPS = ("fds", "report-fds", "read", "prctl", "landlock", "report-lan
 ISOLATION_EVIDENCE_ENV = "RR_ISOLATION_EVIDENCE"
 
 _BLOCK = 65536
-_SPACE = " \t\r\n"
 _RULES_FAIL = "cannot derive the rules from the bwrap argument list"
 
 
@@ -69,11 +71,9 @@ class Refused(Exception):
 
     def __init__(self, reason: str, *, detail: str = "", startup_seen: bool = False,
                  terminal: int | None = None) -> None:
-        self.reason = reason
-        self.detail = detail  # shim text for the operator's stderr; never part of a receipt
-        self.startup_seen = startup_seen
-        self.terminal = terminal
         super().__init__(reason)
+        self.reason, self.detail = reason, detail  # detail: operator's stderr only, no receipt
+        self.startup_seen, self.terminal = startup_seen, terminal
 
 
 class StatusError(Exception):
@@ -146,19 +146,20 @@ class _Owned:
 
 def normalise(data: bytes) -> bytes:
     """Use repository line endings, so a Windows and a Linux checkout hash alike."""
-    return data.replace(b"\r\n", b"\n")
+    return b"\n".join(data.split(b"\r\n"))
 
 
 def _digest(content: bytes) -> str:
     return hashlib.sha256(normalise(content)).hexdigest()
 
 
+def _slurp(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
 def module_digests(directory: str = PACKAGE_DIR) -> dict[str, str]:
-    digests: dict[str, str] = {}
-    for name in SANDBOX_MODULES:
-        with open(os.path.join(directory, name), "rb") as handle:
-            digests[name] = _digest(handle.read())
-    return digests
+    return {name: _digest(_slurp(os.path.join(directory, name))) for name in SANDBOX_MODULES}
 
 
 def load_digests(path: str = DIGESTS_FILE) -> dict[str, str]:
@@ -178,17 +179,18 @@ def verified_modules(directory: str = PACKAGE_DIR,
         expected = load_digests() if digests is None else dict(digests)
     except (OSError, ValueError):
         raise Refused("module digest list unreadable") from None
-    contents: dict[str, bytes] = {}
-    for name in SANDBOX_MODULES:
-        try:
-            with open(os.path.join(directory, name), "rb") as handle:
-                raw = handle.read()
-        except OSError:
-            raise Refused("module %s unreadable" % name) from None
-        if _digest(raw) != expected.get(name):
-            raise Refused("module digest mismatch")
-        contents[name] = normalise(raw)
-    return contents
+    return {name: _checked_module(directory, name, expected.get(name))
+            for name in SANDBOX_MODULES}
+
+
+def _checked_module(directory: str, name: str, wanted: str | None) -> bytes:
+    try:
+        raw = _slurp(os.path.join(directory, name))
+    except OSError:
+        raise Refused("module %s unreadable" % name) from None
+    if wanted != _digest(raw):
+        raise Refused("module digest mismatch")
+    return normalise(raw)
 
 
 def read_payload(stream, limit: int = MAX_PAYLOAD_BYTES) -> bytes:
@@ -274,26 +276,25 @@ def rules_from_options(options: Sequence[str]) -> dict:
     scratch: list[str] = []
     validated: list[str] = []
     private_pids = fresh_proc = no_caps = False
-    tokens = list(options)
-    pos = 0
-    while pos < len(tokens):
-        option = tokens[pos]
+    queue = deque(options)
+    while queue:
+        option = queue.popleft()
         if option == "--":
             break
         if option in _NO_VALUE:
             private_pids = private_pids or option == "--unshare-all"
-            pos += 1
             continue
         if option in _ONE_VALUE:
-            width = 2
+            arity = 1
         elif option in _TWO_VALUES or option in _FD_BINDS:
-            width = 3
+            arity = 2
         else:
             raise Refused(_RULES_FAIL)
-        if pos + width > len(tokens):
+        if len(queue) < arity:
             raise Refused(_RULES_FAIL)
-        if width == 2:
-            value = tokens[pos + 1]
+        operands = [queue.popleft() for _ in range(arity)]
+        if arity == 1:
+            value = operands[0]
             if option in ("--tmpfs", "--proc", "--dev") and _under_proc(value):
                 fresh_proc = False
             if option == "--proc" and value == "/proc":
@@ -301,7 +302,7 @@ def rules_from_options(options: Sequence[str]) -> dict:
             if option == "--cap-drop" and value == "ALL":
                 no_caps = True
         else:
-            dest = tokens[pos + 2]
+            dest = operands[1]
             if option != "--setenv" and _under_proc(dest):
                 fresh_proc = False
             if option in _READ_BINDS or _FD_BINDS.get(option) == "read":
@@ -310,7 +311,6 @@ def rules_from_options(options: Sequence[str]) -> dict:
             elif option in _WRITE_BINDS or _FD_BINDS.get(option) == "write":
                 scratch.append(dest)
                 validated.append(dest)
-        pos += width
     if private_pids and fresh_proc and no_caps:
         read_exec.append("/proc")
         validated.append("/proc")
@@ -325,13 +325,14 @@ def data_bind_options(data_fds: Mapping[str, int]) -> list[str]:
 def _without_proc_mounts(head: list[str]) -> list[str]:
     """``head`` minus every ``--proc <dest>`` pair."""
     kept: list[str] = []
-    index = 0
-    while index < len(head):
-        if head[index] == "--proc" and index + 1 < len(head):
-            index += 2
+    swallow = False
+    for index, token in enumerate(head):
+        if swallow:
+            swallow = False
+        elif token == "--proc" and index + 1 < len(head):
+            swallow = True
         else:
-            kept.append(head[index])
-            index += 1
+            kept.append(token)
     return kept
 
 
@@ -341,10 +342,12 @@ def make_path_builder(base_build: Callable[..., list[str]], data_fds: Mapping[st
 
     def build(cwd: str, command: list[str], *args, **kwargs) -> list[str]:
         argv = list(base_build(cwd, command, *args, **kwargs))
-        split = argv.index("--") if "--" in argv else len(argv)
-        head, tail = argv[:split], argv[split:]
-        if mode == "opt-out":
-            head = _without_proc_mounts(head)
+        try:
+            split = argv.index("--")
+        except ValueError:
+            split = len(argv)
+        tail = argv[split:]
+        head = _without_proc_mounts(argv[:split]) if mode == "opt-out" else argv[:split]
         return [head[0], *data_bind_options(data_fds), *head[1:], *tail]
 
     return build
@@ -358,28 +361,28 @@ _MAX_PID = 2147483647
 
 
 def _object_without_duplicates(pairs):
-    seen: dict = {}
-    for key, value in pairs:
-        if key in seen:
-            raise StatusError("duplicate status key")
-        seen[key] = value
-    return seen
+    listed = list(pairs)
+    merged = dict(listed)
+    if len(merged) < len(listed):
+        raise StatusError("duplicate status key")
+    return merged
 
 
 def _check_startup(document: dict) -> None:
-    if "child-pid" not in document or set(document) - _STARTUP_KEYS:
+    unknown = set(document) - _STARTUP_KEYS
+    if unknown or "child-pid" not in document:
         raise StatusError("expected the startup status keys")
-    if any(type(v) is not int or v <= 0 for v in document.values()):
+    if not all(type(number) is int and number > 0 for number in document.values()):
         raise StatusError("startup PID and namespace IDs must be positive integers")
-    if document["child-pid"] > _MAX_PID:
+    if _MAX_PID < document["child-pid"]:
         raise StatusError("child-pid is outside the PID range")
 
 
 def _terminal_code(document: dict) -> int:
-    if set(document) != {"exit-code"}:
+    if list(document) != ["exit-code"]:
         raise StatusError("expected only the terminal exit-code")
     code = document["exit-code"]
-    if type(code) is not int or not 0 <= code <= 255:
+    if type(code) is not int or code < 0 or code > 255:
         raise StatusError("exit-code is not an integer shell exit status")
     return code
 
@@ -393,39 +396,42 @@ def _status_text(raw: bytes) -> str:
         raise StatusError("status stream is not UTF-8") from None
 
 
-def parse_status(raw: bytes) -> tuple[bool, int]:
-    """Parse a startup document then one terminal document (compact or pretty JSON).
+_GAP = re.compile("[ \t\r\n]*")
 
-    Returns ``(True, exit_code)``; anything else raises ``StatusError``. A document that nests
-    deeper than the decoder can follow is malformed, not a crash.
-    """
-    text = _status_text(raw)
+
+def _documents(text: str):
+    """Yield each JSON object of ``text`` in order. The caller judges a document before the
+    whitespace that must follow it is checked."""
     decoder = json.JSONDecoder(object_pairs_hook=_object_without_duplicates)
-    started = False
-    code: int | None = None
-    pos = 0
-    while True:
-        while pos < len(text) and text[pos] in _SPACE:
-            pos += 1
-        if pos >= len(text):
-            break
+    pos = _GAP.match(text, 0).end()
+    while pos < len(text):
         try:
             document, end = decoder.raw_decode(text, pos)
         except (ValueError, RecursionError):
             raise StatusError("malformed status document") from None
         if not isinstance(document, dict):
             raise StatusError("status document is not an object")
-        if not started:
+        yield document
+        pos = _GAP.match(text, end).end()
+        if pos == end < len(text):
+            raise StatusError("status documents are not separated by whitespace")
+
+
+def parse_status(raw: bytes) -> tuple[bool, int]:
+    """Parse a startup document then one terminal document (compact or pretty JSON).
+
+    Returns ``(True, exit_code)``; anything else raises ``StatusError``. A document that nests
+    deeper than the decoder can follow is malformed, not a crash.
+    """
+    code: int | None = None
+    for index, document in enumerate(_documents(_status_text(raw))):
+        if index == 0:
             _check_startup(document)
-            started = True
-        elif code is None:
+        elif index == 1:
             code = _terminal_code(document)
         else:
             raise StatusError("status document after the terminal event")
-        if end < len(text) and text[end] not in _SPACE:
-            raise StatusError("status documents are not separated by whitespace")
-        pos = end
-    if not started or code is None:
+    if code is None:
         raise StatusError("expected one startup and one terminal event")
     return True, code
 
@@ -512,23 +518,22 @@ def judge(records: Sequence[Mapping], run_id: str, status_exit: int, *,
     return [record for record in records if record["kind"] == "output"]
 
 
+def _tolerating_io(action: Callable[[], object]) -> None:
+    """Run ``action``; an ``OSError`` or ``ValueError`` from it is dropped."""
+    try:
+        action()
+    except (OSError, ValueError):
+        return
+
+
 def replay(outputs: Sequence[Mapping], out, err) -> None:
     """Write the decoded output records to the given binary streams, then flush both."""
     for record in outputs:
-        target = out if record["stream"] == "stdout" else err
-        if target is None:
-            continue
-        try:
-            target.write(base64.b64decode(record["b64"].encode("ascii")))
-        except (OSError, ValueError):
-            continue
-    for stream in (out, err):
-        if stream is None:
-            continue
-        try:
-            stream.flush()
-        except (OSError, ValueError):
-            pass
+        sink = err if record["stream"] != "stdout" else out
+        if sink is not None:
+            _tolerating_io(lambda: sink.write(base64.b64decode(record["b64"].encode("ascii"))))
+    for sink in filter(None, (out, err)):
+        _tolerating_io(sink.flush)
 
 
 def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
@@ -548,11 +553,8 @@ def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
                        ("seccomp", ("arch", "denied"))):
         if kind in by_kind:
             evidence[kind] = {k: by_kind[kind][k] for k in keys if k in by_kind[kind]}
-    try:
-        with open(target, "w", encoding="utf-8") as handle:
-            json.dump(evidence, handle, sort_keys=True)
-    except OSError:
-        pass
+    with contextlib.suppress(OSError), open(target, "w", encoding="utf-8") as handle:
+        json.dump(evidence, handle, sort_keys=True)
 
 
 # ------------------------------------------------------------------ running bwrap
@@ -616,6 +618,11 @@ def _read_block(fd: int, label: str) -> tuple[bytes | None, Refused | None]:
         return b"", Refused("bridge incomplete")
 
 
+def _watch_all(selector, channels: Mapping[str, int]) -> None:
+    for label in channels:
+        selector.register(channels[label], selectors.EVENT_READ, label)
+
+
 def _pump(owned: _Owned, channels: Mapping[str, int],
           deadline: float) -> tuple[_Collected, Refused | None]:
     """Read the three pipes until each ends or one breaks a rule. Closes them all on the way out."""
@@ -623,14 +630,15 @@ def _pump(owned: _Owned, channels: Mapping[str, int],
     selector = selectors.DefaultSelector()
     problem: Refused | None = None
     try:
-        for label, fd in channels.items():
-            selector.register(fd, selectors.EVENT_READ, label)
-        while selector.get_map() and problem is None:
+        _watch_all(selector, channels)
+        while problem is None and selector.get_map():
             left = deadline - time.monotonic()
-            if left <= 0:
+            if left > 0:
+                ready = selector.select(left)
+            else:
                 problem = Refused("isolation supervisor deadline exceeded")
                 break
-            for key, _events in selector.select(left):
+            for key, _events in ready:
                 block, problem = _read_block(key.fd, key.data)
                 if problem is not None:
                     break
@@ -678,10 +686,8 @@ def _reap(proc, deadline: float,
 
 
 def _stop_kill(proc) -> None:
-    try:
+    with contextlib.suppress(OSError):
         proc.kill()
-    except OSError:
-        pass
 
 
 def _open_data_fds(owned: _Owned, modules: Mapping[str, bytes], payload: bytes,
@@ -699,10 +705,11 @@ def _open_channels(owned: _Owned) -> dict[str, tuple[int, int]]:
 
 
 def _report_refusal(refusal: Refused, receipt) -> int:
-    detail = " (%s)" % refusal.detail if refusal.detail else ""
-    _say("census-launcher: " + refusal.reason + detail)
-    if receipt is not None:
-        receipt.failed(refusal.startup_seen, refusal.terminal, refusal.reason)
+    suffix = " (%s)" % refusal.detail if refusal.detail else ""
+    _say("census-launcher: %s%s" % (refusal.reason, suffix))
+    if receipt is None:
+        return LAUNCHER_FAILURE
+    receipt.failed(refusal.startup_seen, refusal.terminal, refusal.reason)
     return LAUNCHER_FAILURE
 
 
@@ -745,6 +752,15 @@ def run(policy,
         raise
 
 
+def _launch(spawn, argv: list[str], env, inherited: tuple, err_fd: int):
+    """Start the sandbox with no host standard streams. A failed start is a refusal."""
+    try:
+        return spawn(argv, env=env, pass_fds=inherited, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_fd)
+    except OSError as error:
+        raise Refused("cannot start bwrap: %s" % error.strerror) from None
+
+
 def _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, python,
                directory, digests, bwrap, mode, owned, withhold, on_records, timeout) -> int:
     deadline = time.monotonic() + _checked_budget(timeout)
@@ -772,10 +788,7 @@ def _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, std
     proc = None
     try:
         try:
-            proc = spawn(argv, env=built.env, pass_fds=inherited, close_fds=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_w)
-        except OSError as error:
-            raise Refused("cannot start bwrap: %s" % error.strerror) from None
+            proc = _launch(spawn, argv, built.env, inherited, err_w)
         finally:
             for fd in child_side:
                 owned.release(fd)
