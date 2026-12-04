@@ -1,23 +1,21 @@
-"""The supervisor: starts ``bwrap`` with the guest shim and judges what comes back.
+"""The supervisor: the trusted process outside the sandbox that runs ``bwrap`` and judges it.
 
-This is the code outside the sandbox. The census launcher and the plain ``bwrap`` backend
-(``guarddrill.isolate``) both call ``run``. It
+The census launcher and the plain ``bwrap`` backend of ``guarddrill.isolate`` both call
+``run``. One call goes through these stages:
 
-1. reads the payload from standard input (bounded) and the shim modules (checked against
-   ``digests.json``),
-2. makes one memory file per ``--ro-bind-data`` entry, a Bridge pipe and a status pipe,
-3. asks the caller's builder for the validated ``bwrap`` argument list,
-4. starts ``bwrap`` with ``pass_fds`` limited to the Bridge write end, the status write end,
-   the pinned bind descriptors and the data descriptors, and with no standard input, output or
-   error of the host,
-5. reads the Bridge, the status stream and the ``bwrap`` error stream with their caps,
-6. refuses on any malformed, out-of-order, oversized or forged record, and otherwise replays
-   the guard's output records to its own standard output and error, publishes the receipt
-   with the Bridge digest and returns the exit code.
+1. Read the payload from standard input (bounded) and check the shim modules against
+   ``digests.json``.
+2. Put the modules, the payload, a fresh run id, the rule file and the guard environment into
+   memory files, and open the Bridge, status and error pipes.
+3. Ask the caller's builder for the validated ``bwrap`` argument list.
+4. Start ``bwrap`` with a minimal descriptor set and no host standard streams.
+5. Pump the three pipes under one deadline, each with its own cap.
+6. Judge what came back (status stream, Bridge records, the exit codes), and only then replay
+   the guard's output, publish the receipt and return the guard's exit code.
 
-Any refusal kills the sandbox, publishes no completion and returns ``LAUNCHER_FAILURE``
-with a reason from a closed list. The terminal verdict is the ``bwrap`` status exit code;
-the Bridge records are evidence and must agree with it.
+A refusal kills the sandbox, publishes no completion and returns ``LAUNCHER_FAILURE`` with a
+reason from a closed list. The ``bwrap`` status exit is the verdict; the Bridge records are
+evidence that must agree with it.
 """
 
 from __future__ import annotations
@@ -34,9 +32,11 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import MAX_BRIDGE_BYTES, MAX_PAYLOAD_BYTES, SANDBOX_MODULES, bridge, landlock, seccomp
+
+# ------------------------------------------------------------------ constants
 
 LAUNCHER_FAILURE = 125
 STATUS_LIMIT = 65536
@@ -47,19 +47,27 @@ RR = "/.rr"
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 DIGESTS_FILE = os.path.join(PACKAGE_DIR, "digests.json")
 
-# The steps a ``refused`` record may name (the shim's own step names).
+# Steps whose name a ``refused`` record may put into the reason text (the shim's step names).
 REFUSABLE_STEPS = ("fds", "report-fds", "read", "prctl", "landlock", "report-landlock",
                    "seccomp", "report-seccomp", "pipes", "spawn")
 
+# The self-test names a file here to receive the run's isolation evidence. Only this process
+# reads it; the guard environment is an allowlist and never holds it.
+ISOLATION_EVIDENCE_ENV = "RR_ISOLATION_EVIDENCE"
+
+_BLOCK = 65536
+_SPACE = " \t\r\n"
+_RULES_FAIL = "cannot derive the rules from the bwrap argument list"
+
 
 class Refused(Exception):
-    """The run is refused. ``reason`` comes from a closed list and carries no guard content."""
+    """The run is refused. ``reason`` is from a closed list and holds no guard content."""
 
     def __init__(self, reason: str, *, startup_seen: bool = False,
                  terminal: int | None = None, detail: str = "") -> None:
         super().__init__(reason)
         self.reason = reason
-        self.detail = detail  # shim text for the operator's stderr only, never in a receipt
+        self.detail = detail  # shim text for the operator's stderr, never for a receipt
         self.startup_seen = startup_seen
         self.terminal = terminal
 
@@ -70,11 +78,11 @@ class StatusError(Exception):
 
 @dataclass
 class Built:
-    """What a builder returns: the ``bwrap`` argument list and what goes with it.
+    """What a builder hands back.
 
-    ``argv`` is ``[program, *options]`` with pinned descriptors; ``options`` is the validated
-    option list with real path sources (the rules of Landlock come from it); ``fds`` are the
-    pinned descriptors; ``env`` is the environment of ``bwrap`` and of the guard.
+    ``argv`` is ``[program, *options]`` with pinned descriptors, ``options`` the validated
+    option list with real path sources (the Landlock rules come from it), ``fds`` the pinned
+    descriptors and ``env`` the environment of ``bwrap`` and of the guard.
     """
 
     argv: list[str]
@@ -86,353 +94,11 @@ class Built:
 Builder = Callable[..., Built]
 
 
-# ---------------------------------------------------------------- modules and digests
-
-
-def normalise(data: bytes) -> bytes:
-    """Line endings as in the repository, so a checkout on Windows and one on Linux agree."""
-    return data.replace(b"\r\n", b"\n")
-
-
-def module_digests(directory: str = PACKAGE_DIR) -> dict[str, str]:
-    out = {}
-    for name in SANDBOX_MODULES:
-        with open(os.path.join(directory, name), "rb") as handle:
-            out[name] = hashlib.sha256(normalise(handle.read())).hexdigest()
-    return out
-
-
-def load_digests(path: str = DIGESTS_FILE) -> dict[str, str]:
-    with open(path, encoding="utf-8") as handle:
-        data = json.load(handle)
-    if not isinstance(data, dict) or set(data) != set(SANDBOX_MODULES) or not all(
-            isinstance(v, str) and len(v) == 64 for v in data.values()):
-        raise ValueError("digests.json is off schema")
-    return data
-
-
-def verified_modules(directory: str = PACKAGE_DIR, digests: Mapping[str, str] | None = None
-                     ) -> dict[str, bytes]:
-    """The bytes of each sandbox module, each compared with its digest. Raises ``Refused``."""
-    try:
-        expected = dict(digests) if digests is not None else load_digests()
-    except (OSError, ValueError):
-        raise Refused("module digest list unreadable") from None
-    out: dict[str, bytes] = {}
-    for name in SANDBOX_MODULES:
-        try:
-            with open(os.path.join(directory, name), "rb") as handle:
-                data = normalise(handle.read())
-        except OSError:
-            raise Refused("module %s unreadable" % name) from None
-        if hashlib.sha256(data).hexdigest() != expected.get(name):
-            raise Refused("module digest mismatch")
-        out[name] = data
-    return out
-
-
-# ---------------------------------------------------------------- descriptors
-
-
-def make_data_fd(content: bytes) -> int:
-    """A file descriptor at offset 0 that holds ``content`` (for ``--ro-bind-data``)."""
-    if hasattr(os, "memfd_create"):
-        fd = os.memfd_create("rr-data", 0)
-    else:  # pragma: no cover - not Linux
-        scratch = tempfile.TemporaryFile()
-        fd = os.dup(scratch.fileno())
-        scratch.close()
-    try:
-        view = memoryview(content)
-        while view:
-            view = view[os.write(fd, bytes(view[:65536])):]
-        os.lseek(fd, 0, os.SEEK_SET)
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
-
-
 def _close(fd: int) -> None:
     try:
         os.close(fd)
     except OSError:
         pass
-
-
-def read_payload(stream, limit: int = MAX_PAYLOAD_BYTES) -> bytes:
-    """Read a bounded payload, refusing an unreadable stream or any partial read error."""
-    if stream is None:
-        return b""
-    chunks: list[bytes] = []
-    total = 0
-    try:
-        while True:
-            block = stream.read(65536)
-            if not block:
-                break
-            chunks.append(block)
-            total += len(block)
-            if total > limit:
-                raise Refused("payload over the size cap")
-    except (OSError, ValueError):
-        raise Refused("payload unreadable") from None
-    return b"".join(chunks)
-
-
-# ---------------------------------------------------------------- the bwrap argument list
-
-_ZERO = frozenset({"--unshare-all", "--die-with-parent", "--new-session", "--clearenv"})
-_ONE = frozenset({"--tmpfs", "--proc", "--dev", "--chdir", "--unsetenv", "--cap-drop"})
-_TWO = frozenset({"--bind", "--bind-try", "--ro-bind", "--ro-bind-try", "--dev-bind",
-                  "--dev-bind-try", "--symlink", "--setenv", "--ro-bind-data", "--bind-data"})
-
-
-def rules_from_options(options: Sequence[str]) -> dict:
-    """The Landlock rule file content, taken from the validated option list.
-
-    Read-only binds become read and execute rules, writable binds become Scratch rules, and
-    every bind destination is listed as validated. A fresh ``--proc /proc`` also becomes a
-    validated read-only rule when ``--unshare-all`` supplies a private PID namespace and
-    ``--cap-drop ALL`` removes the capabilities that could bypass the shim's non-dumpability.
-    PID 1 and shim cmdline/status are readable, exposing host bind and home paths and the
-    guard command. Mountinfo, /proc/cmdline and /proc/sys reads are also readable. PID 1's
-    environ, maps, mem and fd/root/cwd targets are denied by Landlock ptrace scoping; the
-    shim's are denied by non-dumpable plus no capabilities.
-    A later mount or symlink destination at or beneath /proc drops the fresh-proc grant.
-    An option the function does not know is a ``Refused`` (the policy is never guessed).
-    """
-    read_exec: list[str] = []
-    scratch: list[str] = []
-    validated: list[str] = []
-    private_pid = False
-    fresh_proc = False
-    no_caps = False
-    items = list(options)
-    i = 0
-    while i < len(items):
-        tok = items[i]
-        if tok == "--":
-            break
-        if tok in _ZERO:
-            if tok == "--unshare-all":
-                private_pid = True
-            i += 1
-        elif tok in _ONE:
-            if i + 1 >= len(items):
-                raise Refused("cannot derive the rules from the bwrap argument list")
-            dest = items[i + 1]
-            if tok in ("--tmpfs", "--proc", "--dev") and (dest == "/proc" or dest.startswith("/proc/")):
-                fresh_proc = False
-            if tok == "--proc" and items[i + 1] == "/proc":
-                fresh_proc = True
-            if tok == "--cap-drop" and items[i + 1] == "ALL":
-                no_caps = True
-            i += 2
-        elif tok in _TWO:
-            if i + 2 >= len(items):
-                raise Refused("cannot derive the rules from the bwrap argument list")
-            dest = items[i + 2]
-            if tok != "--setenv" and (dest == "/proc" or dest.startswith("/proc/")):
-                fresh_proc = False
-            if tok in ("--ro-bind", "--ro-bind-try", "--ro-bind-fd"):
-                read_exec.append(dest)
-                validated.append(dest)
-            elif tok in ("--bind", "--bind-try", "--bind-fd"):
-                scratch.append(dest)
-                validated.append(dest)
-            i += 3
-        elif tok in ("--bind-fd", "--ro-bind-fd"):
-            if i + 2 >= len(items):
-                raise Refused("cannot derive the rules from the bwrap argument list")
-            dest = items[i + 2]
-            if dest == "/proc" or dest.startswith("/proc/"):
-                fresh_proc = False
-            (read_exec if tok == "--ro-bind-fd" else scratch).append(dest)
-            validated.append(dest)
-            i += 3
-        else:
-            raise Refused("cannot derive the rules from the bwrap argument list")
-    if private_pid and fresh_proc and no_caps:
-        read_exec.append("/proc")
-        validated.append("/proc")
-    return {"v": 1, "read_exec": list(dict.fromkeys(read_exec)),
-            "scratch": list(dict.fromkeys(scratch)),
-            "validated": list(dict.fromkeys(validated))}
-
-
-def data_bind_options(data_fds: Mapping[str, int]) -> list[str]:
-    out: list[str] = []
-    for dest, fd in data_fds.items():
-        out += ["--ro-bind-data", str(fd), dest]
-    return out
-
-
-def make_path_builder(base_build: Callable[..., list[str]], data_fds: Mapping[str, int],
-                      mode: str) -> Callable[..., list[str]]:
-    """Wrap a path-argv builder: add the data binds, and drop ``--proc /proc`` in opt-out mode."""
-
-    def build(cwd: str, command: list[str], *args, **kwargs) -> list[str]:
-        argv = list(base_build(cwd, command, *args, **kwargs))
-        end = argv.index("--") if "--" in argv else len(argv)
-        options, rest = argv[:end], argv[end:]
-        if mode == "opt-out":
-            cleaned: list[str] = []
-            i = 0
-            while i < len(options):
-                if options[i] == "--proc" and i + 1 < len(options):
-                    i += 2
-                    continue
-                cleaned.append(options[i])
-                i += 1
-            options = cleaned
-        # the data binds go right after the program name
-        return [options[0], *data_bind_options(data_fds), *options[1:], *rest]
-
-    return build
-
-
-# ---------------------------------------------------------------- the status stream
-
-
-def parse_status(raw: bytes) -> tuple[bool, int]:
-    """Require a strict startup object followed by one terminal object (pretty JSON too)."""
-    if len(raw) > STATUS_LIMIT:
-        raise StatusError("status stream exceeds the bound")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise StatusError("status stream is not UTF-8") from None
-
-    def object_pairs(pairs):
-        obj = {}
-        for key, value in pairs:
-            if key in obj:
-                raise StatusError("duplicate status key")
-            obj[key] = value
-        return obj
-
-    decoder = json.JSONDecoder(object_pairs_hook=object_pairs)
-    startup_keys = {"child-pid", "cgroup-namespace", "ipc-namespace", "mnt-namespace",
-                    "net-namespace", "pid-namespace", "user-namespace", "uts-namespace"}
-    startup = False
-    terminal: int | None = None
-    pos = 0
-    while pos < len(text):
-        while pos < len(text) and text[pos] in " \t\r\n":
-            pos += 1
-        if pos == len(text):
-            break
-        try:
-            obj, end = decoder.raw_decode(text, pos)
-        except ValueError:
-            raise StatusError("malformed status document") from None
-        if not isinstance(obj, dict):
-            raise StatusError("status document is not an object")
-        if not startup:
-            if "child-pid" not in obj or set(obj) - startup_keys:
-                raise StatusError("expected the startup status keys")
-            if any(type(value) is not int or value <= 0 for value in obj.values()):
-                raise StatusError("startup PID and namespace IDs must be positive integers")
-            if obj["child-pid"] > 2147483647:
-                raise StatusError("child-pid is outside the PID range")
-            startup = True
-        elif terminal is None:
-            if set(obj) != {"exit-code"}:
-                raise StatusError("expected only the terminal exit-code")
-            code = obj["exit-code"]
-            if type(code) is not int or not 0 <= code <= 255:
-                raise StatusError("exit-code is not an integer shell exit status")
-            terminal = code
-        else:
-            raise StatusError("status document after the terminal event")
-        if end < len(text) and text[end] not in " \t\r\n":
-            raise StatusError("status documents are not separated by whitespace")
-        pos = end
-    if not startup or terminal is None:
-        raise StatusError("expected one startup and one terminal event")
-    return True, terminal
-
-
-# ---------------------------------------------------------------- judging the records
-
-
-def _exit_code_of(record: Mapping) -> int | None:
-    if record["code"] is not None:
-        return record["code"]
-    if record["signal"] is not None:
-        return 128 + record["signal"]
-    return None
-
-
-def judge(records: Sequence[Mapping], run_id: str, status_exit: int, *,
-          mode: str = "required", withhold: Sequence[str] = ()) -> list[Mapping]:
-    """Check the records against the run id and the status exit. Returns the output records.
-
-    Raises ``Refused`` with a closed reason: a ``refused`` record, a missing ``started`` or
-    ``exit``, another run id, or an exit that differs from the status exit.
-    """
-    if not records or records[0]["kind"] != "hello":
-        raise Refused("bridge incomplete", startup_seen=True, terminal=status_exit)
-    if records[0]["run"] != run_id:
-        raise Refused("bridge refused: run id", startup_seen=True, terminal=status_exit)
-    for rec in records:
-        if rec["kind"] == "refused":
-            step = rec["step"]
-            if step == "landlock" and rec["reason"].startswith("landlock required but unavailable"):
-                raise Refused("landlock required but unavailable", startup_seen=True,
-                              terminal=status_exit)
-            if step in REFUSABLE_STEPS:
-                raise Refused("isolation step refused: %s" % step, startup_seen=True,
-                              terminal=status_exit, detail=rec["reason"])
-            raise Refused("isolation step refused", startup_seen=True, terminal=status_exit)
-    kinds = [rec["kind"] for rec in records]
-    if "started" not in kinds or "exit" not in kinds:
-        raise Refused("bridge incomplete", startup_seen=True, terminal=status_exit)
-    start = kinds.index("started")
-    evidence = ("landlock", "seccomp", "fds")
-    if any(kinds.count(kind) != 1 or kinds.index(kind) >= start for kind in evidence):
-        raise Refused("bridge refused: isolation evidence", startup_seen=True, terminal=status_exit)
-    land = records[kinds.index("landlock")]
-    sec = records[kinds.index("seccomp")]
-    fds = records[kinds.index("fds")]
-    expected_mode = "required" if land["abi"] >= 1 else mode
-    expected_handled = landlock.ordered(landlock.features(land["abi"]).all - set(withhold))
-    if (mode not in ("required", "opt-out") or land["mode"] != expected_mode
-            or (expected_mode == "required" and (land["abi"] < 1
-                or not expected_handled or land["handled"] != expected_handled
-                or "/tmp" not in land["applied"]))
-            or (expected_mode == "opt-out" and (land["abi"] != 0 or land["handled"] or land["applied"]))
-            or fds["open"] != fds["closed"]
-            or sec["arch"] != seccomp.current_arch()
-            or sec["denied"] != list(seccomp.denied_for_arch(seccomp.current_arch()))):
-        raise Refused("bridge refused: isolation evidence", startup_seen=True, terminal=status_exit)
-    exit_record = records[kinds.index("exit")]
-    if _exit_code_of(exit_record) != status_exit:
-        raise Refused("exit record differs from the status exit", startup_seen=True,
-                      terminal=status_exit)
-    return [rec for rec in records if rec["kind"] == "output"]
-
-
-def replay(outputs: Sequence[Mapping], out, err) -> None:
-    """Write the decoded output records to the supervisor's own output and error streams."""
-    for rec in outputs:
-        target = out if rec["stream"] == "stdout" else err
-        if target is None:
-            continue
-        try:
-            target.write(base64.b64decode(rec["b64"].encode("ascii")))
-        except (OSError, ValueError):
-            continue
-    for stream in (out, err):
-        try:
-            if stream is not None:
-                stream.flush()
-        except (OSError, ValueError):
-            pass
-
-
-# ---------------------------------------------------------------- run
 
 
 def _say(message: str) -> None:
@@ -443,9 +109,521 @@ def _say(message: str) -> None:
         pass
 
 
+class _Owned:
+    """The descriptors this process owns. Each one is closed once, whichever path ends the run."""
+
+    def __init__(self) -> None:
+        self._held: list[int] = []
+
+    def add(self, fd: int) -> int:
+        self._held.append(fd)
+        return fd
+
+    def release(self, fd: int) -> None:
+        if fd in self._held:
+            self._held.remove(fd)
+            _close(fd)
+
+    def release_all(self) -> None:
+        while self._held:
+            _close(self._held.pop())
+
+
+# ------------------------------------------------------------------ modules and payload
+
+
+def normalise(data: bytes) -> bytes:
+    """Use repository line endings, so a Windows and a Linux checkout hash alike."""
+    return data.replace(b"\r\n", b"\n")
+
+
+def module_digests(directory: str = PACKAGE_DIR) -> dict[str, str]:
+    digests = {}
+    for name in SANDBOX_MODULES:
+        with open(os.path.join(directory, name), "rb") as handle:
+            digests[name] = hashlib.sha256(normalise(handle.read())).hexdigest()
+    return digests
+
+
+def load_digests(path: str = DIGESTS_FILE) -> dict[str, str]:
+    with open(path, encoding="utf-8") as handle:
+        loaded = json.load(handle)
+    well_formed = (isinstance(loaded, dict) and set(loaded) == set(SANDBOX_MODULES)
+                   and all(isinstance(v, str) and len(v) == 64 for v in loaded.values()))
+    if not well_formed:
+        raise ValueError("digests.json is off schema")
+    return loaded
+
+
+def verified_modules(directory: str = PACKAGE_DIR,
+                     digests: Mapping[str, str] | None = None) -> dict[str, bytes]:
+    """Return the bytes of each sandbox module once its digest matches, else raise ``Refused``."""
+    try:
+        wanted = dict(digests) if digests is not None else load_digests()
+    except (OSError, ValueError):
+        raise Refused("module digest list unreadable") from None
+    verified: dict[str, bytes] = {}
+    for name in SANDBOX_MODULES:
+        try:
+            with open(os.path.join(directory, name), "rb") as handle:
+                content = normalise(handle.read())
+        except OSError:
+            raise Refused("module %s unreadable" % name) from None
+        if hashlib.sha256(content).hexdigest() != wanted.get(name):
+            raise Refused("module digest mismatch")
+        verified[name] = content
+    return verified
+
+
+def read_payload(stream, limit: int = MAX_PAYLOAD_BYTES) -> bytes:
+    """Read at most ``limit`` bytes. An over-long or half-readable stream is a refusal."""
+    if stream is None:
+        return b""
+    parts: list[bytes] = []
+    size = 0
+    try:
+        while True:
+            block = stream.read(_BLOCK)
+            if not block:
+                break
+            size += len(block)
+            if size > limit:
+                raise Refused("payload over the size cap")
+            parts.append(block)
+    except (OSError, ValueError):
+        raise Refused("payload unreadable") from None
+    return b"".join(parts)
+
+
+def _write_all(fd: int, content: bytes) -> None:
+    view = memoryview(content)
+    while len(view):
+        view = view[os.write(fd, bytes(view[:_BLOCK])):]
+
+
+def make_data_fd(content: bytes) -> int:
+    """Return a descriptor, positioned at 0, that holds ``content`` (for ``--ro-bind-data``)."""
+    if hasattr(os, "memfd_create"):
+        fd = os.memfd_create("rr-data", 0)
+    else:  # pragma: no cover - not Linux
+        with tempfile.TemporaryFile() as scratch:
+            fd = os.dup(scratch.fileno())
+    try:
+        _write_all(fd, content)
+        os.lseek(fd, 0, os.SEEK_SET)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _refill(fd: int, content: bytes) -> None:
+    """Replace what a data descriptor holds and rewind it."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.ftruncate(fd, 0)
+    _write_all(fd, content)
+    os.lseek(fd, 0, os.SEEK_SET)
+
+
+# ------------------------------------------------------------------ the bwrap option list
+
+_NO_VALUE = frozenset({"--unshare-all", "--die-with-parent", "--new-session", "--clearenv"})
+_ONE_VALUE = frozenset({"--tmpfs", "--proc", "--dev", "--chdir", "--unsetenv", "--cap-drop"})
+_TWO_VALUES = frozenset({"--bind", "--bind-try", "--ro-bind", "--ro-bind-try", "--dev-bind",
+                         "--dev-bind-try", "--symlink", "--setenv", "--ro-bind-data",
+                         "--bind-data"})
+_FD_BINDS = {"--ro-bind-fd": "read", "--bind-fd": "write"}
+_READ_BINDS = frozenset({"--ro-bind", "--ro-bind-try"})
+_WRITE_BINDS = frozenset({"--bind", "--bind-try"})
+
+
+def _under_proc(path: str) -> bool:
+    return path == "/proc" or path.startswith("/proc/")
+
+
+def rules_from_options(options: Sequence[str]) -> dict:
+    """Derive the Landlock rule file from the validated ``bwrap`` option list.
+
+    Read-only binds give read and execute rules, writable binds give scratch rules, and each
+    bind destination is listed as validated. A fresh ``--proc /proc`` adds a read-only rule
+    for ``/proc`` only when the same list also holds ``--unshare-all`` (a private PID
+    namespace) and ``--cap-drop ALL`` (no capability can lift the shim's non-dumpability), and
+    nothing later is mounted at or below ``/proc``. With that rule, PID 1 and shim
+    ``cmdline`` and ``status``, ``mountinfo``, ``/proc/cmdline`` and ``/proc/sys`` are
+    readable; PID 1's ``environ``, ``maps``, ``mem`` and the ``fd``, ``root`` and ``cwd``
+    links are denied by Landlock ptrace scoping, and the shim's by non-dumpable plus no
+    capabilities. An option this function does not know is a refusal: policy is never guessed.
+    """
+    read_exec: list[str] = []
+    scratch: list[str] = []
+    validated: list[str] = []
+    private_pids = fresh_proc = no_caps = False
+    tokens = list(options)
+    pos = 0
+    while pos < len(tokens):
+        option = tokens[pos]
+        if option == "--":
+            break
+        if option in _NO_VALUE:
+            private_pids = private_pids or option == "--unshare-all"
+            pos += 1
+            continue
+        if option in _ONE_VALUE:
+            width = 2
+        elif option in _TWO_VALUES or option in _FD_BINDS:
+            width = 3
+        else:
+            raise Refused(_RULES_FAIL)
+        if pos + width > len(tokens):
+            raise Refused(_RULES_FAIL)
+        if width == 2:
+            value = tokens[pos + 1]
+            if option in ("--tmpfs", "--proc", "--dev") and _under_proc(value):
+                fresh_proc = False
+            if option == "--proc" and value == "/proc":
+                fresh_proc = True
+            if option == "--cap-drop" and value == "ALL":
+                no_caps = True
+        else:
+            dest = tokens[pos + 2]
+            if option != "--setenv" and _under_proc(dest):
+                fresh_proc = False
+            if option in _READ_BINDS or _FD_BINDS.get(option) == "read":
+                read_exec.append(dest)
+                validated.append(dest)
+            elif option in _WRITE_BINDS or _FD_BINDS.get(option) == "write":
+                scratch.append(dest)
+                validated.append(dest)
+        pos += width
+    if private_pids and fresh_proc and no_caps:
+        read_exec.append("/proc")
+        validated.append("/proc")
+    return {"v": 1, "read_exec": list(dict.fromkeys(read_exec)),
+            "scratch": list(dict.fromkeys(scratch)),
+            "validated": list(dict.fromkeys(validated))}
+
+
+def data_bind_options(data_fds: Mapping[str, int]) -> list[str]:
+    options: list[str] = []
+    for dest, fd in data_fds.items():
+        options.extend(("--ro-bind-data", str(fd), dest))
+    return options
+
+
+def make_path_builder(base_build: Callable[..., list[str]], data_fds: Mapping[str, int],
+                      mode: str) -> Callable[..., list[str]]:
+    """Wrap a path-argv builder. Add the data binds; in opt-out mode drop ``--proc <dest>``."""
+
+    def build(cwd: str, command: list[str], *args, **kwargs) -> list[str]:
+        argv = list(base_build(cwd, command, *args, **kwargs))
+        split = argv.index("--") if "--" in argv else len(argv)
+        head, tail = argv[:split], argv[split:]
+        if mode == "opt-out":
+            kept: list[str] = []
+            skip = False
+            for index, token in enumerate(head):
+                if skip:
+                    skip = False
+                elif token == "--proc" and index + 1 < len(head):
+                    skip = True
+                else:
+                    kept.append(token)
+            head = kept
+        return [head[0], *data_bind_options(data_fds), *head[1:], *tail]
+
+    return build
+
+
+# ------------------------------------------------------------------ the status stream
+
+_STARTUP_KEYS = frozenset({"child-pid", "cgroup-namespace", "ipc-namespace", "mnt-namespace",
+                           "net-namespace", "pid-namespace", "user-namespace", "uts-namespace"})
+_MAX_PID = 2147483647
+
+
+def _object_without_duplicates(pairs):
+    seen: dict = {}
+    for key, value in pairs:
+        if key in seen:
+            raise StatusError("duplicate status key")
+        seen[key] = value
+    return seen
+
+
+def _check_startup(document: dict) -> None:
+    if "child-pid" not in document or set(document) - _STARTUP_KEYS:
+        raise StatusError("expected the startup status keys")
+    if any(type(v) is not int or v <= 0 for v in document.values()):
+        raise StatusError("startup PID and namespace IDs must be positive integers")
+    if document["child-pid"] > _MAX_PID:
+        raise StatusError("child-pid is outside the PID range")
+
+
+def _terminal_code(document: dict) -> int:
+    if set(document) != {"exit-code"}:
+        raise StatusError("expected only the terminal exit-code")
+    code = document["exit-code"]
+    if type(code) is not int or not 0 <= code <= 255:
+        raise StatusError("exit-code is not an integer shell exit status")
+    return code
+
+
+def parse_status(raw: bytes) -> tuple[bool, int]:
+    """Parse a startup document then one terminal document (compact or pretty JSON).
+
+    Returns ``(True, exit_code)``; anything else raises ``StatusError``.
+    """
+    if len(raw) > STATUS_LIMIT:
+        raise StatusError("status stream exceeds the bound")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise StatusError("status stream is not UTF-8") from None
+    decoder = json.JSONDecoder(object_pairs_hook=_object_without_duplicates)
+    started = False
+    code: int | None = None
+    pos = 0
+    while True:
+        while pos < len(text) and text[pos] in _SPACE:
+            pos += 1
+        if pos >= len(text):
+            break
+        try:
+            document, end = decoder.raw_decode(text, pos)
+        except ValueError:
+            raise StatusError("malformed status document") from None
+        if not isinstance(document, dict):
+            raise StatusError("status document is not an object")
+        if not started:
+            _check_startup(document)
+            started = True
+        elif code is None:
+            code = _terminal_code(document)
+        else:
+            raise StatusError("status document after the terminal event")
+        if end < len(text) and text[end] not in _SPACE:
+            raise StatusError("status documents are not separated by whitespace")
+        pos = end
+    if not started or code is None:
+        raise StatusError("expected one startup and one terminal event")
+    return True, code
+
+
+# ------------------------------------------------------------------ judging the records
+
+
+def _exit_code_of(record: Mapping) -> int | None:
+    if record["code"] is not None:
+        return record["code"]
+    if record["signal"] is not None:
+        return 128 + record["signal"]
+    return None
+
+
+def _first_refusal(records: Sequence[Mapping], status_exit: int) -> None:
+    """Raise the ``Refused`` that matches the first ``refused`` record, if there is one."""
+    for record in records:
+        if record["kind"] != "refused":
+            continue
+        step, reason = record["step"], record["reason"]
+        if step == "landlock" and reason.startswith("landlock required but unavailable"):
+            raise Refused("landlock required but unavailable", startup_seen=True,
+                          terminal=status_exit)
+        if step in REFUSABLE_STEPS:
+            raise Refused("isolation step refused: %s" % step, startup_seen=True,
+                          terminal=status_exit, detail=reason)
+        raise Refused("isolation step refused", startup_seen=True, terminal=status_exit)
+
+
+def _evidence_holds(land: Mapping, sec: Mapping, fds: Mapping, mode: str,
+                    withhold: Sequence[str]) -> bool:
+    """True when the shim's own evidence matches what this host and this policy require."""
+    effective = "required" if land["abi"] >= 1 else mode
+    handled_wanted = landlock.ordered(landlock.features(land["abi"]).all - set(withhold))
+    arch = seccomp.current_arch()
+    if mode not in ("required", "opt-out") or land["mode"] != effective:
+        return False
+    if effective == "required":
+        landlock_ok = (land["abi"] >= 1 and bool(handled_wanted)
+                       and land["handled"] == handled_wanted and "/tmp" in land["applied"])
+    else:
+        landlock_ok = land["abi"] == 0 and not land["handled"] and not land["applied"]
+    return (landlock_ok and fds["open"] == fds["closed"] and sec["arch"] == arch
+            and sec["denied"] == list(seccomp.denied_for_arch(arch)))
+
+
+def judge(records: Sequence[Mapping], run_id: str, status_exit: int, *,
+          mode: str = "required", withhold: Sequence[str] = ()) -> list[Mapping]:
+    """Check the Bridge records against the run id, the isolation evidence and the status exit.
+
+    Returns the ``output`` records, or raises ``Refused`` with a closed reason.
+    """
+    def refuse(reason: str) -> Refused:
+        return Refused(reason, startup_seen=True, terminal=status_exit)
+
+    if not records or records[0]["kind"] != "hello":
+        raise refuse("bridge incomplete")
+    if records[0]["run"] != run_id:
+        raise refuse("bridge refused: run id")
+    _first_refusal(records, status_exit)
+    kinds = [record["kind"] for record in records]
+    if "started" not in kinds or "exit" not in kinds:
+        raise refuse("bridge incomplete")
+    started_at = kinds.index("started")
+    for kind in ("landlock", "seccomp", "fds"):
+        if kinds.count(kind) != 1 or kinds.index(kind) >= started_at:
+            raise refuse("bridge refused: isolation evidence")
+    if not _evidence_holds(records[kinds.index("landlock")], records[kinds.index("seccomp")],
+                           records[kinds.index("fds")], mode, withhold):
+        raise refuse("bridge refused: isolation evidence")
+    if _exit_code_of(records[kinds.index("exit")]) != status_exit:
+        raise refuse("exit record differs from the status exit")
+    return [record for record in records if record["kind"] == "output"]
+
+
+def replay(outputs: Sequence[Mapping], out, err) -> None:
+    """Write the decoded output records to the given binary streams, then flush both."""
+    for record in outputs:
+        target = out if record["stream"] == "stdout" else err
+        if target is None:
+            continue
+        try:
+            target.write(base64.b64decode(record["b64"].encode("ascii")))
+        except (OSError, ValueError):
+            continue
+    for stream in (out, err):
+        if stream is None:
+            continue
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+
+
+def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
+    """Hand the run's Landlock, seccomp and Bridge facts to the self-test, when it asked.
+
+    The facts come from records that already passed validation, so the guard cannot shape
+    them. A failed write is ignored: the file is advisory and never a verdict.
+    """
+    target = os.environ.get(ISOLATION_EVIDENCE_ENV)
+    if not target:
+        return
+    by_kind = {}
+    for record in records:
+        by_kind.setdefault(record["kind"], record)
+    evidence: dict = {"bridge": {"records": len(records), "sha256": digest}}
+    if "landlock" in by_kind:
+        keys = ("mode", "abi", "handled", "not_supported", "covered_by")
+        evidence["landlock"] = {k: by_kind["landlock"][k] for k in keys if k in by_kind["landlock"]}
+    if "seccomp" in by_kind:
+        evidence["seccomp"] = {k: by_kind["seccomp"][k] for k in ("arch", "denied")
+                               if k in by_kind["seccomp"]}
+    try:
+        with open(target, "w", encoding="utf-8") as handle:
+            json.dump(evidence, handle, sort_keys=True)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------ running bwrap
+
+
 def _clean(text: bytes, limit: int = 1500) -> str:
-    out = text.decode("utf-8", errors="replace")
-    return "".join(c if (c == "\n" or 32 <= ord(c) != 127) else " " for c in out)[:limit].strip()
+    decoded = text.decode("utf-8", errors="replace")
+    printable = "".join(ch if ch == "\n" or (32 <= ord(ch) and ord(ch) != 127) else " "
+                        for ch in decoded)
+    return printable[:limit].strip()
+
+
+def _checked_budget(timeout: float | None) -> float:
+    budget = RUN_TIMEOUT if timeout is None else timeout
+    usable = (not isinstance(budget, bool) and isinstance(budget, (int, float))
+              and math.isfinite(budget) and 0 < budget <= 3600)
+    if not usable:
+        raise Refused("isolation supervisor timeout is invalid")
+    return budget
+
+
+class _Pipes:
+    """What the pump collected from the three pipes."""
+
+    def __init__(self) -> None:
+        self.reader = bridge.Reader(MAX_BRIDGE_BYTES)
+        self.status = bytearray()
+        self.errors = bytearray()
+
+
+def _pump(owned: _Owned, bridge_r: int, status_r: int, err_r: int,
+          deadline: float) -> tuple[_Pipes, Refused | None]:
+    """Read the Bridge, status and error pipes until all three end or one breaks a rule."""
+    pipes = _Pipes()
+    selector = selectors.DefaultSelector()
+    problem: Refused | None = None
+    try:
+        for fd, label in ((bridge_r, "bridge"), (status_r, "status"), (err_r, "stderr")):
+            selector.register(fd, selectors.EVENT_READ, label)
+        while selector.get_map() and problem is None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                problem = Refused("isolation supervisor deadline exceeded")
+                break
+            for key, _events in selector.select(left):
+                try:
+                    block = os.read(key.fd, _BLOCK)
+                except OSError:
+                    block = b""
+                if not block:
+                    selector.unregister(key.fd)
+                    owned.release(key.fd)
+                    continue
+                problem = _take(pipes, key.data, block)
+                if problem is not None:
+                    break
+    finally:
+        selector.close()
+        owned.release_all()
+    return pipes, problem
+
+
+def _take(pipes: _Pipes, label: str, block: bytes) -> Refused | None:
+    if label == "bridge":
+        try:
+            pipes.reader.feed(block)
+        except bridge.BridgeError as error:
+            return Refused("bridge over the size cap" if error.code == "total"
+                           else "bridge refused: %s" % error.code)
+    elif label == "status":
+        pipes.status += block
+        if len(pipes.status) > STATUS_LIMIT:
+            return Refused("status stream over the size cap")
+    elif len(pipes.errors) < STDERR_LIMIT:
+        pipes.errors += block[:STDERR_LIMIT - len(pipes.errors)]
+    return None
+
+
+def _reap(proc, deadline: float, problem: Refused | None) -> tuple[int | None, Refused | None]:
+    """Wait for ``bwrap``. Every wait is bounded; an unreapable process is a refusal."""
+    def kill() -> None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    if problem is not None:
+        kill()
+        patience = REAP_TIMEOUT
+    else:
+        patience = max(REAP_TIMEOUT, deadline - time.monotonic())
+    try:
+        return proc.wait(timeout=patience), problem
+    except subprocess.TimeoutExpired:
+        kill()
+        problem = problem or Refused("isolation supervisor deadline exceeded")
+    try:
+        return proc.wait(timeout=REAP_TIMEOUT), problem
+    except subprocess.TimeoutExpired:
+        raise problem from None
 
 
 def run(policy, command: list[str], cwd: str, receipt, *, builder: Builder,
@@ -454,168 +632,98 @@ def run(policy, command: list[str], cwd: str, receipt, *, builder: Builder,
         digests: Mapping[str, str] | None = None, bwrap: str | None = None,
         withhold: Sequence[str] = (), on_records: Callable[[list], None] | None = None,
         timeout: float | None = None) -> int:
-    """Run ``command`` under the shim and return its exit code, or ``LAUNCHER_FAILURE``.
+    """Run ``command`` under the guest shim. Return its exit code or ``LAUNCHER_FAILURE``.
 
-    ``receipt`` has ``failed(startup_seen, terminal, reason)`` and ``completed(terminal,
-    bridge_sha256)`` (or is None). ``builder(policy, guest_command, cwd, data_fds, mode)``
-    returns a ``Built``. ``stdin`` defaults to the process's own standard input. ``withhold``
-    is the test switch that removes Landlock features from the handled set (they are recorded as
-    ``not_supported``); ``on_records(records)`` is called with the validated Bridge records.
+    ``receipt`` offers ``failed(startup_seen, terminal, reason)`` and
+    ``completed(terminal, bridge_sha256)``, or is None. ``builder(policy, guest_command, cwd,
+    data_fds, mode)`` returns a ``Built``. ``stdin`` defaults to the process's own. ``withhold``
+    is the test switch that removes Landlock features from the handled set. ``on_records`` is
+    called with the validated Bridge records.
     """
     mode = getattr(policy, "landlock", "required")
-    opened: list[int] = []
-    pins: list[int] = []
+    owned = _Owned()
     try:
-        return _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
-                    python, directory, digests, bwrap, mode, opened, pins, withhold, on_records,
-                    timeout)
+        return _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
+                          python, directory, digests, bwrap, mode, owned, withhold, on_records,
+                          timeout)
     except Refused as refusal:
-        for fd in opened + pins:
-            _close(fd)
+        owned.release_all()
         _say("census-launcher: " + refusal.reason
              + (" (%s)" % refusal.detail if refusal.detail else ""))
         if receipt is not None:
             receipt.failed(refusal.startup_seen, refusal.terminal, refusal.reason)
         return LAUNCHER_FAILURE
     except BaseException:
-        for fd in opened + pins:
-            _close(fd)
+        owned.release_all()
         raise
 
 
-def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, python,
-         directory, digests, bwrap, mode, opened, pins, withhold, on_records, timeout) -> int:
-    budget = RUN_TIMEOUT if timeout is None else timeout
-    if (isinstance(budget, bool) or not isinstance(budget, (int, float))
-            or not math.isfinite(budget) or not 0 < budget <= 3600):
-        raise Refused("isolation supervisor timeout is invalid")
-    deadline = time.monotonic() + budget
-    in_stream = stdin if stdin is not None else getattr(sys.stdin, "buffer", None)
-    payload = read_payload(in_stream)
+def _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, python,
+               directory, digests, bwrap, mode, owned, withhold, on_records, timeout) -> int:
+    deadline = time.monotonic() + _checked_budget(timeout)
+    payload = read_payload(stdin if stdin is not None else getattr(sys.stdin, "buffer", None))
     modules = verified_modules(directory, digests)
     run_id = secrets.token_hex(16)
 
-    def data(content: bytes) -> int:
-        fd = make_data_fd(content)
-        opened.append(fd)
-        return fd
-
     data_fds: dict[str, int] = {}
     for name, content in modules.items():
-        data_fds[RR + "/" + name] = data(content)
-    data_fds[RR + "/payload"] = data(payload)
-    data_fds[RR + "/run"] = data(run_id.encode("ascii"))
-    data_fds[RR + "/rules"] = data(b"")
-    data_fds[RR + "/env"] = data(b"")
+        data_fds[RR + "/" + name] = owned.add(make_data_fd(content))
+    for name, content in (("payload", payload), ("run", run_id.encode("ascii")),
+                          ("rules", b""), ("env", b"")):
+        data_fds[RR + "/" + name] = owned.add(make_data_fd(content))
 
     bridge_r, bridge_w = os.pipe()
     status_r, status_w = os.pipe()
     err_r, err_w = os.pipe()
-    pipe_fds = [bridge_r, bridge_w, status_r, status_w, err_r, err_w]
-    opened.extend(pipe_fds)
+    for fd in (bridge_r, bridge_w, status_r, status_w, err_r, err_w):
+        owned.add(fd)
 
-    guest = [python or sys.executable, "-I", "-B", RR + "/guest.py", "--bridge-fd", str(bridge_w),
-             "--mode", mode, "--cwd", os.path.realpath(cwd),
-             *(["--withhold", ",".join(withhold)] if withhold else []), "--", *command]
-    built = builder(policy, guest, cwd, data_fds, mode)
-    pins.extend(built.fds)
-    rules = rules_from_options(built.options)
-    _rewrite(data_fds[RR + "/rules"], json.dumps(rules, sort_keys=True).encode("utf-8"))
-    _rewrite(data_fds[RR + "/env"], json.dumps(built.env, sort_keys=True).encode("utf-8"))
+    shim = [python or sys.executable, "-I", "-B", RR + "/guest.py", "--bridge-fd", str(bridge_w),
+            "--mode", mode, "--cwd", os.path.realpath(cwd)]
+    if withhold:
+        shim += ["--withhold", ",".join(withhold)]
+    built = builder(policy, [*shim, "--", *command], cwd, data_fds, mode)
+    for fd in built.fds:
+        owned.add(fd)
+    _refill(data_fds[RR + "/rules"],
+            json.dumps(rules_from_options(built.options), sort_keys=True).encode("utf-8"))
+    _refill(data_fds[RR + "/env"], json.dumps(built.env, sort_keys=True).encode("utf-8"))
 
-    program = bwrap or built.argv[0]
-    argv = [program, "--json-status-fd", str(status_w), *built.argv[1:]]
-    passed = (bridge_w, status_w, *built.fds, *data_fds.values())
+    argv = [bwrap or built.argv[0], "--json-status-fd", str(status_w), *built.argv[1:]]
+    inherited = (bridge_w, status_w, *built.fds, *data_fds.values())
     try:
-        proc = spawn(argv, env=built.env, pass_fds=passed, close_fds=True,
+        proc = spawn(argv, env=built.env, pass_fds=inherited, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_w)
     except OSError as error:
         raise Refused("cannot start bwrap: %s" % error.strerror) from None
     finally:
         for fd in (bridge_w, status_w, err_w, *built.fds, *data_fds.values()):
-            _close(fd)
-            if fd in opened:
-                opened.remove(fd)
-        pins.clear()
+            owned.release(fd)
 
-    reader = bridge.Reader(MAX_BRIDGE_BYTES)
-    status = bytearray()
-    errors = bytearray()
-    failure: Refused | None = None
+    pipes, problem = _pump(owned, bridge_r, status_r, err_r, deadline)
+    code, problem = _reap(proc, deadline, problem)
+    if problem is not None:
+        raise problem
+    return _conclude(pipes, code, mode, run_id, withhold, on_records, receipt, stdout, stderr)
 
-    def kill() -> None:
-        try:
-            proc.kill()
-        except OSError:
-            pass
 
-    selector = selectors.DefaultSelector()
+def _conclude(pipes: _Pipes, code: int, mode: str, run_id: str, withhold, on_records, receipt,
+              stdout, stderr) -> int:
+    """Judge the finished run and, if every check holds, deliver its output and receipt."""
     try:
-        for fd, tag in ((bridge_r, "bridge"), (status_r, "status"), (err_r, "stderr")):
-            selector.register(fd, selectors.EVENT_READ, tag)
-        while selector.get_map() and failure is None:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                failure = Refused("isolation supervisor deadline exceeded")
-                break
-            for key, _ in selector.select(remaining):
-                try:
-                    block = os.read(key.fd, 65536)
-                except OSError:
-                    block = b""
-                if not block:
-                    selector.unregister(key.fd)
-                    _close(key.fd)
-                    opened.remove(key.fd)
-                    continue
-                if key.data == "bridge" and failure is None:
-                    try:
-                        reader.feed(block)
-                    except bridge.BridgeError as error:
-                        failure = Refused("bridge over the size cap" if error.code == "total"
-                                          else "bridge refused: %s" % error.code)
-                        break
-                elif key.data == "status" and failure is None:
-                    status += block
-                    if len(status) > STATUS_LIMIT:
-                        failure = Refused("status stream over the size cap")
-                        break
-                elif key.data == "stderr" and len(errors) < STDERR_LIMIT:
-                    errors += block[:STDERR_LIMIT - len(errors)]
-    finally:
-        selector.close()
-        for fd in list(opened):
-            _close(fd)
-            opened.remove(fd)
-        if failure is not None:
-            kill()
-    try:
-        code = proc.wait(timeout=REAP_TIMEOUT if failure is not None
-                         else max(REAP_TIMEOUT, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired:
-        kill()
-        if failure is None:
-            failure = Refused("isolation supervisor deadline exceeded")
-        try:
-            proc.wait(timeout=REAP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            raise failure from None
-    if failure is not None:
-        raise failure
-    try:
-        startup_seen, terminal = parse_status(bytes(status))
+        _started, terminal = parse_status(bytes(pipes.status))
     except StatusError as error:
-        text = _clean(bytes(errors))
-        if text:
-            _say("census-launcher: bwrap said: " + text)
+        said = _clean(bytes(pipes.errors))
+        if said:
+            _say("census-launcher: bwrap said: " + said)
         _say("census-launcher: status stream rejected: %s" % error)
-        raise Refused("bridge incomplete" if not status else "status stream rejected") from None
+        raise Refused("status stream rejected" if pipes.status else "bridge incomplete") from None
     if terminal != code:
         _say("census-launcher: terminal exit %d != return code %d" % (terminal, code))
         raise Refused("status exit differs from the return code", startup_seen=True,
                       terminal=terminal)
     try:
-        records = reader.finish()
+        records = pipes.reader.finish()
     except bridge.BridgeError as error:
         raise Refused("bridge incomplete" if error.code == "eof"
                       else "bridge refused: %s" % error.code, startup_seen=True,
@@ -625,56 +733,15 @@ def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, p
     if on_records is not None:
         on_records(list(records))
     _emit_evidence(records, digest)
-    for rec in records:
-        if rec["kind"] == "landlock" and mode == "opt-out" and rec["abi"] >= 1:
+    for record in records:
+        if record["kind"] == "landlock" and mode == "opt-out" and record["abi"] >= 1:
             _say("isolate: --allow-no-landlock ignored, landlock is available (ABI %d)"
-                 % rec["abi"])
-    out = stdout if stdout is not None else getattr(sys.stdout, "buffer", None)
-    err = stderr if stderr is not None else getattr(sys.stderr, "buffer", None)
-    replay(outputs, out, err)
+                 % record["abi"])
+    replay(outputs, stdout if stdout is not None else getattr(sys.stdout, "buffer", None),
+           stderr if stderr is not None else getattr(sys.stderr, "buffer", None))
     if receipt is not None and not receipt.completed(terminal, digest):
         return LAUNCHER_FAILURE
     return terminal
-
-
-def _rewrite(fd: int, content: bytes) -> None:
-    os.lseek(fd, 0, os.SEEK_SET)
-    os.ftruncate(fd, 0)
-    view = memoryview(content)
-    while view:
-        view = view[os.write(fd, bytes(view[:65536])):]
-    os.lseek(fd, 0, os.SEEK_SET)
-
-
-# The environment name through which the self-test receives the run's isolation evidence.
-# It is read only here, in the supervisor process, and is absent for every launch but the
-# self-test. The guard never sees it: the guard environment is a strict allowlist.
-ISOLATION_EVIDENCE_ENV = "RR_ISOLATION_EVIDENCE"
-
-
-def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:
-    """Write the run's landlock, seccomp and bridge objects to the self-test, when asked.
-
-    Active only when ``RR_ISOLATION_EVIDENCE`` names a path (the self-test sets it). The
-    objects are taken from the already validated Bridge records, so a hostile guard cannot
-    shape them. Any write failure is swallowed: the evidence is advisory, never a verdict.
-    """
-    path = os.environ.get(ISOLATION_EVIDENCE_ENV)
-    if not path:
-        return
-    land = next((r for r in records if r["kind"] == "landlock"), None)
-    sec = next((r for r in records if r["kind"] == "seccomp"), None)
-    obj: dict = {"bridge": {"records": len(records), "sha256": digest}}
-    if land is not None:
-        obj["landlock"] = {k: land[k] for k in
-                           ("mode", "abi", "handled", "not_supported", "covered_by") if k in land}
-    if sec is not None:
-        obj["seccomp"] = {k: sec[k] for k in ("arch", "denied") if k in sec}
-    try:
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(obj, handle, sort_keys=True)
-    except OSError:
-        pass
 
 
 if __name__ == "__main__":
