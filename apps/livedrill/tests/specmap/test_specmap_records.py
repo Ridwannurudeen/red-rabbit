@@ -29,7 +29,7 @@ def committed_bytes(path: str) -> bytes:
     done = subprocess.run(["git", "-c", "core.autocrlf=false", "cat-file", "blob", "HEAD:" + path], cwd=REPO,
                           capture_output=True, env=env)
     if done.returncode != 0:
-        pytest.skip("no git object for " + path)
+        pytest.fail("cannot read the committed blob of " + path)
     return done.stdout
 
 
@@ -42,7 +42,7 @@ def slice_text(text: str, first: int, last: int) -> str:
 @pytest.mark.parametrize("name,spec,record,lines", CASES, ids=[c[0] for c in CASES])
 def test_live_map_equals_the_stored_record(name, spec, record, lines):
     text = committed_bytes(spec).decode("utf-8")
-    stored = json.loads((REPO / record).read_text(encoding="utf-8"))["criteria"]
+    stored = json.loads(committed_bytes(record).decode("utf-8"))["criteria"]
     reply = specmap.handle(json.dumps({"requirements": text}).encode("utf-8"), wall=30.0)
     assert reply.status == 200
     payload = json.loads(reply.body)

@@ -22,8 +22,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from livedrill import wire
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 32 * 1024
@@ -77,30 +80,17 @@ class Reply:
 # ------------------------------------------------------------------ validation
 
 
-def _no_duplicates(pairs):
-    seen = {}
-    for key, value in pairs:
-        if key in seen:
-            raise ValueError("duplicate key")
-        seen[key] = value
-    return seen
-
-
-def _no_constant(_name):
-    raise ValueError("non-finite number")
-
-
 def validate_body(raw: bytes) -> str:
     """The submitted text of a request body, or ``SpecMapError`` with the status to answer."""
     if not isinstance(raw, (bytes, bytearray)):
         raise SpecMapError(400)
     if len(raw) > MAX_BODY_BYTES:
         raise SpecMapError(413)
+    # `wire.loads_strict` bounds depth and collection sizes before `json.loads` builds anything, and
+    # refuses duplicate keys, non-finite numbers and unpaired surrogates.
     try:
-        document = json.loads(
-            bytes(raw).decode("utf-8"), object_pairs_hook=_no_duplicates, parse_constant=_no_constant
-        )
-    except (UnicodeDecodeError, ValueError, RecursionError):
+        document = wire.loads_strict(bytes(raw))
+    except wire.WireError:
         raise SpecMapError(400) from None
     if not isinstance(document, dict) or set(document) != {KEY} or not isinstance(document[KEY], str):
         raise SpecMapError(400)
@@ -222,13 +212,94 @@ def _check_reply(obj) -> dict:
     return obj
 
 
+def _read_capped(stream, cap: int) -> bytes:
+    """Read ``stream`` to its end, but stop with ``cap + 1`` bytes held at most (one over the cap)."""
+    parts: list[bytes] = []
+    total = 0
+    while total <= cap:
+        try:
+            block = stream.read(min(65536, cap + 1 - total))
+        except (OSError, ValueError):
+            break
+        if not block:
+            break
+        parts.append(block)
+        total += len(block)
+    return b"".join(parts)
+
+
+def _write_all(stream, payload: bytes) -> None:
+    try:
+        view = memoryview(payload)
+        while view:  # a raw pipe write may take only part of the data
+            view = view[stream.write(view) or 0 :]
+    except (OSError, ValueError):
+        pass  # the worker ended or was killed before it read everything
+    finally:
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
+
+
+def _supervise(proc, payload: bytes, wall: float) -> bytes:
+    """Feed ``payload`` to ``proc`` and return its stdout, within ``wall`` seconds and the output cap.
+
+    The pipes are served by two helper threads, so the deadline is waited on here, not inside pipe I/O: a
+    worker that never drains a full stdin pipe, never closes stdout or floods stdout is killed and reaped
+    (504 for the deadline, 502 for the cap) and nothing past the cap is held. Always reaps ``proc``.
+    """
+    result: list[bytes] = []
+    finished = threading.Event()
+
+    def read() -> None:
+        try:
+            result.append(_read_capped(proc.stdout, MAX_OUTPUT_BYTES))
+        finally:
+            finished.set()
+
+    writer = threading.Thread(target=_write_all, args=(proc.stdin, payload), daemon=True)
+    reader = threading.Thread(target=read, daemon=True)
+    status = 0
+    try:
+        deadline = time.monotonic() + wall
+        writer.start()
+        reader.start()
+        if not finished.wait(wall):
+            status = 504
+        elif len(result[0]) > MAX_OUTPUT_BYTES:
+            status = 502
+        else:
+            try:
+                proc.wait(max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                status = 504
+    except BaseException:
+        status = status or 502
+        raise
+    finally:
+        if status or proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        for stream in (proc.stdin, proc.stdout):
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+        writer.join(1.0)
+        reader.join(1.0)
+    if status:
+        raise SpecMapError(status)
+    return result[0]
+
+
 def map_text(text: str, *, worker: str = WORKER, wall: float = WALL_SECONDS) -> dict:
     """Run the limited worker on validated ``text`` and return the checked result payload.
 
     Raises ``SpecMapError``: 504 on a wall-time overrun (the worker is killed and reaped), 502 on any
     invalid worker reply, 422 when the result is over a budget.
     """
-    payload = json.dumps({"text": text}, ensure_ascii=True)
+    payload = json.dumps({"text": text}, ensure_ascii=True).encode("ascii")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         proc = subprocess.Popen(
@@ -240,26 +311,16 @@ def map_text(text: str, *, worker: str = WORKER, wall: float = WALL_SECONDS) -> 
             env=_environment(),
             close_fds=True,
             creationflags=flags,
-            encoding="utf-8",
-            errors="replace",
+            bufsize=0,
         )
     except OSError:
         raise SpecMapError(502) from None
-    try:
-        out, _ = proc.communicate(payload, timeout=wall)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
-        raise SpecMapError(504) from None
-    except BaseException:
-        proc.kill()
-        proc.wait()
-        raise
-    if proc.returncode != 0 or len(out) > MAX_OUTPUT_BYTES:
+    out = _supervise(proc, payload, wall)
+    if proc.returncode != 0:
         raise SpecMapError(502)
     try:
-        reply = _check_reply(json.loads(out))
-    except ValueError:
+        reply = _check_reply(wire.loads_strict(out))
+    except wire.WireError:
         raise SpecMapError(502) from None
     if reply.get("ok") is False:
         raise SpecMapError(422)

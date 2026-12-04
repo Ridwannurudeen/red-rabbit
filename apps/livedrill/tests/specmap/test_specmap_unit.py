@@ -213,3 +213,82 @@ def test_cpu_limit_ends_a_busy_worker_before_the_wall_time():
     start = time.monotonic()
     status, _payload = call("x", worker=_with("while True: pass"), wall=20.0)
     assert status == 502 and time.monotonic() - start < 10
+
+
+# ---------------------------------------------------------------- deadline, output cap and nesting
+
+
+def _spy_popen(monkeypatch):
+    import subprocess
+
+    made = []
+    real = subprocess.Popen
+
+    def spy(*args, **kwargs):
+        proc = real(*args, **kwargs)
+        made.append(proc)
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", spy)
+    return made
+
+
+def test_a_worker_that_never_drains_a_full_stdin_pipe_is_killed_and_frees_the_slot(monkeypatch):
+    import time
+
+    made = _spy_popen(monkeypatch)
+    slots = threading.BoundedSemaphore(1)
+    # 8,000 astral characters are about 32 KiB of UTF-8 (within the text budget) but 96 KiB once the worker
+    # request is ASCII-escaped, which is more than a pipe holds on Windows or Linux.
+    big = "\n".join(["\U0001F600" * 500] * 16)  # 8,000 characters in lines of 2,000 bytes
+    assert len(json.dumps({"text": big}, ensure_ascii=True)) > 70000
+    start = time.monotonic()
+    raw = json.dumps({"requirements": big}, ensure_ascii=False).encode("utf-8")  # 32 KiB, raw UTF-8
+    reply = specmap.handle(raw, slots=slots, worker="import time\ntime.sleep(60)", wall=0.5)
+    assert reply.status == 504 and time.monotonic() - start < 10
+    assert made and all(proc.poll() is not None for proc in made)  # killed and reaped
+    assert slots.acquire(blocking=False)  # the slot came back: the next request is not refused
+    slots.release()
+    assert specmap.handle(body(NATIVE), slots=slots, wall=WALL).status == 200
+
+
+def test_output_over_the_cap_kills_the_worker_and_is_not_buffered_past_the_cap(monkeypatch):
+    import time
+
+    made = _spy_popen(monkeypatch)
+    flood = "import sys\nwhile True:\n    sys.stdout.write('x' * 65536)\n    sys.stdout.flush()\n"
+    slots = threading.BoundedSemaphore(1)
+    start = time.monotonic()
+    reply = specmap.handle(body("x"), slots=slots, worker=flood, wall=20.0)
+    assert reply.status == 502 and json.loads(reply.body)["error"] == "bad_worker_reply"
+    assert time.monotonic() - start < 15  # stopped by the cap, not by the wall time
+    assert made and all(proc.poll() is not None for proc in made)
+    assert slots.acquire(blocking=False)
+
+
+def test_the_reader_never_holds_more_than_the_cap_plus_one_byte():
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0)
+    try:
+        data = specmap._read_capped(proc.stdout, specmap.MAX_OUTPUT_BYTES)
+    finally:
+        proc.kill()
+        proc.wait()
+        proc.stdout.close()
+    assert len(data) == specmap.MAX_OUTPUT_BYTES + 1
+
+
+def test_deep_nesting_is_refused_before_any_json_decoding(monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("json.loads was called on a body that was not bounded first")
+
+    deep = b'{"requirements":' + b"[" * 30000 + b"]" * 30000 + b"}"
+    assert len(deep) < specmap.MAX_BODY_BYTES
+    monkeypatch.setattr(json, "loads", refuse)
+    with pytest.raises(specmap.SpecMapError) as exc:
+        specmap.validate_body(deep)
+    assert exc.value.status == 400
+    assert specmap.handle(deep).status == 400

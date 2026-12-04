@@ -6,3 +6,7 @@
 - [x] 4. Page builder, one script, opt-in Line link _Requirements: M-8, M-9_
 - [x] 5. Tests: unit, property, record parity, page _Requirements: M-1..M-10_
 - [x] 6. Run each test file on Windows and in WSL; write REPORT.md
+- [x] 7. Fix round 1: wall-time deadline independent of pipe I/O (single-slot test with a payload over the pipe buffer) _Requirements: M-6_
+- [x] 8. Fix round 1: count worker stdout while reading, kill and reap at the 128 KiB cap (flooding-worker test) _Requirements: M-5_
+- [x] 9. Fix round 1: bound JSON nesting before decoding with `wire.loads_strict` (deep-nesting test) _Requirements: M-3_
+- [x] 10. Fix round 1: record parity reads spec and expected record from committed blobs and fails when either is unreadable _Requirements: M-10_
