@@ -304,9 +304,11 @@ def test_the_eleventh_request_is_503_with_a_retry_after(start, pin) -> None:
         results.append(call(port, "POST", "/api/drill", drill_body(pin)))
 
     threads = [threading.Thread(target=one) for _ in range(10)]
-    for t in threads:
-        t.start()
     deadline = time.monotonic() + 15
+    for n, t in enumerate(threads, 1):  # one at a time: never two in validation at once
+        t.start()
+        while time.monotonic() < deadline and sum(service.gate.counts()) != n:
+            time.sleep(0.01)
     while time.monotonic() < deadline and service.gate.counts() != (2, 8):
         time.sleep(0.02)
     assert service.gate.counts() == (2, 8)

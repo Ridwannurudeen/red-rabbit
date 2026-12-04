@@ -141,3 +141,5 @@ Rules for every task:
 - [x] 10.1 Bound relay shutdown after a reap timeout and hold the slot (R3 item 1)
 
 - [x] 10.2 Keep health bodies out of storage whatever the headers say, HTTP/1.1 and HTTP/2 (R3 item 2)
+
+- [x] 10.3 Make the eleventh-request 503 test deterministic (R3 note)
