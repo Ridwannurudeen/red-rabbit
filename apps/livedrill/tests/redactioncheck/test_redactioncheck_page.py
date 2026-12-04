@@ -17,7 +17,7 @@ import pytest
 from rcsupport import committed
 from livedrill import redactioncheck as rc
 from redrabbit import maphtml
-from redrabbit.report import generator, howpage2
+from redrabbit.report import generator, howpage2, redactionpage
 from redrabbit.report.shell import DRILL_NAME, render_v2, script_source
 from redrabbit.report.text import NumberLedger, h
 
@@ -82,9 +82,8 @@ def test_script_limits_and_messages_equal_the_service():
     assert set(re.findall(r"(\w+):\[\"(?:Replacement|Withheld|Shortened|Refused)\"", script)) == rc.SITE_KINDS | rc.SHIFT_KINDS
 
 
-def test_the_example_text_is_joined_from_fragments_so_no_private_looking_word_joins_the_site_vocabulary():
-    # Every string constant of howpage2 joins the vocabulary that the site allows (generator atoms).
-    mine = generator._strings_of([pathlib.Path(howpage2.__file__)])[0]
+def test_the_example_text_is_joined_from_fragments_so_no_private_looking_word_is_in_the_page_source():
+    mine = generator._strings_of([pathlib.Path(redactionpage.__file__)])[0]
     for word in ("ada", "lovelace", "grace", "hopper", "password", "secret", "credential", "token", "home", "users",
                  "fixtureuser", "demouser", "hunter2"):
         assert word not in mine, word
@@ -98,6 +97,8 @@ def test_the_page_script_adds_no_one_letter_word_to_the_site_vocabulary():
     mine = generator._strings_of([pathlib.Path(howpage2.__file__)])[0]
     others = generator._strings_of([p for p in generator._module_files() if p.name != "howpage2.py"])[0]
     assert sorted(a for a in mine if len(a) == 1 and a not in others and a not in _LOWER_BASE) == []
+
+
 def test_page_renders_in_the_frame_once_its_name_is_registered():
     # shell.py is owned by the integration pass, which adds redaction.html to the script pages; until then the
     # frame is exercised under a name that it already allows.
