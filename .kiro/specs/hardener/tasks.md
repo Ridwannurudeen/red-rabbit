@@ -119,7 +119,7 @@ Rules for every task:
   - Put it in `skeleton/tests/test_harden_imports.py`.
   - **Validates: Requirements 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6**
 
-- [ ] 2.17 Rewrite `imports.py` from this spec and its tests
+- [x] 2.17 Rewrite `imports.py` from this spec and its tests
   - Same public names, signatures, return shapes and refusal strings; the frozen tests pass unchanged; no function body is carried over.
   - _Requirements: 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12_
 
