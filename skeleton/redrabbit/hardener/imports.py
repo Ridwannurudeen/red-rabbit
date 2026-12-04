@@ -1,52 +1,44 @@
-"""The library rule and the forbidden-construct scan of the Attempt_Check (pure, ``ast`` only).
+"""Import and construct rules of the Attempt_Check (Requirements 8.6 and 9.1 to 9.12).
 
-Nothing here touches the disk, git or a process. Every function that reads attempt source is
-total: source that does not parse gives ``None`` (``attempt.check_attempt`` parses first and
-refuses it with its own reason), and a source whose analysis cannot finish (nesting too deep)
-gives a refusal tuple, never an exception and never "fine".
+The scans read source text and nothing else (no git, no process). The one use of the disk is the listing of
+the interpreter's library folders by ``stdlib_folder_names``. Each scan of attempt source is total. Text that does not parse gives no finding, because ``attempt.check_attempt``
+refuses it with its own reason. Text that is parsed but nested too deeply to analyse gives a refusal
+tuple, never an exception and never a clean result.
 
-Name resolution is lexical and follows these forms only: ``import``, ``import ... as``,
-``from ... import`` (``*`` only for the watched modules), and the rebinding of one name to a name
-chain or to a literal ``__import__`` / ``import_module`` call through ``=``, an annotated assignment
-or ``:=``, in any scope and in any order (``import time as t``, ``from time import sleep as s``,
-``t = time``, ``a2 = a1`` defined before ``a1 = time``). The map is computed to a fixed point, so a
-rebinding chain of any length is followed. A name bound to several targets is checked against all
-of them, so within these forms the scan can refuse too much, never too little. The fixed point has
-a work limit (``ALIAS_WORK_LIMIT``); a file whose names do not settle within it is refused, never
-read as clean. Only targets that can lead to a name the checks look for are kept (``RESOLVED_NAMES``
-and their prefixes; a reference inside a forbidden name is kept as that name), which keeps the map
-finite. A reference that resolves to a forbidden name is refused whether it is called, used as a
-decorator or only mentioned (``marks=pytest.mark.skip``).
+Names are followed through imports and through rebinding (``=``, annotated assignment, ``:=``) of one
+name to a name chain or to a literal ``__import__`` / ``import_module`` call. The alias map is a
+fixed point under a work budget (``ALIAS_WORK_LIMIT``): a file that does not settle inside it is
+refused. A name bound to several targets stands for all of them, so within these forms the scans can
+refuse too much but never too little. Values that travel by any other route (tuple unpacking, loop
+or ``with`` targets, parameters, containers, call results, ``eval``, ``sys.modules``) are not
+followed. This is an Attempt_Check rule, not isolation (Requirement 22.7).
 
-Limits, stated so that nobody reads more into this than it does: this is a rule of the
-Attempt_Check (Requirements 8.6 and 9.3). It is not a complete guard and not proof isolation
-(Requirement 22.7). Values that pass through any other form are not followed: tuple unpacking, loop
-and ``with`` targets, parameters and their defaults, containers, attributes or items of other
-objects, the return value of a function, and names built at run time through ``eval``, ``exec``,
-``vars`` or ``sys.modules``.
+Rules offered here:
 
-One more rule of the Attempt_Check lives here (H14), with the same limits:
-
-``find_unsafe_imports``  every module that a New_Test_File imports, anywhere in the file, must be
-                         safe to import: no ``__main__`` component in any import, and a standard
-                         library module must be on ``SAFE_STDLIB_IMPORTS`` (every dotted prefix of
-                         it), with no private name. The list is an allowlist, not a denylist: a
-                         module is on it only when importing it runs no program, starts no process
-                         and writes nothing.
-
-There is no rule against reaching the judge, the plugin or pytest's reporting (design H14, decision
-of 28 Nov 2026): a denylist of spellings never covered the class and refused ordinary tests. What a
-test body does is judged by the exit status of the process that ran it.
+* ``find_forbidden_constructs``: skips, expected failures, ``importorskip`` and ``time.sleep``.
+* ``find_bad_imports`` / ``scan_imports``: top-level modules outside the allowed set, and dynamic
+  imports whose module name is not a string literal.
+* ``find_unsafe_imports`` (H14): an import is refused when it names ``__main__``, a standard library
+  module that is not on ``SAFE_STDLIB_IMPORTS``, or a private name of a standard library module.
+* ``scan_base_imports`` / ``allowed_imports``: the allowed set computed from the Base_Commit.
 """
 
 from __future__ import annotations
 
 import ast
+import os
 import re
 import sys
+import sysconfig
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import NamedTuple
+
+ALIAS_WORK_LIMIT = 250_000  # evaluations of rebindings before the alias map counts as unsettled
+BASE_FILE_LIMIT_BYTES = 1_000_000  # a larger Base_Commit file is skipped and counted
+ALIAS_UNSETTLED = "<names not resolved within the work limit>"
+NON_LITERAL_IMPORT = "<non-literal dynamic import>"
+_TOO_DEEP = "source too deeply nested to check"
 
 __all__ = [
     "ALIAS_UNSETTLED", "ALIAS_WORK_LIMIT", "Aliases", "BASE_FILE_LIMIT_BYTES",
@@ -56,11 +48,6 @@ __all__ = [
     "scan_imports",
 ]
 
-BASE_FILE_LIMIT_BYTES = 1_000_000  # a Base_Commit file over 1 MB is skipped (and counted)
-NON_LITERAL_IMPORT = "<non-literal dynamic import>"
-ALIAS_UNSETTLED = "<names not resolved within the work limit>"
-ALIAS_WORK_LIMIT = 250_000  # rebinding evaluations before the alias map counts as not settled
-
 _SKIPS = ("skip", "skipIf", "skipUnless", "expectedFailure", "SkipTest")
 FORBIDDEN_CONSTRUCTS = (
     "pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "pytest.skip",
@@ -68,16 +55,18 @@ FORBIDDEN_CONSTRUCTS = (
     *(f"unittest.{n}" for n in _SKIPS),
     *(f"unittest.case.{n}" for n in _SKIPS),
 )
-_SKIP_TEST_METHOD = "skipTest"
+_SKIP_METHOD = "skipTest"
+_RULE_NAMES = frozenset(FORBIDDEN_CONSTRUCTS)
+_RULE_DEPTH = 1 + max(rule.count(".") for rule in FORBIDDEN_CONSTRUCTS)  # components of the longest rule
 
-# Dotted names whose call imports a module by a name given as data.
 _IMPORTERS = frozenset(
     {"__import__", "builtins.__import__", "importlib.import_module", "importlib.__import__"}
 )
-# Modules whose attributes the scan follows through ``getattr`` and ``import *``.
+_GETATTRS = ("getattr", "builtins.getattr")
 _WATCHED = frozenset(
     {"time", "pytest", "pytest.mark", "unittest", "unittest.case", "importlib", "builtins"}
 )
+# What ``from <module> import *`` binds, for the modules the scans watch.
 _STAR_NAMES = {
     "time": ("sleep",),
     "pytest": ("skip", "xfail", "importorskip", "mark"),
@@ -87,10 +76,9 @@ _STAR_NAMES = {
     "builtins": ("__import__",),
 }
 
-# Every dotted name that a check reads through the alias map, here and in ``attempt.py`` (the
-# ``given`` decorator for the arm floor, the unittest base classes for the test listing). A
-# rebinding target that is none of these, no dotted prefix of one and not inside a forbidden name
-# can never make a check fire, whatever attribute follows it, so the map leaves it out.
+# Every dotted name that a check reads through the alias map (here and in ``attempt.py``). A
+# rebinding target outside these names, their dotted prefixes and the inside of a forbidden name
+# cannot make any check fire, so the alias map does not keep it.
 RESOLVED_NAMES = frozenset({
     *FORBIDDEN_CONSTRUCTS, *_IMPORTERS, *_WATCHED, "getattr", "builtins.getattr",
     "hypothesis.given", "hypothesis.core.given",
@@ -101,120 +89,97 @@ _PREFIXES = frozenset(
     ".".join(name.split(".")[:i]) for name in RESOLVED_NAMES for i in range(1, name.count(".") + 2)
 )
 
-# --- modules that are safe to import (H14, fix round 2) --------------------------------------
-# An allowlist of the standard library. On it: modules that only define names when imported, and
-# every public submodule of each package on it (a pin test checks that against the interpreter, and
-# imports each one under an audit hook). Since H14 dropped the judge-reach rule, the modules that
-# ordinary tests use and that the rule used to refuse (``gc``, ``inspect``, ``importlib``,
-# ``pickle``, ``copyreg``, ``marshal``, ``timeit``, ``signal``, ``builtins``, ``atexit``,
-# ``faulthandler``, ``tracemalloc``) are on it: importing them runs nothing. Not on it, among
-# others: modules that run a program when imported (``antigravity``, ``this``, ``idlelib``,
-# ``turtledemo``, ``ensurepip``, ``venv``, ``test``, ``lib2to3``, ``pydoc``, ``webbrowser``,
-# ``tkinter``, ``turtle``), modules that run code given as text or bytes (``code``, ``codeop``,
-# ``doctest``, ``runpy``, ``shelve``, ``pdb``, ``bdb``, ``profile``, ``cProfile``, ``trace``), and
-# modules that reach the process (``ctypes``, ``pkgutil``, ``site``, ``sysconfig``,
-# ``multiprocessing``).
-_SAFE_MODULES = (
-    "abc", "argparse", "array", "ast", "base64", "binascii", "bisect", "bz2", "calendar", "cmath",
-    "codecs", "colorsys", "configparser", "contextlib", "contextvars", "copy", "csv",
-    "dataclasses", "datetime", "decimal", "difflib", "enum", "errno", "filecmp", "fileinput",
-    "fnmatch", "fractions", "functools", "genericpath", "getopt", "gettext", "glob", "graphlib",
-    "gzip", "hashlib", "heapq", "hmac", "io", "ipaddress", "itertools", "keyword", "linecache",
-    "locale", "lzma", "math", "mimetypes", "ntpath", "numbers", "operator", "optparse", "os",
-    "os.path", "pathlib", "platform", "plistlib", "posixpath", "pprint", "queue", "quopri",
-    "random", "reprlib", "sched", "secrets", "selectors", "shlex", "shutil", "socket", "stat",
-    "statistics", "string", "struct", "subprocess", "sys", "tarfile", "tempfile", "textwrap",
-    "threading", "time", "token", "tokenize", "traceback", "types", "typing", "unicodedata",
-    "uuid", "warnings", "weakref", "zipfile", "zlib",
-    "atexit", "builtins", "copyreg", "faulthandler", "gc", "inspect", "marshal", "pickle", "signal",
-    "timeit", "tracemalloc",
-)
-_SAFE_PACKAGES = (
-    "asyncio", "asyncio.base_events", "asyncio.base_futures", "asyncio.base_subprocess",
-    "asyncio.base_tasks", "asyncio.constants", "asyncio.coroutines", "asyncio.events",
-    "asyncio.exceptions", "asyncio.format_helpers", "asyncio.futures", "asyncio.locks",
-    "asyncio.log", "asyncio.mixins", "asyncio.proactor_events", "asyncio.protocols",
-    "asyncio.queues", "asyncio.runners", "asyncio.selector_events", "asyncio.sslproto",
-    "asyncio.staggered", "asyncio.streams", "asyncio.subprocess", "asyncio.taskgroups",
-    "asyncio.tasks", "asyncio.threads", "asyncio.timeouts", "asyncio.transports", "asyncio.trsock",
-    "asyncio.unix_events", "asyncio.windows_events", "asyncio.windows_utils",
-    "collections", "collections.abc",
-    "concurrent", "concurrent.futures", "concurrent.futures.process", "concurrent.futures.thread",
-    "email", "email.base64mime", "email.charset", "email.contentmanager", "email.encoders",
-    "email.errors", "email.feedparser", "email.generator", "email.header", "email.headerregistry",
-    "email.iterators", "email.message", "email.mime", "email.mime.application", "email.mime.audio",
-    "email.mime.base", "email.mime.image", "email.mime.message", "email.mime.multipart",
-    "email.mime.nonmultipart", "email.mime.text", "email.parser", "email.policy",
-    "email.quoprimime", "email.utils",
-    "html", "html.entities", "html.parser",
-    "importlib", "importlib.abc", "importlib.machinery", "importlib.metadata", "importlib.readers",
-    "importlib.resources", "importlib.resources.abc", "importlib.resources.readers",
-    "importlib.resources.simple", "importlib.simple", "importlib.util",
-    "http", "http.client", "http.cookiejar", "http.cookies", "http.server",
-    "json", "json.decoder", "json.encoder", "json.scanner", "json.tool",
-    "logging", "logging.config", "logging.handlers",
-    "re",
-    "sqlite3", "sqlite3.dbapi2", "sqlite3.dump",
-    "tomllib",
-    "unittest", "unittest.async_case", "unittest.case", "unittest.loader", "unittest.main",
-    "unittest.mock", "unittest.result", "unittest.runner", "unittest.signals", "unittest.suite",
-    "unittest.util",
-    "urllib", "urllib.error", "urllib.parse", "urllib.request", "urllib.response",
-    "urllib.robotparser",
-    "xml", "xml.dom", "xml.dom.NodeFilter", "xml.dom.domreg", "xml.dom.expatbuilder",
-    "xml.dom.minicompat", "xml.dom.minidom", "xml.dom.pulldom", "xml.dom.xmlbuilder", "xml.etree",
-    "xml.etree.ElementInclude", "xml.etree.ElementPath", "xml.etree.ElementTree",
-    "xml.etree.cElementTree", "xml.parsers", "xml.parsers.expat", "xml.sax", "xml.sax.expatreader",
-    "xml.sax.handler", "xml.sax.saxutils", "xml.sax.xmlreader",
-    "zoneinfo",
-)
-SAFE_STDLIB_IMPORTS = frozenset({*_SAFE_MODULES, *_SAFE_PACKAGES})
-# The top-level names that the interpreter ships but ``sys.stdlib_module_names`` leaves out (the
-# regression test package, whose ``test.autotest`` runs the whole suite, the frozen hello modules
-# and the C test extensions), plus every top-level module or package that the interpreter's
-# standard-library folders hold (``stdlib_folder_names``). Debian and Ubuntu add modules there
-# (``_distutils_system_mod``, ``_sysconfigdata__linux_x86_64-linux-gnu``, ``sitecustomize``) that no
-# constant lists: any module under the stdlib folder is standard library.
+# Standard library modules that can be imported with no side effect: nothing runs, no process
+# starts, nothing is written. Every public submodule of a package listed here is listed too (a pin
+# test checks this against the running interpreter and imports each name under an audit hook).
+# Left out on purpose: modules that run a program on import (``antigravity``, ``this``, ``idlelib``,
+# ``turtledemo``, ``venv``, ``webbrowser``, ``tkinter``), modules that execute text (``code``,
+# ``runpy``, ``doctest``, ``pdb``, ``profile``), and modules that reach the process (``ctypes``,
+# ``multiprocessing``, ``site``, ``sysconfig``, ``pkgutil``).
+SAFE_STDLIB_IMPORTS = frozenset("""
+    abc argparse array ast asyncio
+    asyncio.base_events asyncio.base_futures asyncio.base_subprocess asyncio.base_tasks asyncio.constants
+    asyncio.coroutines asyncio.events asyncio.exceptions asyncio.format_helpers asyncio.futures
+    asyncio.locks asyncio.log asyncio.mixins asyncio.proactor_events asyncio.protocols
+    asyncio.queues asyncio.runners asyncio.selector_events asyncio.sslproto asyncio.staggered
+    asyncio.streams asyncio.subprocess asyncio.taskgroups asyncio.tasks asyncio.threads
+    asyncio.timeouts asyncio.transports asyncio.trsock asyncio.unix_events asyncio.windows_events
+    asyncio.windows_utils atexit base64 binascii bisect
+    builtins bz2 calendar cmath codecs
+    collections collections.abc colorsys concurrent concurrent.futures
+    concurrent.futures.process concurrent.futures.thread configparser contextlib contextvars
+    copy copyreg csv dataclasses datetime
+    decimal difflib email email.base64mime email.charset
+    email.contentmanager email.encoders email.errors email.feedparser email.generator
+    email.header email.headerregistry email.iterators email.message email.mime
+    email.mime.application email.mime.audio email.mime.base email.mime.image email.mime.message
+    email.mime.multipart email.mime.nonmultipart email.mime.text email.parser email.policy
+    email.quoprimime email.utils enum errno faulthandler
+    filecmp fileinput fnmatch fractions functools
+    gc genericpath getopt gettext glob
+    graphlib gzip hashlib heapq hmac
+    html html.entities html.parser http http.client
+    http.cookiejar http.cookies http.server importlib importlib.abc
+    importlib.machinery importlib.metadata importlib.readers importlib.resources importlib.resources.abc
+    importlib.resources.readers importlib.resources.simple importlib.simple importlib.util inspect
+    io ipaddress itertools json json.decoder
+    json.encoder json.scanner json.tool keyword linecache
+    locale logging logging.config logging.handlers lzma
+    marshal math mimetypes ntpath numbers
+    operator optparse os os.path pathlib
+    pickle platform plistlib posixpath pprint
+    queue quopri random re reprlib
+    sched secrets selectors shlex shutil
+    signal socket sqlite3 sqlite3.dbapi2 sqlite3.dump
+    stat statistics string struct subprocess
+    sys tarfile tempfile textwrap threading
+    time timeit token tokenize tomllib
+    traceback tracemalloc types typing unicodedata
+    unittest unittest.async_case unittest.case unittest.loader unittest.main
+    unittest.mock unittest.result unittest.runner unittest.signals unittest.suite
+    unittest.util urllib urllib.error urllib.parse urllib.request
+    urllib.response urllib.robotparser uuid warnings weakref
+    xml xml.dom xml.dom.NodeFilter xml.dom.domreg xml.dom.expatbuilder
+    xml.dom.minicompat xml.dom.minidom xml.dom.pulldom xml.dom.xmlbuilder xml.etree
+    xml.etree.ElementInclude xml.etree.ElementPath xml.etree.ElementTree xml.etree.cElementTree xml.parsers
+    xml.parsers.expat xml.sax xml.sax.expatreader xml.sax.handler xml.sax.saxutils
+    xml.sax.xmlreader zipfile zlib zoneinfo
+""".split())
 
 
 def stdlib_folder_names() -> frozenset[str]:
-    """Top-level module and package names found in the standard-library folders of this interpreter.
+    """Top-level names that the interpreter's own library folders hold.
 
-    Read from ``sysconfig`` (``stdlib`` and ``platstdlib``, not ``site-packages`` or ``purelib``): a
-    ``.py`` file, a package folder, or an extension module (``name.<tag>.so``, ``name.pyd``). The
-    ``lib-dynload`` folder is read too. A folder that cannot be read counts as empty.
+    The folders are the ``stdlib`` and ``platstdlib`` entries of ``sysconfig.get_paths()`` (read on
+    every call), each one's ``lib-dynload`` child, and ``<base_prefix>/DLLs``. A folder that cannot be
+    listed adds nothing. ``site-packages``, ``__pycache__`` and hidden entries never count.
     """
-    import os
-    import sysconfig
-
-    folders: set[str] = set()
-    paths = sysconfig.get_paths()
-    for key in ("stdlib", "platstdlib"):
-        if paths.get(key):
-            folders.add(paths[key])
-    for folder in list(folders):
-        folders.add(os.path.join(folder, "lib-dynload"))
-    folders.add(os.path.join(sys.base_prefix, "DLLs"))
+    configured = sysconfig.get_paths()
+    roots = [configured[k] for k in ("stdlib", "platstdlib") if configured.get(k)]
+    folders = sorted({*roots, *(os.path.join(r, "lib-dynload") for r in roots),
+                      os.path.join(sys.base_prefix, "DLLs")})
     names: set[str] = set()
-    for folder in sorted(folders):
+    for folder in folders:
         try:
-            entries = os.listdir(folder)
+            names.update(filter(None, (_library_name(folder, e) for e in os.listdir(folder))))
         except OSError:
             continue
-        for entry in entries:
-            full = os.path.join(folder, entry)
-            if entry == "site-packages" or entry == "__pycache__" or entry.startswith("."):
-                continue
-            if os.path.isdir(full):
-                if entry.isidentifier():
-                    names.add(entry)
-                continue
-            stem = entry.split(".", 1)[0]
-            if entry.endswith((".py", ".pyd", ".so")) and stem and stem != "__init__":
-                names.add(stem)
     return frozenset(names)
 
 
+def _library_name(folder: str, entry: str) -> str | None:
+    """The module name that one entry of a library folder provides, or ``None``."""
+    if entry in ("site-packages", "__pycache__") or entry.startswith("."):
+        return None
+    if os.path.isdir(os.path.join(folder, entry)):
+        return entry if entry.isidentifier() else None
+    stem = entry.split(".", 1)[0]
+    ok = entry.endswith((".py", ".pyd", ".so")) and stem not in ("", "__init__")
+    return stem if ok else None
+
+# ``sys.stdlib_module_names`` omits the regression-test package (whose ``test.autotest`` runs the
+# whole suite), the frozen hello modules and the C test extensions; distributions add more modules
+# to the library folder, and the folder listing picks those up.
 STDLIB_NAMES = frozenset({
     *sys.stdlib_module_names, "test", "__hello__", "__phello__", "_ctypes_test", "_testbuffer",
     "_testcapi", "_testclinic", "_testconsole", "_testimportmultiple", "_testinternalcapi",
@@ -225,462 +190,486 @@ STDLIB_NAMES = frozenset({
 class ImportRef(NamedTuple):
     line: int
     col: int
-    name: str  # a top-level module name, or ``NON_LITERAL_IMPORT``
-    kind: str  # "import" | "from" | "dynamic" | "non-literal"
+    name: str  # first component of the module, or the text ``NON_LITERAL_IMPORT``
+    kind: str  # one of: import, from, dynamic, non-literal
 
 
-# ---------------------------------------------------------------------------
-# parsing and name resolution
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------------------------
 
 
-def _parse(source: object) -> ast.AST | None:
-    if not isinstance(source, str):
-        return None
+def _tree_of(source: object) -> ast.AST | None:
+    """The parse tree of ``source``, or ``None`` for a non-string or text that does not parse."""
     try:
-        return ast.parse(source)
+        return ast.parse(source) if isinstance(source, str) else None
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
 
 
-def _is_forbidden(name: str) -> str | None:
-    for f in FORBIDDEN_CONSTRUCTS:
-        if name == f or name.startswith(f + "."):
-            return f
-    return None
+def _positioned(tree: ast.AST) -> Iterator[ast.AST]:
+    """Breadth-first nodes of ``tree`` that carry a source position."""
+    return (node for node in ast.walk(tree) if hasattr(node, "lineno"))
 
 
-def _keep(target: str) -> str | None:
-    """The form in which a rebinding target is kept in the alias map, or ``None`` to leave it out.
+def _forbidden_prefix(dotted: str) -> str | None:
+    """The forbidden construct that ``dotted`` is or lies inside, else ``None``.
 
-    A target inside a forbidden name is kept as that name (``time.sleep.x`` is ``time.sleep`` to
-    every check), a name of ``RESOLVED_NAMES`` or a prefix of one as it is, and any other target
-    below nothing else. Any other target, and any attribute after it, can never be a name that a
-    check looks for.
+    Only the first ``_RULE_DEPTH`` components can name a rule, so the rest of a long name is carried
+    as one unread piece and no longer prefix is ever built.
     """
-    hit = _is_forbidden(target)
-    if hit:
-        return hit
-    if target in _PREFIXES:
-        return target
+    pieces = dotted.split(".", _RULE_DEPTH)
+    for count in range(1, min(len(pieces), _RULE_DEPTH) + 1):
+        candidate = ".".join(pieces[:count])
+        if candidate in _RULE_NAMES:
+            return candidate
     return None
 
 
-def _is_importer(name: str) -> bool:
-    return name in _IMPORTERS
-
-
-def _literal_str(node: ast.AST | None) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
+def _first_forbidden(names: Iterable[str]) -> str | None:
+    """The forbidden construct of the first of ``names`` (in the order given) that has one."""
+    for name in names:
+        construct = _forbidden_prefix(name)
+        if construct:
+            return construct
     return None
 
 
-def _call_name_arg(call: ast.Call) -> tuple[bool, ast.AST | None]:
-    """Return ``(has_argument, node)`` for the module-name argument of an import call."""
+def _retained(target: str) -> str | None:
+    """How a rebinding target is stored in the alias map, or ``None`` when it is dropped."""
+    inside = _forbidden_prefix(target)
+    if inside is not None:
+        return inside
+    return target if target in _PREFIXES else None
+
+
+def _str_const(node: ast.AST | None) -> str | None:
+    value = node.value if isinstance(node, ast.Constant) else None
+    return value if isinstance(value, str) else None
+
+
+def _module_argument(call: ast.Call) -> tuple[bool, ast.AST | None]:
+    """``(given, node)``: whether an import call names its module, and the expression that does."""
     if call.args:
-        first = call.args[0]
-        if isinstance(first, ast.Starred):
-            return True, None
-        return True, first
-    for kw in call.keywords:
-        if kw.arg == "name":
-            return True, kw.value
-    return False, None
+        lead = call.args[0]
+        return True, (None if isinstance(lead, ast.Starred) else lead)
+    keyed = [kw.value for kw in call.keywords if kw.arg == "name"]
+    return (True, keyed[0]) if keyed else (False, None)
+
+
+# ---------------------------------------------------------------------------------------------
+# the alias map
+# ---------------------------------------------------------------------------------------------
 
 
 class Aliases:
-    """One alias map per file: local name -> set of dotted targets.
+    """Per-file map from a local name to the dotted names it may stand for.
 
-    ``settled`` is false when the rebindings did not reach a fixed point within
-    ``ALIAS_WORK_LIMIT`` evaluations. The map is then partial, and every check that reads it must
-    refuse the file instead of reading it as clean.
+    ``settled`` turns false when the map did not reach its fixed point inside ``ALIAS_WORK_LIMIT``
+    evaluations. A partial map must never be read as clean, so every scan refuses such a file.
     """
 
     def __init__(self, tree: ast.AST) -> None:
         self.map: dict[str, set[str]] = {}
         self.settled = True
-        nodes = list(ast.walk(tree))
-        for node in nodes:
+        self._settle(self._read_bindings(tree))
+
+    def _bind(self, name: str, target: str) -> None:
+        bucket = self.map.get(name)
+        if bucket is None:
+            self.map[name] = {target}
+        else:
+            bucket.add(target)
+
+    def _read_bindings(self, tree: ast.AST) -> list[tuple[str, ast.AST]]:
+        """Record the import statements in the map; return every plain-name rebinding in order."""
+        rebinds: list[tuple[str, ast.AST]] = []
+        for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                for a in node.names:
-                    if a.asname:
-                        self._add(a.asname, a.name)
-                    else:
-                        top = a.name.split(".")[0]
-                        self._add(top, top)
+                self._bind_import(node)
             elif isinstance(node, ast.ImportFrom):
-                self._add_from(node)
-        assigns: list[tuple[str, ast.AST]] = []
-        for node in nodes:
-            if isinstance(node, ast.Assign):
-                for tgt in node.targets:
-                    if isinstance(tgt, ast.Name):
-                        assigns.append((tgt.id, node.value))
-            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                if node.value is not None:
-                    assigns.append((node.target.id, node.value))
-            elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
-                assigns.append((node.target.id, node.value))
-        self._settle(assigns)
+                self._bind_from(node)
+            elif isinstance(node, ast.Assign):
+                rebinds.extend((t.id, node.value) for t in node.targets if isinstance(t, ast.Name))
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+                if isinstance(node.target, ast.Name) and node.value is not None:
+                    rebinds += [(node.target.id, node.value)]
+        return rebinds
 
-    def _settle(self, assigns: Sequence[tuple[str, ast.AST]]) -> None:
-        """Follow the rebindings to a fixed point, in any order and to any length.
+    def _bind_import(self, stmt: ast.Import) -> None:
+        for item in stmt.names:
+            head = item.name.split(".")[0]
+            # ``import a.b as c`` binds c to a.b; ``import a.b`` binds only ``a``.
+            self._bind(item.asname or head, item.name if item.asname else head)
 
-        A rebinding is evaluated again whenever a name that its value mentions gained a target, so
-        a chain written in reverse order settles in one evaluation per link. Targets only grow and
-        are drawn from a finite set (the import targets, ``RESOLVED_NAMES`` and their prefixes),
-        so the loop ends; the work limit bounds its cost on hostile input.
+    def _bind_from(self, stmt: ast.ImportFrom) -> None:
+        source = stmt.module or ""
+        for item in stmt.names:
+            if stmt.level:
+                if item.name != "*":
+                    self._bind(item.asname or item.name, "<relative>." + item.name)
+            elif item.name == "*":
+                for exported in _STAR_NAMES.get(source, ()):
+                    self._bind(exported, f"{source}.{exported}")
+            else:
+                self._bind(item.asname or item.name, ".".join(filter(None, (source, item.name))))
+
+    def _settle(self, rebinds: Sequence[tuple[str, ast.AST]]) -> None:
+        """Evaluate rebindings from a queue until no name gains a target.
+
+        A rebinding goes back on the queue when a name its value mentions gained a target. Targets
+        only grow, and they come from a finite set, so the queue empties; ``ALIAS_WORK_LIMIT`` caps
+        the number of evaluations on hostile input.
         """
-        users: dict[str, list[int]] = {}
-        for k, (_name, value) in enumerate(assigns):
-            for sub in ast.walk(value):
-                if isinstance(sub, ast.Name):
-                    users.setdefault(sub.id, []).append(k)
-        queue = deque(range(len(assigns)))
-        queued = [True] * len(assigns)
-        work = 0
-        while queue:
-            k = queue.popleft()
-            queued[k] = False
-            work += 1
-            if work > ALIAS_WORK_LIMIT:
+        readers: dict[str, list[int]] = {}
+        for index, (_target, value) in enumerate(rebinds):
+            for mentioned in {n.id for n in ast.walk(value) if isinstance(n, ast.Name)}:
+                readers.setdefault(mentioned, []).append(index)
+        order = deque(range(len(rebinds)))
+        queued = set(order)
+        budget = ALIAS_WORK_LIMIT
+        while order:
+            if budget <= 0:
                 self.settled = False
                 return
-            name, value = assigns[k]
-            known = self.map.setdefault(name, set())
-            new = {kept for t in self.resolve(value) if (kept := _keep(t)) is not None} - known
-            if new:
-                known |= new
-                for j in users.get(name, ()):
-                    if not queued[j]:
-                        queued[j] = True
-                        queue.append(j)
-
-    def _add(self, name: str, target: str) -> None:
-        self.map.setdefault(name, set()).add(target)
-
-    def _add_from(self, node: ast.ImportFrom) -> None:
-        module = node.module or ""
-        for a in node.names:
-            if node.level > 0:
-                bound = a.asname or a.name
-                if a.name != "*":
-                    self._add(bound, "<relative>." + a.name)
+            budget -= 1
+            index = order.popleft()
+            queued.discard(index)
+            slot, expr = rebinds[index]
+            known = self.map.setdefault(slot, set())
+            reachable = {kept for raw in self.resolve(expr) if (kept := _retained(raw)) is not None}
+            fresh = reachable - known
+            if not fresh:
                 continue
-            if a.name == "*":
-                for n in _STAR_NAMES.get(module, ()):
-                    self._add(n, f"{module}.{n}")
-                continue
-            self._add(a.asname or a.name, f"{module}.{a.name}" if module else a.name)
+            known |= fresh
+            for reader in readers.get(slot, ()):
+                if reader not in queued:
+                    queued.add(reader)
+                    order.append(reader)
 
     def resolve(self, node: ast.AST | None) -> set[str]:
-        """Dotted names an expression may stand for. Empty when it is not a name chain."""
-        attrs: list[str] = []
-        cur = node
-        while isinstance(cur, ast.Attribute):
-            attrs.append(cur.attr)
-            cur = cur.value
-        attrs.reverse()
-        bases: set[str]
-        if isinstance(cur, ast.Name):
-            bases = set(self.map.get(cur.id, ())) or {cur.id}
-        elif isinstance(cur, ast.Call):
-            bases = self._imported_by_call(cur)
+        """Dotted names that an expression may stand for; empty unless it is a name chain."""
+        # No helper is called from here: a frame more at the deepest call would lower the nesting
+        # limit of the scans below what it was before the rewrite.
+        links = [node]
+        while isinstance(links[-1], ast.Attribute):
+            links.append(links[-1].value)
+        root = links.pop()
+        tail = [link.attr for link in reversed(links)]
+        if isinstance(root, ast.Name):
+            starts = set(self.map.get(root.id) or ()) or {root.id}
+        elif isinstance(root, ast.Call):
+            starts = self._import_result(root)
         else:
             return set()
-        if not attrs:
-            return bases
-        suffix = ".".join(attrs)
-        return {f"{b}.{suffix}" for b in bases}
+        return {".".join([start, *tail]) for start in starts} if tail else starts
 
-    def _imported_by_call(self, call: ast.Call) -> set[str]:
-        """The module that ``__import__("x")`` or ``import_module("x")`` returns, when literal."""
-        funcs = {f for f in self.resolve(call.func) if _is_importer(f)}
-        if not funcs:
+    def _import_result(self, call: ast.Call) -> set[str]:
+        """Module(s) that a call to an import function returns, when its name is a literal."""
+        importers = [name for name in self.resolve(call.func) if name in _IMPORTERS]
+        wanted = None
+        if importers:
+            present, node = _module_argument(call)
+            wanted = _str_const(node) if present else None
+        if not wanted or wanted.startswith("."):
             return set()
-        has_arg, arg = _call_name_arg(call)
-        value = _literal_str(arg) if has_arg else None
-        if not value or value.startswith("."):
-            return set()
-        out: set[str] = set()
-        for f in funcs:
-            plain_dunder = f.endswith("__import__") and len(call.args) <= 1 and not call.keywords
-            out.add(value.split(".")[0] if plain_dunder else value)
-        return out
+        plain = len(call.args) < 2 and not call.keywords
+        return {wanted.split(".")[0] if plain and name.endswith("__import__") else wanted
+                for name in importers}
 
 
-def _located(nodes: Iterable[ast.AST]) -> Iterable[ast.AST]:
-    for n in nodes:
-        if hasattr(n, "lineno"):
-            yield n
-
-
-# ---------------------------------------------------------------------------
-# forbidden constructs
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+# skips, expected failures and sleeps
+# ---------------------------------------------------------------------------------------------
 
 
 def find_forbidden_constructs(source: str) -> tuple[int, str] | None:
-    """First ``(line, construct)`` that skips, expects failure, imports-or-skips or sleeps.
+    """The first ``(line, construct)`` that skips, expects a failure or sleeps, else ``None``.
 
-    Refused: any reference that resolves (through the alias map) to ``pytest.mark.skip``,
-    ``pytest.mark.skipif``, ``pytest.mark.xfail``, ``pytest.skip``, ``pytest.xfail``,
-    ``pytest.importorskip``, ``unittest.skip`` (and its ``skipIf``, ``skipUnless``,
-    ``expectedFailure`` and ``SkipTest`` relatives), ``time.sleep`` and the ``skipTest``
-    method. A ``getattr`` on one of those modules with a non-literal name is refused too.
-    A file whose alias map did not settle within the work limit gives ``(1, ALIAS_UNSETTLED)``.
-    Returns ``None`` for clean source and for source that does not parse.
+    A reference counts when the alias map resolves it to a name of ``FORBIDDEN_CONSTRUCTS`` (or
+    something inside one), whether it is called, applied as a decorator or only mentioned. A
+    ``skipTest`` attribute counts. So does ``getattr`` on a watched module with a name that is not
+    a literal, or with a literal that reaches a forbidden construct or an import function. A file
+    whose aliases do not settle gives ``(1, ALIAS_UNSETTLED)``. Source that does not parse gives
+    ``None``. When a name stands for several forbidden targets, the first one met in the traversal of
+    its target set is named, so that part of the text can vary with ``PYTHONHASHSEED``, as it did
+    before the rewrite; the line never varies.
     """
-    tree = _parse(source)
-    if tree is None:
-        return None
-    try:
-        return _forbidden_in(tree)
-    except (RecursionError, MemoryError):
-        return 1, "source too deeply nested to check"
+    verdict = None
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            verdict = _earliest_forbidden(tree)
+        except (RecursionError, MemoryError):
+            verdict = (1, _TOO_DEEP)
+    return verdict
 
 
-def _forbidden_in(tree: ast.AST) -> tuple[int, str] | None:
+def _earliest_forbidden(tree: ast.AST) -> tuple[int, str] | None:
+    # Each ``resolve`` below runs at the same call depth as in the version before the rewrite, so the
+    # nesting at which the scan gives up stays what it was.
     aliases = Aliases(tree)
     if not aliases.settled:
         return 1, ALIAS_UNSETTLED
-    hits: list[tuple[int, int, str]] = []
-    for node in _located(ast.walk(tree)):
-        line, col = node.lineno, node.col_offset
-        if isinstance(node, ast.Attribute):
-            if node.attr == _SKIP_TEST_METHOD:
-                hits.append((line, col, _SKIP_TEST_METHOD))
-                continue
-            for name in aliases.resolve(node):
-                hit = _is_forbidden(name)
-                if hit:
-                    hits.append((line, col, hit))
-                    break
-        elif isinstance(node, ast.Name):
-            for name in aliases.resolve(node):
-                hit = _is_forbidden(name)
-                if hit:
-                    hits.append((line, col, hit))
-                    break
-        elif isinstance(node, ast.Call):
-            hits.extend(_getattr_hits(node, aliases))
-    if not hits:
-        return None
-    line, _col, construct = min(hits)
-    return line, construct
+    earliest = None
+    for node in _positioned(tree):
+        spot = (node.lineno, node.col_offset)
+        if isinstance(node, ast.Call):
+            hits = _getattr_findings(node, aliases)
+        elif isinstance(node, ast.Attribute) and node.attr == _SKIP_METHOD:
+            hits = [(*spot, _SKIP_METHOD)]
+        elif isinstance(node, (ast.Attribute, ast.Name)):
+            construct = _first_forbidden(aliases.resolve(node))
+            hits = [(*spot, construct)] if construct else []
+        else:
+            continue
+        for hit in hits:
+            if earliest is None or hit < earliest:
+                earliest = hit
+    return None if earliest is None else (earliest[0], earliest[2])
 
 
-def _getattr_hits(call: ast.Call, aliases: Aliases) -> list[tuple[int, int, str]]:
-    if not {n for n in aliases.resolve(call.func) if n in ("getattr", "builtins.getattr")}:
+def _getattr_label(module: str, key: str) -> str | None:
+    """What ``getattr(<module>, <key>)`` reaches that a check refuses, or ``None``."""
+    target = f"{module}.{key}"
+    hit = _forbidden_prefix(target)
+    if hit:
+        return hit
+    return f"getattr({module}, {key!r})" if target in _IMPORTERS else None
+
+
+def _getattr_findings(call: ast.Call, aliases: Aliases) -> list[tuple[int, int, str]]:
+    """Findings for ``getattr(<watched module>, <key>)`` at one call node."""
+    callee = aliases.resolve(call.func)
+    if len(call.args) < 2 or callee.isdisjoint(_GETATTRS):
         return []
-    if len(call.args) < 2:
+    subject, wanted = call.args[:2]
+    modules = list(filter(_WATCHED.__contains__, aliases.resolve(subject)))
+    if not modules:
         return []
-    watched = [b for b in aliases.resolve(call.args[0]) if b in _WATCHED]
-    if not watched:
-        return []
-    key = _literal_str(call.args[1])
-    pos = (call.lineno, call.col_offset)
+    spot = (call.lineno, call.col_offset)
+    key = _str_const(wanted)
     if key is None:
-        return [(*pos, f"getattr({watched[0]}, <non-literal>)")]
-    out: list[tuple[int, int, str]] = []
-    for base in watched:
-        full = f"{base}.{key}"
-        hit = _is_forbidden(full)
-        if hit:
-            out.append((*pos, hit))
-        elif _is_importer(full):
-            out.append((*pos, f"getattr({base}, {key!r})"))
-    return out
+        return [(*spot, f"getattr({modules[0]}, <non-literal>)")]
+    labels = [_getattr_label(module, key) for module in modules]
+    return [(*spot, label) for label in labels if label]
 
 
-# ---------------------------------------------------------------------------
-# imports
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+# the imports a file makes
+# ---------------------------------------------------------------------------------------------
 
 
 def scan_imports(source: str) -> tuple[ImportRef, ...]:
     """Every top-level module name that ``source`` imports, in source order.
 
-    Covers ``import``, ``from ... import`` (relative imports are the project's own package and
-    are left out), and ``__import__`` / ``importlib.import_module`` calls with a string literal.
-    A dynamic import whose name is not a string literal, and any use of an import function
-    that is not a direct call (``f = __import__``), is listed with ``NON_LITERAL_IMPORT``. When the
-    alias map did not settle within the work limit the static ``import`` names are still listed,
-    after one ``NON_LITERAL_IMPORT`` entry at line 1 (the dynamic ones could not be decided).
-    Returns an empty tuple for source that does not parse.
+    Covers ``import``, absolute ``from ... import`` (a relative import is the project's own package
+    and is left out) and ``__import__`` / ``importlib.import_module`` calls whose name is a string
+    literal. A dynamic import whose name is not a literal, and any mention of an import function
+    that is not the callee of a call, is listed as ``NON_LITERAL_IMPORT``. When the aliases do not
+    settle, one such entry at line 1 comes first and the static imports are still listed. Source that
+    does not parse gives ``()``.
     """
-    tree = _parse(source)
-    if tree is None:
-        return ()
-    try:
-        return _imports_in(tree)
-    except (RecursionError, MemoryError):
-        return (ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal"),)
+    listed: tuple[ImportRef, ...] = ()
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            listed = _imports_in(tree)
+        except (RecursionError, MemoryError):
+            listed = (ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal"),)
+    return listed
 
 
 def _imports_in(tree: ast.AST) -> tuple[ImportRef, ...]:
+    # As in ``_earliest_forbidden``, ``resolve`` is called from this frame so that the nesting limit
+    # is the one of the version before the rewrite.
     aliases = Aliases(tree)
-    nodes = list(_located(ast.walk(tree)))
-    call_funcs = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
-    refs: list[ImportRef] = []
-    if not aliases.settled:
-        refs.append(ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal"))
+    nodes = list(_positioned(tree))
+    callee_ids = set(map(id, (n.func for n in nodes if isinstance(n, ast.Call))))
+    found = [] if aliases.settled else [ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal")]
     for node in nodes:
-        line, col = node.lineno, node.col_offset
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                refs.append(ImportRef(line, col, a.name.split(".")[0], "import"))
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module:
-                refs.append(ImportRef(line, col, node.module.split(".")[0], "from"))
-        elif isinstance(node, ast.Call):
-            if any(_is_importer(n) for n in aliases.resolve(node.func)):
-                has_arg, arg = _call_name_arg(node)
-                value = _literal_str(arg) if has_arg else None
-                if value is None:
-                    refs.append(ImportRef(line, col, NON_LITERAL_IMPORT, "non-literal"))
-                elif not value.startswith("."):
-                    refs.append(ImportRef(line, col, value.split(".")[0], "dynamic"))
-        elif isinstance(node, (ast.Name, ast.Attribute)) and id(node) not in call_funcs:
-            if any(_is_importer(n) for n in aliases.resolve(node)):
-                refs.append(ImportRef(line, col, NON_LITERAL_IMPORT, "non-literal"))
-    refs.sort(key=lambda r: (r.line, r.col))
-    return tuple(refs)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.extend(_static_refs(node))
+            continue
+        if isinstance(node, ast.Call):
+            reached = aliases.resolve(node.func)
+        elif not isinstance(node, (ast.Name, ast.Attribute)) or id(node) in callee_ids:
+            continue
+        else:
+            reached = aliases.resolve(node)
+        if not reached.isdisjoint(_IMPORTERS):
+            entry = _dynamic_ref(node)
+            if entry is not None:
+                found.append(entry)
+    return tuple(sorted(found, key=lambda ref: (ref.line, ref.col)))
 
 
-def find_unsafe_imports(source: str) -> tuple[int, str] | None:
-    """First ``(line, module)`` that is not safe to import, else ``None``.
+def _static_refs(node: ast.Import | ast.ImportFrom) -> list[ImportRef]:
+    """The entries that one ``import`` or absolute ``from`` statement lists."""
+    if isinstance(node, ast.Import):
+        return [ImportRef(node.lineno, node.col_offset, alias.name.split(".")[0], "import")
+                for alias in node.names]
+    if node.level or not node.module:
+        return []
+    return [ImportRef(node.lineno, node.col_offset, node.module.split(".")[0], "from")]
 
-    Every ``import`` and ``from ... import`` of the file is read, in bodies too (a body runs in the
-    run process, before the judge's ``end`` line). Refused: any import with a ``__main__``
-    component or name (``ensurepip.__main__``, ``from unittest import __main__``); a standard
-    library module or any dotted prefix of it that is not on ``SAFE_STDLIB_IMPORTS``; a private
-    name of a standard library module (``from os import _exit``). Every public submodule of a
-    package on the list is itself on the list, so ``from <package> import <name>`` never imports
-    a module that is not on it. A project module, or another library, is held only to the
-    ``__main__`` rule (its own code is the project's). A top-level name that is both a project
-    name and a standard library name is read as the standard library: that fails closed. Returns
-    ``None`` for source that does not parse.
+
+def _dynamic_ref(node: ast.AST) -> ImportRef | None:
+    """The entry for a node that reaches an import function (a call, or any other mention).
+
+    ``None`` for a call with a literal name that starts with a dot: that is the project's own package.
     """
-    tree = _parse(source)
-    if tree is None:
-        return None
-    try:
-        for node in _located(ast.walk(tree)):
-            if isinstance(node, ast.Import):
-                for a in node.names:
-                    bad = _unsafe_module(a.name)
-                    if bad:
-                        return node.lineno, bad
-            elif isinstance(node, ast.ImportFrom):
-                module = node.module or ""
-                if node.level == 0 and module == "__future__":
-                    continue
-                if node.level == 0:
-                    bad = _unsafe_module(module)
-                    if bad:
-                        return node.lineno, bad
-                elif "__main__" in module.split("."):
-                    return node.lineno, "." * node.level + module
-                stdlib = node.level == 0 and module.split(".")[0] in STDLIB_NAMES
-                for a in node.names:
-                    if a.name == "__main__" or (stdlib and a.name.startswith("_")):
-                        return node.lineno, f"{module}.{a.name}"
-    except (RecursionError, MemoryError):
-        return 1, "source too deeply nested to check"
-    return None
-
-
-def _unsafe_module(dotted: str) -> str | None:
-    parts = dotted.split(".")
-    if "__main__" in parts:
-        return dotted
-    if parts[0] not in STDLIB_NAMES:
-        return None
-    for i in range(1, len(parts) + 1):
-        prefix = ".".join(parts[:i])
-        if prefix not in SAFE_STDLIB_IMPORTS:
-            return prefix
-    return None
+    spot = (node.lineno, node.col_offset)
+    unreadable = ImportRef(*spot, NON_LITERAL_IMPORT, "non-literal")
+    if not isinstance(node, ast.Call):
+        return unreadable
+    present, argument = _module_argument(node)
+    module = _str_const(argument) if present else None
+    if module is None:
+        return unreadable
+    return None if module.startswith(".") else ImportRef(*spot, module.split(".")[0], "dynamic")
 
 
 def find_bad_imports(source: str, allowed: frozenset[str]) -> tuple[int, str] | None:
-    """First ``(line, name)`` whose top-level module is not in ``allowed``, else ``None``.
+    """The first ``(line, name)`` of ``scan_imports`` whose module is not in ``allowed``.
 
-    ``name`` is ``NON_LITERAL_IMPORT`` for a dynamic import whose argument is not a string
-    literal. Relative imports are the project's own package and are never bad.
+    A non-literal dynamic import always counts as bad (its name is ``NON_LITERAL_IMPORT``).
     """
     for ref in scan_imports(source):
-        if ref.name == NON_LITERAL_IMPORT or ref.name not in allowed:
+        acceptable = ref.name != NON_LITERAL_IMPORT and ref.name in allowed
+        if not acceptable:
             return ref.line, ref.name
     return None
 
 
-# ---------------------------------------------------------------------------
-# the allowed set
-# ---------------------------------------------------------------------------
+def _unsafe_module(dotted: str) -> str | None:
+    """The part of a dotted module name that makes it unsafe to import, else ``None``."""
+    parts = dotted.split(".")
+    if "__main__" not in parts:
+        prefixes = (".".join(parts[:size]) for size in range(1, len(parts) + 1))
+        outside = next((p for p in prefixes if p not in SAFE_STDLIB_IMPORTS), None)
+        return outside if parts[0] in STDLIB_NAMES else None
+    return dotted
+
+
+def _unsafe_from(stmt: ast.ImportFrom) -> str | None:
+    """The module text ``find_unsafe_imports`` reports for one ``from`` statement, else ``None``."""
+    module = stmt.module or ""
+    absolute = not stmt.level
+    if absolute and module == "__future__":
+        return None
+    if absolute:
+        reason = _unsafe_module(module)
+        if reason:
+            return reason
+    elif "__main__" in module.split("."):
+        return "." * stmt.level + module
+    guarded = absolute and module.split(".")[0] in STDLIB_NAMES
+    for item in stmt.names:
+        if item.name.startswith("_") and (guarded or item.name == "__main__"):
+            return f"{module}.{item.name}"
+    return None
+
+
+def _first_unsafe_import(tree: ast.AST) -> tuple[int, str] | None:
+    for node in _positioned(tree):
+        if isinstance(node, ast.Import):
+            reasons = [_unsafe_module(item.name) for item in node.names]
+            reason = next((r for r in reasons if r), None)
+        elif isinstance(node, ast.ImportFrom):
+            reason = _unsafe_from(node)
+        else:
+            continue
+        if reason:
+            return node.lineno, reason
+    return None
+
+
+def find_unsafe_imports(source: str) -> tuple[int, str] | None:
+    """The first ``(line, module)`` of the file that is not safe to import, else ``None``.
+
+    All imports count, function bodies too, in breadth-first order of the syntax tree. Refused: a
+    ``__main__`` component or name, a standard library module (or one of its dotted prefixes) that is
+    not on ``SAFE_STDLIB_IMPORTS``, and a name with a leading underscore taken with ``from`` out of a
+    standard library module. Modules of the project or of other libraries are held to the
+    ``__main__`` rule only. A name that is both a project name and a standard library name is read
+    as the standard library. Source that does not parse gives ``None``.
+    """
+    verdict = None
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            verdict = _first_unsafe_import(tree)
+        except (RecursionError, MemoryError):
+            verdict = (1, _TOO_DEEP)
+    return verdict
+
+
+# ---------------------------------------------------------------------------------------------
+# what a project may import
+# ---------------------------------------------------------------------------------------------
 
 _HYPOTHESIS_WORD = re.compile(r"(?<![A-Za-z0-9_-])hypothesis(?![A-Za-z0-9_-])", re.IGNORECASE)
 
 
 def _own_names(path: str) -> set[str]:
-    """Top-level names of the project's own packages and modules that a ``.py`` path gives."""
-    parts = [p for p in path.replace("\\", "/").split("/") if p]
-    if not parts or not parts[-1].endswith(".py"):
+    """Top-level project names that one Base_Commit ``.py`` path introduces."""
+    pieces = list(filter(None, path.replace("\\", "/").split("/")))
+    if not (pieces and pieces[-1].endswith(".py")):
         return set()
-    names: set[str] = set()
-    if len(parts) == 1:
-        names.add(parts[0][:-3])
-    else:
-        names.add(parts[0])
-        if parts[0] == "src":
-            names.add(parts[1][:-3] if len(parts) == 2 else parts[1])
-    return {n for n in names if n.isidentifier()}
+    names = {pieces[0][:-3]} if len(pieces) == 1 else {pieces[0]}
+    if len(pieces) > 1 and pieces[0] == "src":
+        names.add(pieces[1].removesuffix(".py") if len(pieces) == 2 else pieces[1])
+    return {name for name in names if name.isidentifier()}
+
+
+def _base_text(raw: object) -> str | None:
+    """The text of one Base_Commit file, or ``None`` when it is not bytes, too large or not UTF-8."""
+    text = None
+    if isinstance(raw, (bytes, bytearray)) and len(raw) <= BASE_FILE_LIMIT_BYTES:
+        try:
+            text = bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return text
 
 
 def scan_base_imports(base_py: Mapping[str, bytes]) -> tuple[frozenset[str], int]:
-    """Top-level names imported by the Base_Commit ``.py`` files, and the number skipped.
+    """Top-level names that the Base_Commit ``.py`` files import, and how many files were skipped.
 
-    A file over ``BASE_FILE_LIMIT_BYTES``, not valid UTF-8, or that fails ``ast.parse`` is
-    skipped and counted.
+    A file is skipped (and counted) when it is not bytes, is larger than ``BASE_FILE_LIMIT_BYTES``,
+    is not valid UTF-8, or does not parse. Paths that do not end in ``.py`` are ignored.
     """
     names: set[str] = set()
-    skipped = 0
+    unreadable = 0
     for path in sorted(base_py):
-        if not str(path).endswith(".py"):
-            continue
-        data = base_py[path]
-        if not isinstance(data, (bytes, bytearray)) or len(data) > BASE_FILE_LIMIT_BYTES:
-            skipped += 1
-            continue
-        try:
-            text = bytes(data).decode("utf-8")
-        except UnicodeDecodeError:
-            skipped += 1
-            continue
-        if _parse(text) is None:
-            skipped += 1
-            continue
-        names.update(r.name for r in scan_imports(text) if r.name != NON_LITERAL_IMPORT)
-    return frozenset(names), skipped
+        if str(path).endswith(".py"):
+            text = _base_text(base_py[path])
+            tree = None if text is None else _tree_of(text)
+            if tree is None:
+                unreadable += 1
+            else:
+                names |= {ref.name for ref in scan_imports(text)} - {NON_LITERAL_IMPORT}
+    return frozenset(names), unreadable
 
 
 def allowed_imports(base_py: Mapping[str, bytes], requirement_texts: Sequence[str]) -> frozenset[str]:
-    """The Allowed_Imports of a project (Requirement 9.1, 9.2).
+    """The Allowed_Imports of a project (Requirements 9.1 and 9.2).
 
-    The union of the standard library names of the running interpreter, ``pytest``, the
-    project's own top-level names (first component of every Base_Commit ``.py`` path, the stem
-    of root files, the second component below ``src/``), and every top-level name that a
-    Base_Commit ``.py`` file imports. ``hypothesis`` is in it only when a Base_Commit file
-    imports it or a ``requirements*.txt`` / ``pyproject.toml`` text names it as a word.
+    The union of: the running interpreter's standard library names, ``pytest``, the project's own
+    top-level names (``_own_names`` of every Base_Commit path), and every top-level name that a
+    Base_Commit ``.py`` file imports. ``hypothesis`` is added only when a Base_Commit file imports
+    it or one of ``requirement_texts`` names it as a whole word.
     """
-    allowed: set[str] = set(sys.stdlib_module_names)
-    allowed.add("pytest")
+    own_names: set[str] = set()
     for path in base_py:
-        allowed |= _own_names(path)
-    imported, _skipped = scan_base_imports(base_py)
-    allowed |= imported
-    if any(isinstance(t, str) and _HYPOTHESIS_WORD.search(t) for t in requirement_texts):
-        allowed.add("hypothesis")
-    return frozenset(allowed)
+        own_names.update(_own_names(path))
+    imported = scan_base_imports(base_py)[0]
+    known = {*sys.stdlib_module_names, "pytest", *own_names, *imported}
+    for text in requirement_texts:
+        if not isinstance(text, str):
+            continue
+        if _HYPOTHESIS_WORD.search(text):
+            known.add("hypothesis")
+            break
+    return frozenset(known)
