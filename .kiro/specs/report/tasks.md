@@ -496,6 +496,26 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
   - `skeleton/tests/test_report_scan_fixes3.py` (each test fails on `f17cf9a`): the built-in spot script does not stay exempt under an unencodable override; many quoted digests scan in linear time.
   - _Requirements: 27.5, 27.10_
 
+### 13. Public sources for the Redaction
+
+Group 13 implements Requirement 15.11 (Public_Source_Atoms) and Design "Public sources". The tasks run in order.
+
+- [x] 13.1 Amend the spec first
+  - Requirement 15.11 (the Public_Source_Atom term, the sources, the refusals that stay), the sidecar clause on byte-identical output, and the design section, committed with the tests.
+  - _Requirements: 15.11_
+
+- [x] 13.2 Tests first
+  - `skeleton/tests/test_report_publicsrc.py`: the committed `index`, `line`, `how` and `cachetools` pages hold no `<redacted>` for the words of the examples of the site test (each fails on `0fb60a8`), and the privacy fixture (a fake login name, a home path, an email, a token and a credit figure in a fixture spec) stays refused. `test_redactioncheck_vocabulary.py` reads the recorded vocabulary fixture of `11a88d7`.
+  - _Requirements: 15.11, 15.14_
+
+- [x] 13.3 Add `publicsrc.py` and wire it
+  - `Privacy.public_atoms`, `allowed`, `cli` and the how page note; `scan.py` unchanged.
+  - _Requirements: 15.11_
+
+- [x] 13.4 Rebuild `docs/` and check it
+  - The CI `site` command without `--check` writes `docs/`; `--check` exits 0 with no publication violation; the remaining `<redacted>` of the pages are the sentences that explain the rule.
+  - _Requirements: 15.11, 26.10_
+
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -554,7 +574,11 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
     { "id": 40, "tasks": ["12.6"] },
     { "id": 41, "tasks": ["12.7"] },
     { "id": 42, "tasks": ["12.8"] },
-    { "id": 43, "tasks": ["12.9"] }
+    { "id": 43, "tasks": ["12.9"] },
+    { "id": 44, "tasks": ["13.1"] },
+    { "id": 45, "tasks": ["13.2"] },
+    { "id": 46, "tasks": ["13.3"] },
+    { "id": 47, "tasks": ["13.4"] }
   ]
 }
 ```

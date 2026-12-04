@@ -158,10 +158,10 @@ def test_committed_exhibit_without_controls_stays_byte_identical():
     })
     assert {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()} == {
         ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "how.html": "420d9de679a6bf75825e5b72145417cbb5d64482559f62e2b92de804fd8bae39",
+        "how.html": "78ba5b28d0d30953ca68a415d4354255037c0bce7989a188f650f41100d685be",
         "index.html": "0554d4940b9dcec4ac5624705bfc31beb4f9f5a9195a29a93987a40ffe9c97cf",
         "map-1.html": "f14f088f3cfaacad3e3bc0ce7fb471a0c9b4efacea656301b2af03a324f94565",
-        "rr-site.json": "ae28df8b3106b7b648831c81095089b431702c64b6af8d8b73f99ebcb750412f",
+        "rr-site.json": "683d22aa6e9d52367978b8df6780e6eaed11b33fc6324a66c04f900cf8fa1f2d",
         "rr.css": "efc301a66f03a22037912b1e322659b5ed01889c957d00829540ac71dccad251",
         "promise-map.txt": "85120e0808e9cfd7392191617ca555d742d691520c61aeb27560a5d479a18b68",
         "promise-map.html": "14bbae9c725ab1451cc289c8e4ca77e92d700b5df9d470a4243faede8947838f",
