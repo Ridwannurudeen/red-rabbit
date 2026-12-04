@@ -57,10 +57,15 @@ class UnsafePathError(RunnerError):
 
 # ------------------------------------------------------------------ argument lists
 
+def _redrabbit_argv(cfg: Config, *words: str) -> list[str]:
+    """The configured interpreter running the ``redrabbit`` module with ``words``."""
+    return [cfg.python, "-m", "redrabbit", *words]
+
+
 def build_command(cfg: Config, drill_out: Path) -> list[str]:
     """``python -m redrabbit drill`` for this config. The credit flag appears once, last, and only
     when a gate that spends credits is selected. ``--kiro-cli`` and ``--reviewer-agent`` never appear."""
-    argv = [cfg.python, "-m", "redrabbit", "drill"]
+    argv = _redrabbit_argv(cfg, "drill")
     argv += ["--repo", str(cfg.repo), "--spec", cfg.spec, "--rabbits", str(cfg.rabbits)]
     argv += ["--out", str(drill_out), "--gates"] + list(cfg.gates)
     argv += ["--seeds"] + [str(seed) for seed in cfg.seeds]
@@ -71,7 +76,7 @@ def build_command(cfg: Config, drill_out: Path) -> list[str]:
 
 def build_containment_command(cfg: Config) -> list[str]:
     """The argument list that installs Red Rabbit's containment into the configured repository."""
-    return [cfg.python, "-m", "redrabbit", "containment", "install", str(cfg.repo)]
+    return _redrabbit_argv(cfg, "containment", "install", str(cfg.repo))
 
 
 # ------------------------------------------------------------------ path checks
@@ -127,12 +132,20 @@ def _check(root: Path, path: Path, kind: str) -> os.stat_result | None:
         elif leaf.st_nlink > 1:
             raise UnsafePathError("refused a hard-linked file in the output folder")
 
+    problem = _resolution_problem(base, goal)
+    if problem is not None:
+        raise UnsafePathError(problem)
+    return leaf
+
+
+def _resolution_problem(base: str, goal: str) -> str | None:
+    """Why the resolved output folder or target is refused, or None when both stay in place."""
     real_base = os.path.realpath(base)
     if os.path.normcase(real_base) != os.path.normcase(base):
-        raise UnsafePathError("refused: the output folder resolves to another place")
-    if not _within(os.path.realpath(goal), real_base):
-        raise UnsafePathError("refused a path that resolves outside the output folder")
-    return leaf
+        return "refused: the output folder resolves to another place"
+    if _within(os.path.realpath(goal), real_base):
+        return None
+    return "refused a path that resolves outside the output folder"
 
 
 def _need_dir(root: Path, path: Path) -> None:
@@ -154,19 +167,25 @@ def _make_dir(root: Path, path: Path) -> bool:
 
 
 def _staging(path: Path) -> Path:
-    return path.with_name(path.name + ".tmp")
+    return path.parent / f"{path.name}.tmp"
 
 
 def _same_object(a: os.stat_result, b: os.stat_result) -> bool:
     return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
 
 
-def _write(root: Path, path: Path, text: str) -> None:
-    """Replace ``path`` with ``text`` through a fresh, exclusively created staging file."""
+def _ready_for_write(root: Path, path: Path) -> os.stat_result | None:
+    """Check the target's folder, the target and its staging file. Returns the staging file's
+    ``lstat`` (a leftover of an interrupted write) or None."""
     _need_dir(root, path.parent)
     _check(root, path, "file")
+    return _check(root, _staging(path), "file")
+
+
+def _write(root: Path, path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` through a fresh, exclusively created staging file."""
     stage = _staging(path)
-    if _check(root, stage, "file") is not None:
+    if _ready_for_write(root, path) is not None:
         os.unlink(stage)  # a plain single-link leftover of an interrupted write
     mode = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     mode |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -216,7 +235,7 @@ def _read_text(root: Path, path: Path, limit: int, errors: str = "strict", max_b
 
 def allow_for(cfg: Config) -> Allow:
     """The claim allowlist for the configured repository, with the local names always denied."""
-    return build_allow(cfg.repo, [cfg.out_dir, cfg.rabbits], [cfg.label])
+    return build_allow(repo=cfg.repo, private_paths=[cfg.out_dir, cfg.rabbits], public_words=[cfg.label])
 
 
 _RECORD_TOO_BIG = "record: file is too large"
@@ -249,8 +268,9 @@ def _load_record(root: Path, path: Path, allow: Allow | None = None) -> RecordVi
 # ------------------------------------------------------------------ night folders
 
 def nights_dir(cfg_or_out: Config | Path) -> Path:
-    base = cfg_or_out.out_dir if isinstance(cfg_or_out, Config) else cfg_or_out
-    return base / "nights"
+    if isinstance(cfg_or_out, Config):
+        return cfg_or_out.out_dir / "nights"
+    return cfg_or_out / "nights"
 
 
 class _Lock:
@@ -457,21 +477,33 @@ if os.name == "nt":
         )
         return None if (not handle or handle == _INVALID_HANDLE) else handle
 
+    def _single_component(name: str) -> bool:
+        """True for a name that can only mean one entry of the held directory."""
+        if not isinstance(name, str) or name in ("", ".", ".."):
+            return False
+        return not any(separator in name for separator in ("\\", "/", ":"))
+
     def _win_open_relative(parent, name: str):
         """Open one child of an already held directory, by name only. None on failure."""
-        if not name or name in (".", "..") or any(ch in name for ch in "\\/:"):
+        if not _single_component(name):
             return None
-        buffer = ctypes.create_unicode_buffer(name)
-        size = len(name.encode("utf-16-le", errors="surrogatepass"))
-        label = _UnicodeString(size, size + 2, ctypes.cast(buffer, wintypes.LPWSTR))
-        attributes = _ObjectAttributes(ctypes.sizeof(_ObjectAttributes), parent, ctypes.pointer(label), 0, None, None)
-        io_status = _IoStatusBlock()
-        out = wintypes.HANDLE()
+        encoded = name.encode("utf-16-le", errors="surrogatepass")
+        # The name's UTF-16 code units followed by a two-byte terminator that Length does not count.
+        storage = ctypes.create_string_buffer(encoded, len(encoded) + 2)
+        object_name = _UnicodeString(
+            Length=len(encoded), MaximumLength=len(storage), Buffer=ctypes.cast(storage, wintypes.LPWSTR),
+        )
+        where = _ObjectAttributes(
+            Length=ctypes.sizeof(_ObjectAttributes), RootDirectory=parent, ObjectName=ctypes.pointer(object_name),
+        )
+        handle = wintypes.HANDLE()
         status = _ntdll.NtOpenFile(
-            ctypes.byref(out), _DELETE_ACCESS, ctypes.byref(attributes), ctypes.byref(io_status),
+            ctypes.byref(handle), _DELETE_ACCESS, ctypes.byref(where), ctypes.byref(_IoStatusBlock()),
             _FILE_SHARE_READ | _FILE_SHARE_WRITE, _NT_OPEN_OPTIONS,
         )
-        return out.value if status >= 0 else None
+        if status < 0:  # an NTSTATUS error
+            return None
+        return handle.value
 
     def _win_file_info(handle):
         """``(attributes, link_count)`` of an open handle, or None."""
@@ -585,6 +617,14 @@ def _open_parent(fd: int, flags: int) -> int:
     return parent_fd
 
 
+def _open_child(fd: int, name: str, flags: int) -> int:
+    """Open the entry ``name`` of the directory held in ``fd`` and close ``fd``; return the child's.
+    If the open fails ``fd`` stays open for the caller to close."""
+    child_fd = os.open(name, flags, dir_fd=fd)
+    os.close(fd)
+    return child_fd
+
+
 def _is_expected_parent(parent_fd: int, saved_parent, name: str, child) -> bool:
     """True when the held parent is the one saved on the way down and its entry ``name`` is still
     the child that was just emptied."""
@@ -618,10 +658,8 @@ def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
                 if not stat.S_ISDIR(seen.st_mode):
                     os.unlink(name, dir_fd=fd)
                     continue
-                inner = os.open(name, opening, dir_fd=fd)
                 climb.append((here, waiting, name))
-                os.close(fd)
-                fd = inner
+                fd = _open_child(fd, name, opening)
                 here = os.fstat(fd)
                 if not os.path.samestat(here, seen):
                     return False
@@ -701,9 +739,10 @@ def prune(out_dir: Path, keep: int) -> int:
     followed or removed. Returns how many deletions succeeded."""
     ids = list_night_ids(out_dir)
     spared = set(ids[:keep])
-    newest_ok = next((night_id for night_id in ids if _night_ok(out_dir, night_id)), None)
-    if newest_ok:
-        spared.add(newest_ok)
+    for night_id in ids:  # newest first, so the first ``ok`` night is the newest one
+        if _night_ok(out_dir, night_id):
+            spared.add(night_id)
+            break
     parent = nights_dir(out_dir)
     try:
         seen = _check(out_dir, parent, "dir")
@@ -741,7 +780,7 @@ class NightResult:
     @property
     def ok(self) -> bool:
         """True only for the status ``ok``."""
-        return self.status == "ok"
+        return self.status in ("ok",)
 
 
 def _tail(text: str) -> str:
@@ -757,28 +796,29 @@ def _as_text(captured) -> str:
 def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = None) -> Report:
     """Write the report to its three places and return what was written.
 
-    A report that fails the final privacy check is swapped for the withheld notice first. All three
-    destinations and their staging files are checked before the first write."""
-    if not passes(report, allow):
-        report = withheld_report(cfg.label, night_dir.name, cfg.uses_credits, allow)
-    out = cfg.out_dir
-    targets = [
-        (night_dir / "report.md", report.text),
-        (night_dir / "report.json", json.dumps(report.data, indent=2, sort_keys=True) + "\n"),
-        (out / "latest-report.md", report.text),
-    ]
-    for destination, _text in targets:
-        _need_dir(out, destination.parent)
-        _check(out, destination, "file")
-        _check(out, _staging(destination), "file")
-    for destination, text in targets:
-        _write(out, destination, text)
-    return report
+    A report that fails the final privacy check is swapped for the withheld notice first. Every
+    destination, its folder and its staging file are checked before the first write, so a refusal
+    leaves nothing half-stored."""
+    stored = report if passes(report, allow) else withheld_report(cfg.label, night_dir.name, cfg.uses_credits, allow)
+    payloads = {
+        night_dir / "report.md": stored.text,
+        night_dir / "report.json": json.dumps(stored.data, indent=2, sort_keys=True) + "\n",
+        cfg.out_dir / "latest-report.md": stored.text,
+    }
+    for path in payloads:
+        _ready_for_write(cfg.out_dir, path)
+    for path, body in payloads.items():
+        _write(cfg.out_dir, path, body)
+    return stored
 
 
 def _refused(cfg: Config, night_id: str, exit_code: int | None, credits_used: bool) -> NightResult:
-    failure = build_failure_report(cfg.label, night_id, "unsafe_output", exit_code, credits_used)
-    return NightResult(night_id, "unsafe_output", failure, False)
+    return NightResult(
+        night_id=night_id,
+        status="unsafe_output",
+        report=build_failure_report(cfg.label, night_id, "unsafe_output", exit_code, credits_used),
+        stored=False,
+    )
 
 
 def _failure_log(headline: str, out: str, err: str) -> str:
@@ -824,18 +864,24 @@ def _run_steps(cfg: Config, night_dir: Path, drill_out: Path) -> tuple[str, int 
         return "not_installed", None, "the configured python could not be started\n"
 
 
+def _output_folder_safe(out_dir: Path) -> bool:
+    """False when the output folder itself fails the containment check."""
+    try:
+        _need_dir(out_dir, out_dir)
+    except UnsafePathError:
+        return False
+    return True
+
+
 def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
     """Run one night, store its report and return it. A drill failure never raises.
 
     If the output folder fails the containment check the night ends as ``unsafe_output``: the drill
-    does not start, or nothing further is stored."""
-    now = now or datetime.now(timezone.utc)
-    night_id = now.astimezone(timezone.utc).strftime(_NIGHT_STAMP)
-    out_dir = cfg.out_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        _need_dir(out_dir, out_dir)
-    except UnsafePathError:
+    does not start, and nothing further is stored."""
+    moment = datetime.now(timezone.utc) if now is None else now
+    night_id = moment.astimezone(timezone.utc).strftime(_NIGHT_STAMP)
+    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    if not _output_folder_safe(cfg.out_dir):
         return _refused(cfg, night_id, None, False)
 
     lock = _Lock(cfg.out_dir, cfg.timeout_secs)
@@ -847,7 +893,7 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
     allow = allow_for(cfg)
     category, exit_code, drill_ran = "ok", None, False
     try:
-        night_id, night_dir = new_night(cfg.out_dir, now)
+        night_id, night_dir = new_night(cfg.out_dir, moment)
         drill_out = night_dir / "drill"
         _make_dir(cfg.out_dir, drill_out)
 
@@ -874,11 +920,10 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
                 cfg.label, night_id, current, earlier, earlier_id, cfg.uses_credits,
                 duration_secs=int(time.monotonic() - started_at), allow=allow,
             )
-        report = _store(cfg, night_dir, report, allow)
-        if category == "ok" and report.data.get("status") != "ok":
-            category = "withheld"
+        stored = _store(cfg, night_dir, report, allow)
+        withheld = category == "ok" and stored.data.get("status") != "ok"
         prune(cfg.out_dir, cfg.keep_runs)
-        return NightResult(night_id, category, report, True)
+        return NightResult(night_id, "withheld" if withheld else category, stored, True)
     except UnsafePathError:
         return _refused(cfg, night_id, exit_code, cfg.uses_credits and drill_ran)
     finally:
@@ -912,11 +957,11 @@ def latest_report_text(out_dir: Path, allow: Allow | None = None) -> str:
 
 def _count_of(data: dict, count_key: str, list_key: str) -> int:
     """The stored integer count, else the length of the stored list, else 0 (tolerates hand edits)."""
-    count = data.get(count_key)
-    if isinstance(count, int) and not isinstance(count, bool):
-        return count
-    items = data.get(list_key)
-    return len(items) if isinstance(items, list) else 0
+    value = data.get(count_key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        items = data.get(list_key)
+        value = len(items) if isinstance(items, list) else 0
+    return value
 
 
 def _listing_row(night_id: str, data: object) -> dict:
@@ -945,14 +990,15 @@ def list_nights(out_dir: Path) -> list[dict]:
 
 def get_night(out_dir: Path, night_id: object, allow: Allow | None = None) -> str:
     """The stored report of one night. ``ValueError`` for a bad id, a refused path or no report."""
-    if not isinstance(night_id, str) or not NIGHT_ID.fullmatch(night_id):
+    if not (isinstance(night_id, str) and NIGHT_ID.fullmatch(night_id)):
         raise ValueError("night: expected an id like 20261125T020000Z")
+    report_path = nights_dir(out_dir) / night_id / "report.md"
     try:
-        text = _clean_read(out_dir, nights_dir(out_dir) / night_id / "report.md", allow)
+        text = _clean_read(out_dir, report_path, allow)
     except UnsafePathError as refusal:
         raise ValueError(
             "night: refused, the night folder or its report is a link, a junction or a hard-linked file"
         ) from refusal
-    if text is None:
-        raise ValueError("night: no report stored for that id")
-    return text
+    if text is not None:
+        return text
+    raise ValueError("night: no report stored for that id")
