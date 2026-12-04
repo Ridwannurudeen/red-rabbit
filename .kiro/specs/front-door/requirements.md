@@ -65,4 +65,4 @@ Out of scope: `docs/`, `skeleton/redrabbit/report/`, `.github/`, `.devcontainer/
 #### Acceptance Criteria
 
 1. THE existing tests that read `README.md` SHALL pass unchanged.
-2. NO tracked file SHALL hold a real user name, a home folder path or an AppData or OneDrive path.
+2. NO tracked file SHALL hold a real user name or a private folder path.
