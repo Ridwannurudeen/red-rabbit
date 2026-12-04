@@ -24,8 +24,9 @@
 - `apps/livedrill/livedrill/guardlive.py`: `handle(raw_body) -> Reply`, `validate_body`, limits, depth scan before
   decoding, evidence shaping. In process; no subprocess, no pipe, so there is no pipe deadline to enforce. The
   provider's step budget and monotonic deadline bound the work independently of input size.
-- `apps/guarddrill/guarddrill/report/guardsite.py`: `LIVE_NAME`, `LIVE_SCRIPT`, `challenge_cards(catalogue,
-  before, after)`, `build_live_page(...)`, and an opt-in `live=False` on `GuardPairProvider` that adds the link,
+- `apps/guarddrill/guarddrill/report/guardsite.py`: `LIVE_NAME`, `LIVE_SCRIPT_TEMPLATE`, `live_script(cards)`,
+  `challenge_cards(catalogue, before, after)`, `build_live_page(cards, ledger)`, and an opt-in `live=False` on
+  `GuardPairProvider` that adds the link,
   the page and the script to `scripts()` and `pages()`.
 
 ## Decisions
@@ -49,3 +50,6 @@
 - `test_guardlive_acceptance.py`: a worker process denies host I/O after start, runs every card and an edited call.
 - `test_guardlive_records.py`: cards against committed blobs of the catalogue and both records.
 - `test_guardlive_page.py`: page builder, script rules, card order, labels, opt-in link.
+- `test_guardlive_adapter.py`: the installed hook prints the decision it exits with; fail-closed cases.
+- The fixture's data (tree, examples, cards' calls) is data of the one script, so no fixture path passes through
+  the page text and its Redaction.
