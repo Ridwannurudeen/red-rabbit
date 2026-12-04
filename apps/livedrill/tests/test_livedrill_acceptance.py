@@ -171,7 +171,9 @@ def nginx(tmp_path_factory, upstream):
 
 
 def _valid_body(pin, canary: str = "") -> bytes:
-    source = pin.function_texts["_legacy_id"] + ("# " + canary if canary else "")
+    source = pin.function_texts["_legacy_id"]
+    if canary:
+        source = source.rstrip("\n") + "  # " + canary + "\n"
     return json.dumps({"promise": "AC-2", "source": source}).encode("utf-8")
 
 

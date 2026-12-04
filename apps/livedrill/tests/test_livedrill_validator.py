@@ -272,3 +272,15 @@ def test_property_random_source_only_ever_gives_a_request_or_a_rejection(pin, so
         assert request.function == "_legacy_id"
         assert livespan.changed_function(pin.parser_text, request.parser_text) == "_legacy_id" \
             or request.parser_text == pin.parser_text
+
+
+def test_a_canary_as_a_trailing_comment_on_the_last_line_is_accepted(pin) -> None:
+    source = good(pin).rstrip("\n") + "  # canary-0123456789\n"
+    request = validate(body("AC-2", source), pin)
+    assert request.function == "_legacy_id"
+    assert "# canary-0123456789" in request.parser_text
+
+
+def test_a_comment_line_after_the_function_is_refused(pin) -> None:
+    source = good(pin) + "# canary-0123456789"
+    reject(pin, body("AC-2", source), 400, "bad_file")
