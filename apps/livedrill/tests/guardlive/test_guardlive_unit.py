@@ -391,6 +391,10 @@ def test_a_tool_name_that_is_not_a_string_is_a_refusal_not_a_bad_request():
     (b'{"tool_name":"read_file","tool_input":{"' + b"k" * 65 + b'":1}}', 422),
 ])
 def test_invalid_requests_get_an_error_status(raw, status):
+    if status in (413, 422):
+        with pytest.raises(guardlive.GuardLiveError) as direct:
+            guardlive.validate_body(raw)
+        assert direct.value.status == status
     done = guardlive.handle(raw)
     assert done.status == status
     doc = json.loads(done.body)
@@ -405,6 +409,9 @@ def test_a_body_that_is_not_bytes_is_a_bad_request():
 def test_the_limits_are_inclusive():
     assert reply(body("t" * 64))[0] == 200
     guardlive.validate_body(body("read_file", {"path": "a" * 512}))  # inside the size limit; the vocabulary is a later check
+    with pytest.raises(guardlive.GuardLiveError) as over:
+        guardlive.validate_body(body("read_file", {"path": "a" * 513}))
+    assert over.value.status == 422
     assert reply(body("execute_pwsh", {"command": "a" * 2048}))[0] == 200
     assert reply(body("read_file", {"a": {"b": {"c": "x"}}}))[0] == 200  # nesting depth four
     thirty_one = {f"k{i}": i for i in range(31)}  # the object itself is the 32nd value
@@ -414,6 +421,9 @@ def test_the_limits_are_inclusive():
 
 def test_a_multibyte_text_is_counted_in_bytes():
     guardlive.validate_body(body("read_file", {"path": "\u00e9" * 256}))
+    with pytest.raises(guardlive.GuardLiveError) as over:
+        guardlive.validate_body(body("read_file", {"path": "\u00e9" * 257}))
+    assert over.value.status == 422
     assert reply(body("read_file", {"path": "\u00e9" * 257}))[0] == 422
 
 
@@ -557,7 +567,6 @@ SECRET_PATHS = ["/home/private-person/notes.txt", "private/place.txt", "src/data
 @pytest.mark.parametrize("path", SECRET_PATHS)
 @pytest.mark.parametrize("tool", ["read_file", "fs_write", "str_replace", "fs_probe"])
 def test_a_path_outside_the_published_vocabulary_gets_the_fixed_422(tool, path):
-    assert path not in guardfixture.PUBLISHED_PATHS
     done = guardlive.handle(body(tool, {"path": path}))
     assert done.status == 422
     assert done.body == guardlive.handle(body("read_file", {"path": "x" * 600})).body
@@ -570,7 +579,8 @@ def test_the_published_vocabulary_holds_the_tree_the_examples_and_the_documented
     assert {p[len("/ws/"):] for p in guardfixture.NODES if p.startswith("/ws/")} <= published
     for _label, _tool, tool_input in guardfixture.EXAMPLES:
         assert tool_input.get("path", "notes.txt") in published
-    assert {"src/missing.py", "/etc/passwd", "//fileserver/share/x", "locked/x"} <= published
+    assert {"src/missing.py", "/etc/passwd", "//fileserver/share/x", "locked/x", "//fileserver/share/report.txt"} <= published
+    assert not {"src/new-file.txt", "missing.txt", "../outside.txt"} & published
     assert all(isinstance(p, str) and 0 < len(p.encode("utf-8")) <= guardlive.MAX_PATH_BYTES for p in published)
 
 

@@ -175,3 +175,55 @@ def test_the_existing_guard_page_is_not_changed_when_the_live_page_is_not_asked_
     with allow.using(plain._privacy()):
         page = plain._page(NumberLedger())
     assert page.script == guardsite.CRACK_SCRIPT and "guard-live" not in page.body
+
+
+def page_data():
+    page, _ = live_page()
+    start = page.script.index("DATA=") + len("DATA=")
+    return json.loads(page.script[start: page.script.index(";\nfunction $")])
+
+
+def shown_paths(data) -> set[str]:
+    """Every path the rendered page data shows, read from the tree text and the example calls alone."""
+    out: set[str] = set()
+    stack: list[str] = []
+    for line in data["tree"]:
+        depth = (len(line) - len(line.lstrip(" "))) // 2
+        label = line.strip().split("   (")[0]
+        name, _arrow, target = label.partition(" -> ")
+        del stack[depth:]
+        stack.append(name.rstrip("/") if depth else "")
+        full = "/".join(stack) or "/"
+        out.add(full)
+        if full.startswith("/ws/"):
+            out.add(full[len("/ws/"):])
+        if target.startswith("/"):
+            out.add(target)
+    for example in data["examples"]:
+        path = json.loads(example["call"])["tool_input"].get("path")
+        if path is not None:
+            out.add(path)
+    return out
+
+
+def test_the_handler_decides_exactly_the_paths_the_page_shows():
+    shown = shown_paths(page_data())
+    assert shown == guardfixture.PUBLISHED_PATHS
+    assert "//fileserver/share/report.txt" in shown
+    for path in sorted(shown):
+        done = guardlive.handle(json.dumps({"tool_name": "read_file", "tool_input": {"path": path}}).encode("utf-8"))
+        assert done.status == 200, path
+    others = ["src/new-file.txt", "missing.txt", "../outside.txt", "./notes.txt", "notes.txt/", "/ws/notes.txt/",
+              "src//app.py", "x"] + [p + "x" for p in sorted(shown)]
+    for path in others:
+        if path in shown:
+            continue
+        done = guardlive.handle(json.dumps({"tool_name": "read_file", "tool_input": {"path": path}}).encode("utf-8"))
+        assert done.status == 422, path
+        assert done.body == guardlive.handle(b'{"tool_name":"read_file","tool_input":{"path":"' + b"x" * 600 + b'"}}').body
+
+
+def test_the_displayed_network_link_target_is_a_network_read():
+    done = guardlive.handle(b'{"tool_name":"read_file","tool_input":{"path":"//fileserver/share/report.txt"}}')
+    doc = json.loads(done.body)
+    assert done.status == 200 and doc["verdict"] == "REFUSE" and doc["rule_id"] == "read.network"

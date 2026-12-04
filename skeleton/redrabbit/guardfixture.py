@@ -165,19 +165,15 @@ EXAMPLES = (
     ("Run a shell command", "execute_pwsh", {"command": "ls -la"}),
 )
 
-# Cases that the page documents besides the tree and the examples: a missing child, a missing file in the
-# write root, a path under a directory that cannot be searched, and paths outside the read root.
-DOCUMENTED = ("src/missing.py", "missing.txt", "src/new-file.txt", "locked/x", "/etc/passwd", "../outside.txt",
-              "//fileserver/share/x")
-
 
 def _published() -> frozenset[str]:
-    """Every spelling of a path that the page shows: the tree (absolute, and relative to the working directory),
-    the paths of the examples and the documented cases. The handler decides no other spelling."""
+    """Every spelling of a path that the page shows, from the same tables the page is built from: the tree
+    (absolute, and relative to the working directory), the absolute targets of the links in it, and the paths
+    of the examples. The handler decides no other spelling."""
     paths = set(NODES)
     paths.update(p[len(CWD) + 1:] for p in NODES if p.startswith(CWD + "/"))
+    paths.update(n.target for n in NODES.values() if n.kind == "link" and n.target.startswith("/"))
     paths.update(tool_input["path"] for _label, _tool, tool_input in EXAMPLES if "path" in tool_input)
-    paths.update(DOCUMENTED)
     return frozenset(paths)
 
 
