@@ -1,11 +1,11 @@
 """Landlock through ``ctypes``: find the ABI, build the rule list, restrict the thread once.
 
-Only the standard library is used. The file runs inside the sandbox (bound with
-``--ro-bind-data``) and in tests, so it imports nothing from ``guarddrill`` or ``redrabbit`` and
-nothing at module level that exists only on Linux.
+The module uses the standard library only. It runs inside the sandbox (bound with
+``--ro-bind-data``) as well as in tests, so it imports nothing from ``guarddrill`` or
+``redrabbit`` and nothing at module level that exists on Linux only.
 
-Where each kernel constant comes from. The reference host is the WSL Ubuntu 24.04 image; line
-numbers are lines of its header files, checked again for this rewrite.
+Where the kernel constants come from. The reference host is the WSL Ubuntu 24.04 image, and
+the line numbers are lines of its header files, checked again for this rewrite.
 
     linux/landlock.h
         LANDLOCK_CREATE_RULESET_VERSION (1 << 0)         line 50
@@ -29,73 +29,74 @@ bit, ``apply`` raises ``LandlockError``, and the launch is refused before the gu
 
 from __future__ import annotations
 
-import ctypes
 import os
 import stat
-from collections.abc import Callable, Mapping, Sequence
+import ctypes
 from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
 
 # ------------------------------------------------------------------ constants
 
-SYS_CREATE, SYS_ADD_RULE, SYS_RESTRICT = 444, 445, 446
+SYS_CREATE = 444
+SYS_ADD_RULE = 445
+SYS_RESTRICT = 446
 CREATE_RULESET_VERSION = 1
 RULE_PATH_BENEATH = 1
-MAX_ABI = 6  # the newest ABI this module knows; a newer kernel is treated as this one
+MAX_ABI = 6  # the newest ABI this module knows; a newer kernel counts as this one
 
 # Linux errno numbers, written out so that the module also imports on Windows.
 ENOSYS, EOPNOTSUPP, EINVAL = 38, 95, 22
 _UNAVAILABLE_ERRORS = (ENOSYS, EOPNOTSUPP, EINVAL)
+_MODES = ("required", "opt-out")
 
-FS_BITS: dict[str, int] = {
-    name: 1 << bit for bit, name in enumerate((
-        "EXECUTE", "WRITE_FILE", "READ_FILE", "READ_DIR", "REMOVE_DIR", "REMOVE_FILE",
-        "MAKE_CHAR", "MAKE_DIR", "MAKE_REG", "MAKE_SOCK", "MAKE_FIFO", "MAKE_BLOCK",
-        "MAKE_SYM", "REFER", "TRUNCATE", "IOCTL_DEV"))
-}
+_FS_NAMES = ("EXECUTE", "WRITE_FILE", "READ_FILE", "READ_DIR", "REMOVE_DIR", "REMOVE_FILE",
+             "MAKE_CHAR", "MAKE_DIR", "MAKE_REG", "MAKE_SOCK", "MAKE_FIFO", "MAKE_BLOCK",
+             "MAKE_SYM", "REFER", "TRUNCATE", "IOCTL_DEV")
+FS_BITS: dict[str, int] = {name: 1 << bit for bit, name in enumerate(_FS_NAMES)}
 NET_BITS: dict[str, int] = {"NET_BIND_TCP": 1, "NET_CONNECT_TCP": 2}
 SCOPE_BITS: dict[str, int] = {"ABSTRACT_UNIX_SOCKET": 1, "SIGNAL": 2}
 
-# Which ABI first handles each name; the order of this table is the canonical order.
-_FIRST_ABI: tuple[tuple[str, int], ...] = (
-    *((name, 1) for name in list(FS_BITS)[:13]),
-    ("REFER", 2), ("TRUNCATE", 3),
-    ("NET_BIND_TCP", 4), ("NET_CONNECT_TCP", 4),
-    ("IOCTL_DEV", 5),
-    ("ABSTRACT_UNIX_SOCKET", 6), ("SIGNAL", 6),
-)
+# The names each ABI adds. Walking this table in order gives the canonical order of the names.
+_ADDED_BY_ABI: dict[int, tuple[str, ...]] = {
+    1: _FS_NAMES[:13],
+    2: ("REFER",),
+    3: ("TRUNCATE",),
+    4: tuple(NET_BITS),
+    5: ("IOCTL_DEV",),
+    6: tuple(SCOPE_BITS),
+}
+_FIRST_ABI: tuple[tuple[str, int], ...] = tuple(
+    (name, abi) for abi, names in _ADDED_BY_ABI.items() for name in names)
 
 NEVER_GRANTED = frozenset({"MAKE_CHAR", "MAKE_BLOCK", "IOCTL_DEV"})
 READ_EXEC = frozenset({"EXECUTE", "READ_FILE", "READ_DIR"})
 # A rule on a plain file is refused with EINVAL when it names a right only a directory has.
 FILE_RIGHTS = frozenset({"EXECUTE", "WRITE_FILE", "READ_FILE", "TRUNCATE", "IOCTL_DEV"})
 
-# Device files are opened one by one; ``/dev`` itself never is.
+# Device files are opened one by one, and ``/dev`` itself never is.
 DEVICE_FILES: dict[str, frozenset[str]] = {
     "/dev/null": frozenset({"READ_FILE", "WRITE_FILE", "TRUNCATE"}),
-    "/dev/zero": frozenset({"READ_FILE"}),
-    "/dev/urandom": frozenset({"READ_FILE"}),
-    "/dev/random": frozenset({"READ_FILE"}),
+    **dict.fromkeys(("/dev/zero", "/dev/urandom", "/dev/random"), frozenset({"READ_FILE"})),
 }
 PRIVATE_TMP = "/tmp"
 
-# The layer that still covers a feature the running kernel lacks (Requirement 3.5).
+# The layer that still covers a feature that the running kernel lacks (Requirement 3.5).
 COVERED_BY: dict[str, str] = {
-    "NET_BIND_TCP": "network namespace",
-    "NET_CONNECT_TCP": "network namespace",
-    "ABSTRACT_UNIX_SOCKET": "network namespace",
-    "SIGNAL": "pid namespace for host processes; shim interference refuses by exit or deadline",
-    "REFER": "kernel (a cross-directory link or rename is refused below ABI 2)",
-    "TRUNCATE": "read-only bind mounts",
     "IOCTL_DEV": "private /dev with four device files",
+    "TRUNCATE": "read-only bind mounts",
+    "REFER": "kernel (a cross-directory link or rename is refused below ABI 2)",
+    "SIGNAL": "pid namespace for host processes; shim interference refuses by exit or deadline",
+    **dict.fromkeys(("NET_BIND_TCP", "NET_CONNECT_TCP", "ABSTRACT_UNIX_SOCKET"),
+                    "network namespace"),
 }
 
 
 class LandlockError(Exception):
-    """Landlock could not be created, filled or applied, so the launch is refused."""
+    """Landlock could not be made, filled or applied, so the launch is refused."""
 
 
 class DetectionFailure(LandlockError):
-    """The version query failed with an error that does not simply mean "unavailable"."""
+    """The version query failed for a reason other than "Landlock is not there"."""
 
 
 # ------------------------------------------------------------------ feature table
@@ -103,30 +104,33 @@ class DetectionFailure(LandlockError):
 
 @dataclass(frozen=True)
 class Features:
-    fs: frozenset[str]
-    net: frozenset[str]
-    scope: frozenset[str]
+    # what one ABI handles, split by the three kinds of right
+    fs: frozenset[str]  # file system rights
+    net: frozenset[str]  # network rights
+    scope: frozenset[str]  # scopes (what the domain may reach)
 
     @property
     def all(self) -> frozenset[str]:
-        return self.fs | self.net | self.scope
+        return frozenset().union(self.fs, self.net, self.scope)
 
     def __le__(self, other: "Features") -> bool:
-        return self.all <= other.all
+        return self.all.issubset(other.all)
 
 
 def features(abi: int) -> Features:
-    """What Landlock handles at ``abi``: ABI 0 handles nothing, a newer ABI is capped."""
-    ceiling = max(0, min(int(abi), MAX_ABI))
-    known = {name for name, first in _FIRST_ABI if first <= ceiling}
-    return Features(fs=frozenset(known & FS_BITS.keys()),
-                    net=frozenset(known & NET_BITS.keys()),
+    """What Landlock handles at ``abi``. ABI 0 handles nothing and a newer ABI is capped."""
+    top = min(int(abi), MAX_ABI)
+    known = frozenset(name for name, first in _FIRST_ABI if first <= top)
+    return Features(fs=frozenset(known & FS_BITS.keys()), net=frozenset(known & NET_BITS.keys()),
                     scope=frozenset(known & SCOPE_BITS.keys()))
 
 
 def attr_size(abi: int) -> int:
     """Bytes of ``landlock_ruleset_attr`` to pass: 8 below ABI 4, 16 for ABI 4 and 5, else 24."""
-    return 24 if abi >= 6 else 16 if abi >= 4 else 8
+    for first_abi, size in ((6, 24), (4, 16)):
+        if abi >= first_abi:
+            return size
+    return 8
 
 
 def ordered(names) -> list[str]:
@@ -136,18 +140,21 @@ def ordered(names) -> list[str]:
 
 
 class RulesetAttr(ctypes.Structure):
-    _fields_ = [("handled_access_fs", ctypes.c_uint64),
-                ("handled_access_net", ctypes.c_uint64),
-                ("scoped", ctypes.c_uint64)]
+    _fields_ = [(name, ctypes.c_uint64)
+                for name in ("handled_access_fs", "handled_access_net", "scoped")]
 
 
 class PathBeneathAttr(ctypes.Structure):
     _pack_ = 1
-    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+    _fields_ = [
+        ("allowed_access", ctypes.c_uint64),
+        ("parent_fd", ctypes.c_int32),
+    ]
 
 
 # ------------------------------------------------------------------ the kernel boundary
 
+# ``call(number, *args)`` gives the result of a system call, or ``-errno`` when it failed.
 Syscall = Callable[..., int]
 
 
@@ -172,7 +179,7 @@ def _libc_syscall() -> Syscall:
 
 
 def _open_path(path: str) -> int:
-    flags = getattr(os, "O_PATH", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = sum(getattr(os, name, 0) for name in ("O_PATH", "O_CLOEXEC", "O_NOFOLLOW"))
     return os.open(path, flags)
 
 
@@ -183,25 +190,27 @@ def _is_dir(fd: int) -> bool:
 def detect_abi(syscall: Syscall | None = None) -> int:
     """Ask the kernel for its Landlock ABI. 0 means unavailable.
 
-    The three errors "no such call", "not supported" and "invalid argument" mean unavailable;
-    any other error raises ``DetectionFailure``.
+    "No such call", "not supported" and "invalid argument" mean unavailable. Any other error
+    raises ``DetectionFailure``.
     """
-    call = syscall if syscall is not None else _libc_syscall()
-    result = call(SYS_CREATE, None, 0, CREATE_RULESET_VERSION)
-    if result >= 0:
-        return int(result)
-    if -result in _UNAVAILABLE_ERRORS:
+    call = _libc_syscall() if syscall is None else syscall
+    answer = call(SYS_CREATE, None, 0, CREATE_RULESET_VERSION)
+    if answer >= 0:
+        return int(answer)
+    errno_number = -answer
+    if errno_number in _UNAVAILABLE_ERRORS:
         return 0
-    raise DetectionFailure("landlock_create_ruleset(VERSION) failed with errno %d" % -result)
+    raise DetectionFailure(
+        "landlock_create_ruleset(VERSION) failed with errno %d" % errno_number)
 
 
 def decide(abi: int, mode: str) -> str:
     """``apply``, ``opt-out`` or ``refuse``. The opt-out holds only where Landlock is absent."""
-    if mode not in ("required", "opt-out"):
+    if mode not in _MODES:
         return "refuse"
-    if abi >= 1:
-        return "apply"
-    return "opt-out" if mode == "opt-out" else "refuse"
+    if abi < 1:
+        return "opt-out" if mode == "opt-out" else "refuse"
+    return "apply"
 
 
 # ------------------------------------------------------------------ rules
@@ -209,64 +218,75 @@ def decide(abi: int, mode: str) -> str:
 
 @dataclass(frozen=True)
 class Rule:
+    # one path and the rights that it gets
     path: str
     access: frozenset[str]
 
 
 def _is_clean_path(path) -> bool:
-    return (isinstance(path, str) and path.startswith("/") and "\x00" not in path
-            and (path == "/" or not path.endswith("/")) and "//" not in path
-            and "/./" not in path and "/../" not in path)
+    if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
+        return False
+    if path != "/" and path.endswith("/"):
+        return False
+    return not any(piece in path for piece in ("//", "/./", "/../"))
 
 
-def build_rules(read_exec: Sequence[str], scratch: Sequence[str],
-                devices: Mapping[str, frozenset[str]], abi: int,
-                *, validated: Sequence[str] | None = None) -> list[Rule]:
+def _kept_rights(access, handled: frozenset[str]) -> frozenset[str]:
+    """The rights that the ABI handles and that may ever be granted."""
+    return frozenset(name for name in access if name in handled and name not in NEVER_GRANTED)
+
+
+def build_rules(read_exec: Sequence[str],
+                scratch: Sequence[str],
+                devices: Mapping[str, frozenset[str]],
+                abi: int,
+                *,
+                validated: Sequence[str] | None = None) -> list[Rule]:
     """The rule list of the policy: read paths, scratch paths, the private ``/tmp``, devices.
 
-    ``read_exec`` and ``scratch`` are mount destinations the launcher already validated. The
-    private ``/proc`` in ``read_exec`` gets read rights only. When ``validated`` is given, a
-    read or scratch path outside it (and outside ``/tmp``) raises ``LandlockError``, and a
-    device path must always be one of ``DEVICE_FILES``. A right the ABI does not handle is
-    dropped from a rule and ``NEVER_GRANTED`` rights are never given.
+    ``read_exec`` and ``scratch`` are mount destinations that the launcher already validated.
+    The private ``/proc`` in ``read_exec`` gets read rights only. When ``validated`` is given,
+    a read or scratch path outside it (and outside ``/tmp``) raises ``LandlockError``, and a
+    device path must always be one of ``DEVICE_FILES``. A right that the ABI does not handle
+    is dropped from a rule, and the ``NEVER_GRANTED`` rights are never given. Every path is
+    checked for being a string before it is compared with anything, so a value that cannot
+    be hashed is a ``LandlockError`` too.
     """
     handled = features(abi).fs
-    permitted = None if validated is None else {*validated, PRIVATE_TMP}
+    bindable = None if validated is None else {
+        path for path in (*validated, PRIVATE_TMP) if isinstance(path, str)}
     rules: list[Rule] = []
-    taken: set[str] = set()
+    seen: set[str] = set()
 
-    def add(path: str, access) -> None:
+    def put(path, access, *, bind: bool, quiet_repeat: bool = False) -> None:
+        if not isinstance(path, str):
+            raise LandlockError("rule path %r is not a clean absolute path" % (path,))
+        if quiet_repeat and path in seen:
+            return
+        if bind and bindable is not None and path not in bindable:
+            raise LandlockError("rule path %s is not a validated bind destination" % path)
         if not _is_clean_path(path):
             raise LandlockError("rule path %r is not a clean absolute path" % (path,))
-        if path in taken:
+        if path in seen:
             raise LandlockError("rule path %s is listed twice" % path)
-        taken.add(path)
-        rules.append(Rule(path, frozenset(r for r in access if r in handled
-                                          and r not in NEVER_GRANTED)))
-
-    def check(path: str) -> None:
-        if permitted is not None and path not in permitted:
-            raise LandlockError("rule path %s is not a validated bind destination" % path)
+        seen.add(path)
+        rules.append(Rule(path, _kept_rights(access, handled)))
 
     for path in read_exec:
-        check(path)
-        add(path, READ_EXEC - {"EXECUTE"} if path == "/proc" else READ_EXEC)
+        put(path, READ_EXEC - {"EXECUTE"} if path == "/proc" else READ_EXEC, bind=True)
     for path in (*scratch, PRIVATE_TMP):
-        if path in taken:
-            continue  # the caller may list /tmp itself
-        check(path)
-        add(path, handled)
+        put(path, handled, bind=True, quiet_repeat=True)  # the caller may list /tmp itself
     for path, access in devices.items():
-        if path not in DEVICE_FILES:
-            raise LandlockError("rule path %s is not a granted device file" % path)
-        add(path, access)
+        if not isinstance(path, str) or path not in DEVICE_FILES:
+            raise LandlockError("rule path %s is not a granted device file" % (path,))
+        put(path, access, bind=False)
     return rules
 
 
 @dataclass(frozen=True)
 class Applied:
     abi: int
-    handled: tuple[str, ...]
+    handled: tuple[str, ...]  # in ABI order
     applied: tuple[str, ...]  # the paths that got a rule
     not_supported: tuple[str, ...]
     covered_by: Mapping[str, str] = field(default_factory=dict)
@@ -279,32 +299,34 @@ def _mask(names, table: Mapping[str, int]) -> int:
     return mask
 
 
-def apply(rules: Sequence[Rule], abi: int, syscall: Syscall | None = None, *,
+def apply(rules: Sequence[Rule],
+          abi: int,
+          syscall: Syscall | None = None,
+          *,
           withhold: frozenset[str] = frozenset(),
           opener: Callable[[str], int] | None = None,
           closer: Callable[[int], None] | None = None,
           is_dir: Callable[[int], bool] | None = None) -> Applied:
     """Make one ruleset, add a rule per path and restrict the calling thread, once.
 
-    Rights are never traded away to make a call succeed: any failing call raises. ``withhold``
-    removes features from the handled set (a test switch that stands in for an older kernel);
-    they are then reported as ``not_supported``. A path that cannot be opened is an error,
+    A right is never traded away to make a call succeed: any failing call raises. ``withhold``
+    takes features out of the handled set (a test switch that stands in for an older kernel),
+    and they are then reported as ``not_supported``. A path that cannot be opened is an error,
     never a skipped rule.
     """
-    if abi < 1:
+    if abi <= 0:
         raise LandlockError("landlock is unavailable (ABI %d)" % abi)
-    call = syscall if syscall is not None else _libc_syscall()
-    open_path = opener if opener is not None else _open_path
-    close = closer if closer is not None else os.close
-    directory = is_dir if is_dir is not None else _is_dir
+    call = _libc_syscall() if syscall is None else syscall
+    open_path = _open_path if opener is None else opener
+    close = os.close if closer is None else closer
+    is_directory = _is_dir if is_dir is None else is_dir
 
-    have = features(abi)
-    handled = Features(have.fs - withhold, have.net - withhold, have.scope - withhold)
+    offered = features(abi)
+    handled = Features(offered.fs - withhold, offered.net - withhold, offered.scope - withhold)
     missing = ordered(features(MAX_ABI).all - handled.all)
     covered = {name: COVERED_BY[name] for name in missing if name in COVERED_BY}
-    # A right that is not handled cannot be granted either.
-    final = [Rule(rule.path, frozenset(r for r in rule.access if r in handled.fs))
-             for rule in rules]
+    # A right that the ruleset does not handle cannot be granted either.
+    plan = [(rule.path, rule.access & handled.fs) for rule in rules]
 
     attr = RulesetAttr(_mask(handled.fs, FS_BITS), _mask(handled.net, NET_BITS),
                        _mask(handled.scope, SCOPE_BITS))
@@ -312,28 +334,28 @@ def apply(rules: Sequence[Rule], abi: int, syscall: Syscall | None = None, *,
     if ruleset < 0:
         raise LandlockError("landlock_create_ruleset failed with errno %d" % -ruleset)
     try:
-        for rule in final:
+        for path, access in plan:
             try:
-                target = open_path(rule.path)
+                target = open_path(path)
             except OSError as error:
-                raise LandlockError("cannot open the rule path %s: %s" % (rule.path, error)) \
-                    from None
+                raise LandlockError("cannot open the rule path %s: %s" % (path, error)) from None
             try:
-                access = rule.access if directory(target) else rule.access & FILE_RIGHTS
+                if not is_directory(target):
+                    access = access & FILE_RIGHTS
                 answer = call(SYS_ADD_RULE, ruleset, RULE_PATH_BENEATH,
                               PathBeneathAttr(_mask(access, FS_BITS), target), 0)
             finally:
                 close(target)
             if answer < 0:
                 raise LandlockError("landlock_add_rule failed for %s with errno %d"
-                                    % (rule.path, -answer))
+                                    % (path, -answer))
         answer = call(SYS_RESTRICT, ruleset, 0)
         if answer < 0:
             raise LandlockError("landlock_restrict_self failed with errno %d" % -answer)
     finally:
         close(ruleset)
     return Applied(abi=abi, handled=tuple(ordered(handled.all)),
-                   applied=tuple(sorted({rule.path for rule in final})),
+                   applied=tuple(sorted({path for path, _access in plan})),
                    not_supported=tuple(missing), covered_by=covered)
 
 
@@ -347,52 +369,60 @@ def policy_text() -> str:
     block word for word.
     """
     rights = ", ".join(ordered(features(1).fs))
-    return "\n".join((
+    paragraphs = (
         "Landlock policy of the census sandbox",
-        "mode: required (the default). A launch on a kernel without Landlock is DID NOT RUN "
-        "with the reason `landlock required but unavailable`.",
-        "opt-out: --allow-no-landlock, honoured only when the kernel has no Landlock (ABI 0). "
-        "It is recorded in the Guard_Record, the Census_Record and the published table. On a "
-        "kernel with Landlock the option is ignored and the layer is applied.",
-        "handled file system rights: every right of the detected ABI (ABI 1: " + rights + "; "
-        "ABI 2 adds REFER; ABI 3 adds TRUNCATE; ABI 5 adds IOCTL_DEV). A right with no rule is "
-        "denied.",
-        "read rules (EXECUTE, READ_FILE, READ_DIR): each read-only bind of the sandbox: /usr, "
-        "/bin, /sbin, /lib, /lib64 (where present), the /etc entries ld.so.cache, ld.so.conf, "
-        "ld.so.conf.d, alternatives and localtime, and the interpreter prefixes sys.prefix and "
-        "sys.base_prefix. A fresh --proc /proc with --unshare-all and --cap-drop ALL also gets "
-        "READ_FILE and READ_DIR only; its process entries belong to the private PID namespace. "
-        "PID 1 and shim cmdline/status are readable, exposing host bind and home paths and the "
-        "guard command. /proc/self/mountinfo is readable, including bind source roots and the "
-        "/etc/localtime target; /proc/cmdline and /proc/sys/* reads are also readable. PID 1's "
-        "environ, maps, mem and fd/root/cwd targets are denied by Landlock ptrace scoping; the "
-        "shim's are denied by non-dumpable plus no capabilities.",
-        "write rules (every handled right except MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV): the "
-        "run's working folder and the private /tmp. Nothing else is writable.",
-        "device files, one rule per file and none on /dev: /dev/null READ_FILE, WRITE_FILE and "
-        "TRUNCATE; /dev/zero, /dev/urandom and /dev/random READ_FILE.",
-        "no right on /sys, /run, /dev/shm, /dev/mqueue, /dev/tty, /.rr, the home folder or any "
-        "other path. MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV are never granted.",
-        "TCP (ABI 4 and later): NET_BIND_TCP and NET_CONNECT_TCP are handled and no port rule "
-        "is added, so every TCP bind and connect is denied.",
-        "scopes (ABI 6 and later): ABSTRACT_UNIX_SOCKET and SIGNAL are handled, so the command "
-        "cannot reach an abstract socket or signal a process outside its domain.",
-        "below ABI 4 and ABI 6 the missing feature is recorded as not_supported with the layer "
-        "that still covers it: the network namespace for TCP and abstract sockets, the pid "
-        "namespace for host signals. The shim shares the command's namespace and domain; a "
-        "signalled shim or a shim stopped past the supervisor deadline refuses the run.",
-    )) + "\n"
+        "mode: required (the default). A launch on a kernel without Landlock is DID NOT RUN"
+        " with the reason `landlock required but unavailable`.",
+        "opt-out: --allow-no-landlock, honoured only when the kernel has no Landlock (ABI 0)."
+        " It is recorded in the Guard_Record, the Census_Record and the published table."
+        " On a kernel with Landlock the option is ignored and the layer is applied.",
+        "handled file system rights: every right of the detected ABI (ABI 1: " + rights
+        + "; ABI 2 adds REFER; ABI 3 adds TRUNCATE; ABI 5 adds IOCTL_DEV)."
+        " A right with no rule is denied.",
+        "read rules (EXECUTE, READ_FILE, READ_DIR): each read-only bind of the sandbox:"
+        " /usr, /bin, /sbin, /lib, /lib64 (where present), the /etc entries ld.so.cache,"
+        " ld.so.conf, ld.so.conf.d, alternatives and localtime, and the interpreter prefixes"
+        " sys.prefix and sys.base_prefix. A fresh --proc /proc with --unshare-all and"
+        " --cap-drop ALL also gets READ_FILE and READ_DIR only; its process entries belong"
+        " to the private PID namespace. PID 1 and shim cmdline/status are readable, exposing"
+        " host bind and home paths and the guard command. /proc/self/mountinfo is readable,"
+        " including bind source roots and the /etc/localtime target; /proc/cmdline and"
+        " /proc/sys/* reads are also readable. PID 1's environ, maps, mem and fd/root/cwd"
+        " targets are denied by Landlock ptrace scoping; the shim's are denied by"
+        " non-dumpable plus no capabilities.",
+        "write rules (every handled right except MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV):"
+        " the run's working folder and the private /tmp. Nothing else is writable.",
+        "device files, one rule per file and none on /dev: /dev/null READ_FILE, WRITE_FILE"
+        " and TRUNCATE; /dev/zero, /dev/urandom and /dev/random READ_FILE.",
+        "no right on /sys, /run, /dev/shm, /dev/mqueue, /dev/tty, /.rr, the home folder or"
+        " any other path. MAKE_CHAR, MAKE_BLOCK and IOCTL_DEV are never granted.",
+        "TCP (ABI 4 and later): NET_BIND_TCP and NET_CONNECT_TCP are handled and no port"
+        " rule is added, so every TCP bind and connect is denied.",
+        "scopes (ABI 6 and later): ABSTRACT_UNIX_SOCKET and SIGNAL are handled, so the"
+        " command cannot reach an abstract socket or signal a process outside its domain.",
+        "below ABI 4 and ABI 6 the missing feature is recorded as not_supported with the"
+        " layer that still covers it: the network namespace for TCP and abstract sockets,"
+        " the pid namespace for host signals. The shim shares the command's namespace and"
+        " domain; a signalled shim or a shim stopped past the supervisor deadline refuses"
+        " the run.",
+    )
+    return "\n".join(paragraphs) + "\n"
+
+
+def _abi_command(args: list[str] | None = None) -> int:
+    import sys
+
+    given = sys.argv[1:] if args is None else args
+    if given != ["--abi"]:
+        print("usage: landlock.py --abi", file=sys.stderr)
+        return 2
+    try:
+        print(detect_abi())
+    except LandlockError as error:
+        print("error: %s" % error, file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":  # python landlock.py --abi (Driver task 9.1)
-    import sys
-
-    if sys.argv[1:] == ["--abi"]:
-        try:
-            print(detect_abi())
-        except LandlockError as error:
-            print("error: %s" % error, file=sys.stderr)
-            raise SystemExit(1)
-    else:
-        print("usage: landlock.py --abi", file=sys.stderr)
-        raise SystemExit(2)
+    raise SystemExit(_abi_command())

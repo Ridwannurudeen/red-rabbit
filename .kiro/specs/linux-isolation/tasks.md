@@ -260,5 +260,5 @@ Rules for every task:
 - [x] 11.2 Guest: poll set in `_arm`, close `ctx.pipes` when `main` returns, `EBADF` only, descriptor `ValueError` to `NoRecord`, and rewrite the runs that equal the old module; regenerate `digests.json`
   - _Requirements: 18.6 to 18.9, 18.11_
 
-- [ ] 11.3 Landlock: type check before set membership, rewrite the runs that equal the old module; regenerate `digests.json`
+- [x] 11.3 Landlock: type check before set membership, rewrite the runs that equal the old module; regenerate `digests.json`
   - _Requirements: 18.10, 18.11_
