@@ -40,7 +40,7 @@ Documentation only. Python 3.12 and the existing environment. Nothing is install
   - [x] 8.1 Add `## Who wrote this code` after the Kiro feature table with the measured share at `261131d`, the method, the authors and how to check, and link it from the Honest limits authorship line.
   - _Requirements: 3.3, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6_
 
-- [ ] 9. Judge path and Kiro table near the top
-  - [ ] 9.1 Merge the current trunk, fix the rewrite-commit example, add `## Try it in 30 seconds`, move the Kiro feature table and Who wrote this code right after it, and add a why clause to each non-pending row.
-  - [ ] 9.2 Run `skeleton/tests/test_mcp_readme.py` and each README-reading test file on Windows and in WSL, one process per file, and check for private paths.
+- [x] 9. Judge path and Kiro table near the top
+  - [x] 9.1 Merge the current trunk, fix the rewrite-commit example, add `## Try it in 30 seconds`, move the Kiro feature table and Who wrote this code right after it, and add a why clause to each non-pending row.
+  - [x] 9.2 Run `skeleton/tests/test_mcp_readme.py` and each README-reading test file on Windows and in WSL, one process per file, and check for private paths.
   - _Requirements: 5.1, 5.2, 8.1, 8.2, 8.3, 8.4_
