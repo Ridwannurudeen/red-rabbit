@@ -43,7 +43,7 @@ def test_the_allowed_vocabulary_is_exactly_the_recorded_one():
     atoms, characters = generator._strings_of(generator._module_files())
     assert sorted(atoms) == recorded["atoms"]
     assert sorted(characters) == recorded["characters"]
-    assert (len(atoms), len(characters)) == (1850, 14)
+    assert (len(atoms), len(characters)) == (1854, 14)
 
 
 def test_page_only_words_stay_outside_the_vocabulary():
