@@ -289,6 +289,19 @@ Rules for every task:
   - Add tests: the gate appears in the answers, the promise map and the ratings (NOT RATED with `did_not_run` 2); a rejecting gate stores nothing; a seeded pytest gate gets one answer per seed.
   - _Requirements: 3.14_
 
+### 15. Exec status of a contained command
+
+- [x] 15.1 Carry the exec status of the target from both launchers
+  - In `skeleton/redrabbit/pidns_init.py`, give the command process a close-on-exec status pipe; the init reads it and the launcher reports `noexec` on its report line only when the command never reached `execve`. Add `--exec-report` mode so a command under `bwrap` reports `exec` or `noexec` the same way.
+  - In `skeleton/redrabbit/procguard.py`, add `ContainedProcess` with `target_exec`, run the `bwrap` command behind the `--exec-report` launcher, read the status in `_PosixContainer.escape_messages`, and return `ContainedProcess` from `run_contained`. Add `not_started_message`.
+  - Add `skeleton/tests/test_procguard_exec_status.py`: a missing file and a non-executable file are `target_exec` False; a real exit 127, a real exit 1 with a launcher-looking message and a signal death are True; the command cannot forge the status; the launcher script alone, and both launchers.
+  - _Requirements: 19.1, 19.2, 19.3, 19.6_
+
+- [x] 15.2 Read the status in the gates and the launch counters
+  - In `skeleton/redrabbit/guardscratch.py`, `GuardSession.run` raises `OSError` when `target_exec` is False, which the Hook_Replay_Gate and the Git_Hook_Gate answer as DID_NOT_RUN with no process created. In `skeleton/redrabbit/agents.py`, `_run_agent_contained` raises `OSError` the same way, so the planter and hardener sessions report `not started` and count no launch.
+  - Make `test_gates_properties.py` properties 4 and 13, `test_plant_session.py`, `test_harden_session.py` and `test_plant_pipeline.py` pass on Linux with a working `bwrap` or `pidns_init`.
+  - _Requirements: 19.4, 19.5_
+
 ## Task Dependency Graph
 
 ```json
@@ -309,7 +322,9 @@ Rules for every task:
     { "id": 12, "tasks": ["11.4"] },
     { "id": 13, "tasks": ["13.1"] },
     { "id": 14, "tasks": ["13.2"] },
-    { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] }
+    { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] },
+    { "id": 16, "tasks": ["15.1"] },
+    { "id": 17, "tasks": ["15.2"] }
   ]
 }
 ```
