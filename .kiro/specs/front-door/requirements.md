@@ -44,7 +44,7 @@ Out of scope: `docs/`, `skeleton/redrabbit/report/`, `.github/`, `.devcontainer/
 
 1. THE README SHALL end with Licence and then Honest limits.
 2. THE Honest limits SHALL state that native Windows isolation is unfinished and fails closed.
-3. THE Honest limits SHALL state the authorship split: Kiro wrote about 90% of specs, steering and hooks and about 70% of code and tests, Codex, Claude Opus and DeepSeek also contributed, and the exact figures are in `KIRO-SHARE.md` and `AUTHORSHIP-LEDGER.md`.
+3. THE Honest limits SHALL state that Kiro and other AI tools contributed, and SHALL link the section `## Who wrote this code` (Requirement 7).
 4. THE Honest limits SHALL state the docker-group risk of the live drill service and that the Kiro reviewer result on the site is recorded, not live.
 5. THE Honest limits SHALL state that Graveyard Shift has one recorded night and no verified Crew scheduler run, and that Kiro IDE has not been run in a live session.
 6. THE Honest limits SHALL keep the existing technical limits.
@@ -66,3 +66,29 @@ Out of scope: `docs/`, `skeleton/redrabbit/report/`, `.github/`, `.devcontainer/
 
 1. THE existing tests that read `README.md` SHALL pass unchanged.
 2. NO tracked file SHALL hold a real user name or a private folder path.
+
+### Requirement 6: Review fix round 1
+
+**User Story:** As a judge, I want every claim on the front door to match what ran at the merged commit, so that I do not trust a result that was not observed.
+
+#### Acceptance Criteria
+
+1. THE README headline SHALL say that the full parser gate caught 2 of 6 planted requirement violations with 28 tests, that the 42 tests after Kiro's 14 caught all six, and that parser line coverage stayed at 140/141 (99.3%).
+2. THE README and TESTING.md SHALL state what a refused target launch produces at the merged commit, only as far as `skeleton/tests/test_gates_properties.py` proves it, and SHALL report each CI platform's last observed result or say that no rerun result is recorded.
+3. THE TESTING.md SHALL say which clone to use, the WSL result, the result without usable Landlock and that a run where all 15 tests skip did not run, SHALL label the local platform results Replay, and SHALL link the committed results as the fallback.
+4. THE README SHALL keep the Guard Drill isolation results apart from the Windows Hardener probe, and SHALL state which Linux isolation checks passed and which remain unverified.
+5. THE Honest limits SHALL state the record, run and deadline limits that a judge needs.
+6. THE README SHALL state the setup facts of the development dependencies, the hook helper and the powers, link `.kiro/specs/` without a pin, and drop the obsolete bytecode workaround and the claim that every folder has its own README.
+
+### Requirement 7: Who wrote this code
+
+**User Story:** As a judge, I want to know who wrote the code and how that was measured, so that I can check the Kiro share myself.
+
+#### Acceptance Criteria
+
+1. THE README SHALL hold a section `## Who wrote this code` right after `## How each Kiro feature is used`, of fewer than 220 words.
+2. THE section SHALL give the measured Kiro share at trunk `261131d` for product code, tests, specs and overall, with the line counts given by the owner, and SHALL say that the shares will be measured again on the submitted commit.
+3. THE section SHALL say in one or two sentences how the share was measured: `git blame` per tracked line, the rule that makes a commit Kiro's, and the lines left out of both sides.
+4. THE section SHALL say that Kiro wrote the code, tests and specs through spec tasks, hooks and steering, that OpenAI Codex, Claude Opus and DeepSeek wrote many fix rounds and some earlier pieces, and that Kiro is rewriting that code from the specs module by module with the tests frozen. It SHALL describe code authorship only.
+5. THE section SHALL say how to follow a requirement to its task, commit and code.
+6. NEITHER README NOR TESTING.md SHALL claim that the project is 100% Kiro or built entirely with Kiro.

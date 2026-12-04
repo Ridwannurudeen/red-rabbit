@@ -11,7 +11,7 @@ Two Markdown files change. No code changes. The README keeps its operating text 
 3. Try it in Codespaces (1.3), Install (2.2).
 4. How the skeleton is shared, How Kiro built it, Prior art, Status, Go deeper (2.1, 2.4).
 5. Operating sections: Run the slice drill, Run Guard Drill, What the answers mean, Reviewer engine, Containment, Layout, Platforms, Red Rabbit's own `.kiro`, Development hooks.
-6. How each Kiro feature is used with its table (2.3), Tests, CI.
+6. How each Kiro feature is used with its table (2.3), Who wrote this code (7.1 to 7.5), Tests, CI.
 7. Licence, then Honest limits (3.1 to 3.6).
 
 ## Constraints from existing tests
@@ -28,3 +28,11 @@ Two Markdown files change. No code changes. The README keeps its operating text 
 ## Measured values in TESTING.md
 
 The result line and the WSL time come from a run in a fresh clone, not from memory. The platform table states only what was observed or what CI is configured to run, and uses the words passes, fails closed, unfinished and not run.
+
+## Fix round 1 (Requirement 6)
+
+The review's replacement text is used where it gives one. The refused-launch sentence and the CI rows state what the merged trunk does, as far as `skeleton/tests/test_gates_properties.py` proves it on Windows and in WSL, and the last observed CI result per platform. No CI rerun result is invented.
+
+## Who wrote this code (Requirement 7)
+
+The section uses only the owner's measured numbers at trunk `261131d`. It names the other AI coding tools as authors of code only. The Honest limits authorship line links to it (3.3).

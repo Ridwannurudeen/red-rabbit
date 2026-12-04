@@ -30,3 +30,12 @@ Documentation only. Python 3.12 and the existing environment. Nothing is install
 - [x] 6. Verify
   - [x] 6.1 Run each README-reading test file on Windows and in WSL, one process per file, and check for private paths.
   - _Requirements: 5.1, 5.2_
+
+- [ ] 7. Review fix round 1
+  - [ ] 7.1 Merge the current trunk and fix the six review blockers in README.md and TESTING.md; state the refused-launch result and the CI rows as the merged commit and `skeleton/tests/test_gates_properties.py` show them.
+  - [ ] 7.2 Run each README-reading test file and `test_gates_properties.py` on Windows and in WSL, one process per file, and check for private paths.
+  - _Requirements: 3.6, 4.4, 5.1, 5.2, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6_
+
+- [ ] 8. Add the Who wrote this code section
+  - [ ] 8.1 Add `## Who wrote this code` after the Kiro feature table with the measured share at `261131d`, the method, the authors and how to check, and link it from the Honest limits authorship line.
+  - _Requirements: 3.3, 7.1, 7.2, 7.3, 7.4, 7.5, 7.6_
