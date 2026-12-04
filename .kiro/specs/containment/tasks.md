@@ -394,13 +394,13 @@ Rewrite the module in place, keeping every public name, signature, return shape,
 
 Acceptance criteria covered: AC-50, AC-7, AC-13, AC-14, AC-35, AC-36.
 
-### [ ] Task 13.3 - Fix round 1 of the githooks rewrite (Astra review HOOKS R1)
+### [x] Task 13.3 - Fix round 1 of the githooks rewrite (Astra review HOOKS R1)
 
 Tests first, in a new file `skeleton/tests/test_githooks_round1.py`; each fails on `84d18c9`. Restore `VERIFIER` to the bytes of `e8cdb50` and check hooks installed by that release's module with this one. Make install all-or-nothing (stage, then move, then the live folder, then the record; undo on any failure; descriptors closed). Refuse links and name-surrogate reparse points at every mutation and check, compare file identity just before each move, refuse an orphaned `<name>.redrabbit-user`, and let uninstall delete only this repository's marked hooks. Derive the runtime paths check opens, read files bounded and regular-only, cap the record's size and nesting, report instead of raising, and refuse a drive-relative `core.hooksPath`. Rewrite the bodies the review found copied from `e8cdb50`.
 
 Acceptance criteria covered: AC-50, AC-35, AC-36, AC-14.
 
-### [ ] Task 13.4 - Fix round 2 of the githooks rewrite (Opus review HOOKS R2)
+### [x] Task 13.4 - Fix round 2 of the githooks rewrite (Opus review HOOKS R2)
 
 Tests first, in a new file `skeleton/tests/test_githooks_round2.py`; each fails on `473ef5f`. Install refuses a record that is a link or reparse point, uninstall leaves it in place, the venv configuration and the guard source are read under the hook cap, and check hashes every regular recorded file before the probe runs, reporting only those the probe also reports.
 

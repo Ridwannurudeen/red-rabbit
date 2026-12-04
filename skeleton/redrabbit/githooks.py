@@ -439,7 +439,7 @@ def _config_home(config: Path) -> str:
     home without ``=`` would let the Windows venv launcher and this parser disagree.
     """
     homes: list[str] = []
-    for row in config.read_text(encoding="utf-8").splitlines():
+    for row in _read_bytes(config, MAX_HOOK_BYTES, follow=True).decode("utf-8").splitlines():
         name, has_equals, rest = row.partition("=")
         if "home" in name.lower():
             if not (has_equals and name.strip() == "home"):
@@ -513,7 +513,7 @@ def _runtime_modules() -> list[str]:
     """Every module name the hooks' interpreter may import: the verifier's, the guard's
     (also inside functions) and the Kiro bootstrap's, read from their source."""
     names = set(KIRO_BOOTSTRAP_MODULES)
-    for source in (VERIFIER, GUARD_PATH.read_bytes()):
+    for source in (VERIFIER, _read_bytes(GUARD_PATH, MAX_HOOK_BYTES, follow=True)):
         names.update(_imported_names(ast.parse(source)))
     return sorted(names)
 
@@ -861,21 +861,32 @@ def _drift(path: str, recorded: str | None) -> list[str]:
     return []
 
 
+def _plain(path: str) -> bool:
+    """True when ``path`` is a regular file and no link, so hashing it cannot block or follow."""
+    try:
+        info = _lstat(path)
+    except (OSError, ValueError):
+        return False
+    return info is not None and not _redirects(info) and stat.S_ISREG(info.st_mode)
+
+
 def _runtime_check(recorded: dict, interpreter: str, base: str) -> list[str]:
     """Problems between the recorded runtime and the interpreter as it is now.
 
     Files under the interpreter's or the base's own folders are rehashed by this
     process first, so the interpreter under test is never the only witness. Then
-    the start-up and shadow checks run on the record, and the interpreter is probed:
+    the start-up and shadow checks run on the record, every other regular recorded
+    file is hashed too, and the interpreter is probed:
     it must report the same image, path, suffixes, modules and file set. A recorded
-    file elsewhere is hashed only when the probe reports it too; one it does not
-    report is never opened and counts as a changed file set.
+    file elsewhere counts as changed only when the probe reports it too; one it does
+    not report is never read as a changed file but counts as a changed file set.
     """
     files = recorded["files"]
     anchors = _anchors(interpreter, base)
     early = {path for path in files if _anchored(path, anchors)}
     problems = [problem for path in sorted(early) for problem in _drift(path, files[path])]
     problems += _runtime_problems(recorded, interpreter, base)
+    settled = {path: _drift(path, files[path]) for path in sorted(files) if path not in early and _plain(path)}
     try:
         fresh = _runtime(interpreter, hashed=False)
     except (ValueError, OSError, SyntaxError) as exc:  # SyntaxError: a guard that no longer parses
@@ -883,7 +894,8 @@ def _runtime_check(recorded: dict, interpreter: str, base: str) -> list[str]:
         return problems
     reported = set(fresh["files"])
     late = [path for path in sorted(files) if path in reported and path not in early]
-    problems += [problem for path in late for problem in _drift(path, files[path])]
+    for path in late:
+        problems += settled[path] if path in settled else _drift(path, files[path])
     problems += [f"the interpreter's {key} changed since install"
                  for key in ("image", "path", "suffixes", "modules") if fresh[key] != recorded[key]]
     new, gone = sorted(reported.difference(files)), sorted(set(files).difference(reported))
@@ -1070,6 +1082,9 @@ def _plan_install(repo: Path, python: Path | str) -> _Plan:
     if not GUARD_PATH.is_file():
         raise ValueError(f"refusing to install: the guard script is missing: {GUARD_PATH}")
     record = _record_outside_repository(repo)
+    record_info = _lstat(record)
+    if record_info is not None and _redirects(record_info):
+        raise ValueError(f"refusing to install: the integrity record {record} is a link or reparse point")
     texts = {name: _expected(repo, name, python) for name in HOOK_NAMES}
     plan = _Plan(folder, record, _build_record(repo, folder, python, interpreter), texts)
     trouble = _runtime_problems(plan.body["runtime"], interpreter, plan.body["base_interpreter"])
@@ -1262,4 +1277,7 @@ def uninstall(repo: Path) -> None:
     own_live_dir = f"--live-dir {sh_quote(live.live_dir(repo))} "
     for name in HOOK_NAMES:
         _uninstall_one(folder, name, own_live_dir)
-    integrity_record(repo).unlink(missing_ok=True)
+    record = integrity_record(repo)
+    record_info = _lstat(record)
+    if record_info is not None and not _redirects(record_info):
+        record.unlink(missing_ok=True)
