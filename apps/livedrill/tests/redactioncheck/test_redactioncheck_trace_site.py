@@ -150,9 +150,9 @@ def test_crlf_is_one_line_break_and_offsets_count_both_characters():
 
 
 def test_a_lone_carriage_return_stays_inside_its_chunk():
-    text = "a\rb c"
+    text = "a\rb the"
     out, found, _ = spans_of(text)
-    assert out == "<redacted> c" and found == [("redacted", "a\rb", "<redacted>")]
+    assert out == "<redacted> the" and found == [("redacted", "a\rb", "<redacted>")]
 
 
 def test_the_javascript_scheme_atom_is_replaced_and_the_colon_survives():
