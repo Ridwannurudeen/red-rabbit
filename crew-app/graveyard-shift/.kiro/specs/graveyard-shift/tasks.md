@@ -39,3 +39,5 @@
   - [x] 13.3 `report --check` exits 0 and the golden replay is unchanged
   - [x] 13.4 Review round 1: R5.10 names every external write and R5.11 states exactly what the deleter checks
   - [x] 13.5 Runner fixes: rewritten record and report readers, extended-length prefix added once, POSIX pin closes its descriptor on any failure
+  - [x] 13.6 Review round 2: 
+ew_night and the POSIX ascent rewritten in their own structure, module docstring names the hooks folder, Git common-directory live folder and home integrity record
