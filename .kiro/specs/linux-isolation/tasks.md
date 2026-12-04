@@ -270,3 +270,11 @@ Rules for every task:
 
 - [x] 12.2 Guest: own the stream before popping its descriptor in _OutputPump._adopt; add a test
   - _Requirements: 19.2_
+
+### 13. Fix round 3 of the rewrite (Requirement 20)
+
+- [x] 13.1 Guest: _close_quietly through _attempt_quietly; cross-module comparison; regenerate digests.json
+  - _Requirements: 20.1, 20.3_
+
+- [x] 13.2 Supervisor: flush a custom sink when it is not None; add a test
+  - _Requirements: 20.2_

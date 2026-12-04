@@ -480,3 +480,7 @@ The supervisor keeps one ledger of owned descriptors and now fills it at the mom
 ## Fix round 2 (Requirement 19)
 
 The three modules are written again in a different structure: smaller named helpers (`_slurp`, `_checked_module`, `_documents`, `_launch`, `_tolerating_io`, `_put_frame`, `_tell_bridge`, `_attempt_quietly`, `_c_argument`), a generator for the status documents, a queue for the option list and a `translate` table for the reason text. The order of every check that guards security is unchanged. The output pump leaves a descriptor in `ctx.pipes` until its stream holds it.
+
+## Fix round 3 (Requirement 20)
+
+`guest._close_quietly` delegates to `_attempt_quietly`. `supervisor.replay` tests sinks with `is not None` for the final flush, as the pre-rewrite module did.

@@ -366,3 +366,13 @@ Out of scope: the Windows backend; any change to the Kiro hooks, agent configs o
 1. A normalised comparison of the syntax trees (local and argument names by binding, docstrings dropped, one-expression helpers and single-use locals inlined, runs of four or more statements compared after flattening `try`, `with`, `if` and `for` bodies in order, nested functions included) of supervisor.py, guest.py and landlock.py against the pre-rewrite modules SHALL report no match beyond imports, pinned text, kernel and ABI constants, syscall prototypes and public dataclass field lists. This replaces the five-line diff review of 18.11. Behaviour, syscalls and the order of every security check stay as they were.
 2. _OutputPump._adopt SHALL take each descriptor out of ctx.pipes only after the pump owns it (the stream is registered in open), so that a failure to allocate the stream or to register it leaves the descriptor in ctx.pipes, where _drop_pipes closes it, and never leaves it in neither place. Test: 	est_census_linuxiso_fix2_guest.py.
 3. digests.json SHALL be regenerated with python -m guarddrill.linuxiso.supervisor --digests after the edit of guest.py and landlock.py.
+
+### Requirement 20: Fix round 3 of the Linux isolation rewrite
+
+**User Story:** As a reviewer of the rewrite, I want the comparison to cover every function against every pre-rewrite function across modules, and the replay to flush a custom sink exactly as before, so that no old body survives in another module and no sink loses its final flush.
+
+#### Acceptance Criteria
+
+1. The normalised comparison of 19.1 SHALL compare every function of every rewritten module against every function of every pre-rewrite module, not only the module of the same name, and SHALL report no executable match. guest._close_quietly SHALL call _attempt_quietly with OSError, os.close and the descriptor.
+2. supervisor.replay SHALL flush each of out and err once after the last record when it is not None, even when its truth value is false. Test: test_census_linuxiso_fix3_supervisor.py.
+3. digests.json SHALL be regenerated with python -m guarddrill.linuxiso.supervisor --digests after the edit of guest.py.
