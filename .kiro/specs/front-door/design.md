@@ -36,3 +36,7 @@ The review's replacement text is used where it gives one. The refused-launch sen
 ## Who wrote this code (Requirement 7)
 
 The section uses only the owner's measured numbers at trunk `261131d`. It names the other AI coding tools as authors of code only. The Honest limits authorship line links to it (3.3).
+
+## Judge path (Requirement 8)
+
+This branch has no `## The self-drill` or `## Try it` heading: its opening paragraphs carry the self-drill result and `## Try Line live` carries the live drill. So `## Try it in 30 seconds` goes after the opening paragraphs and the `TESTING.md` line, and the Kiro feature table and Who wrote this code follow it. The README order becomes 1, Try it in 30 seconds, How each Kiro feature is used, Who wrote this code, then 2 to 5, then Tests, CI and 7.

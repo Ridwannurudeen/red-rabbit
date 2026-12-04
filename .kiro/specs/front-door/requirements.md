@@ -92,3 +92,14 @@ Out of scope: `docs/`, `skeleton/redrabbit/report/`, `.github/`, `.devcontainer/
 4. THE section SHALL say that Kiro wrote the code, tests and specs through spec tasks, hooks and steering, that OpenAI Codex, Claude Opus and DeepSeek wrote many fix rounds and some earlier pieces, and that Kiro is rewriting that code from the specs module by module with the tests frozen. It SHALL describe code authorship only.
 5. THE section SHALL say how to follow a requirement to its task, commit and code.
 6. NEITHER README NOR TESTING.md SHALL claim that the project is 100% Kiro or built entirely with Kiro.
+
+### Requirement 8: Judge path and Kiro table near the top
+
+**User Story:** As a judge, I want the live drill, the Codespaces check and the proof of Kiro use at the top of the README, so that I do not have to hunt for them.
+
+#### Acceptance Criteria
+
+1. THE README SHALL hold a section `## Try it in 30 seconds` of fewer than 90 words right after the opening paragraphs, with the live drill steps for AC-2 in the words of `docs/drill.html`, the Codespaces link and the command `python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py`.
+2. THE sections `## How each Kiro feature is used` and `## Who wrote this code` SHALL come right after the new section, with their heading text unchanged.
+3. EACH Kiro feature row that is not pending SHALL add one clause of at most 20 words, beginning with "so" or "which", that says why the feature mattered and states only facts the repository shows. The header, the columns, the row names and the row order SHALL stay as `skeleton/tests/test_mcp_readme.py` pins them.
+4. THE Who wrote this code section SHALL give a rewrite commit on the branch as its example: `15e9fcd` (task 12.2, the Output_Scan rewrite).
