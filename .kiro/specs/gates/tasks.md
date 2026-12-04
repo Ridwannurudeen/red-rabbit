@@ -302,6 +302,14 @@ Rules for every task:
   - Make `test_gates_properties.py` properties 4 and 13, `test_plant_session.py`, `test_harden_session.py` and `test_plant_pipeline.py` pass on Linux with a working `bwrap` or `pidns_init`.
   - _Requirements: 19.4, 19.5_
 
+- [ ] 15.3 Take every verdict from kernel-confirmed start and end evidence (fix round 1)
+  - In `skeleton/redrabbit/pidns_init.py`, confirm the exec through `/proc` (the `rr-before-exec` process name and the `exe` link after end of file) instead of end of file alone; write a start frame as soon as the exec status is known and a terminal frame with the wait status; make the `bwrap` monitor undumpable; add `parse_report` for the exact frames.
+  - In `skeleton/redrabbit/procguard.py`, parse the report with `parse_report`, take `returncode` from the terminal frame, refuse a run without one, raise `ContainError` on a timeout before a confirmed start, and add `require_started`.
+  - Add `skeleton/redrabbit/launchreceipt.py`; `GuardSession.run(behind_launcher=True)` requires the receipt for the Hook_Replay_Gate and the Git_Hook_Gate behind a launcher prefix. Guard Drill's `isolate.py` (AppContainer) and `linuxiso/supervisor.py` write it after a judged run.
+  - Route `target_exec` False to the did-not-run path in `gate.py`, `planter/witnessrun.py`, `planter/usage.py`, `hardener/isolation.py` and Guard Drill's `live.py`.
+  - Add tests: signals before and after the exec (the launcher script alone and both launchers), every malformed frame, a killed and a forged `bwrap` monitor, a timeout before and after the exec in both gates and the agent run, the receipt cases in both gates, and each caller's not-started path. The launcher fixture fails instead of skipping when the probe ran but was not confirmed.
+  - _Requirements: 19.1, 19.2, 19.3, 19.5, 19.7, 19.8, 19.9, 19.10_
+
 ## Task Dependency Graph
 
 ```json
@@ -324,7 +332,8 @@ Rules for every task:
     { "id": 14, "tasks": ["13.2"] },
     { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] },
     { "id": 16, "tasks": ["15.1"] },
-    { "id": 17, "tasks": ["15.2"] }
+    { "id": 17, "tasks": ["15.2"] },
+    { "id": 18, "tasks": ["15.3"] }
   ]
 }
 ```
