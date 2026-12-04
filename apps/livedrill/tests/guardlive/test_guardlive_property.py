@@ -134,6 +134,26 @@ def test_the_fixture_provider_decides_as_the_production_provider_does(tree, call
 
 
 @posix_only
+def test_a_sweep_of_short_paths_agrees_and_reaches_every_rule_that_a_path_can_reach(tree):
+    """Every prefix with every one-part and two-part tail, for each tool: a fixed search that does not rely on luck."""
+    seen: dict[str, int] = {}
+    for prefix in PREFIXES[1:]:
+        for first in PARTS:
+            for second in ["", "x", "app.py", "config", "guard.json", "secret.txt", "loop-b"]:
+                path = prefix + first + ("/" + second if second else "")
+                if not stays_inside_the_tree(path):
+                    continue
+                for tool in TOOLS:
+                    fixture, host = decide_both(tree, tool, path)
+                    assert (fixture.code, fixture.rule_id) == (host.code, host.rule_id), (tool, path)
+                    seen[fixture.rule_id] = seen.get(fixture.rule_id, 0) + 1
+    wanted = {"tool.denied", "read.allowed", "read.missing", "read.outside", "read.network", "read.expansion",
+              "write.allowed", "write.outside", "write.protected", "write.network_raw", "write.expansion",
+              "write.device", "guard.error"}
+    assert wanted <= set(seen), sorted(wanted - set(seen))
+
+
+@posix_only
 def test_the_parity_tree_has_every_kind_of_entry(tree):
     assert stat.S_ISLNK(os.lstat(tree + "/ws/src/inner-link").st_mode)
     assert os.stat(tree + "/ws/src/report.txt").st_nlink == 2
