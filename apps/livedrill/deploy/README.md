@@ -8,7 +8,7 @@ nothing in the repository contacts a host.
 | Part | Where | Notes |
 |---|---|---|
 | `docs/drill.html` and the rest of the site | nginx, static | one inline script, hashed in the page's own CSP meta tag |
-| `livedrill.service` | `127.0.0.1:8787`, user `rrdrill` | stdlib Python, no framework, no stored data |
+| `livedrill.service` | `127.0.0.1:8788`, user `rrdrill` | stdlib Python, no framework, no stored data |
 | the image `rr-livedrill:1` | docker | built once, run once per request, removed after |
 | nginx locations | `/api/drill` (POST), `/api/health` (GET) | 16 KB body, 6 requests per minute per address, burst 3 |
 
@@ -50,8 +50,7 @@ sudo /opt/rrdrill/venv/bin/python -m pip install --no-deps -r /opt/rrdrill/app/a
 
 The unit gives the grader a memory-backed scratch folder (`RuntimeDirectory=rrdrill`, `/run/rrdrill`,
 a tmpfs) and keeps the two slot names in `/var/lib/rrdrill/slots.json` (`StateDirectory=rrdrill`),
-which the service creates on its first start and keeps across restarts. The host must have swap off
-or encrypted, so that tmpfs pages never reach a disk in clear.
+which the service creates on its first start and keeps across restarts. The unit sets `MemorySwapMax=0` and the containers set `--memory-swap` equal to `--memory`, so neither swaps even when the host keeps swap on; check with `systemctl show livedrill.service -p MemorySwapMax`.
 
 ## 2. The Context_Dir and the image
 
@@ -91,7 +90,7 @@ sudo cp apps/livedrill/deploy/livedrill.service /etc/systemd/system/livedrill.se
 sudo systemctl daemon-reload
 sudo systemctl enable --now livedrill.service
 sudo systemctl status livedrill.service --no-pager
-curl -s http://127.0.0.1:8787/api/health            # {"ok":true}
+curl -s http://127.0.0.1:8788/api/health            # {"ok":true}
 journalctl -u livedrill.service -n 20 --no-pager
 ```
 
@@ -99,6 +98,8 @@ The log has one line for each run: the promise, the verdicts, the seconds and th
 of the source. It holds no address, no header and no source.
 
 ## 4. nginx
+
+Create the nginx body folder with a tmpfiles rule, e.g. a file `/etc/tmpfiles.d/rr-livedrill.conf` holding `d /run/rrdrill-nginx-body 0700 www-data www-data -`, then run `systemd-tmpfiles --create`.
 
 ```sh
 sudo cp apps/livedrill/deploy/nginx-zone.conf    /etc/nginx/conf.d/rr-livedrill-zone.conf        # included in http { }

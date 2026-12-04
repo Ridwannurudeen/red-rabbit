@@ -1,4 +1,4 @@
-"""``python -m livedrill --context <Context_Dir> [--image rr-livedrill:1] [--port 8787]``.
+"""``python -m livedrill --context <Context_Dir> [--image rr-livedrill:1] [--port 8788]``.
 
 There is no ``--host`` option: the service binds 127.0.0.1 only.
 """

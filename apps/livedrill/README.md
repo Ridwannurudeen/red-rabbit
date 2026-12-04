@@ -16,7 +16,7 @@ Python 3.12, standard library only. The skeleton never imports from here; this a
 | `livedrill/validator.py` | the body, the promise, the one function, its name and signature; builds the new `parser.py` by replacing the function's span |
 | `livedrill/runner.py` | the `docker run` argument list (constants and one random name) and the process handling |
 | `livedrill/scrub.py` | shapes and cleans the container's one result line |
-| `livedrill/service.py` | the HTTP service on `127.0.0.1:8787`: `POST /api/drill`, `GET /api/health`, queue of 2 + 8 |
+| `livedrill/service.py` | the HTTP service on `127.0.0.1:8788`: `POST /api/drill`, `GET /api/health`, queue of 2 + 8 |
 | `livedrill/entry.py` | runs inside the container: builds the two trees, applies Landlock and seccomp where the kernel allows, runs both gates |
 | `Dockerfile`, `requirements-image.txt` | the image `rr-livedrill:1`, built from the Context_Dir |
 | `deploy/` | the systemd unit, the nginx snippets and the commands for the driver |

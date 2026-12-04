@@ -47,6 +47,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET
 SystemCallArchitectures=native
 ReadOnlyPaths=/opt/rrdrill
 MemoryMax=256M
+MemorySwapMax=0
 TasksMax=256
 
 [Install]

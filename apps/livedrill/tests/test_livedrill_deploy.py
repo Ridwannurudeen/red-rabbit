@@ -33,6 +33,7 @@ def test_the_unit_has_the_required_hardening() -> None:
     assert u["PrivateTmp"] == ["yes"]
     assert u["SupplementaryGroups"] == ["docker"]
     assert u["CapabilityBoundingSet"] == [""]
+    assert u["MemorySwapMax"] == ["0"]
     assert "AF_INET6" not in u["RestrictAddressFamilies"][0] and "AF_UNIX" in u["RestrictAddressFamilies"][0]
 
 
@@ -54,7 +55,7 @@ def test_the_nginx_snippet_limits() -> None:
     text = read(DEPLOY / "nginx-snippet.conf")
     drill = text[text.index("location = /api/drill"):text.index("location = /api/health")]
     health = text[text.index("location = /api/health"):]
-    assert "proxy_pass http://127.0.0.1:8787;" in drill and "proxy_pass http://127.0.0.1:8787;" in health
+    assert "proxy_pass http://127.0.0.1:8788;" in drill and "proxy_pass http://127.0.0.1:8788;" in health
     assert re.search(r"limit_except POST \{\s*deny all;\s*\}", drill)
     assert "client_max_body_size 16k;" in drill
     assert "limit_req zone=rrdrill burst=3" in drill
