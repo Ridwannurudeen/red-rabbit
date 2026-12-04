@@ -3,9 +3,11 @@
 A night is: take the lock, make a checked night folder, install Red Rabbit's containment in the
 configured repository, run the drill, read its record, build the report, store it, prune old nights.
 
-The app writes only under ``cfg.out_dir``. The single exception is the containment install, which
-puts Red Rabbit's git hooks into the ``.git`` folder of the configured repository (the drill refuses
-to start without them), so ``repo`` should be a dedicated checkout.
+The app writes only under ``cfg.out_dir``. The exception is the containment install, which makes
+three writes outside it: Red Rabbit's git hooks in the repository's hooks folder (``.git/hooks`` or
+an absolute ``core.hooksPath``, moving a same-named user hook aside), the live folder inside the Git
+common directory, and the integrity record under the user's home folder. The drill refuses to start
+without them, so ``repo`` should be a dedicated checkout.
 
 Every read, write and delete under the output folder is preceded by ``_check``, which looks at each
 entry from the output folder down to the target with ``lstat``. Links, junctions, hard-linked files
@@ -301,22 +303,27 @@ class _Lock:
             pass
 
 
+def _mkdir_if_free(target: Path) -> bool:
+    """Create ``target``; False when the name is already taken."""
+    try:
+        os.mkdir(target)
+    except FileExistsError:
+        return False
+    return True
+
+
 def new_night(out_dir: Path, now: datetime) -> tuple[str, Path]:
     """Make a fresh checked night folder named for ``now`` in UTC, moving on a second at a time
     (up to 120 times) when the name is taken."""
-    parent = nights_dir(out_dir)
-    _make_dir(out_dir, parent)
-    moment = now.astimezone(timezone.utc).replace(microsecond=0)
-    for _ in range(120):
-        night_id = moment.strftime(_NIGHT_STAMP)
-        folder = parent / night_id
-        try:
-            os.mkdir(folder)
-        except FileExistsError:
-            moment += timedelta(seconds=1)
-            continue
-        _need_dir(out_dir, folder)
-        return night_id, folder
+    base = nights_dir(out_dir)
+    _make_dir(out_dir, base)
+    start = now.astimezone(timezone.utc).replace(microsecond=0)
+    for offset in range(120):
+        stamp = (start + timedelta(seconds=offset)).strftime(_NIGHT_STAMP)
+        target = base / stamp
+        if _mkdir_if_free(target):
+            _need_dir(out_dir, target)
+            return stamp, target
     raise RunnerError("could not create a night folder")
 
 
@@ -571,6 +578,21 @@ if os.name == "nt":
 
 # ------------------------------------------------------------------ deleting a night (POSIX)
 
+def _open_parent(fd: int, flags: int) -> int:
+    """Open the parent of the directory held in ``fd`` and close ``fd``; return the parent's."""
+    parent_fd = os.open("..", flags, dir_fd=fd)
+    os.close(fd)
+    return parent_fd
+
+
+def _is_expected_parent(parent_fd: int, saved_parent, name: str, child) -> bool:
+    """True when the held parent is the one saved on the way down and its entry ``name`` is still
+    the child that was just emptied."""
+    if not os.path.samestat(os.fstat(parent_fd), saved_parent):
+        return False
+    return os.path.samestat(os.lstat(name, dir_fd=parent_fd), child)
+
+
 def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
     """Delete a folder tree through directory descriptors that never follow a link.
 
@@ -611,12 +633,8 @@ def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
                 os.rmdir(label, dir_fd=parent)
                 return True
             above, above_waiting, name = climb.pop()
-            up = os.open("..", opening, dir_fd=fd)
-            os.close(fd)
-            fd = up
-            if not os.path.samestat(os.fstat(fd), above):
-                return False
-            if not os.path.samestat(os.lstat(name, dir_fd=fd), here):
+            fd = _open_parent(fd, opening)
+            if not _is_expected_parent(fd, above, name, here):
                 return False
             os.rmdir(name, dir_fd=fd)
             here, waiting = above, above_waiting
