@@ -472,7 +472,7 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
   - Qualify 27.1 (ambient inputs) and 27.5 (a `scripts` entry for `spot.html`); 27.8 bogus declarations and marked sections; 27.10 the CSP exemption only for the real element and the Page's own script source; 27.12 the lower-case length; 27.15 the eight trunk names and `_json_strings(value=...)`; design D-scan-4 to D-scan-6.
   - _Requirements: 27.1, 27.5, 27.8, 27.10, 27.12, 27.15_
 
-- [ ] 12.5 Review fix round 1: rewrite in its own structure, fix and test
+- [x] 12.5 Review fix round 1: rewrite in its own structure, fix and test
   - `scan.py` written again so that no normalised body or run of four statements matches trunk; tests first in `skeleton/tests/test_report_scan_fixes.py` (each fails on `15e9fcd`); the frozen tests give the same results as trunk on Windows and in WSL; the differential check finds differences only where 27.8, 27.10 and 27.12 make the scan stricter.
   - _Requirements: 27.1, 27.5, 27.8, 27.10, 27.12, 27.15_
 ## Notes
