@@ -139,17 +139,23 @@ PRODUCTION_SNIPPET = (REPO / "apps" / "livedrill" / "deploy" / "nginx-snippet.co
 
 
 @contextlib.contextmanager
-def _nginx_with(root: Path, snippet: str):
+def _nginx_with(root: Path, snippet: str, h2: bool = False):
     import socket
 
     binary = _need("nginx")
+    if h2:
+        built = subprocess.run([binary, "-V"], capture_output=True, text=True, check=False)
+        assert "--with-http_v2_module" in built.stderr + built.stdout, "nginx with HTTP/2 is a prerequisite"
     (root / "snippet.conf").write_text(snippet.replace("/run/rrdrill-nginx-body", str(root / "drillbody")), encoding="utf-8")
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     conf = root / "nginx.conf"
-    conf.write_text(NGINX_CONF.format(root=root, port=port, zone=REPO / "apps" / "livedrill" / "deploy" / "nginx-zone.conf",
-                                      snippet=root / "snippet.conf"), encoding="utf-8")
+    text = NGINX_CONF.format(root=root, port=port, zone=REPO / "apps" / "livedrill" / "deploy" / "nginx-zone.conf",
+                             snippet=root / "snippet.conf")
+    if h2:  # cleartext HTTP/2 with prior knowledge (the listen flag works on old and new nginx)
+        text = text.replace("listen 127.0.0.1:%d;" % port, "listen 127.0.0.1:%d http2;" % port)
+    conf.write_text(text, encoding="utf-8")
     assert subprocess.run([binary, "-t", "-c", str(conf), "-p", str(root)], capture_output=True, check=False).returncode == 0
     subprocess.run([binary, "-c", str(conf), "-p", str(root)], check=True)
     try:
@@ -340,6 +346,62 @@ def test_nginx_health_takes_no_body(nginx, extra: bytes, status: bytes) -> None:
     _, port = nginx
     head = b"GET /api/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + extra + b"\r\n"
     assert _health_status(port, head) == b"HTTP/1.1 " + status
+
+
+@pytest.fixture(scope="module")
+def nginx_h2(tmp_path_factory, upstream):
+    with _nginx_with(tmp_path_factory.mktemp("nginxh2"), PRODUCTION_SNIPPET, h2=True) as running:
+        yield running
+
+
+def _h2_frame(kind: int, flags: int, stream: int, payload: bytes) -> bytes:
+    return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+
+
+def _h2_literal(index: int, value: bytes) -> bytes:
+    """HPACK: a literal header field without indexing, with an indexed name and a raw value."""
+    return bytes([index]) + bytes([len(value)]) + value
+
+
+def _h2_health_with_body(port: int, body: bytes) -> bytes:
+    """A GET /api/health over cleartext HTTP/2 whose DATA frames carry ``body`` and whose HEADERS
+    hold neither Content-Length nor Transfer-Encoding. Returns the response header block."""
+    import socket
+
+    block = b"\x82" + _h2_literal(4, b"/api/health") + b"\x86" + _h2_literal(1, b"x")  # GET, :path, http, :authority
+    out = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + _h2_frame(4, 0, 0, b"") + _h2_frame(1, 0x4, 1, block)
+    chunks = [body[i:i + 16000] for i in range(0, len(body), 16000)]
+    for n, chunk in enumerate(chunks):
+        out += _h2_frame(0, 0x1 if n == len(chunks) - 1 else 0, 1, chunk)
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        with contextlib.suppress(OSError):
+            sock.sendall(out)
+        data = b""
+        while True:
+            while len(data) >= 9 and len(data) >= 9 + int.from_bytes(data[:3], "big"):
+                size, kind, stream = int.from_bytes(data[:3], "big"), data[3], int.from_bytes(data[5:9], "big") & 0x7FFFFFFF
+                if kind == 1 and stream == 1:
+                    return data[9:9 + size]
+                data = data[9 + size:]
+            more = sock.recv(65536)
+            assert more, "the HTTP/2 connection closed before a response"
+            data += more
+
+
+def test_nginx_health_over_http2_spills_no_body(nginx_h2) -> None:
+    root, port = nginx_h2
+    canary = b"H2CANARY77"
+    watch = _Creates([root / "body", root / "drillbody"])  # the inherited and the drill-specific body folders
+    try:
+        block = _h2_health_with_body(port, canary + b"y" * 48000)  # well past every default body buffer
+        assert block[:1] != b"\x88" and b"413" in block  # refused, not proxied as a 200
+        time.sleep(0.5)
+        assert not watch.seen()  # not even a file that was created and unlinked again
+    finally:
+        watch.close()
+    for path in root.rglob("*"):
+        if path.is_file():
+            assert canary not in path.read_bytes(), path.name
 
 
 def test_the_real_container_has_no_log_driver(docker) -> None:

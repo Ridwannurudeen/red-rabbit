@@ -90,7 +90,7 @@ def test_nginx_bounds_slow_uploads() -> None:
 def test_nginx_proxies_nothing_else() -> None:
     text = read(DEPLOY / "nginx-snippet.conf")
     assert re.findall(r"^location (.*) \{$", text, re.M) == ["= /api/drill", "= /api/health"]
-    assert len(re.findall(r"proxy_pass", text)) == 2
+    assert len(re.findall(r"proxy_pass ", text)) == 2
 
 
 def test_the_deploy_readme_has_the_commands_and_the_warning() -> None:
@@ -125,3 +125,14 @@ def test_nginx_health_refuses_any_request_body() -> None:
     assert 'if ($http_transfer_encoding != "") {' in health and "return 413;" in health
     assert 'if ($http_content_length ~ "^0*[1-9]") {' in health
     assert health.index("return 413;") < health.index("proxy_pass")
+
+def test_nginx_health_body_handling_does_not_depend_on_the_request_headers() -> None:
+    """R3 item 2: an HTTP/2 GET can carry DATA with neither header set, so the location itself must
+    keep any body tiny, in memory and away from the service."""
+    text = read(DEPLOY / "nginx-snippet.conf")
+    health = text[text.index("location = /api/health"):]
+    for line in ("client_max_body_size 1;", "client_body_buffer_size 1k;", "client_body_in_file_only off;",
+                 "client_body_temp_path /run/rrdrill-nginx-body;", "proxy_pass_request_body off;",
+                 'proxy_set_header Content-Length "";', 'proxy_set_header Transfer-Encoding "";'):
+        assert line in health, line
+        assert health.index(line) < health.index("proxy_pass http://")
