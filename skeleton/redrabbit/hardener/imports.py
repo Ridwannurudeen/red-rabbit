@@ -1,7 +1,7 @@
 """Import and construct rules of the Attempt_Check (Requirements 8.6 and 9.1 to 9.12).
 
-The module is pure: it reads source text and nothing else (no disk, git or process). Each scan of
-attempt source is total. Text that does not parse gives no finding, because ``attempt.check_attempt``
+The scans read source text and nothing else (no git, no process). The one use of the disk is the listing of
+the interpreter's library folders by ``stdlib_folder_names``. Each scan of attempt source is total. Text that does not parse gives no finding, because ``attempt.check_attempt``
 refuses it with its own reason. Text that is parsed but nested too deeply to analyse gives a refusal
 tuple, never an exception and never a clean result.
 
@@ -31,8 +31,8 @@ import re
 import sys
 import sysconfig
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, NamedTuple
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from typing import NamedTuple
 
 ALIAS_WORK_LIMIT = 250_000  # evaluations of rebindings before the alias map counts as unsettled
 BASE_FILE_LIMIT_BYTES = 1_000_000  # a larger Base_Commit file is skipped and counted
@@ -56,6 +56,8 @@ FORBIDDEN_CONSTRUCTS = (
     *(f"unittest.case.{n}" for n in _SKIPS),
 )
 _SKIP_METHOD = "skipTest"
+_RULE_NAMES = frozenset(FORBIDDEN_CONSTRUCTS)
+_RULE_DEPTH = 1 + max(rule.count(".") for rule in FORBIDDEN_CONSTRUCTS)  # components of the longest rule
 
 _IMPORTERS = frozenset(
     {"__import__", "builtins.__import__", "importlib.import_module", "importlib.__import__"}
@@ -188,8 +190,8 @@ STDLIB_NAMES = frozenset({
 class ImportRef(NamedTuple):
     line: int
     col: int
-    name: str  # a top-level module name, or ``NON_LITERAL_IMPORT``
-    kind: str  # "import" | "from" | "dynamic" | "non-literal"
+    name: str  # first component of the module, or the text ``NON_LITERAL_IMPORT``
+    kind: str  # one of: import, from, dynamic, non-literal
 
 
 # ---------------------------------------------------------------------------------------------
@@ -205,29 +207,31 @@ def _tree_of(source: object) -> ast.AST | None:
         return None
 
 
-def _run_scan(source: object, scan: Callable[[ast.AST], Any], unparsed: Any, too_deep: Any) -> Any:
-    """Apply ``scan`` to the tree of ``source`` with the totality rules every scan shares."""
-    tree = _tree_of(source)
-    if tree is None:
-        return unparsed
-    try:
-        return scan(tree)
-    except (RecursionError, MemoryError):
-        return too_deep
-
-
 def _positioned(tree: ast.AST) -> Iterator[ast.AST]:
     """Breadth-first nodes of ``tree`` that carry a source position."""
     return (node for node in ast.walk(tree) if hasattr(node, "lineno"))
 
 
 def _forbidden_prefix(dotted: str) -> str | None:
-    """The forbidden construct that ``dotted`` is or lies inside, else ``None``."""
-    parts = dotted.split(".")
-    for size in range(1, len(parts) + 1):
-        head = ".".join(parts[:size])
-        if head in FORBIDDEN_CONSTRUCTS:
-            return head
+    """The forbidden construct that ``dotted`` is or lies inside, else ``None``.
+
+    Only the first ``_RULE_DEPTH`` components can name a rule, so the rest of a long name is carried
+    as one unread piece and no longer prefix is ever built.
+    """
+    pieces = dotted.split(".", _RULE_DEPTH)
+    for count in range(1, min(len(pieces), _RULE_DEPTH) + 1):
+        candidate = ".".join(pieces[:count])
+        if candidate in _RULE_NAMES:
+            return candidate
+    return None
+
+
+def _first_forbidden(names: Iterable[str]) -> str | None:
+    """The forbidden construct of the first of ``names`` (in the order given) that has one."""
+    for name in names:
+        construct = _forbidden_prefix(name)
+        if construct:
+            return construct
     return None
 
 
@@ -242,16 +246,6 @@ def _retained(target: str) -> str | None:
 def _str_const(node: ast.AST | None) -> str | None:
     value = node.value if isinstance(node, ast.Constant) else None
     return value if isinstance(value, str) else None
-
-
-def _unwind(node: ast.AST | None) -> tuple[ast.AST | None, list[str]]:
-    """Split an attribute chain into its root expression and its attribute names, outermost last."""
-    names: list[str] = []
-    while True:
-        if not isinstance(node, ast.Attribute):
-            return node, names[::-1]
-        names.append(node.attr)
-        node = node.value
 
 
 def _module_argument(call: ast.Call) -> tuple[bool, ast.AST | None]:
@@ -299,7 +293,7 @@ class Aliases:
                 rebinds.extend((t.id, node.value) for t in node.targets if isinstance(t, ast.Name))
             elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
                 if isinstance(node.target, ast.Name) and node.value is not None:
-                    rebinds.append((node.target.id, node.value))
+                    rebinds += [(node.target.id, node.value)]
         return rebinds
 
     def _bind_import(self, stmt: ast.Import) -> None:
@@ -318,7 +312,7 @@ class Aliases:
                 for exported in _STAR_NAMES.get(source, ()):
                     self._bind(exported, f"{source}.{exported}")
             else:
-                self._bind(item.asname or item.name, f"{source}.{item.name}" if source else item.name)
+                self._bind(item.asname or item.name, ".".join(filter(None, (source, item.name))))
 
     def _settle(self, rebinds: Sequence[tuple[str, ast.AST]]) -> None:
         """Evaluate rebindings from a queue until no name gains a target.
@@ -341,18 +335,27 @@ class Aliases:
             budget -= 1
             index = order.popleft()
             queued.discard(index)
-            target, value = rebinds[index]
-            held = self.map.setdefault(target, set())
-            gained = {kept for kept in map(_retained, self.resolve(value)) if kept is not None} - held
-            held |= gained
-            for reader in readers.get(target, ()) if gained else ():
+            slot, expr = rebinds[index]
+            known = self.map.setdefault(slot, set())
+            reachable = {kept for raw in self.resolve(expr) if (kept := _retained(raw)) is not None}
+            fresh = reachable - known
+            if not fresh:
+                continue
+            known |= fresh
+            for reader in readers.get(slot, ()):
                 if reader not in queued:
                     queued.add(reader)
                     order.append(reader)
 
     def resolve(self, node: ast.AST | None) -> set[str]:
         """Dotted names that an expression may stand for; empty unless it is a name chain."""
-        root, tail = _unwind(node)
+        # No helper is called from here: a frame more at the deepest call would lower the nesting
+        # limit of the scans below what it was before the rewrite.
+        links = [node]
+        while isinstance(links[-1], ast.Attribute):
+            links.append(links[-1].value)
+        root = links.pop()
+        tail = [link.attr for link in reversed(links)]
         if isinstance(root, ast.Name):
             starts = set(self.map.get(root.id) or ()) or {root.id}
         elif isinstance(root, ast.Call):
@@ -360,21 +363,23 @@ class Aliases:
         else:
             return set()
         return {".".join([start, *tail]) for start in starts} if tail else starts
+
     def _import_result(self, call: ast.Call) -> set[str]:
         """Module(s) that a call to an import function returns, when its name is a literal."""
-        callees = {name for name in self.resolve(call.func) if name in _IMPORTERS}
-        if not callees:
+        importers = [name for name in self.resolve(call.func) if name in _IMPORTERS]
+        wanted = None
+        if importers:
+            present, node = _module_argument(call)
+            wanted = _str_const(node) if present else None
+        if not wanted or wanted.startswith("."):
             return set()
-        given, expr = _module_argument(call)
-        text = _str_const(expr) if given else None
-        if not text or text[0] == ".":
-            return set()
-        bare = len(call.args) < 2 and not call.keywords
-        return {text.split(".")[0] if bare and name.endswith("__import__") else text for name in callees}
+        plain = len(call.args) < 2 and not call.keywords
+        return {wanted.split(".")[0] if plain and name.endswith("__import__") else wanted
+                for name in importers}
 
 
 # ---------------------------------------------------------------------------------------------
-# forbidden constructs
+# skips, expected failures and sleeps
 # ---------------------------------------------------------------------------------------------
 
 
@@ -386,31 +391,42 @@ def find_forbidden_constructs(source: str) -> tuple[int, str] | None:
     ``skipTest`` attribute counts. So does ``getattr`` on a watched module with a name that is not
     a literal, or with a literal that reaches a forbidden construct or an import function. A file
     whose aliases do not settle gives ``(1, ALIAS_UNSETTLED)``. Source that does not parse gives
-    ``None``.
+    ``None``. When a name stands for several forbidden targets, the first one met in the traversal of
+    its target set is named, so that part of the text can vary with ``PYTHONHASHSEED``, as it did
+    before the rewrite; the line never varies.
     """
-    return _run_scan(source, _earliest_forbidden, None, (1, _TOO_DEEP))
+    verdict = None
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            verdict = _earliest_forbidden(tree)
+        except (RecursionError, MemoryError):
+            verdict = (1, _TOO_DEEP)
+    return verdict
 
 
 def _earliest_forbidden(tree: ast.AST) -> tuple[int, str] | None:
+    # Each ``resolve`` below runs at the same call depth as in the version before the rewrite, so the
+    # nesting at which the scan gives up stays what it was.
     aliases = Aliases(tree)
     if not aliases.settled:
         return 1, ALIAS_UNSETTLED
-    first = min(_forbidden_findings(tree, aliases), default=None)
-    return None if first is None else (first[0], first[2])
-
-
-def _forbidden_findings(tree: ast.AST, aliases: Aliases) -> Iterator[tuple[int, int, str]]:
-    """``(line, col, construct)`` for every node of the tree that names a forbidden construct."""
+    earliest = None
     for node in _positioned(tree):
-        where = (node.lineno, node.col_offset)
+        spot = (node.lineno, node.col_offset)
         if isinstance(node, ast.Call):
-            yield from _getattr_findings(node, aliases)
+            hits = _getattr_findings(node, aliases)
         elif isinstance(node, ast.Attribute) and node.attr == _SKIP_METHOD:
-            yield (*where, _SKIP_METHOD)
+            hits = [(*spot, _SKIP_METHOD)]
         elif isinstance(node, (ast.Attribute, ast.Name)):
-            reached = {c for c in map(_forbidden_prefix, aliases.resolve(node)) if c}
-            if reached:
-                yield (*where, min(reached))
+            construct = _first_forbidden(aliases.resolve(node))
+            hits = [(*spot, construct)] if construct else []
+        else:
+            continue
+        for hit in hits:
+            if earliest is None or hit < earliest:
+                earliest = hit
+    return None if earliest is None else (earliest[0], earliest[2])
 
 
 def _getattr_label(module: str, key: str) -> str | None:
@@ -424,21 +440,23 @@ def _getattr_label(module: str, key: str) -> str | None:
 
 def _getattr_findings(call: ast.Call, aliases: Aliases) -> list[tuple[int, int, str]]:
     """Findings for ``getattr(<watched module>, <key>)`` at one call node."""
-    if len(call.args) < 2 or not aliases.resolve(call.func) & set(_GETATTRS):
+    callee = aliases.resolve(call.func)
+    if len(call.args) < 2 or callee.isdisjoint(_GETATTRS):
         return []
-    modules = sorted(aliases.resolve(call.args[0]) & _WATCHED)
-    where = (call.lineno, call.col_offset)
-    key = _str_const(call.args[1])
+    subject, wanted = call.args[:2]
+    modules = list(filter(_WATCHED.__contains__, aliases.resolve(subject)))
     if not modules:
         return []
+    spot = (call.lineno, call.col_offset)
+    key = _str_const(wanted)
     if key is None:
-        return [(*where, f"getattr({modules[0]}, <non-literal>)")]
-    labels = (_getattr_label(module, key) for module in modules)
-    return [(*where, label) for label in labels if label]
+        return [(*spot, f"getattr({modules[0]}, <non-literal>)")]
+    labels = [_getattr_label(module, key) for module in modules]
+    return [(*spot, label) for label in labels if label]
 
 
 # ---------------------------------------------------------------------------------------------
-# imports
+# the imports a file makes
 # ---------------------------------------------------------------------------------------------
 
 
@@ -452,39 +470,64 @@ def scan_imports(source: str) -> tuple[ImportRef, ...]:
     settle, one such entry at line 1 comes first and the static imports are still listed. Source that
     does not parse gives ``()``.
     """
-    return _run_scan(source, _imports_in, (), (ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal"),))
+    listed: tuple[ImportRef, ...] = ()
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            listed = _imports_in(tree)
+        except (RecursionError, MemoryError):
+            listed = (ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal"),)
+    return listed
 
 
 def _imports_in(tree: ast.AST) -> tuple[ImportRef, ...]:
+    # As in ``_earliest_forbidden``, ``resolve`` is called from this frame so that the nesting limit
+    # is the one of the version before the rewrite.
     aliases = Aliases(tree)
     nodes = list(_positioned(tree))
-    callees = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
-    undecided = ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal")
-    refs = [] if aliases.settled else [undecided]
+    callee_ids = set(map(id, (n.func for n in nodes if isinstance(n, ast.Call))))
+    found = [] if aliases.settled else [ImportRef(1, 0, NON_LITERAL_IMPORT, "non-literal")]
     for node in nodes:
-        refs.extend(_refs_of(node, aliases, id(node) in callees))
-    return tuple(sorted(refs, key=lambda ref: ref[:2]))
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.extend(_static_refs(node))
+            continue
+        if isinstance(node, ast.Call):
+            reached = aliases.resolve(node.func)
+        elif not isinstance(node, (ast.Name, ast.Attribute)) or id(node) in callee_ids:
+            continue
+        else:
+            reached = aliases.resolve(node)
+        if not reached.isdisjoint(_IMPORTERS):
+            entry = _dynamic_ref(node)
+            if entry is not None:
+                found.append(entry)
+    return tuple(sorted(found, key=lambda ref: (ref.line, ref.col)))
 
 
-def _refs_of(node: ast.AST, aliases: Aliases, is_callee: bool) -> list[ImportRef]:
-    """The ``ImportRef`` entries that one syntax node contributes."""
-    line, col = node.lineno, node.col_offset
+def _static_refs(node: ast.Import | ast.ImportFrom) -> list[ImportRef]:
+    """The entries that one ``import`` or absolute ``from`` statement lists."""
     if isinstance(node, ast.Import):
-        return [ImportRef(line, col, item.name.split(".")[0], "import") for item in node.names]
-    if isinstance(node, ast.ImportFrom):
-        wanted = node.module and not node.level
-        return [ImportRef(line, col, node.module.split(".")[0], "from")] if wanted else []
-    reaches_importer = isinstance(node, (ast.Call, ast.Name, ast.Attribute)) and any(
-        name in _IMPORTERS for name in aliases.resolve(node.func if isinstance(node, ast.Call) else node))
-    if not reaches_importer or (is_callee and not isinstance(node, ast.Call)):
+        return [ImportRef(node.lineno, node.col_offset, alias.name.split(".")[0], "import")
+                for alias in node.names]
+    if node.level or not node.module:
         return []
+    return [ImportRef(node.lineno, node.col_offset, node.module.split(".")[0], "from")]
+
+
+def _dynamic_ref(node: ast.AST) -> ImportRef | None:
+    """The entry for a node that reaches an import function (a call, or any other mention).
+
+    ``None`` for a call with a literal name that starts with a dot: that is the project's own package.
+    """
+    spot = (node.lineno, node.col_offset)
+    unreadable = ImportRef(*spot, NON_LITERAL_IMPORT, "non-literal")
     if not isinstance(node, ast.Call):
-        return [ImportRef(line, col, NON_LITERAL_IMPORT, "non-literal")]
-    given, expr = _module_argument(node)
-    text = _str_const(expr) if given else None
-    if text is None:
-        return [ImportRef(line, col, NON_LITERAL_IMPORT, "non-literal")]
-    return [] if text.startswith(".") else [ImportRef(line, col, text.split(".")[0], "dynamic")]
+        return unreadable
+    present, argument = _module_argument(node)
+    module = _str_const(argument) if present else None
+    if module is None:
+        return unreadable
+    return None if module.startswith(".") else ImportRef(*spot, module.split(".")[0], "dynamic")
 
 
 def find_bad_imports(source: str, allowed: frozenset[str]) -> tuple[int, str] | None:
@@ -492,8 +535,11 @@ def find_bad_imports(source: str, allowed: frozenset[str]) -> tuple[int, str] | 
 
     A non-literal dynamic import always counts as bad (its name is ``NON_LITERAL_IMPORT``).
     """
-    refused = (ref for ref in scan_imports(source) if ref.name == NON_LITERAL_IMPORT or ref.name not in allowed)
-    return next(((ref.line, ref.name) for ref in refused), None)
+    for ref in scan_imports(source):
+        acceptable = ref.name != NON_LITERAL_IMPORT and ref.name in allowed
+        if not acceptable:
+            return ref.line, ref.name
+    return None
 
 
 def _unsafe_module(dotted: str) -> str | None:
@@ -509,32 +555,34 @@ def _unsafe_module(dotted: str) -> str | None:
 def _unsafe_from(stmt: ast.ImportFrom) -> str | None:
     """The module text ``find_unsafe_imports`` reports for one ``from`` statement, else ``None``."""
     module = stmt.module or ""
-    if not stmt.level:
-        if module == "__future__":
-            return None
-        hit = _unsafe_module(module)
-        if hit:
-            return hit
+    absolute = not stmt.level
+    if absolute and module == "__future__":
+        return None
+    if absolute:
+        reason = _unsafe_module(module)
+        if reason:
+            return reason
     elif "__main__" in module.split("."):
         return "." * stmt.level + module
-    guarded = not stmt.level and module.split(".")[0] in STDLIB_NAMES
-    odd = (i.name for i in stmt.names if i.name == "__main__" or (guarded and i.name.startswith("_")))
-    name = next(odd, None)
-    return None if name is None else f"{module}.{name}"
-
-
-def _unsafe_import_of(node: ast.AST) -> tuple[int, str] | None:
-    if isinstance(node, ast.Import):
-        found = next(filter(None, (_unsafe_module(item.name) for item in node.names)), None)
-    elif isinstance(node, ast.ImportFrom):
-        found = _unsafe_from(node)
-    else:
-        return None
-    return None if found is None else (node.lineno, found)
+    guarded = absolute and module.split(".")[0] in STDLIB_NAMES
+    for item in stmt.names:
+        if item.name.startswith("_") and (guarded or item.name == "__main__"):
+            return f"{module}.{item.name}"
+    return None
 
 
 def _first_unsafe_import(tree: ast.AST) -> tuple[int, str] | None:
-    return next(filter(None, map(_unsafe_import_of, _positioned(tree))), None)
+    for node in _positioned(tree):
+        if isinstance(node, ast.Import):
+            reasons = [_unsafe_module(item.name) for item in node.names]
+            reason = next((r for r in reasons if r), None)
+        elif isinstance(node, ast.ImportFrom):
+            reason = _unsafe_from(node)
+        else:
+            continue
+        if reason:
+            return node.lineno, reason
+    return None
 
 
 def find_unsafe_imports(source: str) -> tuple[int, str] | None:
@@ -547,11 +595,18 @@ def find_unsafe_imports(source: str) -> tuple[int, str] | None:
     ``__main__`` rule only. A name that is both a project name and a standard library name is read
     as the standard library. Source that does not parse gives ``None``.
     """
-    return _run_scan(source, _first_unsafe_import, None, (1, _TOO_DEEP))
+    verdict = None
+    tree = _tree_of(source)
+    if tree is not None:
+        try:
+            verdict = _first_unsafe_import(tree)
+        except (RecursionError, MemoryError):
+            verdict = (1, _TOO_DEEP)
+    return verdict
 
 
 # ---------------------------------------------------------------------------------------------
-# the allowed set
+# what a project may import
 # ---------------------------------------------------------------------------------------------
 
 _HYPOTHESIS_WORD = re.compile(r"(?<![A-Za-z0-9_-])hypothesis(?![A-Za-z0-9_-])", re.IGNORECASE)
@@ -559,26 +614,24 @@ _HYPOTHESIS_WORD = re.compile(r"(?<![A-Za-z0-9_-])hypothesis(?![A-Za-z0-9_-])", 
 
 def _own_names(path: str) -> set[str]:
     """Top-level project names that one Base_Commit ``.py`` path introduces."""
-    pieces = [piece for piece in path.replace("\\", "/").split("/") if piece]
-    if not pieces or not pieces[-1].endswith(".py"):
+    pieces = list(filter(None, path.replace("\\", "/").split("/")))
+    if not (pieces and pieces[-1].endswith(".py")):
         return set()
     names = {pieces[0][:-3]} if len(pieces) == 1 else {pieces[0]}
     if len(pieces) > 1 and pieces[0] == "src":
-        names.add(pieces[1][:-3] if len(pieces) == 2 else pieces[1])
+        names.add(pieces[1].removesuffix(".py") if len(pieces) == 2 else pieces[1])
     return {name for name in names if name.isidentifier()}
 
 
-def _names_in_base_file(raw: object) -> set[str] | None:
-    """Top-level names one Base_Commit file imports, or ``None`` when the file must be skipped."""
-    if not isinstance(raw, (bytes, bytearray)) or len(raw) > BASE_FILE_LIMIT_BYTES:
-        return None
-    try:
-        text = bytes(raw).decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-    if _tree_of(text) is None:
-        return None
-    return {ref.name for ref in scan_imports(text) if ref.name != NON_LITERAL_IMPORT}
+def _base_text(raw: object) -> str | None:
+    """The text of one Base_Commit file, or ``None`` when it is not bytes, too large or not UTF-8."""
+    text = None
+    if isinstance(raw, (bytes, bytearray)) and len(raw) <= BASE_FILE_LIMIT_BYTES:
+        try:
+            text = bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return text
 
 
 def scan_base_imports(base_py: Mapping[str, bytes]) -> tuple[frozenset[str], int]:
@@ -587,16 +640,17 @@ def scan_base_imports(base_py: Mapping[str, bytes]) -> tuple[frozenset[str], int
     A file is skipped (and counted) when it is not bytes, is larger than ``BASE_FILE_LIMIT_BYTES``,
     is not valid UTF-8, or does not parse. Paths that do not end in ``.py`` are ignored.
     """
-    imported: set[str] = set()
-    skipped = 0
+    names: set[str] = set()
+    unreadable = 0
     for path in sorted(base_py):
         if str(path).endswith(".py"):
-            names = _names_in_base_file(base_py[path])
-            if names is None:
-                skipped += 1
+            text = _base_text(base_py[path])
+            tree = None if text is None else _tree_of(text)
+            if tree is None:
+                unreadable += 1
             else:
-                imported |= names
-    return frozenset(imported), skipped
+                names |= {ref.name for ref in scan_imports(text)} - {NON_LITERAL_IMPORT}
+    return frozenset(names), unreadable
 
 
 def allowed_imports(base_py: Mapping[str, bytes], requirement_texts: Sequence[str]) -> frozenset[str]:
@@ -607,10 +661,15 @@ def allowed_imports(base_py: Mapping[str, bytes], requirement_texts: Sequence[st
     Base_Commit ``.py`` file imports. ``hypothesis`` is added only when a Base_Commit file imports
     it or one of ``requirement_texts`` names it as a whole word.
     """
-    allowed = {*sys.stdlib_module_names, "pytest"}
+    own_names: set[str] = set()
     for path in base_py:
-        allowed |= _own_names(path)
-    allowed |= scan_base_imports(base_py)[0]
-    if any(isinstance(text, str) and _HYPOTHESIS_WORD.search(text) for text in requirement_texts):
-        allowed.add("hypothesis")
-    return frozenset(allowed)
+        own_names.update(_own_names(path))
+    imported = scan_base_imports(base_py)[0]
+    known = {*sys.stdlib_module_names, "pytest", *own_names, *imported}
+    for text in requirement_texts:
+        if not isinstance(text, str):
+            continue
+        if _HYPOTHESIS_WORD.search(text):
+            known.add("hypothesis")
+            break
+    return frozenset(known)
