@@ -427,13 +427,19 @@ def test_plain_backend_blocks_the_hostile_target(tmp_folder, outside, listener):
 # --------------------------------------------------------------------------- the Engine honours the prefix
 
 RECORDER = '''\
-import json, subprocess, sys
+import json, os, subprocess, sys
 
 record = sys.argv[1]
 cmd = sys.argv[sys.argv.index("--") + 1:]
+receipt = os.environ.pop("RR_LAUNCH_RECEIPT", None)  # the Engine's completion receipt
+nonce = os.environ.pop("RR_LAUNCH_NONCE", None)
 with open(record, "a", encoding="utf-8") as handle:
     handle.write(json.dumps(cmd) + "\\n")
-sys.exit(subprocess.run(cmd, check=False).returncode)
+code = subprocess.run(cmd, check=False).returncode
+if receipt:
+    with open(receipt, "w", encoding="utf-8", newline="") as handle:
+        handle.write("rr-launch-receipt %s exit %d\\n" % (nonce, code))
+sys.exit(code)
 '''
 
 

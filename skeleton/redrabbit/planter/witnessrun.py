@@ -29,7 +29,7 @@ from typing import NamedTuple
 from redrabbit.gate import _import_roots
 from redrabbit.gateenv import build_gate_env, pin_cwd
 from redrabbit.planter.strip import strip_tree
-from redrabbit.procguard import run_contained
+from redrabbit.procguard import require_started, run_contained
 from redrabbit.report.redact import redact
 from redrabbit.worktree import _remove_tree
 
@@ -208,7 +208,9 @@ def _pytest_once(worktree: Path, names: Sequence[str], timeout: float) -> Witnes
             *[f"{WITNESS_DIR}/{n}" for n in names],
         ]
         start = time.monotonic()
-        proc = run_contained(cmd, worktree, env, timeout)
+        # A witness whose pytest never started is did-not-run (ContainError), never an exit code
+        # that proof grading could read as "bug is not real".
+        proc = require_started(cmd, run_contained(cmd, worktree, env, timeout))
         duration = time.monotonic() - start
         runner = runner_context(cmd, junit, env)
         if proc is None:

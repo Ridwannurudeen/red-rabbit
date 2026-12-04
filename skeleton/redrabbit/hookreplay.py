@@ -939,7 +939,7 @@ class HookReplayGate:
             if context.launcher_prefix:
                 argv = split_command(command)
                 done = session.run([*context.launcher_prefix, *argv], scratch, timeout,
-                                   stdin, command_string=False)
+                                   stdin, command_string=False, behind_launcher=True)
             else:
                 done = session.run(popen_cmd, scratch, timeout, stdin,
                                    command_string=(sys.platform == "win32"))
@@ -948,7 +948,8 @@ class HookReplayGate:
                           info, commands=record, scratch_edits_applied=edits)
         elapsed = time.perf_counter() - began
         if done is None:
-            info["process_created"] = True
+            # Behind a launcher prefix only the launcher is known to have started.
+            info["process_created"] = not context.launcher_prefix
             return answer("DID_NOT_RUN", f"timed out after {timeout}s", info, commands=record,
                           duration_seconds=elapsed, durations=[elapsed], scratch_edits_applied=edits)
         info.update(process_created=True, command_started=True, exit_code=done.returncode)

@@ -19,6 +19,11 @@ evidence that has to agree with it.
 
 Every descriptor that this process opens is entered in a ledger the moment it exists, and once
 ``bwrap`` runs, every way out of the run kills and reaps it.
+
+When the Engine asked for a completion receipt (``RR_LAUNCH_RECEIPT``, see
+``guarddrill.isolate.write_launch_receipt``), only a run that was judged and accepted writes it,
+with the guard's own exit code. A refusal, or a completion the caller's receipt does not accept,
+writes none, so the Engine never reads the launcher's ``LAUNCHER_FAILURE`` as the guard's exit.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
+from .. import isolate as _isolate
 from . import MAX_BRIDGE_BYTES, MAX_PAYLOAD_BYTES, SANDBOX_MODULES, bridge, landlock, seccomp
 
 # ------------------------------------------------------------------ constants
@@ -741,8 +747,10 @@ def run(policy,
     """
     mode = getattr(policy, "landlock", "required")
     owned = _Owned()
+    # The Engine's completion receipt request, taken out of this process's environment first.
+    request = _isolate.take_launch_receipt()
     try:
-        return _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
+        code = _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
                           python, directory, digests, bwrap, mode, owned, withhold, on_records,
                           timeout)
     except Refused as refusal:
@@ -751,6 +759,10 @@ def run(policy,
     except BaseException:
         owned.release_all()
         raise
+    if code is None:  # the run was not accepted: no receipt, whatever the exit codes were
+        return LAUNCHER_FAILURE
+    _isolate.write_launch_receipt(request, code)
+    return code
 
 
 def _launch(spawn, argv: list[str], env, inherited: tuple, err_fd: int):
@@ -763,7 +775,8 @@ def _launch(spawn, argv: list[str], env, inherited: tuple, err_fd: int):
 
 
 def _supervise(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, python,
-               directory, digests, bwrap, mode, owned, withhold, on_records, timeout) -> int:
+               directory, digests, bwrap, mode, owned, withhold, on_records,
+               timeout) -> int | None:
     deadline = time.monotonic() + _checked_budget(timeout)
     payload = read_payload(stdin if stdin is not None else getattr(sys.stdin, "buffer", None))
     modules = verified_modules(directory, digests)
@@ -825,8 +838,11 @@ def _status_exit(collected: _Collected, code: int) -> int:
 
 
 def _conclude(collected: _Collected, code: int, mode: str, run_id: str, withhold, on_records,
-              receipt, stdout, stderr) -> int:
-    """Judge the finished run; when every check holds, deliver its output and its receipt."""
+              receipt, stdout, stderr) -> int | None:
+    """Judge the finished run; when every check holds, deliver its output and its receipt.
+
+    Returns the terminal exit, or None when the caller's receipt did not accept the completion.
+    """
     terminal = _status_exit(collected, code)
     try:
         records = collected.reader.finish()
@@ -845,7 +861,7 @@ def _conclude(collected: _Collected, code: int, mode: str, run_id: str, withhold
     replay(outputs, stdout if stdout is not None else getattr(sys.stdout, "buffer", None),
            stderr if stderr is not None else getattr(sys.stderr, "buffer", None))
     accepted = receipt is None or receipt.completed(terminal, digest)
-    return terminal if accepted else LAUNCHER_FAILURE
+    return terminal if accepted else None
 
 
 def _digest_command(args: list[str]) -> int:

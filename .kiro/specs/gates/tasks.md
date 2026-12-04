@@ -289,6 +289,32 @@ Rules for every task:
   - Add tests: the gate appears in the answers, the promise map and the ratings (NOT RATED with `did_not_run` 2); a rejecting gate stores nothing; a seeded pytest gate gets one answer per seed.
   - _Requirements: 3.14_
 
+### 15. Exec status of a contained command
+
+- [x] 15.1 Carry the exec status of the target from both launchers
+  - In `skeleton/redrabbit/pidns_init.py`, give the command process a close-on-exec status pipe; the init reads it and the launcher reports `noexec` on its report line only when the command never reached `execve`. Add `--exec-report` mode so a command under `bwrap` reports `exec` or `noexec` the same way.
+  - In `skeleton/redrabbit/procguard.py`, add `ContainedProcess` with `target_exec`, run the `bwrap` command behind the `--exec-report` launcher, read the status in `_PosixContainer.escape_messages`, and return `ContainedProcess` from `run_contained`. Add `not_started_message`.
+  - Add `skeleton/tests/test_procguard_exec_status.py`: a missing file and a non-executable file are `target_exec` False; a real exit 127, a real exit 1 with a launcher-looking message and a signal death are True; the command cannot forge the status; the launcher script alone, and both launchers.
+  - _Requirements: 19.1, 19.2, 19.3, 19.6_
+
+- [x] 15.2 Read the status in the gates and the launch counters
+  - In `skeleton/redrabbit/guardscratch.py`, `GuardSession.run` raises `OSError` when `target_exec` is False, which the Hook_Replay_Gate and the Git_Hook_Gate answer as DID_NOT_RUN with no process created. In `skeleton/redrabbit/agents.py`, `_run_agent_contained` raises `OSError` the same way, so the planter and hardener sessions report `not started` and count no launch.
+  - Make `test_gates_properties.py` properties 4 and 13, `test_plant_session.py`, `test_harden_session.py` and `test_plant_pipeline.py` pass on Linux with a working `bwrap` or `pidns_init`.
+  - _Requirements: 19.4, 19.5_
+
+- [x] 15.3 Take every verdict from kernel-confirmed start and end evidence (fix round 1)
+  - In `skeleton/redrabbit/pidns_init.py`, confirm the exec through `/proc` (the `rr-before-exec` process name and the `exe` link after end of file) instead of end of file alone; write a start frame as soon as the exec status is known and a terminal frame with the wait status; make the `bwrap` monitor undumpable; add `parse_report` for the exact frames.
+  - In `skeleton/redrabbit/procguard.py`, parse the report with `parse_report`, take `returncode` from the terminal frame, refuse a run without one, raise `ContainError` on a timeout before a confirmed start, and add `require_started`.
+  - Add `skeleton/redrabbit/launchreceipt.py`; `GuardSession.run(behind_launcher=True)` requires the receipt for the Hook_Replay_Gate and the Git_Hook_Gate behind a launcher prefix. Guard Drill's `isolate.py` (AppContainer) and `linuxiso/supervisor.py` write it after a judged run.
+  - Route `target_exec` False to the did-not-run path in `gate.py`, `planter/witnessrun.py`, `planter/usage.py`, `hardener/isolation.py` and Guard Drill's `live.py`.
+  - Add tests: signals before and after the exec (the launcher script alone and both launchers), every malformed frame, a killed and a forged `bwrap` monitor, a timeout before and after the exec in both gates and the agent run, the receipt cases in both gates, and each caller's not-started path. The launcher fixture fails instead of skipping when the probe ran but was not confirmed.
+  - _Requirements: 19.1, 19.2, 19.3, 19.5, 19.7, 19.8, 19.9, 19.10_
+- [x] 15.4 Merge trunk 261131d and keep the receipt only for accepted runs (fix round 3)
+  - Merge trunk into the lane branch. In `apps/guarddrill/guarddrill/linuxiso/supervisor.py` keep trunk's `_supervise`, `_conclude` and `replay`; `_conclude` returns `None` when the caller's receipt does not accept the completion, and `run` takes the launch receipt request before the try, writes it only when the code is not `None`, and otherwise returns `LAUNCHER_FAILURE`.
+  - Add the regression that a completion that is not accepted writes no receipt for any exit and returns `LAUNCHER_FAILURE` (`test_census_launcher.py`), and that hook replay and the git-hook gate read a launcher that ran the command and left no receipt as DID_NOT_RUN (`test_gate_launcher_receipt.py`, mode `not-accepted`).
+  - Add the disguise sentence to Requirement 19.2.
+  - _Requirements: 19.2, 19.7_
+
 ## Task Dependency Graph
 
 ```json
@@ -309,7 +335,11 @@ Rules for every task:
     { "id": 12, "tasks": ["11.4"] },
     { "id": 13, "tasks": ["13.1"] },
     { "id": 14, "tasks": ["13.2"] },
-    { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] }
+    { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] },
+    { "id": 16, "tasks": ["15.1"] },
+    { "id": 17, "tasks": ["15.2"] },
+    { "id": 18, "tasks": ["15.3"] },
+    { "id": 19, "tasks": ["15.4"] }
   ]
 }
 ```

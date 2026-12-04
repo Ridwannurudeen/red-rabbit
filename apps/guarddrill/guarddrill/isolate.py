@@ -14,7 +14,9 @@ reaches the hook through the standard input of the process the shim starts, the 
 output and error of the hook are replayed to this launcher's own, and the exit code of the
 hook is returned unchanged. The hook arguments travel as an argument list: no shell, no eval,
 and the payload never touches this launcher's command line. Launcher failures exit with 125,
-never with 2 (the "held" exit code).
+never with 2 (the "held" exit code). A hook exit of 125 is still possible, so when the Engine
+asks for a completion receipt (``RR_LAUNCH_RECEIPT`` and ``RR_LAUNCH_NONCE``), the launcher
+writes it only after the hook's own exit status is known; the hook never sees either variable.
 """
 
 from __future__ import annotations
@@ -26,8 +28,14 @@ import subprocess
 import sys
 import time
 import types
+from os import environ as _environ, replace as _replace  # unaffected by a test shim of ``os``
 
 LAUNCHER_FAILURE = 125
+# The Engine's completion receipt (``redrabbit.launchreceipt``): a launcher that ran the hook to
+# its end writes one line with the nonce and the exit status it returns. Both variables are
+# taken out of this process's environment before the hook starts.
+LAUNCH_RECEIPT_ENV = "RR_LAUNCH_RECEIPT"
+LAUNCH_NONCE_ENV = "RR_LAUNCH_NONCE"
 # Every external call made while setting up or tearing down the AppContainer is bounded.
 # Setup that cannot finish in SETUP_BUDGET seconds is a setup failure; the ACL clean-up has
 # CLEANUP_BUDGET seconds. Both stay below the self-test timeout of 30 seconds.
@@ -42,6 +50,37 @@ ETC_ENTRIES = ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
 def _fail(message: str) -> int:
     sys.stderr.write("isolate: " + message + "\n")
     return LAUNCHER_FAILURE
+
+
+def take_launch_receipt(environ=None) -> tuple[str, str] | None:
+    """Remove the Engine's receipt request from ``environ``; return ``(path, nonce)`` or None."""
+    env = _environ if environ is None else environ
+    path = env.pop(LAUNCH_RECEIPT_ENV, None)
+    nonce = env.pop(LAUNCH_NONCE_ENV, None)
+    if not path or not nonce:
+        return None
+    return path, nonce
+
+
+def write_launch_receipt(request: tuple[str, str] | None, code: int) -> None:
+    """Tell the Engine that the hook ran to its end and this launcher returns ``code``.
+
+    Called only after the hook's own exit status is known. Nothing is written without a
+    request, for a nonce that is not 32 hex digits or for a negative status. A write that fails
+    leaves no receipt, and the Engine then answers DID_NOT_RUN.
+    """
+    if request is None:
+        return
+    path, nonce = request
+    if len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce) or code < 0:
+        return
+    temporary = path + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8", newline="") as handle:
+            handle.write("rr-launch-receipt %s exit %d\n" % (nonce, code))
+        _replace(temporary, path)
+    except OSError:
+        pass
 
 
 def run_icacls(path: str, spec: list[str], timeout: float) -> str | None:
@@ -151,13 +190,19 @@ def run_bwrap(command: list[str], *, mode: str = "required", withhold=(), on_rec
 def run_appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
     if sys.platform != "win32":
         return _fail("appcontainer needs Windows")
+    request = take_launch_receipt()  # the hook inherits this environment; it never sees these
+    completed: list[bool] = []
     try:
-        return _appcontainer(command)
+        code = _appcontainer(command, completed)
     except Exception as error:  # any setup failure is a launcher failure
         return _fail("appcontainer failed: %s" % error)
+    if completed:
+        write_launch_receipt(request, code)
+    return code
 
 
-def _appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
+def _appcontainer(command: list[str], completed: list[bool] | None = None) -> int:  # pragma: no cover - Windows only
+    """Run the hook in an AppContainer; append True to ``completed`` once its exit is read."""
     import ctypes
     import uuid
     from ctypes import wintypes
@@ -346,7 +391,8 @@ def _appcontainer(command: list[str]) -> int:  # pragma: no cover - Windows only
         resumed = True
         kernel.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)  # the hook itself; the engine bounds it
         code = wintypes.DWORD(LAUNCHER_FAILURE)
-        kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+        if kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code)) and completed is not None:
+            completed.append(True)
         return int(code.value)
     finally:
         # Release everything, each step on its own so one failure cannot skip the rest.
