@@ -21,6 +21,7 @@ import pytest
 from guarddrill.report import cli as guard_cli
 from guarddrill.report import guardsite
 from redrabbit.report import exhibit, linepage, shell
+from redrabbit.report.logo import MARK_URL
 
 ROOT = Path(__file__).resolve().parents[3]
 SELF = "apps/line/exhibit-self"
@@ -151,12 +152,13 @@ def test_no_page_or_stylesheet_makes_an_external_request(site):
         for tag, key, value in found.attrs:
             assert key != "src" and key != "style" and not key.startswith(("on", "data-")), (name, tag, key)
             if tag == "link":
-                assert (key, value) in (("rel", "stylesheet"), ("href", "rr.css"))
+                assert (key, value) in (("rel", "stylesheet"), ("href", "rr.css"), ("rel", "icon"),
+                                        ("type", "image/svg+xml"), ("href", "favicon.svg"))
             if key == "href" and value.startswith("https://"):
                 assert value in (REPO_URL, REPO_URL + "/blob/main/README.md"), (name, value)
         assert "default-src 'none'" in site[name]
         assert "http://" not in site[name]
-    css = site["rr.css"]
+    css = site["rr.css"].replace(MARK_URL, "", 1)  # the logo: a self-contained data: URI
     for forbidden in ("url(", "@import", "@font-face", "http"):
         assert forbidden not in css
 

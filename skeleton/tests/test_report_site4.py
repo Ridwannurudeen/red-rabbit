@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from redrabbit.report import layout2, tokens2
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.ui import tile, tile_row
 
 CSS = layout2.stylesheet()
@@ -68,8 +69,9 @@ def test_no_undefined_or_unused_custom_property():
 
 
 def test_stylesheet_makes_no_external_request():
+    css = CSS.replace(MARK_URL, "", 1)  # the logo of the brand mark: a self-contained data: URI
     for banned in ("url(", "@import", "http:", "https:", "@font-face", "//"):
-        assert banned not in CSS, banned
+        assert banned not in css, banned
 
 
 def test_no_shadow_gradient_blob_or_scroll_reveal():

@@ -14,3 +14,4 @@ apps/guarddrill/tests/golden/report-guard.golden.html -text
 apps/line/exhibit-self/setup/** text eol=lf
 apps/line/exhibit-self/setup-after/test_parser.py.after text eol=lf
 apps/line/exhibit-self/**/*.ini text eol=lf
+*.svg text eol=lf
