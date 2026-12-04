@@ -54,7 +54,7 @@ Rules that apply to every task:
     - Rewrite the module in place from Requirements 9.1 to 9.19, with every public name, signature and return shape unchanged. The tests are frozen.
     - _Requirements: 9.1, 9.4, 9.6, 9.7, 9.8, 9.9, 9.14, 9.15, 9.16, 9.17, 9.18, 9.19_
 
-  - [ ] 3.4 Review fixes of the rewrite
+  - [x] 3.4 Review fixes of the rewrite
     - Restore the trunk behaviour that the rewrite changed: the diff-name stems of 9.18 on Windows, the row-first rendering and the equality dispatch of 9.20. Write each function body in a structure of its own (no body or run of four statements equal to the old module after renaming). Add one test per restored behaviour in a new test file; the existing tests stay frozen.
     - _Requirements: 9.14, 9.17, 9.18, 9.20_
 

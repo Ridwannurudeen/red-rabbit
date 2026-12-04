@@ -164,7 +164,7 @@ Rules for every task:
   - Rewrite the module in place from Requirements 10.1 to 10.18 and the design above, with the public names, signatures and return shapes unchanged. The tests are frozen, and the site `--check` result must be the same as before the rewrite.
   - _Requirements: 10.1, 10.13, 10.14, 10.15, 10.16, 10.17, 10.18_
 
-- [ ] 4.1b Review fix of the rewrite
+- [x] 4.1b Review fix of the rewrite
   - Keep the order in which a cell first recorded its other words when they are filtered for the sort (Requirement 10.14), and add a test in a new test file. The existing tests stay frozen.
   - _Requirements: 10.14, 10.15, 10.17_
 
