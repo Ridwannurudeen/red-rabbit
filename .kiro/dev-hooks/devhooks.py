@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,18 +70,19 @@ def run_git(args: list[str]) -> subprocess.CompletedProcess | None:
 # == input ==
 
 
-def read_payload() -> object:
-    """The hook's JSON payload from stdin; None when there is none or it does not parse."""
+def _stdin_text() -> str | None:
+    stream = sys.stdin
     try:
-        if sys.stdin is None or sys.stdin.isatty():
-            return None
-        raw = sys.stdin.read()
+        return None if stream is None or stream.isatty() else stream.read()
     except (OSError, ValueError):
         return None
-    if raw.strip() == "":
-        return None
+
+
+def read_payload() -> object:
+    """The hook's JSON payload from stdin; None when there is none or it does not parse."""
+    text = _stdin_text()
     try:
-        return json.loads(raw)
+        return json.loads(text) if text is not None and text.strip() else None
     except (ValueError, RecursionError):
         return None
 
@@ -300,13 +302,10 @@ PRIVACY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 def scan_text(text: str) -> list[tuple[int, str, str]]:
     """(line number, label, match cut to 80 characters): one entry per pattern and line."""
-    found: list[tuple[int, str, str]] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        for label, pattern in PRIVACY_PATTERNS:
-            hit = pattern.search(line)
-            if hit is not None:
-                found.append((number, label, hit.group(0)[:80]))
-    return found
+    return [(number, label, hit.group(0)[:80])
+            for number, line in enumerate(text.splitlines(), start=1)
+            for label, pattern in PRIVACY_PATTERNS
+            if (hit := pattern.search(line)) is not None]
 
 
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -463,15 +462,11 @@ def _expand(token_text: str) -> set[str]:
 
 def references(text: str, tasks_style: bool) -> set[str]:
     """Every requirement or criterion id that a design or tasks file mentions."""
-    found = set(_AC_LABEL.findall(text))
-    for line in text.splitlines():
-        if tasks_style:
-            listed = _TASK_REFERENCES.search(line)
-            if listed is not None:
-                found |= _expand(listed.group(1))
-        for mention in _REFERENCE_LIST.finditer(line):
-            found |= _expand(mention.group(1))
-    return found
+    lists = [m.group(1) for line in text.splitlines() for m in _REFERENCE_LIST.finditer(line)]
+    if tasks_style:
+        lists += [m.group(1) for line in text.splitlines()
+                  if (m := _TASK_REFERENCES.search(line)) is not None]
+    return set(_AC_LABEL.findall(text)).union(*map(_expand, lists))
 
 
 def _sort_key(token: str) -> tuple:
@@ -528,28 +523,31 @@ def check_spec(spec_dir: Path) -> list[str]:
     return problems
 
 
+_SPEC_TAG = "spec-links"
+
+
+def _selected_specs(specs: Path) -> list[Path]:
+    """The spec folders the payload's files sit in, or every spec folder when none do."""
+    split = (rel.split("/") for rel in payload_files(read_payload()))
+    names = dict.fromkeys(p[2] for p in split if len(p) >= 4 and p[:2] == [".kiro", "specs"])
+    return ([specs / n for n in names if (specs / n).is_dir()]
+            or sorted(e for e in specs.iterdir() if e.is_dir()))
+
+
 def spec_links() -> None:
-    tag = "spec-links"
     specs = ROOT / ".kiro" / "specs"
-    if not specs.is_dir():
-        say(tag, "skipped, this checkout has no .kiro/specs folder")
-        return
-    chosen: list[Path] = []
-    for rel in payload_files(read_payload()):
-        parts = rel.split("/")
-        if len(parts) >= 4 and parts[:2] == [".kiro", "specs"]:
-            folder = specs / parts[2]
-            if folder.is_dir() and folder not in chosen:
-                chosen.append(folder)
-    if not chosen:
-        chosen = sorted(entry for entry in specs.iterdir() if entry.is_dir())
-    count = 0
-    for folder in chosen:
-        for problem in check_spec(folder):
-            say(tag, problem)
-            count += 1
-    if count == 0:
-        say(tag, f"ok, {len(chosen)} spec(s) checked, requirements, design and tasks agree")
+    if specs.is_dir():
+        _report_specs(_selected_specs(specs))
+    else:
+        say(_SPEC_TAG, "skipped, this checkout has no .kiro/specs folder")
+
+
+def _report_specs(folders: list[Path]) -> None:
+    shown = 0
+    for shown, problem in enumerate(chain.from_iterable(map(check_spec, folders)), start=1):
+        say(_SPEC_TAG, problem)
+    if not shown:
+        say(_SPEC_TAG, f"ok, {len(folders)} spec(s) checked, requirements, design and tasks agree")
 
 
 # == dispatch ==
