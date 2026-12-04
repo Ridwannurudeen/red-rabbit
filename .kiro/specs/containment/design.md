@@ -247,6 +247,27 @@ exit "$rc"
 
 `uninstall` deletes our hooks, restores each `.redrabbit-user`, removes our `info/exclude` lines (see `kirohook.py`), and leaves a non-empty live folder alone.
 
+### Integrity record, verifier and check (AC-50)
+
+The signatures the callers and tests rely on today:
+
+```
+GUARD_PATH, USER_SUFFIX = ".redrabbit-user", INTEGRITY_DIR = (".redrabbit", "githook-integrity")
+RECORD_FIELDS, KIRO_BOOTSTRAP_MODULES = ("zlib",), PROBE_TIMEOUT_SECONDS = 60, PROBE, VERIFIER
+render_hook(name, python, guard, live_dir, baseline, record, digest) -> str
+canonical_python(python) -> str
+integrity_record(repo) -> Path; integrity_record_for_common(common) -> Path
+check(repo, python=sys.executable) -> list[str]
+_sha256, _canonical, _is_ours, _inside, _probe, _runtime_modules, _hook_shell   # used by kirohook, githookgate and tests
+```
+
+- The rendered guard line is `<python> -I -S -c '<VERIFIER>' <record> <guard> <digest> git <name> --live-dir <live> --baseline <baseline> "$@" < "$tmp"`, every path through `sh_quote`. `kirohook.build_command` reuses `VERIFIER` (zlib-compressed) and `_sha256`, so the verifier text is part of the contract.
+- Install order: live check, relative `core.hooksPath`, hooks folder, canonical interpreter exists, guard exists, record outside the repository, render all five texts, build the record (venv files, then the runtime probe), runtime problems, tracked files, ownership and `.redrabbit-user` collisions; only then write the record (staging file plus `os.replace`), move user hooks, write the hooks and `ensure_live_dir`.
+- `pyvenv.cfg` is searched beside the executable and one folder up, following the executable's symlink chain before it is resolved; the one `home` key names the base (`python.exe` or `pythonw.exe` on Windows, the resolved executable name on Linux, falling back to `python3` and `python3.X`).
+- The runtime: the probe's image, `sys.path`, extension suffixes and modules are canonicalised; `files` holds the image, every module origin, every mapped library (Linux) or the Python DLL and every `.dll`/`.pyd` beside it, beside the image and in a `DLLs` path folder (Windows), each with its sha256, plus each cached bytecode path with its digest or `null` when it is absent. A required file that cannot be found is a `ValueError`.
+- Runtime problems, from the record alone: a `._pth` or `python*.zip` in the image folder, the interpreter folder or a path folder; a path entry that is a file; a candidate file that the import system would find before a recorded module; a native interpreter whose image is neither itself nor its base.
+- `check` order: relative `core.hooksPath` message, hooks folder (a failure stops here), record problems (fields, digests, rehash of every recorded file, runtime problems, a fresh probe that must report the same image, path, suffixes, modules and file set), then each hook byte for byte.
+
 ---
 
 ## `containment.py`

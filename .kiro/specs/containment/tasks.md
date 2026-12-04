@@ -379,3 +379,17 @@ Acceptance criteria covered: AC-44, AC-41, AC-29.
 `procguard._start_posix` keeps `bwrap --unshare-pid` first. Where that probe fails and the engine is inside an outer sandbox (`NoNewPrivs 1`, a seccomp filter, only `lo`), it starts the command through `redrabbit/pidns_init.py`: `unshare(CLONE_NEWUSER | CLONE_NEWPID)`, a namespace init as process 1, the command as process 2 under its own seccomp filter (no namespace call, no `mount`, `chroot` or `clone3`), `no_new_privs` and no capability. The init reports `ok` or `escape` through a pipe; `escape` makes `run_contained` record the escape and raise `ContainError`. `guarddrill/linuxiso/seccomp.py` allows `unshare` for exactly `0x30000000` and nothing else; `digests.json` is updated. Tests: the three Neon reproductions (CLONE_PARENT adoption, `kill(getppid())` with SIGKILL and SIGSTOP at `timeout=1`, `kill(2, SIGKILL)`) inside `isolate.py --backend bwrap`, each failing on 9ebbb67 and passing here; user and mount namespace creation denied from the command; the outer filter allows exactly the pair. The README contained recipe runs unchanged and returns real verdicts.
 
 Acceptance criteria covered: AC-49, AC-47.
+
+## Group 13 - Kiro rewrite of `githooks.py`
+
+### [ ] Task 13.1 - Specify the integrity record, the verifier and the exact refusals
+
+Add AC-50 and the design section "Integrity record, verifier and check (AC-50)", from the behaviour the frozen tests pin (`test_githooks.py`, `test_githooks_exec_path.py`, `test_githookgate.py`, `test_containment_*.py`, `test_kirohook*.py`, `test_hookreplay_platform.py`).
+
+Acceptance criteria covered: AC-50, AC-35.
+
+### [ ] Task 13.2 - Rewrite `skeleton/redrabbit/githooks.py` from this spec
+
+Rewrite the module in place, keeping every public name, signature, return shape, message and refusal that callers and tests use. No test file changes. Every test file that imports the module or its callers passes on Windows and in WSL, and the docs `--check` result is unchanged.
+
+Acceptance criteria covered: AC-50, AC-7, AC-13, AC-14, AC-35, AC-36.
