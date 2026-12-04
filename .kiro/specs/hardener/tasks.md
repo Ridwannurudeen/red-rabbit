@@ -456,6 +456,19 @@ Rules for every task:
   - `gateruns.py`: `finish` and `release_grants` on every exception path. `isolation_windows.run_sandboxed`: no revoke when `kill_tree` fails. `isolation.release_grants` leaves a compromised run. `self_test_budget` checks the raw value. Fixed failure texts in `isolation_windows.py` and `isolate_launcher.py`, and `mechanism_errors` copies only fixed marker texts. `_gate_bait` holds the thread until the self-test ends and the self-test fails when it is gone.
   - _Requirements: 23.13, 23.14, 23.15, 23.16_
 
+- [x] 7.14 Write the failing tests for the round 6 review (fakes only)
+  - In `skeleton/tests/test_harden_isolation_windows.py` and `skeleton/tests/test_harden_win_venv.py`. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`, no real boundary.
+  - Grants: `test_interpreter_grant_requires_the_same_plain_root_at_commit` (root and ancestor identity, protection and a raw reparse tag that `lstat` hid change between the check and the grant; the grants stay inside trunk's reach and a refused plan starts no child).
+  - Journal: `test_cleanup_preserves_unverified_journal_entries` (empty SID, late append, same-path regrant, partial revoke, takeover) and a reopen that is refused before the pid, SID or compromised flag changes.
+  - Tree: `test_unknown_tree_state_never_authorizes_revoke`, `test_a_failed_job_query_is_not_zero_processes`, and a sweep that revokes a flagged run only when `layer.tree_gone` confirms it.
+  - Gate: an interrupted recovery `finish` still releases once in all three modes; `test_completed_self_test_keeps_first_release_failure`; `test_compromised_gate_reasons_are_fixed_in_records`; the budget strings `3600.0000000000000001` and `09.9999999999999999`.
+  - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
+
+- [x] 7.15 Round 6 fixes: grants bound to the checked object, a journal that keeps what is outstanding, a tree that must be seen empty
+  - `isolation_windows.py`: `grant_list` inspects the roots it grants (`inspect_root`, link roots refused) and binds each checked entry to its identity (object and ancestors); `run_sandboxed` calls `commit_check` while it holds the object (`NativeLayer.hold`) and again before the process starts; `NativeLayer` reads raw attributes, tag and identity from a handle that follows no link. `Journal.open_run` reopens only its own, not compromised, run; `remove_run` keeps an entry with grants and no SID, and `drop_verified` removes only verified paths from the entry that was seen (same pid, SID, start time, no later grant). `run_sandboxed` marks the run `unconfirmed` before the process starts and clears it only after `kill_tree` saw zero processes; `sweep` revokes a flagged run only after `layer.tree_gone` (a named Job Object that is gone or empty).
+  - `procguard.py`: a failed job query is unknown, not zero; `tree_confirmed` records per thread whether every contained run ended with a job confirmed empty. `isolation.py`: `release_grants` revokes only after `tree_confirmed`; the first release failure is kept; the budget range is checked on the decimal before the float. `gateruns.py`: `finish` and `release_grants` once on every path including an interrupt; fixed texts for start, gate, finish, export and cleanup failures.
+  - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
+
 - [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_
@@ -505,7 +518,9 @@ Rules for every task:
     { "id": 26, "tasks": ["7.8", "7.9"] },
     { "id": 27, "tasks": ["7.10"] },
     { "id": 28, "tasks": ["7.11", "7.12"] },
-    { "id": 29, "tasks": ["7.13"] }
+    { "id": 29, "tasks": ["7.14"] },
+    { "id": 30, "tasks": ["7.15"] },
+    { "id": 31, "tasks": ["7.13"] }
   ]
 }
 ```
