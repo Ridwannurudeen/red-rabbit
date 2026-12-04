@@ -1,20 +1,20 @@
-"""Helpers for the development hooks committed under .kiro/hooks/.
+"""The helper behind the development hooks in .kiro/hooks/dev-*.json.
 
-Standard library only. Every path is worked out from this file's own location, so
-nothing here depends on a user name, an absolute path or a virtual environment.
+Usage: ``devhooks.py focused-tests | privacy [--stop-json] | spec-links``.
 
-Sub-commands (the first argument):
+* ``focused-tests`` runs the test files that belong to the Python file just saved.
+* ``privacy`` looks for user folders and scratch folders in added lines and in
+  untracked files.
+* ``spec-links`` checks that the requirements, design and tasks of a spec agree.
 
-  focused-tests   run only the test files that belong to the saved Python file
-  privacy         scan added lines and untracked files for user and scratch paths
-  spec-links      check that requirements, design and tasks of a spec still agree
+Promises shared by all three (spec: .kiro/specs/dev-hooks):
 
-Rules that hold for every sub-command:
-
-* The exit code is always 0. A development hook never blocks anyone.
-* A missing tool (git, pytest) gives one clear line and exit 0.
-* Every command is an argument list. A file name is never part of a shell string.
-* Git runs with the strict profile below.
+* The exit code is 0, always; a development hook must not get in anyone's way.
+* A missing tool (git, pytest, hypothesis) is reported as one line.
+* Processes start from argument lists; a file name is never shell text.
+* Git runs with the strict profile in ``GIT_PROFILE``.
+* Only the standard library is used, and every location is derived from where
+  this file sits, so nothing depends on a user, a machine or a venv.
 """
 
 from __future__ import annotations
@@ -34,6 +34,11 @@ GIT_PROFILE = "'safe.bareRepository=explicit' 'core.fsmonitor='"
 MAX_TEST_FILES = 8
 MAX_REPORTED = 30
 MAX_SCAN_BYTES = 1_000_000
+GIT_TIMEOUT_SECONDS = 60
+PYTEST_TIMEOUT_SECONDS = 600
+MAX_PAYLOAD_DEPTH = 12
+MAX_PAYLOAD_STRING = 1024
+TAIL_LINES = 15
 
 
 def say(tag: str, message: str) -> None:
@@ -41,281 +46,323 @@ def say(tag: str, message: str) -> None:
 
 
 def child_env(extra_pythonpath: list[Path] | None = None) -> dict[str, str]:
-    env = dict(os.environ)
-    env["GIT_CONFIG_PARAMETERS"] = GIT_PROFILE
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    """The environment for a child process: ours, plus the strict git profile."""
+    env = {**os.environ, "GIT_CONFIG_PARAMETERS": GIT_PROFILE, "PYTHONDONTWRITEBYTECODE": "1"}
     if extra_pythonpath:
-        env["PYTHONPATH"] = os.pathsep.join(str(p) for p in extra_pythonpath)
+        env["PYTHONPATH"] = os.pathsep.join(map(str, extra_pythonpath))
     return env
 
 
 def run_git(args: list[str]) -> subprocess.CompletedProcess | None:
-    """Run git with an argument list. None when git is missing or cannot be run."""
-    if shutil.which("git") is None:
+    """``git <args>`` in the repository; None when git is absent or cannot run."""
+    if not shutil.which("git"):
         return None
     try:
-        return subprocess.run(
-            ["git", *args],
-            cwd=ROOT,
-            env=child_env(),
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=60,
-            check=False,
-        )
+        return subprocess.run(["git", *args], cwd=ROOT, env=child_env(), capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT_SECONDS,
+                              check=False)
     except (OSError, subprocess.SubprocessError):
         return None
 
 
+# == input ==
+
+
 def read_payload() -> object:
-    """The JSON the hook receives on stdin, or None when there is none or it is not JSON."""
+    """The hook's JSON payload from stdin; None when there is none or it does not parse."""
     try:
         if sys.stdin is None or sys.stdin.isatty():
             return None
-        text = sys.stdin.read()
+        raw = sys.stdin.read()
     except (OSError, ValueError):
         return None
-    if not text.strip():
+    if raw.strip() == "":
         return None
     try:
-        return json.loads(text)
+        return json.loads(raw)
     except (ValueError, RecursionError):
         return None
 
 
 def payload_strings(node: object, depth: int = 0) -> list[str]:
-    """Every short string value in a JSON payload, to look for file paths."""
-    if depth > 12:
+    """The short one-line strings anywhere in a payload: candidates for file paths."""
+    if depth > MAX_PAYLOAD_DEPTH:
         return []
-    found: list[str] = []
     if isinstance(node, str):
-        if 0 < len(node) <= 1024 and "\x00" not in node and "\n" not in node:
-            found.append(node)
-    elif isinstance(node, dict):
-        for value in node.values():
-            found.extend(payload_strings(value, depth + 1))
+        usable = 0 < len(node) <= MAX_PAYLOAD_STRING and "\x00" not in node and "\n" not in node
+        return [node] if usable else []
+    if isinstance(node, dict):
+        children = list(node.values())
     elif isinstance(node, list):
-        for value in node:
-            found.extend(payload_strings(value, depth + 1))
-    return found
+        children = node
+    else:
+        return []
+    collected: list[str] = []
+    for child in children:
+        collected += payload_strings(child, depth + 1)
+    return collected
 
 
 def repo_relative(candidate: str) -> str | None:
-    """``candidate`` as a ``/`` path inside the repository, or None when outside it."""
+    """``candidate`` as a ``/`` path inside the repository; None outside it or on error."""
     try:
         path = Path(candidate)
         if not path.is_absolute():
             path = ROOT / path
-        rel = path.resolve().relative_to(ROOT.resolve())
+        return path.resolve().relative_to(ROOT.resolve()).as_posix()
     except (OSError, ValueError, RuntimeError):
         return None
-    return rel.as_posix()
 
 
 def payload_files(payload: object) -> list[str]:
-    seen: list[str] = []
-    for text in payload_strings(payload):
-        rel = repo_relative(text)
-        if rel and rel != "." and rel not in seen and (ROOT / rel).is_file():
-            seen.append(rel)
-    return seen
-
-
-def changed_files() -> list[tuple[str, str | None]] | None:
-    """Changed files and their rename/copy sources (relative, ``/``), or None without git."""
-    result = run_git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--find-renames"])
-    if result is None or result.returncode != 0:
-        return None
-    entries = result.stdout.split("\x00")
-    files: list[tuple[str, str | None]] = []
-    i = 0
-    while i < len(entries):
-        entry = entries[i]
-        i += 1
-        if len(entry) < 4:
+    """Existing repository files the payload names, first mention first, no repeats."""
+    files: list[str] = []
+    for candidate in payload_strings(payload):
+        rel = repo_relative(candidate)
+        if not rel or rel == "." or rel in files:
             continue
-        status, name = entry[:2], entry[3:]
-        original = None
-        if "R" in status or "C" in status:
-            original = entries[i]
-            i += 1  # the original name of a rename or copy follows
-        if "D" in status:
-            continue
-        files.append((name, original))
+        if (ROOT / rel).is_file():
+            files.append(rel)
     return files
 
 
-# ---------------------------------------------------------------- focused-tests
+def changed_files() -> list[tuple[str, str | None]] | None:
+    """(path, original path of a rename or copy) for each changed file; None without git."""
+    status = run_git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--find-renames"])
+    if status is None or status.returncode != 0:
+        return None
+    fields = status.stdout.split("\x00")
+    result: list[tuple[str, str | None]] = []
+    position = 0
+    while position < len(fields):
+        field = fields[position]
+        position += 1
+        if len(field) < 4:
+            continue
+        code, path = field[:2], field[3:]
+        source = None
+        if "R" in code or "C" in code:
+            # The next NUL-separated field is the name the file had before.
+            source = fields[position]
+            position += 1
+        if "D" not in code:
+            result.append((path, source))
+    return result
+
+
+# == focused-tests ==
+
+
+def _tests_folder(parts: list[str]) -> tuple[Path, list[str]] | None:
+    """The tests folder of a source file and the package folders between it and the file."""
+    if parts[0] == "skeleton" and len(parts) >= 3 and parts[1] == "redrabbit":
+        return ROOT / "skeleton" / "tests", parts[2:-1]
+    if parts[0] == "apps" and len(parts) >= 4:
+        return ROOT / "apps" / parts[1] / "tests", parts[3:-1]
+    return None
 
 
 def tests_for(rel: str) -> list[Path]:
-    """The test files that belong to one repository-relative Python file."""
+    """The test files that go with one repository-relative path."""
     parts = rel.split("/")
-    name = parts[-1]
-    if not name.endswith(".py"):
+    leaf = parts[-1]
+    if not leaf.endswith(".py"):
         return []
-    if parts[0] == "skeleton" and len(parts) >= 3 and parts[1] == "tests":
-        return [ROOT / rel] if name.startswith("test_") else []
-    if parts[0] == "apps" and len(parts) >= 4 and parts[2] == "tests":
-        return [ROOT / rel] if name.startswith("test_") else []
-    if parts[0] == "skeleton" and len(parts) >= 3 and parts[1] == "redrabbit":
-        tests_dir, package_parts = ROOT / "skeleton" / "tests", parts[2:-1]
-    elif parts[0] == "apps" and len(parts) >= 4:
-        tests_dir, package_parts = ROOT / "apps" / parts[1] / "tests", parts[3:-1]
-    else:
+    is_test_folder = ((parts[0] == "skeleton" and len(parts) >= 3 and parts[1] == "tests")
+                      or (parts[0] == "apps" and len(parts) >= 4 and parts[2] == "tests"))
+    if is_test_folder:
+        return [ROOT / rel] if leaf.startswith("test_") else []
+    located = _tests_folder(parts)
+    if located is None:
         return []
-    stem = name[:-3].lstrip("_")
-    if stem in ("init", "main"):
-        stem = parts[-2].lstrip("_")
-    prefixes = [stem]
-    if package_parts:
-        pkg = package_parts[-1].lstrip("_")
-        for short in {pkg, pkg.removesuffix("server")}:
+    folder, packages = located
+    module = leaf[:-3].lstrip("_")
+    if module in ("init", "main"):
+        module = parts[-2].lstrip("_")
+    prefixes = [module]
+    if packages:
+        package = packages[-1].lstrip("_")
+        for short in {package, package.removesuffix("server")}:
             if short:
-                prefixes.append(f"{short}_{stem}")
-    found: list[Path] = []
-    if tests_dir.is_dir():
-        for prefix in prefixes:
-            for pattern in (f"test_{prefix}.py", f"test_{prefix}_*.py"):
-                for hit in sorted(tests_dir.glob(pattern)):
-                    if hit not in found:
-                        found.append(hit)
-    return found
+                prefixes.append(f"{short}_{module}")
+    matches: list[Path] = []
+    if not folder.is_dir():
+        return matches
+    for prefix in prefixes:
+        for pattern in (f"test_{prefix}.py", f"test_{prefix}_*.py"):
+            for match in sorted(folder.glob(pattern)):
+                if match not in matches:
+                    matches.append(match)
+    return matches
 
 
 def in_scope(rel: str) -> bool:
+    """A Python file of the engine, its tests or an app."""
     parts = rel.split("/")
-    if not rel.endswith(".py") or len(parts) < 3:
+    if len(parts) < 3 or not rel.endswith(".py"):
         return False
-    return (parts[0] == "skeleton" and parts[1] in ("redrabbit", "tests")) or parts[0] == "apps"
+    if parts[0] == "apps":
+        return True
+    return parts[0] == "skeleton" and parts[1] in ("redrabbit", "tests")
+
+
+def _pythonpath_for(saved: list[str]) -> list[Path]:
+    entries = [ROOT / "skeleton", ROOT / "apps" / "guarddrill"]
+    for rel in saved:
+        parts = rel.split("/")
+        if len(parts) > 1 and parts[0] == "apps":
+            app = ROOT / "apps" / parts[1]
+            if app not in entries:
+                entries.append(app)
+    return entries
 
 
 def focused_tests() -> None:
     tag = "focused-tests"
-    for needed in ("pytest", "hypothesis"):
-        # skeleton/tests/conftest.py imports hypothesis, so the suite needs both.
-        if importlib.util.find_spec(needed) is None:
-            say(tag, f"skipped, {needed} is not installed for this Python")
+    # The suite's conftest imports hypothesis, so both packages are needed.
+    for package in ("pytest", "hypothesis"):
+        if importlib.util.find_spec(package) is None:
+            say(tag, f"skipped, {package} is not installed for this Python")
             return
-    payload = read_payload()
-    saved = [rel for rel in payload_files(payload) if in_scope(rel)]
-    source = "saved file"
+    saved = [rel for rel in payload_files(read_payload()) if in_scope(rel)]
+    origin = "saved file"
     if not saved:
-        changed = changed_files()
-        if changed is None:
+        changes = changed_files()
+        if changes is None:
             say(tag, "skipped, could not tell which file was saved and git is not available")
             return
-        saved = [rel for rel, _ in changed if in_scope(rel) and (ROOT / rel).is_file()]
-        source = "changed files"
-    files: list[Path] = []
-    for rel in saved:
-        for test in tests_for(rel):
-            if test not in files:
-                files.append(test)
+        saved = [rel for rel, _source in changes if in_scope(rel) and (ROOT / rel).is_file()]
+        origin = "changed files"
     if not saved:
         say(tag, "nothing to run, no Python file of skeleton/redrabbit or apps/ is involved")
         return
-    if not files:
-        say(tag, f"no focused test file found for {len(saved)} {source}, nothing run")
-        return
-    if len(files) > MAX_TEST_FILES:
-        say(tag, f"{len(files)} test files match, running the first {MAX_TEST_FILES}")
-        files = files[:MAX_TEST_FILES]
-    path_entries = [ROOT / "skeleton", ROOT / "apps" / "guarddrill"]
+    selected: list[Path] = []
     for rel in saved:
-        parts = rel.split("/")
-        if parts[0] == "apps" and len(parts) > 1:
-            app_dir = ROOT / "apps" / parts[1]
-            if app_dir not in path_entries:
-                path_entries.append(app_dir)
-    names = ", ".join(f.relative_to(ROOT).as_posix() for f in files)
-    say(tag, f"running {names}")
+        selected += [test for test in tests_for(rel) if test not in selected]
+    if not selected:
+        say(tag, f"no focused test file found for {len(saved)} {origin}, nothing run")
+        return
+    if len(selected) > MAX_TEST_FILES:
+        say(tag, f"{len(selected)} test files match, running the first {MAX_TEST_FILES}")
+        selected = selected[:MAX_TEST_FILES]
+    say(tag, "running " + ", ".join(path.relative_to(ROOT).as_posix() for path in selected))
     try:
-        result = subprocess.run(
-            [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-             "--", *[str(f) for f in files]],
-            cwd=ROOT,
-            env=child_env(path_entries),
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=600,
-            check=False,
-        )
+        done = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                               "--", *map(str, selected)],
+                              cwd=ROOT, env=child_env(_pythonpath_for(saved)), capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=PYTEST_TIMEOUT_SECONDS,
+                              check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         say(tag, f"skipped, pytest could not be started ({type(exc).__name__})")
         return
-    tail = [line for line in result.stdout.splitlines() if line.strip()][-15:]
-    for line in tail:
+    for line in [text for text in done.stdout.splitlines() if text.strip()][-TAIL_LINES:]:
         print(line)
-    verdict = "passed" if result.returncode == 0 else f"FAILED (pytest exit code {result.returncode})"
-    say(tag, verdict)
+    say(tag, "passed" if done.returncode == 0 else f"FAILED (pytest exit code {done.returncode})")
 
 
-# ---------------------------------------------------------------------- privacy
+# == privacy ==
 
-# The patterns are assembled from pieces so this file never contains a literal
-# example of the paths it looks for.
-_SEP = r"[\\/]+"
-_PLACEHOLDER_START = r"(?![<{%$.\[]|(?:Public|Default|Shared|All Users)\b)"
-_NAME = r"[^\\/\s\"'<>|:*?`,;()]+"
+# Built from fragments on purpose: this source must not itself hold a path that
+# the scan would flag.
+_SLASHES = r"[\\/]+"
+_NOT_A_PLACEHOLDER = r"(?![<{%$.\[]|(?:Public|Default|Shared|All Users)\b)"
+_FOLDER_NAME = r"[^\\/\s\"'<>|:*?`,;()]+"
+_POSIX_NAME = r"[A-Za-z_][\w.-]*/"
 PRIVACY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("windows user folder",
-     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:" + _SEP + "Users" + _SEP + _PLACEHOLDER_START + _NAME,
-                re.IGNORECASE)),
+     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:" + _SLASHES + "Us" + "ers" + _SLASHES
+                + _NOT_A_PLACEHOLDER + _FOLDER_NAME, re.IGNORECASE)),
     ("unix home folder",
-     re.compile(r"(?<![\w.~$}])/home/" + _PLACEHOLDER_START + r"[A-Za-z_][\w.-]*/")),
+     re.compile(r"(?<![\w.~$}])/ho" + r"me/" + _NOT_A_PLACEHOLDER + _POSIX_NAME)),
     ("macos user folder",
-     re.compile(r"(?<![\w.~$}:A-Za-z])/Users/" + _PLACEHOLDER_START + r"[A-Za-z_][\w.-]*/")),
+     re.compile(r"(?<![\w.~$}:A-Za-z])/Us" + r"ers/" + _NOT_A_PLACEHOLDER + _POSIX_NAME)),
     ("windows temp folder",
-     re.compile(r"AppData" + _SEP + "Local" + _SEP + "Temp\\b", re.IGNORECASE)),
+     re.compile("App" + "Data" + _SLASHES + "Local" + _SLASHES + "Temp" + r"\b", re.IGNORECASE)),
     ("scratch temp folder",
-     re.compile(r"(?<![\w.~$}])/(?:tmp|var/folders|private/var/folders)/" + r"[\w.@+-]+")),
+     re.compile(r"(?<![\w.~$}])/(?:t" + r"mp|var/folders|private/var/folders)/" + r"[\w.@+-]+")),
     ("scratch drive folder",
-     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:" + _SEP + r"(?:Temp|tmp)" + _SEP, re.IGNORECASE)),
-    ("pytest scratch folder", re.compile(r"\bpytest-of-[\w.-]+")),
+     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:" + _SLASHES + r"(?:Temp|tmp)" + _SLASHES, re.IGNORECASE)),
+    ("pytest scratch folder", re.compile(r"\bpytest-" + r"of-[\w.-]+")),
 ]
 
 
 def scan_text(text: str) -> list[tuple[int, str, str]]:
-    hits: list[tuple[int, str, str]] = []
+    """(line number, label, match cut to 80 characters): one entry per pattern and line."""
+    found: list[tuple[int, str, str]] = []
     for number, line in enumerate(text.splitlines(), start=1):
         for label, pattern in PRIVACY_PATTERNS:
-            match = pattern.search(line)
-            if match:
-                hits.append((number, label, match.group(0)[:80]))
-    return hits
+            hit = pattern.search(line)
+            if hit is not None:
+                found.append((number, label, hit.group(0)[:80]))
+    return found
+
+
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def _diff_name(header: str) -> str:
+    """The path of a ``+++`` line, with git's C quoting undone."""
+    name = header[4:].split("\t", 1)[0]
+    if name.startswith('"') and name.endswith('"'):
+        raw = codecs.escape_decode(name[1:-1].encode("utf-8"))[0]
+        name = raw.decode("utf-8", errors="replace")
+    return name
+
+
+def _added_lines(diff: str, rel: str) -> list[tuple[int, str]]:
+    """Lines that the diff adds to ``rel``, with their line numbers in the new file."""
+    added: list[tuple[int, str]] = []
+    in_target = False
+    line_no: int | None = None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            in_target, line_no = False, None
+        elif line_no is None and line.startswith("+++ "):
+            in_target = _diff_name(line) == rel
+        elif in_target:
+            hunk = _HUNK.match(line)
+            if hunk is not None:
+                line_no = int(hunk.group(1))
+            elif line_no is not None and line[:1] == "+":
+                added.append((line_no, line[1:]))
+                line_no += 1
+            elif line_no is not None and line[:1] == " ":
+                line_no += 1
+    return added
+
+
+def _scannable(path: Path) -> bool:
+    try:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_SCAN_BYTES
+    except OSError:
+        return False
 
 
 def privacy(stop_json: bool) -> None:
     tag = "privacy"
+    # In Stop mode stdout stays empty and the notes go to stderr; nothing here blocks.
+    stream = sys.stderr if stop_json else sys.stdout
 
     def note(message: str) -> None:
-        # Keep Stop hook stdout empty; findings are informational on stderr.
-        print(f"dev-hook {tag}: {message}", file=sys.stderr if stop_json else sys.stdout, flush=True)
+        print(f"dev-hook {tag}: {message}", file=stream, flush=True)
 
-    changed = changed_files()
-    if changed is None:
+    changes = changed_files()
+    if changes is None:
         note("skipped, git is not available or this folder is not a git checkout")
         return
-    result = run_git(["ls-files", "--others", "--exclude-standard", "-z"])
-    if result is None or result.returncode != 0:
+    listing = run_git(["ls-files", "--others", "--exclude-standard", "-z"])
+    if listing is None or listing.returncode != 0:
         note("skipped, git could not list untracked files")
         return
-    untracked = set(result.stdout.split("\x00"))
-    findings: list[str] = []
+    untracked = set(listing.stdout.split("\x00"))
+    hits: list[str] = []
     scanned = 0
-    for rel, original in changed:
+    for rel, source in changes:
         if rel == ".git" or rel.startswith(".git/"):
             continue
         path = ROOT / rel
-        try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_SCAN_BYTES:
-                continue
-        except OSError:
+        if not _scannable(path):
             continue
-        added: list[tuple[int, str]] = []
         if rel in untracked:
             try:
                 data = path.read_bytes()
@@ -323,202 +370,168 @@ def privacy(stop_json: bool) -> None:
                 continue
             if b"\x00" in data:
                 continue
-            added = list(enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1))
+            lines = list(enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1))
         else:
-            paths = [rel]
-            if original is not None:
-                paths.append(original)
-            result = run_git(["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
-                              "--no-color", "--find-renames", "--no-prefix", "-U0", "HEAD", "--", *paths])
-            if result is None or result.returncode != 0:
+            targets = [rel] if source is None else [rel, source]
+            diff = run_git(["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
+                            "--no-color", "--find-renames", "--no-prefix", "-U0", "HEAD", "--", *targets])
+            if diff is None or diff.returncode != 0:
                 note(f"skipped {rel}, git could not provide added lines")
                 continue
-            number = None
-            selected = False
-            for line in result.stdout.splitlines():
-                if line.startswith("diff --git "):
-                    number, selected = None, False
-                    continue
-                if number is None and line.startswith("+++ "):
-                    name = line[4:].split("\t", 1)[0]
-                    if name.startswith('"') and name.endswith('"'):
-                        name = codecs.escape_decode(name[1:-1].encode("utf-8"))[0].decode(
-                            "utf-8", errors="replace")
-                    selected = name == rel
-                    continue
-                if not selected:
-                    continue
-                hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-                if hunk:
-                    number = int(hunk.group(1))
-                elif number is not None:
-                    if line.startswith("+"):
-                        added.append((number, line[1:]))
-                        number += 1
-                    elif line.startswith(" "):
-                        number += 1
+            lines = _added_lines(diff.stdout, rel)
         scanned += 1
-        for number, line in added:
-            for _, label, shown in scan_text(line):
-                findings.append(f"{rel}:{number}: {label}: {shown}")
-    if not findings:
+        for number, text in lines:
+            hits += [f"{rel}:{number}: {label}: {shown}" for _n, label, shown in scan_text(text)]
+    if not hits:
         note(f"clean, {scanned} changed file(s) scanned")
         return
-    shown_lines = findings[:MAX_REPORTED]
-    more = len(findings) - len(shown_lines)
-    lines = [f"Privacy check found {len(findings)} hit(s) in added lines or untracked files:"]
-    lines += shown_lines
-    if more > 0:
-        lines.append(f"... and {more} more")
-    for line in lines:
-        note(line)
+    note(f"Privacy check found {len(hits)} hit(s) in added lines or untracked files:")
+    for hit in hits[:MAX_REPORTED]:
+        note(hit)
+    if len(hits) > MAX_REPORTED:
+        note(f"... and {len(hits) - MAX_REPORTED} more")
 
 
-# ------------------------------------------------------------------- spec-links
+# == spec-links ==
 
-_REQ_HEAD = re.compile(r"^#{2,4}\s+Requirement\s+(\d+)\b")
-_CRITERIA_HEAD = re.compile(r"^#{3,5}\s+Acceptance Criteria\b", re.IGNORECASE)
-_ANY_HEAD = re.compile(r"^#{1,6}\s")
-_NUMBERED = re.compile(r"^\s{0,3}(\d+)\.\s+\S")
-_AC_ID = re.compile(r"\bAC-\d+\b")
-_REQ_LIST = re.compile(
+_REQUIREMENT_HEADING = re.compile(r"^#{2,4}\s+Requirement\s+(\d+)\b")
+_CRITERIA_HEADING = re.compile(r"^#{3,5}\s+Acceptance Criteria\b", re.IGNORECASE)
+_HEADING = re.compile(r"^#{1,6}\s")
+_LIST_ITEM = re.compile(r"^\s{0,3}(\d+)\.\s+\S")
+_AC_LABEL = re.compile(r"\bAC-\d+\b")
+_REFERENCE_LIST = re.compile(
     r"Requirements?\s+(\d+(?:\.\d+)?(?:(?:\s*,\s*|\s+and\s+|\s+to\s+)\d+(?:\.\d+)?)*)")
-_TASK_REQ_LINE = re.compile(r"_Requirements?:\s*(.*)")
+_TASK_REFERENCES = re.compile(r"_Requirements?:\s*(.*)")
+_RANGE = re.compile(r"(\d+)\.(\d+)\s+to\s+(\d+)\.(\d+)")
+_MAX_RANGE = 200
 
 
 def requirement_ids(text: str) -> tuple[set[str], set[str]]:
-    """(requirement numbers, criterion ids ``N.M`` and ``AC-n`` labels) a requirements file defines."""
+    """The requirement numbers, and the criterion ids (``N.M`` and ``AC-n``), a file defines."""
     numbers: set[str] = set()
     criteria: set[str] = set()
-    current: str | None = None
-    in_criteria = False
+    requirement: str | None = None
+    listing = False
     for line in text.splitlines():
-        head = _REQ_HEAD.match(line)
-        if head:
-            current, in_criteria = head.group(1), False
-            numbers.add(current)
-            continue
-        if _CRITERIA_HEAD.match(line):
-            in_criteria = True
-            continue
-        if _ANY_HEAD.match(line):
-            in_criteria = False
-            continue
-        if in_criteria and current is not None:
-            item = _NUMBERED.match(line)
-            if item:
-                criteria.add(f"{current}.{int(item.group(1))}")
-    labels = set(_AC_ID.findall(text))
-    return numbers, criteria | labels
+        heading = _REQUIREMENT_HEADING.match(line)
+        if heading is not None:
+            requirement = heading.group(1)
+            numbers.add(requirement)
+            listing = False
+        elif _CRITERIA_HEADING.match(line):
+            listing = True
+        elif _HEADING.match(line):
+            listing = False
+        elif listing and requirement is not None:
+            item = _LIST_ITEM.match(line)
+            if item is not None:
+                criteria.add(f"{requirement}.{int(item.group(1))}")
+    return numbers, criteria | set(_AC_LABEL.findall(text))
 
 
 def _expand(token_text: str) -> set[str]:
-    """Tokens of a reference list such as ``4.10 to 4.12, 5`` (ranges of one requirement expand)."""
-    tokens: set[str] = set()
-    for match in re.finditer(r"(\d+)\.(\d+)\s+to\s+(\d+)\.(\d+)", token_text):
-        a, b, c, d = (int(x) for x in match.groups())
-        if a == c and 0 < b <= d <= b + 200:
-            tokens.update(f"{a}.{n}" for n in range(b, d + 1))
-    tokens.update(re.findall(r"\d+(?:\.\d+)?", token_text))
-    return tokens
+    """Every id in a reference list; ``A.B to A.D`` within one requirement is filled in."""
+    ids = set(re.findall(r"\d+(?:\.\d+)?", token_text))
+    for span in _RANGE.finditer(token_text):
+        first_req, first, last_req, last = map(int, span.groups())
+        if first_req == last_req and 0 < first <= last <= first + _MAX_RANGE:
+            ids.update(f"{first_req}.{n}" for n in range(first, last + 1))
+    return ids
 
 
 def references(text: str, tasks_style: bool) -> set[str]:
-    refs: set[str] = set(_AC_ID.findall(text))
+    """Every requirement or criterion id that a design or tasks file mentions."""
+    found = set(_AC_LABEL.findall(text))
     for line in text.splitlines():
         if tasks_style:
-            hit = _TASK_REQ_LINE.search(line)
-            if hit:
-                refs |= _expand(hit.group(1))
-        for match in _REQ_LIST.finditer(line):
-            refs |= _expand(match.group(1))
-    return refs
-
-
-def check_spec(spec_dir: Path) -> list[str]:
-    name = spec_dir.name
-    req_path = spec_dir / "requirements.md"
-    if not req_path.is_file():
-        return [f"{name}: no requirements.md, nothing to compare"]
-
-    def load(file: str) -> str | None:
-        path = spec_dir / file
-        if not path.is_file():
-            return None
-        try:
-            return path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None
-
-    req_text = load("requirements.md") or ""
-    numbers, defined = requirement_ids(req_text)
-    if numbers:
-        # Criteria are numbered N.M here, so any AC-n in the text is example prose.
-        defined = {d for d in defined if not d.startswith("AC-")}
-    labels = {d for d in defined if d.startswith("AC-")}
-    dotted = defined - labels
-    design, tasks = load("design.md"), load("tasks.md")
-    problems: list[str] = []
-    for file, text in (("design.md", design), ("tasks.md", tasks)):
-        if text is None:
-            problems.append(f"{name}: {file} is missing")
-    ref_sets: dict[str, set[str]] = {}
-    if tasks is not None:
-        ref_sets["tasks.md"] = references(tasks, True)
-    if design is not None:
-        ref_sets["design.md"] = references(design, False)
-    if numbers:
-        ref_sets = {k: {r for r in v if not r.startswith("AC-")} for k, v in ref_sets.items()}
-    for file, refs in ref_sets.items():
-        for ref in sorted(refs, key=_sort_key):
-            if ref.startswith("AC-"):
-                ok = ref in labels or not labels
-            elif "." in ref:
-                ok = ref in dotted or not dotted
-            else:
-                ok = ref in numbers or not numbers
-            if not ok:
-                problems.append(f"{name}: {file} refers to {ref}, which requirements.md does not define")
-    if ref_sets:
-        used = set().union(*ref_sets.values())
-        loose = sorted((dotted | labels) - used, key=_sort_key)
-        if loose and "tasks.md" in ref_sets:
-            sample = ", ".join(loose[:12]) + (" ..." if len(loose) > 12 else "")
-            problems.append(
-                f"{name}: {len(loose)} criterion id(s) in requirements.md that neither tasks.md "
-                f"nor design.md mentions: {sample}")
-    return problems
+            listed = _TASK_REFERENCES.search(line)
+            if listed is not None:
+                found |= _expand(listed.group(1))
+        for mention in _REFERENCE_LIST.finditer(line):
+            found |= _expand(mention.group(1))
+    return found
 
 
 def _sort_key(token: str) -> tuple:
-    return (tuple(int(n) for n in re.findall(r"\d+", token)), token)
+    return tuple(int(n) for n in re.findall(r"\d+", token)), token
+
+
+def _read_spec_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _known(ref: str, numbers: set[str], dotted: set[str], labels: set[str]) -> bool:
+    """Whether requirements.md defines ``ref``; a kind it never defines is not checked."""
+    if ref.startswith("AC-"):
+        pool = labels
+    elif "." in ref:
+        pool = dotted
+    else:
+        pool = numbers
+    return not pool or ref in pool
+
+
+def check_spec(spec_dir: Path) -> list[str]:
+    """Disagreements between one spec's requirements.md, design.md and tasks.md."""
+    name = spec_dir.name
+    if not (spec_dir / "requirements.md").is_file():
+        return [f"{name}: no requirements.md, nothing to compare"]
+    numbers, defined = requirement_ids(_read_spec_file(spec_dir / "requirements.md") or "")
+    if numbers:
+        # With numbered criteria, an AC-n in the text is only an example.
+        defined = {d for d in defined if not d.startswith("AC-")}
+    labels = {d for d in defined if d.startswith("AC-")}
+    dotted = defined - labels
+    texts = {file: _read_spec_file(spec_dir / file) for file in ("design.md", "tasks.md")}
+    problems = [f"{name}: {file} is missing" for file, text in texts.items() if text is None]
+    mentioned: dict[str, set[str]] = {}
+    for file in ("tasks.md", "design.md"):
+        if texts[file] is not None:
+            refs = references(texts[file], file == "tasks.md")
+            mentioned[file] = {r for r in refs if not r.startswith("AC-")} if numbers else refs
+    for file, refs in mentioned.items():
+        for ref in sorted(refs, key=_sort_key):
+            if not _known(ref, numbers, dotted, labels):
+                problems.append(f"{name}: {file} refers to {ref}, which requirements.md does not define")
+    if mentioned and "tasks.md" in mentioned:
+        unused = sorted((dotted | labels) - set().union(*mentioned.values()), key=_sort_key)
+        if unused:
+            sample = ", ".join(unused[:12]) + (" ..." if len(unused) > 12 else "")
+            problems.append(f"{name}: {len(unused)} criterion id(s) in requirements.md that neither "
+                            f"tasks.md nor design.md mentions: {sample}")
+    return problems
 
 
 def spec_links() -> None:
     tag = "spec-links"
-    specs_root = ROOT / ".kiro" / "specs"
-    if not specs_root.is_dir():
+    specs = ROOT / ".kiro" / "specs"
+    if not specs.is_dir():
         say(tag, "skipped, this checkout has no .kiro/specs folder")
         return
-    payload = read_payload()
-    touched: list[Path] = []
-    for rel in payload_files(payload):
+    chosen: list[Path] = []
+    for rel in payload_files(read_payload()):
         parts = rel.split("/")
-        if len(parts) >= 4 and parts[0] == ".kiro" and parts[1] == "specs":
-            spec = specs_root / parts[2]
-            if spec.is_dir() and spec not in touched:
-                touched.append(spec)
-    if not touched:
-        touched = sorted(p for p in specs_root.iterdir() if p.is_dir())
-    total = 0
-    for spec in touched:
-        problems = check_spec(spec)
-        total += len(problems)
-        for problem in problems:
+        if len(parts) >= 4 and parts[:2] == [".kiro", "specs"]:
+            folder = specs / parts[2]
+            if folder.is_dir() and folder not in chosen:
+                chosen.append(folder)
+    if not chosen:
+        chosen = sorted(entry for entry in specs.iterdir() if entry.is_dir())
+    count = 0
+    for folder in chosen:
+        for problem in check_spec(folder):
             say(tag, problem)
-    if total == 0:
-        say(tag, f"ok, {len(touched)} spec(s) checked, requirements, design and tasks agree")
+            count += 1
+    if count == 0:
+        say(tag, f"ok, {len(chosen)} spec(s) checked, requirements, design and tasks agree")
 
+
+# == dispatch ==
 
 COMMANDS = {"focused-tests", "privacy", "spec-links"}
 
@@ -529,13 +542,13 @@ def main(argv: list[str]) -> int:
         return 0
     command = argv[1]
     try:
-        if command == "focused-tests":
-            focused_tests()
-        elif command == "privacy":
+        if command == "privacy":
             privacy("--stop-json" in argv[2:])
-        else:
+        elif command == "spec-links":
             spec_links()
-    except Exception as exc:  # a development hook must never block anyone
+        else:
+            focused_tests()
+    except Exception as exc:  # never block: report and carry on
         say(command, f"skipped, unexpected {type(exc).__name__}")
     return 0
 
