@@ -302,7 +302,7 @@ Rules for every task:
   - Make `test_gates_properties.py` properties 4 and 13, `test_plant_session.py`, `test_harden_session.py` and `test_plant_pipeline.py` pass on Linux with a working `bwrap` or `pidns_init`.
   - _Requirements: 19.4, 19.5_
 
-- [ ] 15.3 Take every verdict from kernel-confirmed start and end evidence (fix round 1)
+- [x] 15.3 Take every verdict from kernel-confirmed start and end evidence (fix round 1)
   - In `skeleton/redrabbit/pidns_init.py`, confirm the exec through `/proc` (the `rr-before-exec` process name and the `exe` link after end of file) instead of end of file alone; write a start frame as soon as the exec status is known and a terminal frame with the wait status; make the `bwrap` monitor undumpable; add `parse_report` for the exact frames.
   - In `skeleton/redrabbit/procguard.py`, parse the report with `parse_report`, take `returncode` from the terminal frame, refuse a run without one, raise `ContainError` on a timeout before a confirmed start, and add `require_started`.
   - Add `skeleton/redrabbit/launchreceipt.py`; `GuardSession.run(behind_launcher=True)` requires the receipt for the Hook_Replay_Gate and the Git_Hook_Gate behind a launcher prefix. Guard Drill's `isolate.py` (AppContainer) and `linuxiso/supervisor.py` write it after a judged run.
