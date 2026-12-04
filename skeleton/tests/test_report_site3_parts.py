@@ -86,6 +86,7 @@ def split_css(css: str) -> tuple[str, list[str]]:
             end = css.find("*/", i + 2)
             assert end >= 0, "a CSS comment is never closed"
             comments.append(css[i + 2:end])
+            code.append(" ")  # a comment separates two tokens: the text around it never joins into one word
             i = end + 2
             continue
         else:
@@ -105,6 +106,19 @@ def test_the_css_splitter_is_quote_aware_and_a_commented_rule_is_not_executable(
     assert len(comments) == 1
     with pytest.raises(AssertionError):
         split_css("a { } /* open")
+
+
+def test_a_comment_inside_a_word_does_not_join_the_two_halves():
+    # In CSS a comment separates tokens: ``wi/**/dth`` is two identifiers, never ``width``.
+    code, comments = split_css("a {\n  wi/**/dth: 37%;\n}\n")
+    assert comments == [""] and "width" not in code
+    assert "width: 37%" not in split_css("a {\n  width/* x */: 37%;\n}\n")[0]
+    assert "37%" in split_css("a {\n  wi/**/dth: 37%;\n}\n")[0]
+    # the stylesheet with its required declaration broken by a comment no longer holds the required rule
+    css = layout2.stylesheet((("x", 1, 3),))
+    assert ".rr-pct-37 {\n  width: 37%;\n}" in split_css(css)[0]
+    broken = css.replace("  width: 37%;", "  wi/**/dth: 37%;", 1)
+    assert broken != css and ".rr-pct-37 {\n  width: 37%;\n}" not in split_css(broken)[0]
 
 
 def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_or_url():

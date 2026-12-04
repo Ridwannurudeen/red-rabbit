@@ -186,11 +186,15 @@ def _parents(tree: ast.AST) -> dict[int, ast.AST]:
     return {id(kid): node for node in ast.walk(tree) for kid in ast.iter_child_nodes(node)}
 
 
+# ``try`` with ``except``, and ``try`` with ``except*`` (a different node class since Python 3.11)
+_TRY_NODES = (ast.Try, getattr(ast, "TryStar", ast.Try))
+
+
 def _handler_nodes(fn: ast.AST) -> set[int]:
-    """Ids of the nodes inside an ``except`` or ``finally`` body of ``fn``: a retry after a failure."""
+    """Ids of the nodes inside an ``except``, ``except*`` or ``finally`` body of ``fn``: a retry after a failure."""
     return {id(n) for h in ast.walk(fn)
             for part in (h.body if isinstance(h, ast.ExceptHandler) else
-                         h.finalbody if isinstance(h, ast.Try) else [])
+                         h.finalbody if isinstance(h, _TRY_NODES) else [])
             for n in ast.walk(part)}
 
 
@@ -209,13 +213,38 @@ def _dotted(node: ast.AST) -> str:
     return ""
 
 
-def _gateruns_run_arm_names(tree: ast.AST) -> tuple[set[str], set[str]]:
-    """(names of the ``gateruns`` module, names of its ``run_arm``) that ``tree`` imports from the real
-    ``redrabbit.hardener.gateruns`` and never rebinds in any other way (an assignment, a def, a class,
-    a parameter, a loop or ``with`` target, another import of the same name)."""
+def _bound_names(tree: ast.AST, skip: frozenset[int] | set[int] = frozenset()) -> list[str]:
+    """Every name that ``tree`` binds, once per binding: an assignment or ``del`` target, a def, a class, a
+    parameter, an ``except ... as`` name, a ``match`` capture, an import (except the alias nodes in ``skip``)."""
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.append(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.append(node.name)
+        elif isinstance(node, ast.arg):
+            names.append(node.arg)
+        elif isinstance(node, ast.alias) and id(node) not in skip:
+            names.append((node.asname or node.name).split(".")[0])
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            names.append(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            names.append(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.append(node.rest)
+    return names
+
+
+def _gateruns_run_arm_names(tree: ast.AST) -> tuple[set[str], set[str], bool]:
+    """(names of the ``gateruns`` module, names of its ``run_arm``, whether ``redrabbit.hardener.gateruns``
+    may be written out in full) that ``tree`` imports from the real ``redrabbit.hardener.gateruns`` and
+    never rebinds in any other way (an assignment, a def, a class, a parameter, a loop or ``with`` target,
+    another import of the same name). The full dotted form needs ``import redrabbit.hardener.gateruns`` and
+    a ``redrabbit`` that nothing else binds."""
     modules: set[str] = set()
     direct: set[str] = set()
     legit: set[int] = set()
+    dotted = False
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             for a in node.names:
@@ -230,28 +259,20 @@ def _gateruns_run_arm_names(tree: ast.AST) -> tuple[set[str], set[str]]:
                 if a.name == GATERUNS_MODULE and a.asname:
                     modules.add(a.asname)
                     legit.add(id(a))
-    other: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            other.add(node.id)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            other.add(node.name)
-        elif isinstance(node, ast.arg):
-            other.add(node.arg)
-        elif isinstance(node, ast.alias) and id(node) not in legit:
-            other.add((node.asname or node.name).split(".")[0])
-        elif isinstance(node, ast.ExceptHandler) and node.name:
-            other.add(node.name)
-    return modules - other, direct - other
+                elif a.asname is None and (a.name == "redrabbit" or a.name.startswith("redrabbit.")):
+                    dotted = dotted or a.name == GATERUNS_MODULE  # binds ``redrabbit`` to the package itself
+                    legit.add(id(a))
+    other = set(_bound_names(tree, legit))
+    return modules - other, direct - other, dotted and "redrabbit" not in other
 
 
-def _is_gateruns_run_arm(func: ast.AST, modules: set[str], direct: set[str]) -> bool:
+def _is_gateruns_run_arm(func: ast.AST, modules: set[str], direct: set[str], dotted: bool) -> bool:
     """Whether ``func`` (the callee of a call) is the ``run_arm`` of the real gateruns module."""
     if isinstance(func, ast.Name):
         return func.id in direct
     return (isinstance(func, ast.Attribute) and func.attr == "run_arm"
             and (isinstance(func.value, ast.Name) and func.value.id in modules
-                 or _dotted(func.value) == GATERUNS_MODULE))
+                 or dotted and _dotted(func.value) == GATERUNS_MODULE))
 
 
 def run_arm_without_boundary(tree: ast.AST) -> list[int]:
@@ -264,7 +285,7 @@ def run_arm_without_boundary(tree: ast.AST) -> list[int]:
     ``run_arm`` (an alias, an assignment, an argument, ``getattr(x, "run_arm")``) is outside too, since a
     call through it is not seen as a ``run_arm`` call.
     """
-    modules, direct = _gateruns_run_arm_names(tree)
+    modules, direct, dotted = _gateruns_run_arm_names(tree)
     parents = _parents(tree)
     bad: set[int] = set()
 
@@ -275,12 +296,12 @@ def run_arm_without_boundary(tree: ast.AST) -> list[int]:
             if name == "run_arm":
                 with_boundary = any(_mentions_boundary(a) for a in [*node.args, *(k.value for k in node.keywords)])
                 with_boundary = with_boundary or bool(
-                    _is_gateruns_run_arm(func, modules, direct)
+                    _is_gateruns_run_arm(func, modules, direct, dotted)
                     and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == "world")
                 if in_handler or not with_boundary:
                     bad.add(node.lineno)
         for field, value in ast.iter_fields(node):
-            handler = in_handler or (isinstance(node, ast.Try) and field in ("handlers", "finalbody"))
+            handler = in_handler or (isinstance(node, _TRY_NODES) and field in ("handlers", "finalbody"))
             for kid in value if isinstance(value, list) else [value]:
                 if isinstance(kid, ast.AST):
                     visit(kid, handler)
@@ -306,8 +327,8 @@ def gate_paths_start_the_world_boundary(tree: ast.AST) -> bool:
     the first argument, and ``run_arm`` itself, are searched for a gate (a ``SeededPytestGate`` call). There
     must be at least one, and each one is checked on its own, so a boundary start in one function never
     certifies the gate of another: the function takes ``world`` first, calls ``world.boundary.start`` outside
-    any ``except`` or ``finally`` body, binds the answer to a name, and runs every gate in it with
-    ``isolation=`` that name, after the start.
+    any ``except``, ``except*`` or ``finally`` body, binds the answer to a name that nothing else in the
+    function binds (no reassignment), and runs every gate in it with ``isolation=`` that name, after the start.
     """
     functions = {fn.name: fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)}
 
@@ -354,6 +375,9 @@ def gate_paths_start_the_world_boundary(tree: ast.AST) -> bool:
                     and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
                 started[node.targets[0].id] = node.lineno
         if first_param(fn) != "world" or not started:
+            return False
+        bound = _bound_names(fn)
+        if any(bound.count(answer) != 1 for answer in started):  # the answer is bound once: no reassignment
             return False
         for run in runs:
             iso = next((k.value for k in run.keywords if k.arg == "isolation"), None)
@@ -402,6 +426,17 @@ def renderer_imports(tree: ast.AST) -> list[str]:
     (``RENDERCMD_LOADERS``): an import of it counts unless the file uses it, and uses only the loader."""
     loads_only = _rendercmd_only_loads(tree)
     found: list[str] = []
+    parents = _parents(tree)
+    # ``import redrabbit`` or ``import redrabbit as rr``: ``rr.maptext`` and ``rr.rendercmd.run_render`` render
+    package = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+               for a in n.names if a.name == "redrabbit"}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr in RENDERER_MODULES
+                and isinstance(node.value, ast.Name) and node.value.id in package):
+            use = parents.get(id(node))
+            if not (node.attr == "rendercmd" and isinstance(use, ast.Attribute) and use.value is node
+                    and use.attr in RENDERCMD_LOADERS):
+                found.append(f"redrabbit.{node.attr}")
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             parts = node.module.split(".")
@@ -420,21 +455,57 @@ def renderer_imports(tree: ast.AST) -> list[str]:
     return found
 
 
-def _in_memory_round_trip(call: ast.Call, parents: dict[int, ast.AST]) -> bool:
+def _round_trip_names(tree: ast.AST) -> tuple[set[str], set[str], bool, bool]:
+    """(names of the real ``drill_record_from_dict``, names of the real ``redrabbit.records`` module, whether
+    ``redrabbit.records`` may be written out in full, whether ``json`` is the real module) that ``tree``
+    imports and never rebinds in any other way."""
+    direct: set[str] = set()
+    modules: set[str] = set()
+    legit: set[int] = set()
+    dotted = real_json = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            for a in node.names:
+                if node.module == "redrabbit.records" and a.name == "drill_record_from_dict" and a.asname is None:
+                    direct.add(a.name)
+                    legit.add(id(a))
+                elif node.module == "redrabbit" and a.name == "records":
+                    modules.add(a.asname or a.name)
+                    legit.add(id(a))
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "json" and a.asname is None:
+                    real_json = True
+                    legit.add(id(a))
+                elif a.name == "redrabbit.records" and a.asname:
+                    modules.add(a.asname)
+                    legit.add(id(a))
+                elif a.asname is None and (a.name == "redrabbit" or a.name.startswith("redrabbit.")):
+                    dotted = dotted or a.name == "redrabbit.records"  # binds ``redrabbit`` to the package itself
+                    legit.add(id(a))
+    other = set(_bound_names(tree, legit))
+    return direct - other, modules - other, dotted and "redrabbit" not in other, real_json and "json" not in other
+
+
+def _in_memory_round_trip(call: ast.Call, parents: dict[int, ast.AST], names: tuple[set[str], set[str], bool, bool]) -> bool:
     """True for ``drill_record_from_dict(json.loads(json.dumps(<call>)))``: the dictionary is rebuilt as a
-    record in memory, by the existing reconstruction, and never goes to a file."""
+    record in memory, by the existing reconstruction (the one imported from ``redrabbit.records``), with the
+    real ``json``, and never goes to a file."""
+    direct, modules, dotted, real_json = names
     dumps = parents.get(id(call))
     loads = parents.get(id(dumps)) if dumps is not None else None
     rebuilt = parents.get(id(loads)) if loads is not None else None
 
     def is_json(node, name):
-        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == name
-                and isinstance(node.func.value, ast.Name) and node.func.value.id == "json")
+        return (real_json and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == name and isinstance(node.func.value, ast.Name) and node.func.value.id == "json")
 
     def is_from_dict(node):
         f = node.func if isinstance(node, ast.Call) else None
-        return (isinstance(f, ast.Name) and f.id == "drill_record_from_dict"
-                or isinstance(f, ast.Attribute) and f.attr == "drill_record_from_dict")
+        return (isinstance(f, ast.Name) and f.id in direct
+                or isinstance(f, ast.Attribute) and f.attr == "drill_record_from_dict"
+                and (isinstance(f.value, ast.Name) and f.value.id in modules
+                     or dotted and _dotted(f.value) == "redrabbit.records"))
 
     return (is_json(dumps, "dumps") and dumps.args == [call] and not dumps.keywords
             and is_json(loads, "loads") and loads.args == [dumps] and not loads.keywords
@@ -447,6 +518,7 @@ def drill_record_writer_uses(tree: ast.AST) -> list[str]:
     importing it under its own name writes nothing, importing it under another name hides later calls. A
     string equal to a writer name (``getattr(module, "write_record")``) counts."""
     parents = _parents(tree)
+    names = _round_trip_names(tree)
     found: list[str] = []
     for node in ast.walk(tree):
         name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else (
@@ -458,7 +530,7 @@ def drill_record_writer_uses(tree: ast.AST) -> list[str]:
             if isinstance(node, ast.alias) and node.asname is None:
                 continue
             call = parents.get(id(node))
-            if isinstance(call, ast.Call) and call.func is node and _in_memory_round_trip(call, parents):
+            if isinstance(call, ast.Call) and call.func is node and _in_memory_round_trip(call, parents, names):
                 continue
         found.append(name)
     return found
@@ -610,8 +682,14 @@ def _without_sidecar_identifiers(path: Path, text: str) -> str:
     ``identifiers``: its other keys are still scanned. Anything else is scanned whole."""
     if not path.name.endswith(".privacy.json"):
         return text
+    def members(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a key appears twice")  # json would keep the last and hide the first
+        return dict(pairs)
+
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=members)
     except ValueError:
         return text
     if not _is_privacy_sidecar(path, data):
@@ -882,7 +960,7 @@ def test_the_record_loader_of_rendercmd_and_an_in_memory_round_trip_are_no_rende
     assert renderer_imports(renders) == ["redrabbit.rendercmd"]
     assert renderer_imports(ast.parse("from redrabbit.rendercmd import load_record, run_render\n")) == [
         "redrabbit.rendercmd"]
-    trip = ast.parse("from redrabbit.records import drill_record_to_dict\n"
+    trip = ast.parse("import json\nfrom redrabbit.records import drill_record_from_dict, drill_record_to_dict\n"
                      "r = drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(record))))\n")
     assert drill_record_writer_uses(trip) == []
     to_file = ast.parse("path.write_text(json.dumps(drill_record_to_dict(record)), encoding='utf-8')\n")
@@ -922,6 +1000,7 @@ def test_the_record_writer_scan_sees_aliases_strings_and_a_round_trip_written_to
                    "drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(record))), path)\n"):
         assert drill_record_writer_uses(ast.parse(source)), source
     assert drill_record_writer_uses(ast.parse(
+        "import json\nfrom redrabbit import records\n"
         "x = records.drill_record_from_dict(json.loads(json.dumps(records.drill_record_to_dict(r))))\n")) == []
 
 
@@ -962,3 +1041,129 @@ def test_the_double_scan_exempts_no_file_that_only_looks_like_a_privacy_sidecar(
     assert "StubBoundary" in _without_sidecar_identifiers(tmp_path / "x.privacy.json", json.dumps(data))  # no record
     (tmp_path / "drill-record.json").unlink()
     assert "StubBoundary" in _without_sidecar_identifiers(sidecar, json.dumps(data))
+
+
+def test_the_scans_see_a_retry_in_an_except_star_body():
+    retry = ast.parse("try:\n    run_arm(world, boundary, a)\nexcept* OSError:\n    run_arm(world, boundary, a)\n")
+    assert run_arm_without_boundary(retry) == [4]
+    in_finally = ast.parse("try:\n    pass\nexcept* OSError:\n    pass\nfinally:\n    run_arm(world, boundary, a)\n")
+    assert run_arm_without_boundary(in_finally) == [6]
+    only_retry = ("def run_arm(world, label):\n    try:\n        pass\n    except* OSError:\n"
+                  "        iso = world.boundary.start('base', area)\n"
+                  "        return SeededPytestGate(isolation=iso).run(tree)\n")
+    assert not gate_paths_start_the_world_boundary(ast.parse(only_retry))
+    start_in_finally = ("def run_arm(world, label):\n    try:\n        pass\n    except* OSError:\n        pass\n"
+                        "    finally:\n        iso = world.boundary.start('base', area)\n"
+                        "    return SeededPytestGate(isolation=iso).run(tree)\n")
+    assert not gate_paths_start_the_world_boundary(ast.parse(start_in_finally))
+
+
+def test_the_run_arm_exception_needs_a_verified_import_of_the_package_name():
+    full = "import redrabbit.hardener.gateruns\nredrabbit.hardener.gateruns.run_arm(world, label, patch)\n"
+    assert run_arm_without_boundary(ast.parse(full)) == []
+    no_import = "redrabbit.hardener.gateruns.run_arm(world, label, patch)\n"
+    assert run_arm_without_boundary(ast.parse(no_import)) == [1]
+    shadowed = "redrabbit = stub\nredrabbit.hardener.gateruns.run_arm(world, label, patch)\n"
+    assert run_arm_without_boundary(ast.parse(shadowed)) == [2]
+    rebound = ("import redrabbit.hardener.gateruns\nredrabbit = stub\n"
+               "redrabbit.hardener.gateruns.run_arm(world, label, patch)\n")
+    assert run_arm_without_boundary(ast.parse(rebound)) == [3]
+    other_package = ("import elsewhere as redrabbit\n"
+                     "redrabbit.hardener.gateruns.run_arm(world, label, patch)\n")
+    assert run_arm_without_boundary(ast.parse(other_package)) == [2]
+    in_a_function = ("import redrabbit.hardener.gateruns\n\n\ndef go(redrabbit):\n"
+                     "    redrabbit.hardener.gateruns.run_arm(world, label, patch)\n")
+    assert run_arm_without_boundary(ast.parse(in_a_function)) == [5]
+    wrong_module = "import redrabbit.hardener.other\nredrabbit.hardener.gateruns.run_arm(world, label, patch)\n"
+    assert run_arm_without_boundary(ast.parse(wrong_module)) == [2]
+
+
+def test_the_boundary_answer_must_reach_each_gate_with_no_reassignment():
+    assert gate_paths_start_the_world_boundary(ast.parse(GATE_PATH))
+    start = "    iso = world.boundary.start('base', area)\n"
+    gate = "    return SeededPytestGate(isolation=iso).run(tree)\n"
+    for between in ("    iso = None\n", "    iso = other\n", "    iso += 1\n", "    del iso\n",
+                    "    for iso in options:\n        pass\n", "    with make() as iso:\n        pass\n",
+                    "    (iso := None)\n", "    import iso\n", "    def iso():\n        pass\n",
+                    "    try:\n        pass\n    except OSError as iso:\n        pass\n",
+                    "    match options:\n        case iso:\n            pass\n"):
+        assert not gate_paths_start_the_world_boundary(ast.parse(GATE_PATH.replace(start + gate, start + between + gate))), between
+    before = GATE_PATH.replace(start + gate, "    iso = None\n" + start + gate)
+    assert not gate_paths_start_the_world_boundary(ast.parse(before))
+    as_parameter = GATE_PATH.replace("def _run(world, label):", "def _run(world, label, iso):")
+    assert not gate_paths_start_the_world_boundary(ast.parse(as_parameter))
+
+
+def test_the_renderer_scan_sees_a_renderer_through_an_alias_of_the_package():
+    rendering = ("import redrabbit as rr\nrr.rendercmd.run_render(a)\n",
+                 "import redrabbit as rr\nrr.maptext.render(a)\n",
+                 "import redrabbit as rr\nrr.mapview.build_map_view(a)\n",
+                 "import redrabbit\nredrabbit.maphtml.render(a)\n",
+                 "import redrabbit as rr\nrr.rendercmd.load_record(p)\nuse(rr.rendercmd)\n",
+                 "import redrabbit as rr\nrender = rr.rendercmd.run_render\nrender(a)\n",
+                 "import redrabbit as rr\nrr.promisemap.build(a)\n")
+    for source in rendering:
+        assert renderer_imports(ast.parse(source)), source
+    quiet = ("import redrabbit as rr\nrr.rendercmd.load_record(p)\n",
+             "import redrabbit as rr\nrr.records.drill_record_from_dict(d)\nrr.hardener.fresh.x()\n")
+    for source in quiet:
+        assert renderer_imports(ast.parse(source)) == [], source
+
+
+ROUND_TRIP = ("import json\nfrom redrabbit.records import drill_record_from_dict, drill_record_to_dict\n"
+              "r = drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(record))))\n")
+
+
+def test_the_round_trip_needs_the_real_reconstruction_and_the_real_json():
+    assert drill_record_writer_uses(ast.parse(ROUND_TRIP)) == []
+    assert drill_record_writer_uses(ast.parse(
+        "import json\nfrom redrabbit import records\n"
+        "records.drill_record_from_dict(json.loads(json.dumps(records.drill_record_to_dict(r))))\n")) == []
+    assert drill_record_writer_uses(ast.parse(
+        "import json\nimport redrabbit.records as rec\n"
+        "rec.drill_record_from_dict(json.loads(json.dumps(rec.drill_record_to_dict(r))))\n")) == []
+    assert drill_record_writer_uses(ast.parse(
+        "import json\nimport redrabbit.records\n"
+        "redrabbit.records.drill_record_from_dict(json.loads(json.dumps(redrabbit.records.drill_record_to_dict(r))))\n")) == []
+    unrelated = ("import json\nfrom redrabbit.records import drill_record_to_dict\n\n\n"
+                 "def drill_record_from_dict(data):\n    open('out.json', 'w').write(json.dumps(data))\n\n\n"
+                 "drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(record))))\n")
+    assert drill_record_writer_uses(ast.parse(unrelated)) == ["drill_record_to_dict"]
+    sources = (
+        ROUND_TRIP.replace("from redrabbit.records import drill_record_from_dict, drill_record_to_dict",
+                           "from redrabbit.records import drill_record_to_dict\n"
+                           "from elsewhere import drill_record_from_dict"),
+        ROUND_TRIP.replace("from redrabbit.records import drill_record_from_dict, drill_record_to_dict",
+                           "from redrabbit.records import drill_record_to_dict\n"
+                           "from redrabbit.other import drill_record_from_dict"),
+        ROUND_TRIP + "drill_record_from_dict = save\n",
+        ROUND_TRIP.replace("import json\n", "import json\nimport sneaky as json\n"),
+        ROUND_TRIP.replace("import json\n", ""),
+        ROUND_TRIP.replace("import json\n", "import json as json2\njson = json2\n"),
+        ROUND_TRIP.replace("import json\n", "json = Spy()\n"),
+        ROUND_TRIP.replace("from redrabbit.records import drill_record_from_dict, drill_record_to_dict",
+                           "from redrabbit.records import drill_record_from_dict as drill_record_from_dict, "
+                           "drill_record_to_dict\ndef drill_record_from_dict(d):\n    return save(d)\n"),
+        "import json\nfrom elsewhere import records\n"
+        "records.drill_record_from_dict(json.loads(json.dumps(records.drill_record_to_dict(r))))\n",
+        "import json\nrecords.drill_record_from_dict(json.loads(json.dumps(records.drill_record_to_dict(r))))\n",
+        "import json\nredrabbit = stub\n"
+        "redrabbit.records.drill_record_from_dict(json.loads(json.dumps(redrabbit.records.drill_record_to_dict(r))))\n",
+    )
+    for source in sources:
+        assert drill_record_writer_uses(ast.parse(source)), source
+
+
+def test_the_double_scan_exempts_no_sidecar_with_a_repeated_key(tmp_path):
+    sidecar, data = _sidecar_beside_a_record(tmp_path)
+    body = {k: json.dumps(v) for k, v in data.items()}
+    members = ", ".join(f'"{k}": {v}' for k, v in body.items())
+    assert not any(name in _without_sidecar_identifiers(sidecar, "{" + members + "}") for name in DOUBLE_NAMES)
+    marker = json.dumps(["StubBoundary.py"])
+    for key in ("tracked_paths", "format", "record_sha256"):
+        first = members.replace(f'"{key}": {body[key]}', f'"{key}": {marker}, "{key}": {body[key]}')
+        assert first != members
+        assert "StubBoundary" in _without_sidecar_identifiers(sidecar, "{" + first + "}"), key
+    leaked_first = members + ', "tracked_paths": []'
+    leaked_first = leaked_first.replace('"tracked_paths": []', f'"tracked_paths": {marker}', 1)
+    assert "StubBoundary" in _without_sidecar_identifiers(sidecar, "{" + leaked_first + "}")
