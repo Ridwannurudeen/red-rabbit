@@ -30,7 +30,7 @@ Rules for every task:
   - Create `redact.py` with the `PATTERNS` tuple and `redact(text)` of the design table (`file_url`, `win_drive`, `unc`, `posix_abs`, `tilde`, `email`, `credits_plan`, `credits_ratio_used`, `credits_used`, `credits_of`, `credits_colon`, `url`, `js`), applied in that order, with no allowlist of system paths, the credit patterns case-insensitive and tolerant of any run of whitespace, with the fixed tokens `<path>`, `<email>`, `<credits>` and the U+200B defusing of `https?://` and `javascript:`.
   - Create `text.py` with `h`, `pre` and `NumberLedger`. `h` is `maphtml.esc(redact(value))` and is the only call of `maphtml.esc` in the package.
   - Create `skeleton/tests/test_report_redact.py` with positive and negative examples: a Windows drive path, a UNC path, `file:///C:/x`, `/opt/alice/project`, `/usr/bin/env`, `/home/x/y`, `/Users/x`, `~/x`, `~bob/x`, an e-mail, `Credits (32.50 of 50 covered in plan)`, `CREDITS  (1 OF 2)`, `CREDITS (1 of 2)`, `0.49/4000 credits used`, `3 Credits Used`, `https://a.b/c`, `javascript:alert(1)`; a defused URL that `posix_abs` must not re-read as a path; and negatives that must stay unchanged (`http` inside a word, `a:/b` preceded by a letter as seen by the `win_drive` pattern alone, which must not read an embedded drive, the word `credits` alone, text with no path, address or credit figure). Positives through the full `redact`: a POSIX path after `:` needs one segment (`cwd:/tmp` gives `cwd:<path>`, `source:/home`, `work:/Reports`, `xa:/b` gives `xa:<path>`), and `Credits (Acknowledgements)` stays text. There is no unchanged-system-path case: `/usr/bin/env` is redacted.
-  - Review fix of groups 1 and 2: a `/` after a backtick, a typographic quote or any bracket (closing and angle brackets included) opens a path (`<b>/opt/x`, ` `/opt/x` `, `f(a)/home/x`), except the `</` of a closing HTML tag; a path inside backticks is one token, spaces included; the pattern table of the design says the same, and the credit denominator, the URL defusing, idempotence and the `win_drive` negative stay.
+  - Review fix of groups 1 and 2: a `/` after a backtick, a typographic quote or any bracket (closing and angle brackets included) opens a path (`<b>/opt/x`, `` `/opt/x` ``, `f(a)/home/x`), except the `</` of a closing HTML tag; a path inside backticks is one token, spaces included; the pattern table of the design says the same, and the credit denominator, the URL defusing, idempotence and the `win_drive` negative stay.
   - _Requirements: 13.1, 13.2, 13.6, 15.1, 15.2, 15.3, 15.4, 15.10_
 
 - [x] 1.2 Create `tokens.py` and `layout.py` and their tests
@@ -500,7 +500,7 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
 
 ## Task Dependency Graph
 
-``json
+```json
 {
   "waves": [
     { "id": 0, "tasks": ["1.1", "1.2", "1.6"] },
@@ -549,4 +549,4 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
     { "id": 43, "tasks": ["12.9"] }
   ]
 }
-``
+```
