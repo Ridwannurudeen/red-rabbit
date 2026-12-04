@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import NamedTuple
 
 from .allow import Allow, default_allow
 from .verify import check_text
@@ -25,6 +26,34 @@ MAX_SHORT = 2  # letter fragments of one or two characters allowed inside one wo
 MAX_NUMBERS = 3
 MAX_MIXED = 2  # runs that mix letters and digits (r1, py312) in one word
 MAX_SEGMENTS = 6
+
+# The kinds of a mark of ``scrub_traced`` and ``one_line_traced``. Each names the decision, never the text.
+KIND_PATH = "path"  # one word or its core became [path]
+KIND_WORD = "word"  # one word or its core became [x]
+KIND_NAME = "name"  # a run of name words became [name]
+KIND_LINE = "line"  # a whole line became [x]
+KIND_BLOCK = "block"  # a credential line and what it withholds became [secret]
+KIND_TAIL = "tail"  # the rest of the text became [x] because the budget was used up
+KIND_TRUNCATION = "truncation"  # the claim was cut to its limit
+KIND_REFUSAL = "refusal"  # the verifier refused the whole output
+_SEVERITY = {KIND_WORD: 0, KIND_PATH: 0, KIND_NAME: 0, KIND_LINE: 1, KIND_BLOCK: 2, KIND_TAIL: 3}
+
+
+class Change(NamedTuple):
+    """One mark: half-open ranges in code points of the original text and of the output (None for a refusal)."""
+
+    kind: str
+    source_start: int
+    source_end: int
+    output_start: int | None
+    output_end: int | None
+
+
+class Traced(NamedTuple):
+    output: str
+    changes: list[Change]
+    refused: bool
+    findings: list[str]
 
 _PUNCT = "'(),.;:"
 _BAD_CHAR = re.compile(r"[^a-zA-Z0-9 .,:;()/'_\[\]-]")
@@ -151,18 +180,37 @@ def _split_punct(word: str) -> tuple[str, str, str]:
     return word[:i], word[i:j], word[j:]
 
 
-def _word(word: str, allow: Allow) -> str:
-    """The text that replaces one space-free word that holds no square bracket."""
+def _whole(marks: list | None, kind: str, word: str, token: str) -> str:
+    if marks is not None:
+        marks.append((kind, 0, len(word), 0, len(token)))
+    return token
+
+
+def _edges(marks: list | None, kind: str, word: str, lead: str, trail: str, token: str) -> str:
+    if marks is not None:
+        marks.append((kind, len(lead), len(word) - len(trail), len(lead), len(lead) + len(token)))
+    return lead + token + trail
+
+
+def _word(word: str, allow: Allow, marks: list | None = None) -> str:
+    """The text that replaces one space-free word that holds no square bracket.
+
+    ``marks`` (optional) receives one (kind, source start, source end, output start, output end) for each
+    replacement, relative to the word; it never changes the result."""
     if "../" in word or _DRIVE.search(word):
-        return PATH_MARK
+        return _whole(marks, KIND_PATH, word, PATH_MARK)
     if len(word) >= 20 or (len(word) >= 8 and _is_mixed(word)):
-        return X_MARK
+        return _whole(marks, KIND_WORD, word, X_MARK)
     if word.startswith("./"):
-        rest = _word(word[2:], allow)
+        inner: list | None = None if marks is None else []
+        rest = _word(word[2:], allow, inner)
+        if inner:
+            # A mark makes the rest hold "[", so "./" is dropped from the output: the first span takes it in.
+            marks.extend((kind, 0 if n == 0 else a + 2, b + 2, c, d) for n, (kind, a, b, c, d) in enumerate(inner))
         return rest if "[" in rest else "./" + rest
     lead, core, trail = _split_punct(word)
     if core.startswith("/"):
-        return PATH_MARK
+        return _whole(marks, KIND_PATH, word, PATH_MARK)
     if not core:
         return word
     if "/" in core:
@@ -170,13 +218,13 @@ def _word(word: str, allow: Allow) -> str:
         # or digit and is allowed. A path that starts after another character (-/etc, server1:/home) is a path.
         segments = core.split("/")
         if any(s.lower() in {"home", "users"} for s in segments[:-1]):
-            return PATH_MARK
+            return _whole(marks, KIND_PATH, word, PATH_MARK)
         if len(segments) <= MAX_SEGMENTS and all(_SEGMENT.fullmatch(s) for s in segments) and (
             core in allow.paths or all(_core_ok(s, allow) for s in segments)
         ):
             return word
-        return lead + PATH_MARK + trail
-    return word if _core_ok(core, allow) else lead + X_MARK + trail
+        return _edges(marks, KIND_PATH, word, lead, trail, PATH_MARK)
+    return word if _core_ok(core, allow) else _edges(marks, KIND_WORD, word, lead, trail, X_MARK)
 
 
 # ---------------------------------------------------------------- personal names
@@ -227,10 +275,13 @@ def _is_initial(core: str, tail: str) -> bool:
     return len(core) == 1 and core.isupper() and tail.startswith(".")
 
 
-def scrub_names(words: list[str]) -> None:
+def scrub_names(words: list[str], notes: list | None = None) -> None:
     """Replace each run of two or more name tokens with ``[name]``. A run may hold capitalised words,
     all-caps words, initials (``J.``), honorifics (``Dr.``), particles (``van``, ``de``) and a comma
-    between two names (``Lovelace, Ada``). A run of that shape may be a person's full name. Linear."""
+    between two names (``Lovelace, Ada``). A run of that shape may be a person's full name. Linear.
+
+    ``notes`` (optional) receives (first slot, last slot, length of the kept lead of the first word, length of
+    the text of the last word that the mark took in) for each run; it never changes the result."""
     i, n = 0, len(words)
     while i < n:
         parts, last, j = 0, -1, i
@@ -255,6 +306,8 @@ def scrub_names(words: list[str]) -> None:
             tail = _split_word(words[last])[2].removeprefix("'s")
             if last > i and words[last].startswith("("):
                 tail = tail.removeprefix(")")
+            if notes is not None:
+                notes.append((i, last, len(_split_word(words[i])[0]), len(words[last]) - len(tail)))
             words[i] = _split_word(words[i])[0] + NAME_MARK + tail
             words[i + 1:last + 1] = [""] * (last - i)
             i = last + 1
@@ -264,15 +317,94 @@ def scrub_names(words: list[str]) -> None:
 
 # ---------------------------------------------------------------- lines and text
 
-def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
-    """Withhold complete lines and blocks before allowing any word into the result."""
+class _Trace:
+    """The provenance of the word slots of one ``_clean_lines`` run, and the marks it makes.
+
+    ``origins[slot]`` is (map, base, first, last): the slot holds characters ``first:last`` of its line;
+    ``map`` is None when the line is ASCII (character k is original offset ``base + k``) or a list of the
+    original (start, end) of each character of the normalized line. ``kinds[slot]`` is None for a copied word
+    and otherwise says what a generated word is. ``marks`` and ``pieces`` are filled by ``_assemble_traced``.
+    """
+
+    __slots__ = ("origins", "kinds", "marks", "pieces")
+
+    def __init__(self) -> None:
+        self.origins: list[tuple] = []
+        self.kinds: list[tuple | None] = []
+        self.marks: list[list] = []  # [kind, source start, source end, line, output start, output end]
+        self.pieces: list[list] = []  # [line, output start, output end, source start, source end]
+
+    def add(self, origin: tuple, kind: tuple | None = None) -> None:
+        self.origins.append(origin)
+        self.kinds.append(kind)
+
+
+def _fixed(start: int, end: int) -> tuple:
+    return (None, start, 0, end - start)
+
+
+def _char_map(raw: str, line: str, base: int) -> list[tuple[int, int]]:
+    """For each character of ``line``, the NFKC form of ``raw``, the original range that it came from.
+
+    The raw line is cut before each character that is not a combining mark, and each piece is normalized alone.
+    When the pieces do not join to the whole-line form (a composition across pieces), every character maps to the
+    whole line, which is a wide range and never a wrong one."""
+    cut = [0] + [k for k in range(1, len(raw)) if not unicodedata.combining(raw[k])] + [len(raw)]
+    found: list[tuple[int, int]] = []
+    parts: list[str] = []
+    for a, b in zip(cut, cut[1:]):
+        piece = unicodedata.normalize("NFKC", raw[a:b])
+        parts.append(piece)
+        found.extend([(base + a, base + b)] * len(piece))
+    if "".join(parts) != line:
+        return [(base, base + len(raw))] * len(line)
+    return found
+
+
+def _raw(origin: tuple, start: int, end: int) -> tuple[int, int]:
+    """The original range of characters ``start:end`` of the word that ``origin`` describes."""
+    table, base, first, _ = origin
+    if table is None:
+        return base + first + start, base + first + end
+    covered = table[first + start:first + end] or [table[min(first + start, len(table) - 1)]]
+    return min(a for a, _ in covered), max(b for _, b in covered)
+
+
+def _add_words(words: list[str], trace: _Trace, raw: str, line: str, first: int) -> None:
+    """``words.extend(...)`` of ``_clean_lines`` for one line, with the origin of each word."""
+    table = None if raw.isascii() else _char_map(raw, line, first)
+    i, size = 0, len(line)
+    while i < size:
+        if line[i].isspace():
+            i += 1
+            continue
+        j = i
+        while j < size and not line[j].isspace():
+            j += 1
+        word = line[i:j]
+        origin = (table, first, i, j)
+        if "[" in word or "]" in word:
+            words.append(X_MARK)
+            trace.add(origin, (KIND_WORD,))
+        else:
+            words.append(word)
+            trace.add(origin)
+        i = j
+
+
+def _clean_lines(text: str, allow: Allow, bound: int, trace: _Trace | None = None) -> tuple[list[str], bool]:
+    """Withhold complete lines and blocks before allowing any word into the result.
+
+    ``trace`` (optional) is filled with the marks of the run; it never changes the result."""
     words: list[str] = []
     ends: list[int] = []
     blocked = clipped = False
     pem_end = None
+    block: list[int] | None = None  # [first, last] original offsets of the credential block being withheld
     remaining = bound
     pos = 0
     while pos < len(text):
+        first = pos
         end = text.find("\n", pos)
         if end == -1:
             end = len(text)
@@ -288,6 +420,8 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
             line = "".join(unicodedata.normalize("NFKC", ch) for ch in raw)
         delimiter = (line.removesuffix("\r") if end < len(text) else line).strip(" \t")
         if pem_end is not None:
+            if block is not None:
+                block[1] = end
             if delimiter == pem_end:
                 blocked = False
                 pem_end = None
@@ -296,22 +430,35 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
         if begin:
             pem_end = "-----END " + begin[1] + "-----"
         if blocked:
+            if block is not None:
+                block[1] = end
             if not line.strip(" "):
                 blocked = False
             continue
         if len(ends) >= MAX_LINES or remaining <= 0:
             words.append(X_MARK)
+            if trace is not None:
+                trace.add(_fixed(first, len(text)), (KIND_TAIL,))
             ends.append(len(words))
             clipped = True
             break
         if _has_cue(line):
             blocked = True
             words.append(SECRET_MARK)
+            if trace is not None:
+                block = [first, end]
+                trace.add(_fixed(first, end), (KIND_BLOCK, block))
         elif len(raw) > min(MAX_SCAN, remaining):
             words.append(X_MARK)
             clipped = True
+            if trace is not None:
+                trace.add(_fixed(first, end), (KIND_LINE,))
         elif _BAD_CHAR.search(line) or _PERSONAL_NUMBER.search(line):
             words.append(X_MARK)
+            if trace is not None:
+                trace.add(_fixed(first, end), (KIND_LINE,))
+        elif trace is not None:
+            _add_words(words, trace, raw, line, first)
         else:
             words.extend(X_MARK if "[" in word or "]" in word else word for word in line.split())
         ends.append(len(words))
@@ -319,7 +466,10 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
             remaining -= min(len(raw), MAX_SCAN) + 1
 
     # Name runs may cross a newline. Keep word slots until lines are reassembled.
-    scrub_names(words)
+    notes: list | None = None if trace is None else []
+    scrub_names(words, notes)
+    if trace is not None:
+        return _assemble_traced(words, ends, allow, trace, notes), clipped
     out = []
     start = 0
     for end in ends:
@@ -334,6 +484,60 @@ def _clean_lines(text: str, allow: Allow, bound: int) -> tuple[list[str], bool]:
         out.append(" ".join(clean))
         start = end
     return out, clipped
+
+
+def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Trace, notes: list) -> list[str]:
+    """The reassembly of ``_clean_lines`` with the marks of each word. Same decisions, same lines."""
+    named = {first: (last, lead, stop) for first, last, lead, stop in notes}
+    out: list[str] = []
+    start = 0
+    for line_no, end in enumerate(ends):
+        clean: list[str] = []
+        mark_of: list[list | None] = []  # the mark of clean[k], when that item holds exactly one
+        size = 0
+        for slot in range(start, end):
+            word = words[slot]
+            if not word:
+                continue
+            origin, kind = trace.origins[slot], trace.kinds[slot]
+            found: list[tuple] = []  # (kind, source start, source end, output start, output end)
+            if slot in named:
+                last, lead, stop = named[slot]
+                lo = _raw(origin, lead, lead + 1)[0]
+                hi = _raw(trace.origins[last], stop - 1, stop)[1]
+                found.append((KIND_NAME, lo, hi, lead, lead + len(NAME_MARK)))
+                whole = (_raw(origin, 0, 1)[0], hi)
+            elif "[" in word:
+                if kind[0] == KIND_BLOCK:
+                    lo, hi = kind[1]
+                else:
+                    lo, hi = _raw(origin, 0, origin[3] - origin[2])
+                found.append((kind[0], lo, hi, 0, len(word)))
+                whole = (lo, hi)
+            else:
+                local: list[tuple] = []
+                whole = _raw(origin, 0, origin[3] - origin[2])
+                word = _word(word, allow, local)
+                for what, a, b, c, d in local:
+                    found.append((what, *_raw(origin, a, b), c, d))
+            if word == X_MARK and clean and clean[-1] == X_MARK:
+                previous = mark_of[-1]
+                if previous is not None and found:
+                    previous[2] = max(previous[2], found[0][2])
+                    if _SEVERITY[found[0][0]] > _SEVERITY[previous[0]]:
+                        previous[0] = found[0][0]
+                    trace.pieces[-1][4] = max(trace.pieces[-1][4], whole[1])
+                continue
+            offset = size + (1 if clean else 0)
+            clean.append(word)
+            size = offset + len(word)
+            for what, a, b, c, d in found:
+                trace.marks.append([what, a, b, line_no, offset + c, offset + d])
+            trace.pieces.append([line_no, offset, offset + len(word), whole[0], whole[1]])
+            mark_of.append(trace.marks[-1] if len(found) == 1 else None)
+        out.append(" ".join(clean))
+        start = end
+    return out
 
 
 def scrub(text: object, allow: Allow | None = None) -> str:
@@ -366,6 +570,63 @@ def one_line(text: object, limit: int = 160, allow: Allow | None = None) -> str:
     if check_text(clean, allow, True):
         return FALLBACK
     return clean
+
+
+# ---------------------------------------------------------------- traced entry points
+
+def _refused(text: str, findings: list[str]) -> Traced:
+    return Traced(FALLBACK, [Change(KIND_REFUSAL, 0, len(text), None, None)], True, findings)
+
+
+def scrub_traced(text: str, allow: Allow | None = None) -> Traced:
+    """``scrub(text, allow)`` with its marks. ``output`` is what ``scrub`` returns; on a refusal of the verifier it
+    is ``FALLBACK``, the only change is one ``refusal`` over the whole text, and ``findings`` are the verifier's
+    problem kinds. A change holds a kind and ranges (code points of ``text`` and of ``output``), never text."""
+    allow = allow or default_allow()
+    trace = _Trace()
+    lines, _ = _clean_lines(text, allow, MAX_TOTAL, trace)
+    result = "\n".join(lines).rstrip("\n")
+    findings = check_text(result, allow)
+    if findings:
+        return _refused(text, findings)
+    starts: list[int] = []
+    total = 0
+    for line in lines:
+        starts.append(total)
+        total += len(line) + 1
+    changes = [Change(k, a, b, starts[n] + c, starts[n] + d) for k, a, b, n, c, d in trace.marks]
+    return Traced(result, changes, False, [])
+
+
+def one_line_traced(text: str, limit: int = 160, allow: Allow | None = None) -> Traced:
+    """``one_line(text, limit, allow)`` with its marks, as ``scrub_traced``. A cut adds one ``truncation`` change
+    over the original text that did not fit (an empty range at the end when only a clipped tail was cut)."""
+    allow = allow or default_allow()
+    trace = _Trace()
+    lines, was_cut = _clean_lines(text, allow, MAX_SCAN, trace)
+    clean = " ".join(line for line in lines if line)
+    starts: dict[int, int] = {}
+    total = 0
+    for n, line in enumerate(lines):
+        if line:
+            starts[n] = total
+            total += len(line) + 1
+    changes = [Change(k, a, b, starts[n] + c, starts[n] + d) for k, a, b, n, c, d in trace.marks]
+    if was_cut or len(clean) > limit:
+        kept = _cut(clean, max(0, limit - 3))
+        size = len(kept)
+        dropped = [p for p in trace.pieces if starts[p[0]] + p[2] > size]
+        changes = [c for c in changes if c.output_end <= size]
+        if dropped:
+            lo, hi = min(p[3] for p in dropped), max(p[4] for p in dropped)
+        else:
+            lo = hi = len(text)
+        changes.append(Change(KIND_TRUNCATION, lo, hi, size, size + 3))
+        clean = kept + "..."
+    findings = check_text(clean, allow, True)
+    if findings:
+        return _refused(text, findings)
+    return Traced(clean, changes, False, [])
 
 
 def find_leaks(text: str, allow: Allow | None = None) -> list[str]:
