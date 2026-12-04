@@ -10,6 +10,7 @@ from pathlib import Path
 
 from redrabbit.records import drill_record_from_dict
 from redrabbit.report import layout2, tokens2
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.playscript import PLAY_SCRIPT
 import pytest
 
@@ -53,7 +54,7 @@ def test_the_palette_is_the_decided_one():
 
 
 def test_the_stylesheet_names_colours_only_through_tokens():
-    css = layout2.stylesheet()
+    css = layout2.stylesheet().replace(MARK_URL, "", 1)  # the logo of the brand mark: a data: URI
     rules = css[css.index("}") + 1:]  # everything after the :root block
     assert "#" not in rules.replace("#play", "")
     for forbidden in ("url(", "@import", "@font-face", "attr(", "prefers-color-scheme"):

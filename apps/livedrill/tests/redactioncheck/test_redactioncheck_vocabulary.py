@@ -32,18 +32,18 @@ def _trunk_redact():
     return module
 
 
-FIXTURE = pathlib.Path(__file__).with_name("vocabulary-f7e7413.json")
+FIXTURE = pathlib.Path(__file__).with_name("vocabulary-d3ddd1a.json")
 
 
 def test_the_allowed_vocabulary_is_exactly_the_recorded_one():
-    """Both sets of today's generator strings equal the ones recorded from f7e7413, after the reviewed site v6
+    """Both sets of today's generator strings equal the ones recorded from d3ddd1a, after the reviewed site logo
     vocabulary change. A new module or string then shows as a reviewable difference of the fixture."""
     recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    assert recorded["commit"] == "f7e7413f992554eb6075f02c053b5c74bea50c17"
+    assert recorded["commit"] == "d3ddd1af7b61c10a263d25efebbe4bef89381a0c"
     atoms, characters = generator._strings_of(generator._module_files())
     assert sorted(atoms) == recorded["atoms"]
     assert sorted(characters) == recorded["characters"]
-    assert (len(atoms), len(characters)) == (1850, 14)
+    assert (len(atoms), len(characters)) == (1854, 14)
 
 
 def test_page_only_words_stay_outside_the_vocabulary():

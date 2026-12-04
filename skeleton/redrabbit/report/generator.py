@@ -25,7 +25,7 @@ _ENGINE = _REPORT.parent
 _ENGINE_MODULES = ("maphtml.py", "mapview.py", "maptext.py", "promisemap.py")
 # Data and privacy modules write no page text (their strings are messages, names and tables).
 _DATA_MODULES = frozenset(
-    {"_words.py", "generator.py", "allow.py", "redact.py", "scan.py", "privacyfile.py", "publicsrc.py", "cli.py", "__main__.py"}
+    {"_words.py", "generator.py", "allow.py", "redact.py", "scan.py", "privacyfile.py", "publicsrc.py", "logo.py", "cli.py", "__main__.py"}
 )
 TOKEN_ATOMS = frozenset({"redacted", "path", "email", "credits"})
 

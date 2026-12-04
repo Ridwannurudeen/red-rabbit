@@ -272,7 +272,7 @@ def test_drill_html_makes_no_external_request():
                    "<link rel=\"prefetch"):
         assert banned not in page, banned
     links = re.findall(r"<link [^>]*>", page)
-    assert links == ['<link rel="stylesheet" href="rr.css">']
+    assert links == ['<link rel="stylesheet" href="rr.css">', '<link rel="icon" type="image/svg+xml" href="favicon.svg">']
     absolute = re.findall(r'href="(https?:[^"]*)"', page)
     assert absolute == ["https://github.com/Ridwannurudeen/red-rabbit"]  # the nav's Repo link, as on every page
     assert "default-src 'none'" in _csp(page)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import pytest
 
 from redrabbit.report import allow, layout2, linepage, shell
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.allow import Privacy
 from redrabbit.report.scan import violations
 from redrabbit.report.shell import NavItem, Page
@@ -70,7 +71,7 @@ def test_the_stylesheet_and_a_frame_pass_the_scan_with_no_external_request():
     found = {v for v in violations(files, REPO_URL, repo_anchor=True, scripts={"line.html": linepage.LINE_SCRIPT})}
     assert found == set(), found
     for name, data in files.items():
-        lowered = data.decode("utf-8").lower()
+        lowered = data.decode("utf-8").replace(MARK_URL, "", 1).lower()  # the logo of the brand mark: a data: URI
         for forbidden in ("src=", "@import", "url(", "@font-face", "http://"):
             assert forbidden not in lowered, (name, forbidden)
 

@@ -6,39 +6,44 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 25087,
+      "bytes": 25167,
       "name": "cachetools.html",
-      "sha256": "d43c9e08a770393841daa4ada6f69f81837da0bf6d540fbfef250cd8529573ea"
+      "sha256": "83884d186505c7e2d5158ee49130a1efd6961ab9db633ff3b964176e39ee90d9"
     },
     {
-      "bytes": 55331,
+      "bytes": 55411,
       "name": "drill.html",
-      "sha256": "73c258a1aad3f09091496709893809fde6801f93509e0c2c621f99410d7fda4b"
+      "sha256": "00e69d1c052dbb27b1946d28f207281b9f6cb03818c866767c4e58b085245886"
     },
     {
-      "bytes": 31764,
+      "bytes": 660,
+      "name": "favicon.svg",
+      "sha256": "4266d7d5ae1beb97032526482dc659eb7a642f66790659c0e3d565677c530a1e"
+    },
+    {
+      "bytes": 31844,
       "name": "guard.html",
-      "sha256": "b54959bba363678d30b729d520055f287143ec8a2f0d42ff02e7810fd8058134"
+      "sha256": "cbd2cdb17191e29ff70cbbba717f18fa77de11803e672a3439bd67db10b5013a"
     },
     {
-      "bytes": 30228,
+      "bytes": 30535,
       "name": "how.html",
-      "sha256": "c2052843dbc1c31b8db7eff77c0c6ad0b7ac07ba45ba6ac429f93a45bbc91c18"
+      "sha256": "cc231f4bc75666d4f1abcb44a22af030c1e9f8cc8cc3f6e280baf463a2be9a66"
     },
     {
-      "bytes": 41591,
+      "bytes": 41671,
       "name": "index.html",
-      "sha256": "3f7af9759c079d7ad1dc816ce39b01dc09b15e94a37d902c5f5e0ed7171a1b47"
+      "sha256": "278724579e67b2a570b414476a29c36de9ddf727fbb9ec9d9b7a4745db325f13"
     },
     {
-      "bytes": 89680,
+      "bytes": 89760,
       "name": "line.html",
-      "sha256": "885103e733a46a46056cd67ba573ebd3b5ffbc9321b10a7744e6ce12e98d7bbc"
+      "sha256": "7500c4f49816875be0757bdf8244e74a853701cf624701b8e770078133a91d3c"
     },
     {
-      "bytes": 65014,
+      "bytes": 66251,
       "name": "rr.css",
-      "sha256": "d3dffc1d03f2dcb64db8a364eceac5f68992d347e11646faf38d8abee7b72805"
+      "sha256": "7a6819cebed1c59838942ad4e84aa5d60b56cc74c7141a6a9c6d973401ecb833"
     }
   ],
   "format": "rr-site/1",

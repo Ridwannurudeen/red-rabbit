@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 from redrabbit.report import layout2, tokens2
+from redrabbit.report.logo import MARK_URL
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
@@ -68,7 +69,7 @@ def test_the_hero_has_no_image_and_no_external_asset():
     for banned in ("<img", "<svg", "<canvas", "<video", "<iframe", "src=", "http:", "https:", "url(", "style="):
         assert banned not in hero, banned
     for banned in ("url(", "@import", "@font-face", "http"):
-        assert banned not in CSS
+        assert banned not in CSS.replace(MARK_URL, "", 1)  # the logo of the brand mark: a data: URI
 
 
 def test_the_inline_script_count_of_every_page_is_unchanged():

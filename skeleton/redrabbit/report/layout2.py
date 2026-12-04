@@ -1,7 +1,8 @@
 """The Stylesheet rules of the site (Requirement 23.6 as amended by 24.2, 24.3, 24.17 and 24.18).
 
 Every colour, size and space is a ``var(--rr-...)`` of ``tokens2.py``. Light only. No font file,
-import, URL or ``attr()`` is used, and no rule needs a slash or a backslash, because the scan reads
+import, URL or ``attr()`` is used (save the logo of ``.rr-mark``: one ``data:`` URL, which the Output_Scan
+cuts out by its exact text), and no rule needs a slash or a backslash, because the scan reads
 the Stylesheet as text. The widths of the bars are classes written from numbers by ``stylesheet``,
 because a page may hold no ``style=`` attribute: ``.rr-fill-<name>`` for the named bars and
 ``.rr-pct-0`` to ``.rr-pct-100`` for the whole-percent segments of the charts.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.tokens2 import css_variables
 
 _RULES = """\
@@ -95,11 +97,12 @@ main.rr-wrap {
 
 .rr-mark {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  background: var(--rr-bad);
-  outline: 1px solid var(--rr-bad);
-  outline-offset: 2px;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
 }
 
 .rr-status {
@@ -3312,4 +3315,4 @@ def width_rules() -> str:
 
 def stylesheet(bars: Sequence[tuple[str, int, int]] = ()) -> str:
     """The whole ``rr.css`` of a v2 site."""
-    return css_variables() + "\n" + _RULES + "\n" + width_rules() + ("\n" + bar_rules(bars) if bars else "")
+    return css_variables() + "\n" + _RULES.replace(".rr-mark {\n", ".rr-mark {\n  background-image: " + MARK_URL + ";\n", 1) + "\n" + width_rules() + ("\n" + bar_rules(bars) if bars else "")

@@ -134,7 +134,7 @@ def links(html: str) -> Links:
 
 
 def test_the_site_holds_exactly_the_six_pages_and_no_old_page(site):
-    assert set(site) == {*PAGES, "rr.css", "rr-site.json", ".nojekyll"}
+    assert set(site) == {*PAGES, "rr.css", "favicon.svg", "rr-site.json", ".nojekyll"}
     assert not any(name.startswith(("map-", "harden-", "guard-")) or name == "spot.html" for name in site)
     assert "CNAME" not in site
 
@@ -157,7 +157,7 @@ def test_every_link_is_relative_except_the_repo_and_the_readme(site):
         for href in found.hrefs:
             if href in allowed:
                 continue
-            assert re.fullmatch(r"[a-z0-9-]+\.(html|css)(#[A-Za-z0-9_-]+)?", href), (name, href)
+            assert re.fullmatch(r"[a-z0-9-]+\.(html|css|svg)(#[A-Za-z0-9_-]+)?", href), (name, href)
             assert href.split("#")[0] in site, (name, href)
         for old in ("map-1.html", "map-2.html", "map-3.html", "spot.html"):
             assert old not in html
@@ -323,5 +323,7 @@ def test_the_committed_docs_folder_names_no_private_path():
     for path in (ROOT / "docs").iterdir():
         if path.is_file():
             data = path.read_text(encoding="utf-8", errors="replace").lower()
+            if path.name == "favicon.svg":
+                data = data.replace('xmlns="http://www.w3.org/2000/svg"', "", 1)  # the SVG namespace name, not a request
             for needle in needles:
                 assert needle.lower() not in data, (path.name, "a private value")
