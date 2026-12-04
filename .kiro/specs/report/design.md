@@ -971,18 +971,21 @@ Site v4 changes values and layers, not structure. `tokens2.py` keeps the token n
 
 ## Design "Output_Scan rewrite" (Requirement 27)
 
-`scan.py` was rewritten from this section and from the frozen tests. The public names and return shapes are those of Requirement 27.15; the outputs on every input of the tests are unchanged, and `--check` is byte-exact.
+`scan.py` was rewritten from this section and from the frozen tests, and written again in its own structure in review fix round 1. The public names and call shapes are those of Requirement 27.15. Against trunk `3cfe00b` the findings are unchanged on every input of the frozen tests and of the differential check, except where fix round 1 makes the scan stricter on purpose: a `'sha256-...'` text outside the real CSP element, or other than the Page's own script source (27.10), a bogus declaration or a marked section (27.8), and a colour call that only the longer lower-case form reaches (27.12). Each such case gains findings and loses none. The generated site is byte-identical, and `--check` exits 0 against a fresh build of this tree. On the committed `docs/` it exits 1 on trunk and head alike, because `docs/` predates a redactor change outside this module (task 12.3 stays open for that).
 
 | Part | Role |
 |---|---|
-| Text rules | `_unwrapped_atoms`, `_unlisted` (assertion a), `_private_value` (b), `_credit_figure` (c), `_checked` (a and b), `_node_checked` (a, b and c) |
-| Colour rules | `_has_colour`, `_names_a_colour`, `_colour_in_attribute` |
-| JSON rules | `_Pairs`, `_json_strings` (an explicit stack), `_json_constructs` |
-| Page reading | `_Outline` (ids and Stylesheet prefixes, read first), `_site_prefix`, `_site_links`, `_PageScan` (one tokenizer pass) |
-| Entry point | `violations`: per file, byte rules, script removal, page or JSON or plain text reading, raw private pass, Stylesheet constructs |
+| Text rules | `_unwrapped_atoms`, `_unlisted` (assertion a), `_private_value` (b), `_credit_figure` (c), `_checked` (a and b), `_piece` (a, b and c), `_text_findings` (a piece or a joined run, with URL schemes) |
+| Colour rules | `_hex_literal_in`, `_colour_function_in`, `_has_colour`, `_colour_word_in`, `_attribute_colour`, the table `_ATTRIBUTE_RULES` |
+| JSON rules | `_Pairs`, `_json_strings` (a stack of iterators), `_json_findings` |
+| Page reading | `_Tokenizer` (the HTML tokenizer with the declaration hooks of 27.8), `_Outline` (ids and link attributes, read first), `_site_prefix`, `_site_links`, `_PageScan` (one tokenizer pass) |
+| Entry point | `violations` and `_SiteReader`: byte rules, script removal, page or JSON or plain text reading, raw private pass, Stylesheet constructs |
 
 ### Decisions
 
 - **D-scan-1 (order of the checks).** The Outline of every Page is read before any file is scanned, because a link of one Page is exempt only when the Page it names exists and holds the id. The Outline reads the Page after the allowed script is removed, so the script text is not parsed as markup.
-- **D-scan-2 (fail closed).** An unparsable JSON file, a nest that the parser cannot take and a byte that is not UTF-8 are findings, not errors. A Base_Url that is not valid allows nothing, and `spotpage` that cannot be imported allows no script.
-- **D-scan-3 (linear time).** Each text node enters the privacy checks once alone and at most once more in a block-joined chunk; `_flush_text` clears its buffer after each chunk. The test of 200,000 characters wraps `_checked` and `_url_constructs` and bounds the sum of their input sizes.
+- **D-scan-2 (fail closed).** An unparsable JSON file, a nest that the parser cannot take, a byte that is not UTF-8 and a markup declaration the tokenizer cannot read are findings, not errors. A Base_Url that is not valid allows nothing. A `spotpage` that cannot be imported allows no `SPOT_SCRIPT`; a `scripts` entry for `spot.html` still allows its own script (27.5).
+- **D-scan-3 (linear time).** Each text node enters the privacy checks once alone and at most once more in a block-joined chunk; `_join_pieces` clears its buffer after each chunk. The test of 200,000 characters wraps `_checked` and `_url_constructs` and bounds the sum of their input sizes.
+- **D-scan-4 (the CSP exemption, fix round 1).** The scan knows each Page's allowed script, so it computes that script's CSP source with `shell.script_source` and removes exactly that text, once, from the `content` of the one `meta` that is the real CSP element. Removing every quoted `'sha256-...'` from every `meta content`, as trunk did, let any text be hidden between `'sha256-` and the next quote.
+- **D-scan-5 (declarations, fix round 1).** `_Tokenizer` overrides the two parser steps that see `<!` and `<![`. A bogus declaration is reported and still read as a comment. A marked section is reported before the base class reads it, and when the base class raises `AssertionError` for its keyword, the section is read as a comment up to the next `>`. The outline and the page scan share the tokenizer, so they read the same tokens.
+- **D-scan-6 (purity).** The scan writes nothing and its findings never hold a scanned value, but it is not free of ambient input: the record in force, the cached builder strings and `spotpage` (27.1). Tests that need a fixed answer set the record with `allow.using`.
