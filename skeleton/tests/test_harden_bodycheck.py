@@ -564,7 +564,7 @@ def test_honest_tests_pass_the_body_allowlist(name):
 
 
 def test_the_exhibit_suite_of_the_repository_passes_the_body_allowlist():
-    path = ROOT / "apps" / "line" / "exhibit-self" / "setup-after" / "test_parser.py"
+    path = ROOT / "apps" / "line" / "exhibit-self" / "setup-after" / "test_parser.py.after"
     source = path.read_text(encoding="utf-8")
     assert bodycheck.find_body_fault(source) is None
 

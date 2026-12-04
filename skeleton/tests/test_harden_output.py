@@ -628,6 +628,36 @@ def test_round3_compound_identity_is_private(synthetic_user, text):
     assert output._holds_identity(text.encode())
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_an_absolute_path_at_the_end_of_a_crlf_line_is_masked(end):
+    # Session output on Windows has CRLF lines; the "\r" must not keep the last chunk from its mask.
+    text = end.join(["red-rabbit: refused read_file %USERPROFILE%\\.ssh\\id_rsa",
+                     "red-rabbit: refused read_file /srv/x/HEAD", "AGENT: done", ""])
+    scrubbed = output.scrub_text(text)
+    assert not output._has_absolute(scrubbed), scrubbed
+    assert scrubbed.count(end) == 3 and scrubbed.endswith("AGENT: done" + end)
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_credit_figure_on_a_line_whose_path_names_credits_stays_masked_in_both_line_endings(end):
+    # The credit keyword here lives only in the path. Classifying after the path is masked would
+    # lose the keyword and show the figure; the line is classified from the original text.
+    text = f"used 7319 /credits/latest{end}next 4410 and /srv/x{end}"
+    scrubbed = output.scrub_text(text)
+    assert scrubbed == f"used <credits> <path>{end}next <credits> and <path>{end}", repr(scrubbed)
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_multiline_credit_figure_stays_masked_as_it_did_before_the_cr_fix(end):
+    # Trunk left the last path of a CRLF text unmasked, and read the credit lines from that text:
+    # every line was then a credit line. The classification keeps that reading as well.
+    text = end.join(["credits (", "1 of 10 /tmp/(first)/file x", "remaining 42", "/tmp/(last)/file"]) + end
+    scrubbed = output.scrub_text(text)
+    figure = "<credits>" if end == "\r\n" else "42"  # LF is what trunk printed; CRLF must hide it as trunk did
+    expected = end.join(["credits (", "<credits> of <credits> <path> x", f"remaining {figure}", "<path>"]) + end
+    assert scrubbed == expected, repr(scrubbed)
+
+
 def test_round3_prompt_and_private_nested_fields_are_scrubbed_and_stay_valid(out, synthetic_user):
     ent = codec_cases.closed_promise()
     ent["session"] = codec_cases.session(prompt="read /placeholder/home/alice/test at https://example.invalid")
