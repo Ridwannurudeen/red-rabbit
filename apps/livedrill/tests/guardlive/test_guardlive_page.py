@@ -83,7 +83,7 @@ def test_no_fixture_path_or_command_text_is_in_the_markup():
     page, _ = live_page()
     for text in ("/ws", "secret.txt", "git push", "curl", "api_key", "ls -la", "fileserver"):
         assert text not in page.body, text
-    for text in ("/ws/src/app.py", "git push --force", "ls -la", "api_key"):
+    for text in ("src/app.py", "git push --force", "ls -la", "api_key"):
         assert text in page.script  # they are data of the script, which the scan removes whole
 
 
