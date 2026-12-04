@@ -260,9 +260,10 @@ def test_the_per_id_loop_stops_at_the_first_fact_that_is_not_enforced(result):
 # --- a worktree with required false never causes this -------------------------------------------------------
 
 def _facts(role: str, required: bool, result: str) -> IsolationFacts:
+    enforced = result == "enforced"  # the evidence check wants a passed self-test and an unchanged canary
     return IsolationFacts(role=role, path="x", required=required, mechanism=None, platform="test", result=result,
-                          reason="r", self_test="not run", readable_forbidden_paths=(), writable_paths=(),
-                          canary_result="not run")
+                          reason="r", self_test="passed" if enforced else "not run", readable_forbidden_paths=(),
+                          writable_paths=(), canary_result="unchanged" if enforced else "not run")
 
 
 def test_a_worktree_that_is_not_required_never_voids_a_proof():

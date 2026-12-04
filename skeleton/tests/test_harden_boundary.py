@@ -337,9 +337,9 @@ def test_wrap_command_puts_the_judge_bootstrapper_behind_the_launcher(area):
     assert "-m" not in inner
     out = f"--rr-judge-out={area.scratch / 'judge-0.jsonl'}"
     at = inner.index(out)
-    assert inner[at + 1:at + 3] == ["-o", f"cache_dir={area.scratch / 'cache'}"]
     assert inner[3:at] == ["-p", "no:cacheprovider", "-p", "no:xdist", "-o", "addopts=", "-p", "rr_judge_plugin"]
-    assert inner[at + 3:] == ["--rr-import-check=chk", "-p", "x", "tests"]
+    assert inner[at + 1:] == ["--rr-import-check=chk", "-p", "x", "tests"]
+    assert not any("cache_dir" in w for w in inner)
     run = iso.wrap_command(cmd, "run")
     assert f"--rr-judge-out={area.scratch / 'judge-1.jsonl'}" in run
     assert cmd == [sys.executable, "-m", "pytest", "--rr-import-check=chk", "-p", "x", "tests"]

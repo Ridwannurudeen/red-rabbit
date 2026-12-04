@@ -487,11 +487,12 @@ def _absence_roots(interpreter_roots: Iterable[object], keep: Iterable[object]) 
     return out
 
 
-def _absence_hits(roots: Iterable[str], names: Sequence[str]) -> list[str]:
+def _absence_hits(roots: Iterable[str], names: Sequence[str], strict: bool = False) -> list[str]:
     """Gate side: the held names of which a copy or a pointer lies in one of ``roots`` (case-insensitive
     listing: ``<name>/``, ``<name>`` with an importable suffix, a tagged ``.so``/``.pyd``, and a ``.pth``,
     ``.egg-link`` or ``__editable__*`` entry named for the module or whose text names it). An unreadable
-    pointer counts as naming it."""
+    pointer counts as naming it. ``strict``: a root that cannot be listed raises ``OSError`` instead of being
+    skipped (the fallback for a root the probe could not reach: an unreadable root proves nothing)."""
     import importlib.machinery
 
     suffixes = [s.casefold() for s in importlib.machinery.all_suffixes()]
@@ -500,6 +501,8 @@ def _absence_hits(roots: Iterable[str], names: Sequence[str]) -> list[str]:
         try:
             entries = sorted(os.listdir(folder))
         except OSError:
+            if strict:
+                raise
             continue
         for entry in entries:
             low = entry.casefold()
@@ -1918,7 +1921,7 @@ class OsBoundary:
         """``(start state, problem, skipped)`` of the probe's ``absence`` report (Windows).
 
         No report at all proves nothing (the facts stay ``OUTSIDE_COPY_NOT_ENFORCED``). A report that does not
-        cover every held name and every root the gate listed is a skipped check (a root the probe reports as not\n        reachable counts as covered when the gate's own scan of it finds no held name, and a missing or malformed\n        ``unreachable`` field is a skipped check); a replaced ``__import__`` at
+        cover every held name and every root the gate listed is a skipped check (a root the probe reports as not reachable counts as covered only when the gate's own scan of it lists the root and finds no held name; a root the gate cannot list, and a missing or malformed ``unreachable`` field, are a skipped check); a replaced ``__import__`` at
         start is a problem. Otherwise the start state is returned for the binding.
         """
         if absence is None:
@@ -1941,7 +1944,15 @@ class OsBoundary:
         for root in held_roots:
             key = _norm_real(root)
             # A root the probe could not reach holds nothing it could import; the gate's own scan must agree.
-            if key not in covered and not (key in gone and not _absence_hits([root], names)):
+            if key in covered:
+                continue
+            if key not in gone:
+                return None, "", True
+            try:
+                held_here = _absence_hits([root], names, strict=True)
+            except OSError:  # the gate cannot list the root either: nothing proves it empty
+                return None, "", True
+            if held_here:
                 return None, "", True
         if start.get("import") != _BUILTIN_IMPORT:
             return None, "the import function is replaced at start", False
@@ -2041,7 +2052,8 @@ class _BoundaryIsolation:
     # --- the three hooks ----------------------------------------------------------------
 
     def wrap_command(self, cmd: list[str], phase: str) -> list[str]:
-        """``judge_command(cmd, phase, scratch, judge)`` plus ``-o cache_dir=<scratch>/cache``, behind the launcher.
+        """``judge_command(cmd, phase, scratch, judge)`` behind the launcher (no ``-o cache_dir=...``: the judged
+        pytest runs with ``-p no:cacheprovider``, so the option is dead, and it is an error under ``strict_config``).
 
         Windows, when the self-test proved absence (Requirement 22.13 (e)): the command's interpreter must be
         the probe's and the gate's view of the roots must be what it was at the self-test, else this raises
@@ -2050,7 +2062,7 @@ class _BoundaryIsolation:
         """
         words = judge_command(cmd, phase, self._dirs.scratch, self._dirs.judge)
         at = next(i for i, w in enumerate(words) if w.startswith("--rr-judge-out="))
-        extra = ["-o", f"cache_dir={self._dirs.scratch / 'cache'}"]
+        extra: list[str] = []
         test = self._test
         if (self._b._platform == "windows" and test is not None and test.status == "passed" and test.proven
                 and not self._unusable()):

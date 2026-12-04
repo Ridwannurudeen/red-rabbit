@@ -144,6 +144,38 @@ def _clean_roots(trusted: list[str]) -> list[str]:
             if e in std or e in homes or os.path.normcase(os.path.basename(entry)) == zipname]
 
 
+def _ancestor_forgiving(original, start_cwd: str):  # type: ignore[no-untyped-def]
+    """A stand-in for ``_pytest.config._get_directory``: ``original``, except that a ``PermissionError`` on a
+    strict ancestor of ``start_cwd`` counts as "a directory" (the path itself is returned).
+
+    pytest stats the parent of the folder it collects (``gethookproxy``), and the contained run may not read
+    the label folder above the exported tree. Nothing is granted for it (Requirement 22 forbids a grant on any
+    parent of a root). A ``PermissionError`` on any other path, the tree and everything inside it included,
+    still raises. The comparison is lexical (no stat, no ``realpath`` of a denied folder).
+    """
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.abspath(p))
+
+    ancestors: set[str] = set()
+    here = norm(start_cwd)
+    while True:
+        up = os.path.dirname(here)
+        if up == here:
+            break
+        ancestors.add(up)
+        here = up
+
+    def _get_directory(path):  # type: ignore[no-untyped-def]
+        try:
+            return original(path)
+        except PermissionError:
+            if norm(os.fspath(path)) in ancestors:
+                return path
+            raise
+
+    return _get_directory
+
+
 def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
@@ -167,6 +199,7 @@ def _load(here: str, name: str, what: str):  # type: ignore[no-untyped-def]
 
 def main(argv: list[str]) -> None:
     state = start_state()  # first: what the interpreter started with (Requirement 22.13 (e))
+    start_cwd = os.getcwd()  # before the tree is on sys.path; the anchor of the ancestor shim below
     started_with = list(sys.meta_path)
     if not (sys.flags.isolated and sys.flags.safe_path and sys.flags.no_user_site):
         _refuse("not started with -I")
@@ -211,6 +244,12 @@ def main(argv: list[str]) -> None:
             if required:
                 _refuse(f"{name} cannot be imported before the tree is on sys.path")
             sys.modules[name] = None  # type: ignore[assignment]
+    import _pytest.config
+
+    original = getattr(_pytest.config, "_get_directory", None)
+    if not callable(original):
+        _refuse("_pytest.config._get_directory is missing, so a denied parent of the tree cannot be handled")
+    _pytest.config._get_directory = _ancestor_forgiving(original, start_cwd)
     checks = [w[len(_IMPORT_CHECK):] for w in argv if w.startswith(_IMPORT_CHECK)]
     argv = [w for w in argv if not w.startswith(_IMPORT_CHECK)]
     if len(checks) > 1:

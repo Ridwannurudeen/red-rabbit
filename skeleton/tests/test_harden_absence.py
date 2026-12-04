@@ -367,6 +367,34 @@ def test_the_absence_proof_skips_when_the_unreachable_root_holds_a_held_name(out
     assert OsBoundary._absence_proof(_report([str(reached)], [str(gone)]), ["src_pkg"], held)[2] is True
 
 
+def test_the_absence_proof_skips_when_the_gate_cannot_list_a_root_the_probe_calls_unreachable(outside, monkeypatch):
+    # R12 blocker: a held root that is a directory but whose listing the gate is denied must not count as covered
+    reached, gone = outside / "a", outside / "b"
+    reached.mkdir()
+    (gone / "src_pkg").mkdir(parents=True)  # a held module is inside, but the gate cannot see it
+    held = [str(reached), str(gone)]
+    real_listdir = os.listdir
+
+    def listdir(path="."):
+        if os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(gone)):
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_listdir(path)
+
+    monkeypatch.setattr(isolation.os, "listdir", listdir)
+    report = _report([str(reached)], [str(gone)])
+    assert OsBoundary._absence_proof(report, ["src_pkg"], held) == (None, "", True)
+    assert OsBoundary._absence_proof(_report([str(reached), str(gone)], []), ["src_pkg"], held)[0] is not None
+
+
+def test_the_absence_hits_scan_is_lenient_by_default_and_raises_in_strict_mode(outside, monkeypatch):
+    def listdir(path="."):
+        raise PermissionError(13, "Access is denied", str(path))
+
+    monkeypatch.setattr(isolation.os, "listdir", listdir)
+    assert isolation._absence_hits([str(outside)], ["src_pkg"]) == []
+    with pytest.raises(OSError):
+        isolation._absence_hits([str(outside)], ["src_pkg"], strict=True)
+
 @pytest.mark.parametrize("unreachable", ["absent", None, "x", [1], [[]], {"a": 1}, []])
 def test_the_absence_proof_skips_for_a_missing_malformed_or_empty_unreachable_report(outside, unreachable):
     reached, gone = outside / "a", outside / "b"
