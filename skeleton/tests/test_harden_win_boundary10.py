@@ -44,6 +44,48 @@ class SharedMutex:
         self._lock.release()
 
 
+class KernelNamespaces:
+    """A fake ``kernel32`` that tells session-local names from global ones. A ``Local\\`` name is a different mutex
+    in each Windows session, a ``Global\\`` name is one mutex for all. The session of a call is the one its thread
+    entered with ``session`` (a thread stands for a logon session here)."""
+
+    def __init__(self):
+        self._here = threading.local()
+        self._made: dict = {}
+        self._handles: dict[int, threading.Lock] = {}
+        self._guard = threading.Lock()
+        self.created: list[str] = []
+        self.refuse_global = False
+
+    def session(self, name):
+        self._here.name = name
+
+    def _create(self, attrs, owned, name):
+        with self._guard:
+            self.created.append(name)
+            if self.refuse_global and name.startswith("Global\\"):
+                return 0
+            key = name if name.startswith("Global\\") else (getattr(self._here, "name", None), name)
+            lock = self._made.setdefault(key, threading.Lock())
+            handle = len(self._handles) + 100
+            self._handles[handle] = lock
+            return handle
+
+    def _wait(self, handle, ms):
+        return 0 if self._handles[handle].acquire(timeout=ms / 1000.0) else 0x102
+
+    def _release(self, handle):
+        self._handles[handle].release()
+        return 1
+
+    def dll(self):
+        return FakeDll(CreateMutexW=self._create, WaitForSingleObject=self._wait, ReleaseMutex=self._release)
+
+    def install(self, monkeypatch):
+        monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: self.dll(), raising=False)
+        return self
+
+
 class HeldElsewhere:
     """The mutex of a run that never lets go (or one that takes longer than the wait)."""
 
@@ -311,12 +353,12 @@ def test_journals_of_different_paths_share_one_dacl_lock(tmp_path):
 
 
 @pytest.mark.parametrize("wait, taken", [(0x0, True), (0x80, True), (0x102, False)])
-def test_the_named_mutex_is_one_fixed_local_name_and_its_wait_is_bounded(monkeypatch, wait, taken):
+def test_the_named_mutex_is_one_fixed_global_name_and_its_wait_is_bounded(monkeypatch, wait, taken):
     dll = FakeDll(CreateMutexW=lambda *a: 77, WaitForSingleObject=lambda h, ms: wait)
     monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: dll, raising=False)
     mutex = wn.NamedMutex(wn.DACL_LOCK_NAME)
     assert mutex.acquire(1.5) is taken
-    assert wn.DACL_LOCK_NAME.startswith("Local\\") and "\\" not in wn.DACL_LOCK_NAME[len("Local\\"):]
+    assert wn.DACL_LOCK_NAME.startswith("Global\\") and "\\" not in wn.DACL_LOCK_NAME[len("Global\\"):]
     created = [c for c in dll.log if c[0] == "CreateMutexW"]
     assert created and created[0][3] == wn.DACL_LOCK_NAME and not created[0][2]  # not owned at creation
     waits = [c for c in dll.log if c[0] == "WaitForSingleObject"]
@@ -343,3 +385,65 @@ def test_every_new_failure_text_is_fixed():
     for text in (wn.T_DACL_LOCKED, wn.T_DACL_LOCK):
         assert wn.fixed_text(text)
     assert JOB["name"] != wn.DACL_LOCK_NAME
+
+
+# --- the mutex name is global: two Windows sessions on one interpreter root --------------------------------
+
+def test_the_fake_tells_a_local_name_from_a_global_one(monkeypatch):
+    kernel = KernelNamespaces().install(monkeypatch)
+    taken: dict = {}
+    for name in ("Local\\x", "Global\\x"):
+        kernel.session("A")
+        first = wn.NamedMutex(name)
+        assert first.acquire(0.05)
+        kernel.session("B")
+        taken[name] = wn.NamedMutex(name).acquire(0.05)
+        kernel.session("A")
+        first.release()
+    assert taken == {"Local\\x": True, "Global\\x": False}
+
+
+def test_two_sessions_cannot_write_back_a_removed_sid_and_lose_the_entry(tmp_path, monkeypatch):
+    """The round 10 race with two Windows sessions (two ``DaclLock`` on a fake kernel that keeps ``Local\\`` names
+    apart per session), two journals and one shared interpreter root."""
+    kernel = KernelNamespaces().install(monkeypatch)
+    for name in ("temp-a", "temp-b"):
+        (tmp_path / name).mkdir()
+    earlier = str(tmp_path / "temp-a" / "rr-proof-grants.json")
+    later = str(tmp_path / "temp-b" / "rr-proof-grants.json")
+    root = str(tmp_path / "py")
+    layer = Race(root)
+    layer.dacl[layer.name(root)] = {SID_OLD}
+    write_entry(earlier, OTHER, pid=OTHER_PID, grants=[root], ids={root: list(layer.name(root))})
+    out: list = []
+
+    def session_a():
+        kernel.session("A")
+        lock = wn.DaclLock(wn.NamedMutex(wn.DACL_LOCK_NAME))
+        out.append(wn.remove_run(layer, wn.Journal(earlier, lock), OTHER))
+
+    cleanup = threading.Thread(target=session_a)
+    cleanup.start()
+    assert layer.in_revoke.wait(5.0)
+    kernel.session("B")
+    wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(later, wn.DaclLock(wn.NamedMutex(wn.DACL_LOCK_NAME))))
+    cleanup.join(30)
+    assert not cleanup.is_alive() and out
+    entry = entry_of(earlier, OTHER)
+    restored = SID_OLD in layer.dacl[layer.name(root)]
+    assert not (restored and (entry is None or root not in entry["grants"])), \
+        "the grant wrote the removed SID back and the cleanup dropped its entry"
+    assert not restored and entry is None and out == [[]]
+
+
+def test_a_global_mutex_that_cannot_be_created_fails_closed_without_a_local_fallback(tmp_path, monkeypatch):
+    kernel = KernelNamespaces().install(monkeypatch)
+    kernel.refuse_global = True
+    kernel.session("A")
+    layer = Layer()
+    journal = wn.Journal(str(tmp_path / "grants.json"), wn.DaclLock(wn.NamedMutex(wn.DACL_LOCK_NAME)))
+    with pytest.raises(wn.Unavailable) as caught:
+        wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
+    assert str(caught.value) == wn.T_DACL_LOCK
+    assert [c for c in layer.calls if c[0] in ("grant_held", "create_process")] == []
+    assert kernel.created and all(name.startswith("Global\\") for name in kernel.created)
