@@ -11,7 +11,7 @@ import pathlib
 import sys
 
 from rcsupport import REPO, committed
-from redrabbit.report import generator, redactionpage
+from redrabbit.report import generator, howpage2
 from redrabbit.report.allow import Privacy
 
 # Words that only the redaction page contains (its script, its texts, its link).
@@ -47,7 +47,7 @@ def test_page_only_words_stay_outside_the_vocabulary():
     atoms, _ = generator._read()
     for word in PAGE_ONLY_WORDS:
         assert word.lower() not in atoms, word
-    assert not any(word.lower() in atoms for word in redactionpage.REDACTION_SCRIPT.split() if "_range" in word)
+    assert not any(word.lower() in atoms for word in howpage2.REDACTION_SCRIPT.split() if "_range" in word)
 
 
 def test_redact_still_replaces_the_words_that_only_the_page_contains():

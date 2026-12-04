@@ -17,7 +17,7 @@ import pytest
 from rcsupport import committed
 from livedrill import redactioncheck as rc
 from redrabbit import maphtml
-from redrabbit.report import generator, howpage2, redactionpage
+from redrabbit.report import generator, howpage2
 from redrabbit.report.shell import DRILL_NAME, render_v2, script_source
 from redrabbit.report.text import NumberLedger, h
 
@@ -88,7 +88,7 @@ def test_script_limits_and_messages_equal_the_service():
 
 
 def test_the_example_text_is_joined_from_fragments_so_no_private_looking_word_is_in_the_page_source():
-    mine = generator._strings_of([pathlib.Path(redactionpage.__file__)])[0]
+    mine = generator._strings_of([pathlib.Path(sys.modules[howpage2.build_redaction.__module__].__file__)])[0]
     for word in ("ada", "lovelace", "grace", "hopper", "password", "secret", "credential", "token", "home", "users",
                  "fixtureuser", "demouser", "hunter2"):
         assert word not in mine, word
