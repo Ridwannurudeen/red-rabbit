@@ -50,8 +50,7 @@ sudo /opt/rrdrill/venv/bin/python -m pip install --no-deps -r /opt/rrdrill/app/a
 
 The unit gives the grader a memory-backed scratch folder (`RuntimeDirectory=rrdrill`, `/run/rrdrill`,
 a tmpfs) and keeps the two slot names in `/var/lib/rrdrill/slots.json` (`StateDirectory=rrdrill`),
-which the service creates on its first start and keeps across restarts. The host must have swap off
-or encrypted, so that tmpfs pages never reach a disk in clear.
+which the service creates on its first start and keeps across restarts. The unit sets `MemorySwapMax=0` and the containers set `--memory-swap` equal to `--memory`, so neither swaps even when the host keeps swap on; check with `systemctl show livedrill.service -p MemorySwapMax`.
 
 ## 2. The Context_Dir and the image
 
@@ -99,6 +98,8 @@ The log has one line for each run: the promise, the verdicts, the seconds and th
 of the source. It holds no address, no header and no source.
 
 ## 4. nginx
+
+Create the nginx body folder with a tmpfiles rule, e.g. a file `/etc/tmpfiles.d/rr-livedrill.conf` holding `d /run/rrdrill-nginx-body 0700 www-data www-data -`, then run `systemd-tmpfiles --create`.
 
 ```sh
 sudo cp apps/livedrill/deploy/nginx-zone.conf    /etc/nginx/conf.d/rr-livedrill-zone.conf        # included in http { }

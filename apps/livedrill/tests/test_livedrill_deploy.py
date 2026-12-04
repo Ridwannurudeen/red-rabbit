@@ -33,6 +33,7 @@ def test_the_unit_has_the_required_hardening() -> None:
     assert u["PrivateTmp"] == ["yes"]
     assert u["SupplementaryGroups"] == ["docker"]
     assert u["CapabilityBoundingSet"] == [""]
+    assert u["MemorySwapMax"] == ["0"]
     assert "AF_INET6" not in u["RestrictAddressFamilies"][0] and "AF_UNIX" in u["RestrictAddressFamilies"][0]
 
 
