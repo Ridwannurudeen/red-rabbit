@@ -500,11 +500,13 @@ def test_recover_keeps_entry_after_runner_dies_with_child_outside_worktree(repo,
 # --- a double-fork orphan (review round 2, finding 1) ---------------------------------
 
 # Runs contained in the run's worktree. It double-forks: the grandchild leaves the
-# session and the worktree, so the engine (the subreaper) adopts it. Then this
-# process kills the runner, as an agent could, before the run can be judged.
+# session and the worktree, and the engine records it in the run's entry. Then this
+# process waits until the host test kills the runner, as an agent could, before the
+# run can be judged. Process numbers seen in here belong to the run's PID namespace,
+# so nothing in here signals a host process and the host test signals none of these.
 _DOUBLE_FORK = """
-import os, signal, sys, time
-folder, runner, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+import os, sys, time
+folder, mode = sys.argv[1], sys.argv[2]
 pidfile = os.path.join(folder, "orphan.pid")
 if os.fork() == 0:
     if os.fork() == 0:
@@ -516,11 +518,7 @@ if os.fork() == 0:
         os.execve(sys.executable, [sys.executable, "-c", code, pidfile], env)
     os._exit(0)
 os.wait()
-deadline = time.monotonic() + 30
-while not os.path.exists(pidfile) and time.monotonic() < deadline:
-    time.sleep(0.02)
-time.sleep(1)  # the engine's poll runs every few milliseconds
-os.kill(runner, signal.SIGKILL)
+time.sleep(120)
 """
 
 _FORKING_RUN = """
@@ -529,9 +527,32 @@ from pathlib import Path
 from redrabbit import drill, procguard
 repo, base, folder, mode, child = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 with drill._live_worktree(repo, base, "fork-r1", None, drill.DrillLedger()) as handle:
-    procguard.run_contained([sys.executable, "-c", child, folder, str(os.getpid()), mode],
+    procguard.run_contained([sys.executable, "-c", child, folder, mode],
                             handle.path, dict(os.environ), 120)
 """
+
+
+def _recorded_host_process(entry, needle):
+    """The host number of the process the entry records whose command line holds ``needle``.
+
+    The entry holds host process numbers with their start times. A candidate counts only
+    while its ``/proc`` command line holds ``needle`` and its start time is the recorded one.
+    """
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            recorded = json.loads(entry.read_text(encoding="utf-8"))["processes"]
+        except (OSError, ValueError):
+            recorded = []
+        for process in recorded:
+            try:
+                command = Path(f"/proc/{process['pid']}/cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if needle.encode() in command and live.process_start(process["pid"]) == process["start"]:
+                return process["pid"]
+        time.sleep(0.05)
+    pytest.fail(f"the entry never recorded the process running with {needle}")
 
 
 def _user_scope():
@@ -543,15 +564,43 @@ def _user_scope():
     return [systemd_run, "--user", "--scope", "--quiet"] if probe.returncode == 0 else None
 
 
+def _survivor(mode, data):
+    """Start the host test's own process that outlives the runner in one recovery layer.
+
+    The run's PID namespace ends with the runner, taking the double-fork orphan with it,
+    so this process stands in for an orphan that got out. ``recorded``: the entry records it.
+    ``marker``: it carries the run marker. ``cgroup``: it carries no marker and joins the
+    run cgroup. It starts in a user scope of its own, so the user manager's delegated
+    cgroup holds both its cgroup and the run cgroup and it may move between them.
+    """
+    cmd = [sys.executable, "-c", "import time; time.sleep(120)"]
+    env = {"RR_LIVE_RUN": data["marker"]} if mode == "marker" else {}
+    if mode == "cgroup":
+        cmd = _user_scope() + cmd
+        env = {key: value for key, value in os.environ.items() if key != live.MARKER_ENV}
+    survivor = subprocess.Popen(cmd, cwd="/", env=env, start_new_session=True)
+    if mode == "cgroup":
+        deadline = time.monotonic() + 30
+        while Path(f"/proc/{survivor.pid}/cmdline").read_bytes().split(b"\0")[0] != sys.executable.encode():
+            assert time.monotonic() < deadline and survivor.poll() is None, "the scope never started"
+            time.sleep(0.02)
+        with open(Path(data["cgroup"]) / "cgroup.procs", "w", encoding="ascii") as fh:
+            fh.write(str(survivor.pid))
+    return survivor
+
+
 @linux_only
 @pytest.mark.parametrize("mode", ["recorded", "marker", "cgroup"])
 def test_recover_keeps_entry_while_a_double_fork_orphan_of_the_run_lives(repo, tmp_path, monkeypatch, capsys, mode):
     """Each layer alone keeps the entry: the adopted child in the entry, the marker, the cgroup.
 
-    ``recorded``: /proc shows nothing, so only the entry's record of the adopted
-    orphan can keep it. ``marker``: the orphan is taken out of the entry and /proc
-    shows only the orphan, which is outside the worktree and the run's sessions.
-    ``cgroup``: the orphan dropped its environment too and /proc shows nothing.
+    The engine records the run's double-fork orphan. When the runner is killed, the PID
+    namespace ends and every process of the run with it. The host test then starts its
+    own surviving process in one layer. ``recorded``: /proc shows nothing, so only the
+    entry's record of it can keep the entry. ``marker``: it is not in the entry and /proc
+    shows only it, outside the worktree and the run's sessions. ``cgroup``: it has no
+    environment and /proc shows nothing. The test signals only the runner and the
+    survivor, the processes it started itself.
     """
     folder, sha = repo
     cmd = [sys.executable, "-c", _FORKING_RUN, str(folder), sha, str(tmp_path), mode, _DOUBLE_FORK]
@@ -563,31 +612,36 @@ def test_recover_keeps_entry_while_a_double_fork_orphan_of_the_run_lives(repo, t
     entry = live.live_dir(folder) / "fork-r1.live"
     pidfile = tmp_path / "orphan.pid"
     runner = subprocess.Popen(cmd, start_new_session=True)
-    orphan = None
+    survivor = None
     worktree = None
     try:
         _wait_file(pidfile, runner)
-        orphan = int(pidfile.read_text())
+        orphan = _recorded_host_process(entry, str(pidfile))
+        # Started while the runner lives: the run cgroup goes with its scope once empty.
+        survivor = _survivor(mode, json.loads(entry.read_text(encoding="utf-8")))
+        runner.kill()
         assert runner.wait(timeout=30) == -signal.SIGKILL
         data = json.loads(entry.read_text(encoding="utf-8"))
         worktree = Path(data["worktree"])
-        _wait_gone([process["pid"] for process in data["processes"] if process["pid"] != orphan])
-        if mode != "recorded":
-            data["processes"] = [process for process in data["processes"] if process["pid"] != orphan]
+        assert orphan in {process["pid"] for process in data["processes"]}
+        _wait_gone([process["pid"] for process in data["processes"]])
+        if mode == "recorded":
+            data["processes"].append({"pid": survivor.pid, "start": live.process_start(survivor.pid),
+                                      "pgid": None, "session": None, "job": None})
             entry.write_text(json.dumps(data), encoding="utf-8")
         with monkeypatch.context() as patch:
-            _narrow_proc(patch, [orphan] if mode == "marker" else [])
+            _narrow_proc(patch, [survivor.pid] if mode == "marker" else [])
             code = containment.recover(folder)
         reason = capsys.readouterr().err
         assert code == 1, reason
-        expected = {"recorded": f"child process {orphan} may still be running",
+        expected = {"recorded": f"child process {survivor.pid} may still be running",
                     "marker": "a process of the run (its group, session or marker)",
                     "cgroup": "still holds a process"}[mode]
         assert expected in reason
         assert entry.is_file() and worktree.is_dir()
-        os.kill(orphan, signal.SIGKILL)
-        _wait_gone([orphan])
-        orphan = None
+        survivor.kill()
+        survivor.wait()
+        survivor = None
         assert containment.recover(folder) == 0, capsys.readouterr().err  # the real /proc, every layer
         assert not worktree.exists() and live.read_live(folder).state == "empty"
         if mode == "cgroup":
@@ -596,11 +650,11 @@ def test_recover_keeps_entry_while_a_double_fork_orphan_of_the_run_lives(repo, t
         if runner.poll() is None:
             runner.kill()
             runner.wait()
-        if orphan is not None:
-            os.kill(orphan, signal.SIGKILL)
+        if survivor is not None:
+            survivor.kill()
+            survivor.wait()
         if worktree is not None and worktree.exists():
             WorktreeManager().remove(worktree, folder)
-
 
 # --- the Windows watch while the entry is held open (finding 4) ----------------------
 
