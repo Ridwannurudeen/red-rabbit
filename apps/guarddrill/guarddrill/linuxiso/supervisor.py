@@ -532,8 +532,9 @@ def replay(outputs: Sequence[Mapping], out, err) -> None:
         sink = err if record["stream"] != "stdout" else out
         if sink is not None:
             _tolerating_io(lambda: sink.write(base64.b64decode(record["b64"].encode("ascii"))))
-    for sink in filter(None, (out, err)):
-        _tolerating_io(sink.flush)
+    for sink in (out, err):
+        if sink is not None:
+            _tolerating_io(sink.flush)
 
 
 def _emit_evidence(records: Sequence[Mapping], digest: str) -> None:

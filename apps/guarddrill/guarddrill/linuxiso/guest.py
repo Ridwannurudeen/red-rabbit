@@ -173,10 +173,7 @@ def _put_frame(fd: int, frame: bytes) -> None:
 
 
 def _close_quietly(fd: int) -> None:
-    try:
-        os.close(fd)
-    except OSError:
-        pass
+    _attempt_quietly((OSError,), os.close, fd)
 
 
 def _read_file(path: str, limit: int) -> bytes:
