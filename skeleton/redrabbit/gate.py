@@ -47,6 +47,49 @@ _NODE_ID = re.compile(r"^\S+\.py::\S.*$")
 # imports pytest and the modules pytest imports later before the tree is on sys.path.
 _GATE_BOOT = Path(__file__).with_name("_gate_boot.py")
 _READ_LIMIT = 64 * 1024 * 1024  # bytes of a judge record or junit file that an isolated run reads
+_CAUSE_PREFIXES = ("rr-judge-boot: ", "rr-judge: ")  # judge_boot._refuse and judge_plugin.CAUSE_PREFIX
+_CAUSE_LIMIT = 300  # characters of the contained run's own cause in a reason
+
+
+def contained_cause(stderr: str | None, judge_text: str | None) -> str:
+    """``" (<cause>)"`` for a contained run that ended with a status the judge does not grant, else ``""``.
+
+    The cause is the last ``rr-judge-boot:`` or ``rr-judge:`` line of the process's stderr (the bootstrapper's
+    refusal, a raise of ``pytest.main`` or the plugin's status rule), the ``fault`` of the judge record's
+    ``end`` line, ``no judge record`` when the run left none, and else the last non-empty stderr line (for
+    example pytest's own ``ERROR:`` line). It only explains a DID_NOT_RUN; it never grants anything. One line,
+    printable, at most ``_CAUSE_LIMIT`` characters; the record writer redacts it like every other reason.
+    """
+    lines = [" ".join(line.split()) for line in (stderr or "").splitlines()]
+    lines = [line for line in lines if line]
+    parts: list[str] = []
+    said = [line for line in lines if line.startswith(_CAUSE_PREFIXES)]
+    if said:
+        parts.append(said[-1])
+    text = judge_text or ""
+    if not text.strip():
+        parts.append("no judge record")
+    else:
+        import json
+
+        for raw in reversed(text.splitlines()):
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("event") == "end":
+                if isinstance(event.get("fault"), str) and event["fault"]:
+                    parts.append("judge fault: " + event["fault"])
+                break
+        else:
+            parts.append("the judge record has no end line")
+    if not said and lines:
+        parts.append("stderr: " + lines[-1])
+    cause = "; ".join(parts)
+    cause = "".join(ch if ch.isprintable() else "?" for ch in cause)
+    if len(cause) > _CAUSE_LIMIT:
+        cause = cause[:_CAUSE_LIMIT - 3] + "..."
+    return f" ({cause})" if cause else ""
 
 
 def verdict_for(exit_code: int | None, tests_executed: int) -> str:
@@ -422,7 +465,8 @@ class SeededPytestGate:
                         exit_code = collect_exit
                         reason = reason or "collect only"
                     elif collect_exit != 0:
-                        reason = reason or f"pytest exited with code {collect_exit} in the collect phase"
+                        reason = reason or (f"pytest exited with code {collect_exit} in the collect phase"
+                                            + contained_cause(collected.stderr, judge_texts[0]))
                 if not reason and collect_check is not None:
                     try:
                         run_check = collect_check.renewed()
@@ -509,7 +553,7 @@ class SeededPytestGate:
             verdict, reason = "DID_NOT_RUN", refusal
         if verdict == "DID_NOT_RUN" and not reason:
             if self.isolation is not None and exit_code not in (None, 0, 1):
-                reason = f"pytest exited with code {exit_code}"
+                reason = f"pytest exited with code {exit_code}" + contained_cause(run_stderr, judge_texts[1])
             elif exit_code is not None and 2 <= exit_code <= 5:
                 reason = f"pytest exited with code {exit_code}"
             else:

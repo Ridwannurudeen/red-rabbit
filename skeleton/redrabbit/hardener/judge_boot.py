@@ -180,6 +180,11 @@ def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def _brief(exc: BaseException) -> str:
+    """``Type: message`` on one line, at most 200 characters (the gate bounds and redacts it again)."""
+    return " ".join(f"{type(exc).__name__}: {exc}".split())[:200]
+
+
 def _refuse(why: str) -> None:
     sys.stderr.write(f"rr-judge-boot: {why}\n")
     sys.stderr.flush()
@@ -193,7 +198,10 @@ def _load(here: str, name: str, what: str):  # type: ignore[no-untyped-def]
         _refuse(f"{what} not found beside the bootstrapper")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    try:
+        spec.loader.exec_module(module)  # type: ignore[union-attr]
+    except Exception as exc:  # an unreadable copy (a container that cannot read the judge folder) is a refusal
+        _refuse(f"{what} could not be loaded: {_brief(exc)}")
     return module
 
 
@@ -273,7 +281,7 @@ def main(argv: list[str]) -> None:
     try:
         status = int(pytest.main(argv, plugins=pinned))
     except BaseException as exc:  # pytest.main returns a status; anything else is no evidence
-        sys.stderr.write(f"rr-judge-boot: pytest.main raised {type(exc).__name__}\n")
+        sys.stderr.write(f"rr-judge-boot: pytest.main raised {_brief(exc)}\n")
         status = NO_EVIDENCE_STATUS
     for name, module in loaded.items():
         if sys.modules.get(name) is not module:
