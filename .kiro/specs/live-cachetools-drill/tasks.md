@@ -20,10 +20,10 @@ Python 3.12, standard library, `pytest` and `hypothesis==6.150.0` only. No route
 
 ### 3. The page
 
-- [ ] 3.1 `skeleton/redrabbit/report/ctdrillpage.py` and `ctdrillscript.py`, and `page-data.json`
+- [x] 3.1 `skeleton/redrabbit/report/ctdrillpage.py` and `ctdrillscript.py`, and `page-data.json`
   - _Requirements: 3.1, 3.2, 3.3_
 
 ### 4. Tests
 
-- [ ] 4.1 `apps/livedrill/tests/cachetoolsdrill/`: unit, property, parity, shared slots, Docker acceptance (skips without Docker)
+- [x] 4.1 `apps/livedrill/tests/cachetoolsdrill/`: unit, property, parity, shared slots, Docker acceptance (skips without Docker)
   - _Requirements: 4.1, 4.2_

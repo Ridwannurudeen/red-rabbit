@@ -2892,7 +2892,6 @@
   "commit": "eba200635273fe45b67e669b84cb45f995b27c24",
   "copyright": "Copyright (c) 2014-2026 Thomas Kemmer",
   "licence": "MIT",
-  "name": "cachetools",
-  "url": "https://github.com/tkem/cachetools"
+  "name": "cachetools"
  }
 }

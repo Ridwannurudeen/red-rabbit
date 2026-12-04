@@ -248,7 +248,7 @@ def page_data(pin: CtPin) -> dict:
     never imports this package: it reads this JSON."""
     rules = {}
     out: dict = {"format": "rr-ctdrill-page/1", "endpoint": ctconfig.ENDPOINT.lstrip("/"),
-                 "upstream": {k: pin.manifest["upstream"][k] for k in ("name", "url", "commit", "licence", "copyright")},
+                 "upstream": {k: pin.manifest["upstream"][k] for k in ("name", "commit", "licence", "copyright")},
                  "roster": {"count": pin.roster_count, "fingerprint": pin.roster_fingerprint}, "promises": []}
     for pid, p in pin.promises.items():
         proposals = []
