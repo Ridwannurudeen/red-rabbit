@@ -183,3 +183,33 @@ def test_submitted_text_is_never_returned_or_left_in_error_bodies():
     status, payload = call(f"1. {canary}", worker="raise RuntimeError(%r)" % canary)
     assert status == 502 and canary not in json.dumps(payload)
     assert re.fullmatch(r"[\x20-\x7e]*", json.dumps(payload))
+
+
+# ---------------------------------------------------------------- operating-system limits (POSIX only)
+
+try:
+    import resource  # noqa: F401
+    HAS_RLIMIT = True
+except ImportError:  # Windows: the wall-time kill is the only limit
+    HAS_RLIMIT = False
+
+
+def _with(statement):
+    marker = "    raw = sys.stdin"
+    assert marker in specmap.WORKER
+    return specmap.WORKER.replace(marker, "    " + statement + "\n" + marker, 1)
+
+
+@pytest.mark.skipif(not HAS_RLIMIT, reason="no resource module on this platform")
+def test_address_space_limit_stops_a_big_allocation_before_the_text_is_read():
+    status, payload = call("x", worker=_with("bytearray(300 << 20)"))
+    assert status == 502 and payload["error"] == "bad_worker_reply"
+
+
+@pytest.mark.skipif(not HAS_RLIMIT, reason="no resource module on this platform")
+def test_cpu_limit_ends_a_busy_worker_before_the_wall_time():
+    import time
+
+    start = time.monotonic()
+    status, _payload = call("x", worker=_with("while True: pass"), wall=20.0)
+    assert status == 502 and time.monotonic() - start < 10
