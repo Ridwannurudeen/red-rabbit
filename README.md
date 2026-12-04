@@ -8,6 +8,47 @@ One change turned `ac-1` into `AC-1`. The spec says to keep the label exactly as
 
 Judges: [`TESTING.md`](TESTING.md) has one button, one command and the platform table.
 
+## Try it in 30 seconds
+
+1. Open the [live drill](https://redrabbit.watch/drill.html). Pick **AC-2**, select **Load the recorded rabbit**, then press **Run**. **Tests before**, the original tests, answers `ESCAPED`. **Tests after**, with Kiro's tests, answers `CAUGHT`. Nothing to install, no sign-in.
+2. [Open in GitHub Codespaces](https://codespaces.new/Ridwannurudeen/red-rabbit) and run `python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py`. It replays the six recorded rabbits and compares every answer with its record.
+
+## How each Kiro feature is used
+
+| Kiro feature | How Red Rabbit uses it | Evidence (repo-relative path or file) |
+|---|---|---|
+| Specs | Gives Line a written acceptance criterion to target with each planted change, so a rabbit aims at one written criterion and a miss names the promise it broke. | `.kiro/specs/` |
+| Steering | Fixes the product, structure and technology rules that every agent session follows, so sessions keep worktrees in the system temp folder and Hypothesis at its pinned version. | `.kiro/steering/` |
+| Hooks | Four Kiro hooks in `.kiro/hooks/` run on a save, a finished task or the end of a turn: the right tests, a spec-link check, and a privacy scan of new lines, so a failing test or a private path shows up in the turn that caused it. | `.kiro/hooks/` |
+| Dev hooks | Three hooks invoke a standard-library helper through the shell, which prints one line and exits 0 when Python, git, pytest or hypothesis is missing. | `.kiro/dev-hooks/devhooks.py` |
+| Guard hook | A `PreToolUse` hook that allows every valid tool call with no rabbit live, and while a drill is live allows only `read_file` of an existing path inside the workspace, so an agent cannot write files or run commands through Kiro tools while a rabbit is live. | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py` |
+| Custom agent | Runs the headless reviewer that the reviewer gate asks, so the reviewer gets its own verdict beside the two test gates. | `.kiro/agents/red-rabbit-reviewer.json` |
+| Powers | Package each application's server, skills and wake words into a power, which starts nothing until a tool is called. Each power requires its Python server installed on PATH. | `apps/line/power/`, `apps/guarddrill/power/` |
+| MCP | Lets an agent start a drill and read its map without a shell, so the server, not the agent, asks for credit consent before starting Kiro. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
+| Property-based tests | Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked, so the no-start rule is checked beyond hand-written examples. | `skeleton/tests/test_properties.py`, `skeleton/tests/test_mcp_properties.py` |
+| Kiro CLI headless | The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3, which lets a drill run the reviewer without an open Kiro session. | `skeleton/redrabbit/agents.py` |
+| Kiro IDE | Not run in a live session. Disclosed under Honest limits. | pending |
+| Kiro Crew | Graveyard Shift has one recorded night and no verified Crew scheduler run. Disclosed under Honest limits. | pending |
+
+The Driver runs each trial by hand. See [`TRIALS.md`](TRIALS.md) for the trial list and `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md` for the evidence.
+
+## Who wrote this code
+
+Kiro wrote the code, tests and specs through spec tasks, hooks and steering. Many fix rounds and some earlier pieces were written by other AI coding tools: OpenAI Codex, Claude Opus and DeepSeek. Kiro is rewriting that code from the specs, module by module, with the tests frozen.
+
+Kiro's share of the lines at trunk commit `261131d`:
+
+- Product code: 77.9% (62,558 Kiro lines, 17,726 other).
+- Tests: 72.3% (92,367 Kiro lines, 35,381 other).
+- Specs: 90.7% (20,143 Kiro lines, 2,073 other).
+- Overall: 76.0%.
+
+These shares will be measured again on the submitted commit.
+
+How it was measured: `git blame` of every tracked line on that commit gives each line to the commit that last wrote it. A commit counts as Kiro's when it was made inside a recorded Kiro run on that branch, or, before 25 Nov 2026, when its message says Kiro wrote it. Lines edited by both within minutes, and merge lines, are left out of both sides.
+
+How to check it: Rewrite commits name the spec task or requirement they close, for example `15e9fcd` (task 12.2, the Output_Scan rewrite). You can follow a requirement to its task, commit and code in [`.kiro/specs/`](.kiro/specs/) and `git log`.
+
 ## Try Line live
 
 [Open the live drill](https://redrabbit.watch/drill.html). Choose **AC-2**, select **Load the recorded rabbit**, then select **Run**.
@@ -84,7 +125,7 @@ Line and Guard Drill each ship a Kiro power with an MCP server. Hypothesis gener
 
 The power trials found a permission boundary worth checking. On `kiro-cli` 3.8.1, approving `kiro_powers` to read a map also admitted tools outside the requested list. Line’s `task_promises` reached its server and returned a task lookup error. Guard Drill’s `guard_drill` ran. In a separate trial, each shipped power served one map read with its manifest installed unchanged. [Line trials][line-trials] · [Guard Drill trials][guard-trials]
 
-The detailed setup and the feature table are further down, under [Kiro setup in this repository](#kiro-setup-in-this-repository) and [How each Kiro feature is used](#how-each-kiro-feature-is-used).
+The detailed setup is under [Kiro setup in this repository](#kiro-setup-in-this-repository). The feature table is under [How each Kiro feature is used](#how-each-kiro-feature-is-used).
 
 ## Prior art
 
@@ -265,42 +306,6 @@ Four Kiro hooks are committed in `.kiro/hooks/` for people who work on Red Rabbi
 To turn a hook off, toggle it in Kiro's Agent Hooks panel using its per-hook `enabled` flag. Toggling rewrites the committed JSON file in your checkout, so review that change before committing it. You can also delete its file from `.kiro/hooks/` in your clone (`git restore` brings it back) or move it out of that folder. Do not commit the deletion unless the team agreed. The guard hook is not affected. `skeleton/tests/test_dev_hooks.py` checks every committed hook file for the format, for absolute paths and for the skip-and-exit-0 behaviour.
 
 Guard Drill lists these four development hooks as `workspace_hook` rules marked "not drillable"; they do not change verdicts.
-
-## How each Kiro feature is used
-
-| Kiro feature | How Red Rabbit uses it | Evidence (repo-relative path or file) |
-|---|---|---|
-| Specs | Gives Line a written acceptance criterion to target with each planted change. | `.kiro/specs/` |
-| Steering | Fixes the product, structure and technology rules that every agent session follows. | `.kiro/steering/` |
-| Hooks | Four Kiro hooks in `.kiro/hooks/` run on a save, a finished task or the end of a turn: the right tests, a spec-link check, and a privacy scan of new lines. | `.kiro/hooks/` |
-| Dev hooks | Three hooks invoke a standard-library helper through the shell. | `.kiro/dev-hooks/devhooks.py` |
-| Guard hook | A `PreToolUse` hook that allows every valid tool call with no rabbit live, and while a drill is live allows only `read_file` of an existing path inside the workspace. | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py` |
-| Custom agent | Runs the headless reviewer that the reviewer gate asks. | `.kiro/agents/red-rabbit-reviewer.json` |
-| Powers | Package each application's server, skills and wake words. Each power requires its Python server installed on PATH. | `apps/line/power/`, `apps/guarddrill/power/` |
-| MCP | Lets an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
-| Property-based tests | Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked. | `skeleton/tests/test_properties.py`, `skeleton/tests/test_mcp_properties.py` |
-| Kiro CLI headless | The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3. | `skeleton/redrabbit/agents.py` |
-| Kiro IDE | Not run in a live session. Disclosed under Honest limits. | pending |
-| Kiro Crew | Graveyard Shift has one recorded night and no verified Crew scheduler run. Disclosed under Honest limits. | pending |
-
-The Driver runs each trial by hand. See [`TRIALS.md`](TRIALS.md) for the trial list and `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md` for the evidence.
-
-## Who wrote this code
-
-Kiro wrote the code, tests and specs through spec tasks, hooks and steering. Many fix rounds and some earlier pieces were written by other AI coding tools: OpenAI Codex, Claude Opus and DeepSeek. Kiro is rewriting that code from the specs, module by module, with the tests frozen.
-
-Kiro's share of the lines at trunk commit `261131d`:
-
-- Product code: 77.9% (62,558 Kiro lines, 17,726 other).
-- Tests: 72.3% (92,367 Kiro lines, 35,381 other).
-- Specs: 90.7% (20,143 Kiro lines, 2,073 other).
-- Overall: 76.0%.
-
-These shares will be measured again on the submitted commit.
-
-How it was measured: `git blame` of every tracked line on that commit gives each line to the commit that last wrote it. A commit counts as Kiro's when it was made inside a recorded Kiro run on that branch, or, before 25 Nov 2026, when its message says Kiro wrote it. Lines edited by both within minutes, and merge lines, are left out of both sides.
-
-How to check it: each rewrite commit names the spec task it closes, for example task 2.12a for the Hardener importtime rewrite. You can follow a requirement to its task, commit and code in [`.kiro/specs/`](.kiro/specs/) and `git log`.
 
 ## Tests
 
