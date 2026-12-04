@@ -13,6 +13,7 @@ The functions read files and print text. None of them starts a process or ``kiro
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
 import os
 import re
@@ -227,11 +228,12 @@ def _exit_check(name: str, code: int | None) -> dict[str, Any]:
 
 
 def _verdicts_by_pair(drill_record: dict) -> dict[tuple[str, str], list[str]]:
-    rows = [
-        ((str(e.get("rabbit_id")), str(e.get("gate"))), str((e.get("answer") or {}).get("verdict")))
-        for e in drill_record.get("answers") or []
-    ]
-    return {pair: [word for other, word in rows if other == pair] for pair, _ in rows}
+    grouped: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
+    for e in drill_record.get("answers") or []:
+        grouped[str(e.get("rabbit_id")), str(e.get("gate"))].append(
+            str((e.get("answer") or {}).get("verdict"))
+        )
+    return dict(grouped)
 
 
 def _escaped(table: dict[tuple[str, str], list[str]], rabbit_id: str, gate: str) -> bool:
@@ -265,8 +267,8 @@ def findings(
     for entry in drill_record.get("rabbits") or []:
         if entry.get("patch_id"):
             patch_of[str(entry.get("rabbit_id"))] = entry.get("patch_id")
+    distinct = set(map(patch_of.get, filter(patch_of.__contains__, ids)))
     absent = [i for i in ids if i not in patch_of]
-    distinct = {patch_of[i] for i in ids if i not in absent}
     table = _verdicts_by_pair(drill_record)
 
     patch_detail = f"{len(ids)} rabbits, {len(distinct)} distinct patch ids"
@@ -360,8 +362,9 @@ def add_check_options(parser: argparse.ArgumentParser, default_dir: Path | None)
 
 def _load_check_inputs(args: argparse.Namespace) -> tuple[dict, dict, str, str]:
     """The two records, the requirements text and the sign-off text, in this reading order."""
-    if any(folder is None for folder in (args.plant_dir, args.drill_dir)):
-        raise ValueError("provide --plant-dir and --drill-dir outside a source checkout")
+    for attribute in ("plant_dir", "drill_dir"):
+        if getattr(args, attribute) is None:
+            raise ValueError("provide --plant-dir and --drill-dir outside a source checkout")
     req_path = args.requirements
     if req_path is None:
         req_path = default_requirements()
