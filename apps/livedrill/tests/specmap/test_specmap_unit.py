@@ -292,3 +292,54 @@ def test_deep_nesting_is_refused_before_any_json_decoding(monkeypatch):
         specmap.validate_body(deep)
     assert exc.value.status == 400
     assert specmap.handle(deep).status == 400
+
+# ---------------------------------------------------------------- round 2
+
+
+@pytest.mark.parametrize("what", ["event", "thread"])
+def test_setup_failure_after_spawn_kills_and_reaps_the_worker_and_frees_the_slot(monkeypatch, what):
+    import types
+
+    made = _spy_popen(monkeypatch)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("setup failed")
+
+    fake = types.SimpleNamespace(Event=boom if what == "event" else threading.Event,
+                                 Thread=boom if what == "thread" else threading.Thread,
+                                 BoundedSemaphore=threading.BoundedSemaphore)
+    monkeypatch.setattr(specmap, "threading", fake)
+    slots = threading.BoundedSemaphore(1)
+    reply = specmap.handle(body("x"), slots=slots, worker="import time\ntime.sleep(60)", wall=WALL)
+    assert reply.status == 502
+    assert made and all(proc.poll() is not None for proc in made)  # killed and reaped
+    assert slots.acquire(blocking=False)
+    slots.release()
+
+
+def _reply_worker(reply_json):
+    return "print(%r)" % reply_json
+
+
+def _promise(ordinal="1", start="1", end="1"):
+    return ('{"ok":true,"promises":[{"ordinal":%s,"id":"a","source_line":%s,"end_line":%s}],'
+            '"warnings":[],"gates":[]}' % (ordinal, start, end))
+
+
+@pytest.mark.parametrize("reply_json", [
+    _promise(ordinal="true"),
+    _promise(ordinal="1.0"),
+    _promise(start="2", end="2"),
+    _promise(end="2"),
+    '{"ok":true,"promises":[],"warnings":[{"message":"m","lines":[2]}],"gates":[]}',
+])
+def test_malformed_worker_replies_with_bad_ordinals_or_lines_are_502(reply_json):
+    status, payload = call("x", worker=_reply_worker(reply_json))
+    assert status == 502 and payload["error"] == "bad_worker_reply"
+
+
+def test_a_valid_worker_reply_within_the_document_is_200():
+    reply = _promise() [:-len('"warnings":[],"gates":[]}')] + \
+        '"warnings":[{"message":"m","lines":[1]}],"gates":[]}'
+    status, payload = call("x", worker=_reply_worker(reply))
+    assert status == 200 and payload["promises"][0]["ordinal"] == 1

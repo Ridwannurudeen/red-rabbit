@@ -176,11 +176,11 @@ def _environment() -> dict[str, str]:
     return env
 
 
-def _check_reply(obj) -> dict:
+def _check_reply(obj, line_count: int) -> dict:
     """The worker's reply, shape-checked strictly; ``SpecMapError(502)`` when it is anything else."""
 
     def integer(value, low=1) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool) and value >= low
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= line_count
 
     try:
         if not isinstance(obj, dict):
@@ -198,7 +198,7 @@ def _check_reply(obj) -> dict:
         for n, p in enumerate(obj["promises"], start=1):
             if not isinstance(p, dict) or set(p) != {"ordinal", "id", "source_line", "end_line"}:
                 raise ValueError
-            if p["ordinal"] != n or not isinstance(p["id"], str):
+            if type(p["ordinal"]) is not int or p["ordinal"] != n or not isinstance(p["id"], str):
                 raise ValueError
             if not integer(p["source_line"]) or not integer(p["end_line"]) or p["end_line"] < p["source_line"]:
                 raise ValueError
@@ -250,21 +250,23 @@ def _supervise(proc, payload: bytes, wall: float) -> bytes:
     (504 for the deadline, 502 for the cap) and nothing past the cap is held. Always reaps ``proc``.
     """
     result: list[bytes] = []
-    finished = threading.Event()
-
-    def read() -> None:
-        try:
-            result.append(_read_capped(proc.stdout, MAX_OUTPUT_BYTES))
-        finally:
-            finished.set()
-
-    writer = threading.Thread(target=_write_all, args=(proc.stdin, payload), daemon=True)
-    reader = threading.Thread(target=read, daemon=True)
+    started: list[threading.Thread] = []
     status = 0
-    try:
+    try:  # protects the worker from the first line after spawn: building the helpers may raise too
+        finished = threading.Event()
+
+        def read() -> None:
+            try:
+                result.append(_read_capped(proc.stdout, MAX_OUTPUT_BYTES))
+            finally:
+                finished.set()
+
+        writer = threading.Thread(target=_write_all, args=(proc.stdin, payload), daemon=True)
+        reader = threading.Thread(target=read, daemon=True)
         deadline = time.monotonic() + wall
-        writer.start()
-        reader.start()
+        for helper in (writer, reader):
+            helper.start()
+            started.append(helper)
         if not finished.wait(wall):
             status = 504
         elif len(result[0]) > MAX_OUTPUT_BYTES:
@@ -286,8 +288,8 @@ def _supervise(proc, payload: bytes, wall: float) -> bytes:
                 stream.close()
             except (OSError, ValueError):
                 pass
-        writer.join(1.0)
-        reader.join(1.0)
+        for helper in started:
+            helper.join(1.0)
     if status:
         raise SpecMapError(status)
     return result[0]
@@ -319,7 +321,7 @@ def map_text(text: str, *, worker: str = WORKER, wall: float = WALL_SECONDS) -> 
     if proc.returncode != 0:
         raise SpecMapError(502)
     try:
-        reply = _check_reply(wire.loads_strict(out))
+        reply = _check_reply(wire.loads_strict(out), len(_BREAK_RE.split(text)))
     except wire.WireError:
         raise SpecMapError(502) from None
     if reply.get("ok") is False:

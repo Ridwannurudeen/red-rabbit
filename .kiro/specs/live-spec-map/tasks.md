@@ -10,3 +10,5 @@
 - [x] 8. Fix round 1: count worker stdout while reading, kill and reap at the 128 KiB cap (flooding-worker test) _Requirements: M-5_
 - [x] 9. Fix round 1: bound JSON nesting before decoding with `wire.loads_strict` (deep-nesting test) _Requirements: M-3_
 - [x] 10. Fix round 1: record parity reads spec and expected record from committed blobs and fails when either is unreadable _Requirements: M-10_
+- [x] 11. Fix round 2: cleanup protection starts right after spawn in `_supervise`; join only started helpers (setup-failure test) _Requirements: M-6_
+- [x] 12. Fix round 2: reject non-int ordinals and source or warning lines outside the submitted document with 502 (true, 1.0, out-of-range tests) _Requirements: M-3, M-5_
