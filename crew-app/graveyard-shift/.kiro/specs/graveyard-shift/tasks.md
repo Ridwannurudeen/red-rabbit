@@ -39,5 +39,5 @@
   - [x] 13.3 `report --check` exits 0 and the golden replay is unchanged
   - [x] 13.4 Review round 1: R5.10 names every external write and R5.11 states exactly what the deleter checks
   - [x] 13.5 Runner fixes: rewritten record and report readers, extended-length prefix added once, POSIX pin closes its descriptor on any failure
-  - [x] 13.6 Review round 2: 
-ew_night and the POSIX ascent rewritten in their own structure, module docstring names the hooks folder, Git common-directory live folder and home integrity record
+  - [x] 13.6 Review round 2: `new_night` and the POSIX ascent rewritten in their own structure, module docstring names the hooks folder, Git common-directory live folder and home integrity record
+  - [x] 13.7 Review round 3: `_store`, `get_night`, `_count_of`, `_win_open_relative` and every other body that matched trunk as a normalised syntax tree rewritten; a whole-body and 4-statement-run comparison reports no match beyond imports, constant tables, ctypes layouts, Win32 prototypes and the `NightResult` fields
