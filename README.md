@@ -1,86 +1,40 @@
-# Red Rabbit
+# RedRabbit
 
-Red Rabbit is a fire drill for agent-written code: it plants small candidate bugs, each aimed at one promise in your Kiro spec, and shows which of your own gates noticed.
+**RedRabbit audits what your green tests actually protect.**
 
-The gates are your tests, your Kiro reviewer agent and your Kiro hooks. Each comes back AWAKE, ASLEEP or BLIND IN PLACES, and every rabbit is counted back out. One skeleton, two drills: Line (`apps/line`) plants a candidate change at each acceptance criterion of a spec, and Guard Drill (`apps/guarddrill`) replays forbidden actions and fail-open probes against your Kiro hooks, permission rules and git hooks.
+On a pinned parser, the full pytest suite had 99.3% line coverage and caught 2 of 6 planted changes that broke a written requirement. Kiro added 14 tests from the same spec. The full suite then caught 6 of 6 at the same coverage. [Before record][before] · [After record][after] · [Coverage measurement][coverage]
 
-## The self-drill
+One change turned `ac-1` into `AC-1`. The spec says to keep the label exactly as written. The original suite passed. The added test failed on that change. [The planted change][ac2diff] · [The exact test][ac2test] · [Its recorded failure][ac2failure]
 
-Red Rabbit drills its own spec. 28 green parser tests, six promises drilled, two guarded (AC-4, AC-7). The four that escaped are planted changes, not bugs: each breaks an acceptance criterion that the tests still pass.
+Judges: [`TESTING.md`](TESTING.md) has one button, one command and the platform table.
 
-After: Kiro wrote 14 tests from the same spec. Same pinned parser, same six planted changes: both gates caught 6 of 6 and rate AWAKE. Line coverage of the parser was 99.3% before and after; coverage did not see the gap. Records and commands: [the exhibit](apps/line/exhibit-self/README.md#results-after-kiros-tests).
+## Try Line live
 
-## Try it
+[Open the live drill](https://redrabbit.watch/drill.html). Choose **AC-2**, select **Load the recorded rabbit**, then select **Run**.
 
-Set `PYTHONPATH` to `skeleton`, `apps/guarddrill` and `apps/line` first, as in Install below, then run these three commands. The drill lines start no `kiro-cli` and cost no credits.
+The change is recorded. The test run is live. A container runs the submitted function, and a trusted grader checks its answers. For this change, **Tests before** says `ESCAPED`. **Tests after** says `CAUGHT` and names the test that caught it. [How the live grader works][live-service] · [Test against the records][replay-test]
 
-```bash
-python -m redrabbit containment install <repo>
-python -m line drill --repo <repo> --spec <spec folder> --rabbits <rabbit folder> --out <output folder> --gates examples full
-python -m guarddrill drill --project <absolute repo path> --out <output folder>
-```
+**Recorded fallback.** [Read the saved results](https://redrabbit.watch/drill.html#recorded). The Kiro reviewer verdict shown there comes from a recorded run.
+
+## See Guard Drill
+
+[See the missing-policy case](https://redrabbit.watch/guard.html#fix-h). What should a guard do when its policy file is missing? The original guard allowed the action. The revised guard refused it. The recorded answers are `LET THROUGH` and `HELD`.
+
+The fix closed 1 of 5 holes in that comparison. Four stayed open, including the case where the hook itself was missing. A later offline run closed 2 of the original 5. The missing hook and both missing interpreter cases still let the action through. [Comparison shown on the site][guard-first] · [Recorded Kiro run][guard-live-record] · [Later offline comparison][guard-later]
 
 ## Try it in Codespaces
 
-[Open in GitHub Codespaces](https://codespaces.new/Ridwannurudeen/red-rabbit)
+[Open in GitHub Codespaces](https://codespaces.new/Ridwannurudeen/red-rabbit). Run `python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py` to replay the recorded changes through the grader and compare the verdicts, failing test names and counts. This check runs without Docker. [Replay test][replay-test]
 
-The codespace runs `.devcontainer/devcontainer.json`: Python 3.12, a `.venv` built from `requirements-dev.txt`, and `PYTHONPATH` set to the engine and the two applications. Nothing is installed on your machine. Run these in its terminal:
+Run `python -m pytest -q apps/line/tests/test_exhibit_self.py` to check the exhibit files against the pin. [Exhibit checks][exhibit-test]
 
-```bash
-# Run the six recorded rabbits through both live test gates and compare each answer with its record
-python -m pytest -q apps/livedrill/tests/test_livedrill_entry.py
-# Re-check that the exhibit records and diffs are what the pin says
-python -m pytest -q apps/line/tests/test_exhibit_self.py
-# Check that docs/ is what the builder makes from the committed records (writes nothing, exit 0)
-python -m guarddrill.report --out docs \
-  --drill apps/line/exhibit-self/results-before/drill-record.json \
-  --drill apps/line/exhibit-self/results-after/drill-record.json \
-  --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
-  --drill apps/line/exhibit-self/results-controls/drill-record.json \
-  --drill apps/line/exhibit-cachetools/results/drill-record.json \
-  --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
-  --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
-  --guard apps/guarddrill/exhibit-guard/results/before-record.json \
-  --guard apps/guarddrill/exhibit-guard/results/after-record.json \
-  --repo-url https://github.com/Ridwannurudeen/red-rabbit \
-  --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
-  --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
-  --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
-```
-
-The live drill page of the site (`docs/drill.html`, "Drill it") runs the same two test gates on a function you edit. Its service is `apps/livedrill/`.
-
-## Links
-
-- The self-drill exhibit: [`apps/line/exhibit-self/README.md`](apps/line/exhibit-self/README.md)
-- [Run Guard Drill](#run-guard-drill)
-- The Kiro feature table: [#how-each-kiro-feature-is-used](#how-each-kiro-feature-is-used)
-- Rebuilding `docs/`: the how page gives the command; the privacy sidecars it reads, and how to rewrite them with `python -m redrabbit.tracked --repo . --record <drill-record.json> --public HEAD`, are in [`skeleton/redrabbit/report/README.md`](skeleton/redrabbit/report/README.md)
-
-## Status
-
-Both applications run from source today, with offline test suites that start no `kiro-cli`. The slice drill has had acceptance runs against a sample repository with the real reviewer. Guard Drill has had one offline pass-mark run against two public Kiro guards. Both are packaged as Kiro powers: `apps/line/power/` for the slice drill and `apps/guarddrill/power/` for Guard Drill. Both powers have run in live headless `kiro-cli` 3.8.1 sessions (2026-12-02). The shipped `mcp.json` of each power, installed unedited with a `.cmd` shim on `PATH`, listed its tools and served one read-only call (T9, round 2); the earlier trials T1 to T3 ran from edited copies. A power's trust is all-or-nothing: only `kiro_powers` approved a power tool, and it also let the untrusted tools `task_promises` and `guard_drill` run. The Guard Drill power ran its server and the hooks under drill in WSL on the bwrap backend (see [`apps/guarddrill/exhibit-guard/`](apps/guarddrill/exhibit-guard/README.md)). No Guard drill has run live with native Windows isolation or in the IDE. The live trials are recorded in [`apps/line/power/TRIALS.md`](apps/line/power/TRIALS.md) and [`apps/guarddrill/power/TRIALS.md`](apps/guarddrill/power/TRIALS.md); the trial list is in [`TRIALS.md`](TRIALS.md).
-
-The hosted report with the "spot the rabbit" mode does not exist. The drill writes a text map and an HTML map.
-
-## Layout
-
-```
-red-rabbit/
-+-- skeleton/            Engine, package `redrabbit`, with its tests (skeleton/tests)
-+-- apps/
-|   +-- line/            Application 1: the slice drill, package `line`, with its tests and acceptance folders
-|   +-- guarddrill/      Application 2: Guard Drill, package `guarddrill`, with its tests
-+-- .kiro/               Specs, steering, and Red Rabbit's own reviewer agent and guard hook
-+-- requirements-dev.txt
-+-- LICENSE
-```
-
-The engine never imports from `apps/`. Apps import from `redrabbit`. Every folder has its own README.
+The codespace runs `.devcontainer/devcontainer.json`: Python 3.12, a `.venv` built from `requirements-dev.txt`, and `PYTHONPATH` set to the engine and the two applications. Nothing is installed on your machine.
 
 ## Install
 
-You need Python 3.12 and git. `requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. Red Rabbit itself uses only the standard library and runs from source, so put the engine and the two applications on `PYTHONPATH`.
+To run Line or Guard Drill on your own checkout, install Python 3.12 and Git. Create a virtual environment, install `requirements-dev.txt`, and put the engine and both apps on `PYTHONPATH`. [Development environment][devcontainer] · [Dependencies][dependencies]
+
+`requirements-dev.txt` holds `pytest` and `hypothesis==6.150.0`. RedRabbit itself uses only the standard library and runs from source.
 
 Windows 11 (PowerShell):
 
@@ -101,6 +55,86 @@ export PYTHONPATH="$PWD/skeleton:$PWD/apps/guarddrill:$PWD/apps/line"
 ```
 
 Hypothesis stays at 6.150.0 because newer releases ship a native DLL that Windows Smart App Control blocks.
+
+## How the skeleton is shared
+
+A rabbit gives a check something it should catch. A gate adapter runs the check. The drill record keeps the answer and the evidence behind it.
+
+```text
+Shared skeleton
+    Rabbit format → Gate adapter → Drill record → Gate rating
+                                                  AWAKE
+                                                  BLIND IN PLACES
+                                                  ASLEEP
+                                                  NOT RATED
+
+Line adds spec targeting.      Plant a change against a written criterion.
+Guard Drill adds hook replay.  Try an action that a rule should refuse.
+```
+
+Line ties a missed change to the criterion it breaks and the gate that missed it. Guard Drill records what each rule did. Its report uses `HELD` for a catch and `LET THROUGH` for a miss. [Engine record][engine-record] · [Guard record][guard-record] · [Shared rating rule][rating] · [Guard use of that rule][guard-rating]
+
+## How Kiro built it
+
+Kiro wrote the specs, steering files and development hooks. The current root `.kiro` tree has 15 spec folders. Fourteen contain requirements, design and tasks. The reviewer location scoring spec uses a bugfix document. Three steering files set the product, structure and technology rules. [Spec tree][specs] · [Live drill requirements][live-spec] · [Reviewer bugfix spec][bugfix-spec] · [Steering files][steering]
+
+Four development hooks run focused tests, check spec links, scan new text for private paths or remind the builder to verify a finished task. Three call the same helper. One custom reviewer agent reads a planted change and gives a verdict. The reviewer runs through headless `kiro-cli` V3. [Hook files][hooks] · [Hook helper][hook-helper] · [Reviewer definition][reviewer] · [CLI launch][cli-launch]
+
+Line and Guard Drill each ship a Kiro power with an MCP server. Hypothesis generates parser inputs and checks that the server asks for credit consent before starting Kiro. [Line power][line-power] · [Guard Drill power][guard-power] · [Parser properties][parser-properties] · [Server consent property][consent-property]
+
+The power trials found a permission boundary worth checking. On `kiro-cli` 3.8.1, approving `kiro_powers` to read a map also admitted tools outside the requested list. Line’s `task_promises` reached its server and returned a task lookup error. Guard Drill’s `guard_drill` ran. In a separate trial, each shipped power served one map read with its manifest installed unchanged. [Line trials][line-trials] · [Guard Drill trials][guard-trials]
+
+The detailed setup and the feature table are further down, under [Kiro setup in this repository](#kiro-setup-in-this-repository) and [How each Kiro feature is used](#how-each-kiro-feature-is-used).
+
+## Prior art
+
+mutmut, Stryker, PIT and Cosmic Ray change code to see whether tests catch it, and Meta’s ACH pairs targeted faults with tests generated by a language model. RedRabbit uses a written acceptance criterion as the unit of evidence, names the test or reviewer gate that missed it, and applies the same drill to hooks and permission rules. [mutmut][mutmut] · [Stryker][stryker] · [PIT][pit] · [Cosmic Ray][cosmic] · [Meta ACH][ach]
+
+## Status
+
+The [hosted report](https://redrabbit.watch/) is available. You can play Spot the Rabbit, [run Line live](https://redrabbit.watch/drill.html), or [read the recorded Guard Drill comparison](https://redrabbit.watch/guard.html#fix-h). Both apps also run from source and ship as Kiro powers. [Line power in `apps/line/power/`][line-power] · [Guard Drill power in `apps/guarddrill/power/`][guard-power]
+
+The offline test suites start no `kiro-cli`. The recorded Guard Drill ran in WSL on the bwrap backend (see [`apps/guarddrill/exhibit-guard/`](apps/guarddrill/exhibit-guard/README.md)). The trial list is in [`TRIALS.md`](TRIALS.md). The limits are under [Honest limits](#honest-limits).
+
+## Go deeper
+
+[Parser exhibit][coverage] · [Run the slice drill](#run-the-slice-drill) · [Run Guard Drill](#run-guard-drill) · [What the answers mean](#what-the-answers-mean) · [Rebuild the report](https://redrabbit.watch/how.html#rebuild) · [Containment][containment]
+
+## Rebuild the report
+
+The privacy sidecars the builder reads, and how to rewrite them with `python -m redrabbit.tracked --repo . --record <drill-record.json> --public HEAD`, are in [`skeleton/redrabbit/report/README.md`](skeleton/redrabbit/report/README.md). This command checks that `docs/` is what the builder makes from the committed records. It writes nothing and exits 0 when they match:
+
+```bash
+python -m guarddrill.report --out docs \
+  --drill apps/line/exhibit-self/results-before/drill-record.json \
+  --drill apps/line/exhibit-self/results-after/drill-record.json \
+  --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
+  --drill apps/line/exhibit-self/results-controls/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
+  --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
+  --guard apps/guarddrill/exhibit-guard/results/before-record.json \
+  --guard apps/guarddrill/exhibit-guard/results/after-record.json \
+  --repo-url https://github.com/Ridwannurudeen/red-rabbit \
+  --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
+  --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
+  --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
+```
+
+## Layout
+
+```
+red-rabbit/
++-- skeleton/            Engine, package `redrabbit`, with its tests (skeleton/tests)
++-- apps/
+|   +-- line/            Application 1: the slice drill, package `line`, with its tests and acceptance folders
+|   +-- guarddrill/      Application 2: Guard Drill, package `guarddrill`, with its tests
++-- .kiro/               Specs, steering, and Red Rabbit's own reviewer agent and guard hook
++-- requirements-dev.txt
++-- LICENSE
+```
+
+The engine never imports from `apps/`. Apps import from `redrabbit`. Every folder has its own README.
 
 ## Run the slice drill
 
@@ -174,7 +208,7 @@ python -m guarddrill live --out <folder> --confirm-credits
 
 `drill` finds the project's workspace hooks, agent permission rules and git hooks, replays forbidden actions and fail-open probes as Kiro hook payloads, and writes `guard-drill-record.json` and `guard-map.txt` to the output folder. Choose an output folder outside the project and outside this repository, because the outputs can name your guard. Other flags: `--rule`, `--timeout`, `--catalogue`, `--cases-from`, `--credential-env`. `compare` reports what changed between two records. `live` is optional, starts the real `kiro-cli` and costs credits. The first run is an offline replay and needs no Kiro login.
 
-Hook and git hook processes start only inside an isolation backend that passed a self-test (`bwrap` on Linux, AppContainer on Windows 11). Where none passes, those rules are reported as DID NOT RUN and nothing is started. Exit codes: 0 done, 1 failure, 2 refused command line.
+Hook and git hook processes start only inside an isolation backend that passed a self-test (`bwrap` on Linux, the native Windows AppContainer backend is unfinished and does not pass). Where none passes, those rules are reported as DID NOT RUN and nothing is started. Exit codes: 0 done, 1 failure, 2 refused command line.
 
 For `compare`, exit 0 requires at least one earlier fail-open hole, all such holes closed, no regressions or missing pairs and successful output; exit 1 covers any failed condition; exit 2 means invalid arguments or inputs.
 
@@ -203,26 +237,12 @@ Containment is explicit: a human installs it, a drill that finds it missing or i
 
 ## Platforms
 
-Windows 11 with PowerShell is the primary platform. Linux runs the slice drill; see Honest limits for Guard Drill's census.
+Linux runs the slice drill and its offline tests. Windows 11 with PowerShell runs the offline tests, but native Windows isolation for Guard Drill is unfinished and fails closed (see [Honest limits](#honest-limits)). [`TESTING.md`](TESTING.md) names what is tested where.
 
-## Honest limits
+## Kiro setup in this repository
 
-- Tree code inside the test process (a test, fixture, `conftest.py` or plugin) shares the judge's memory and can find and rewrite its objects. The OS boundary of [task 1.9](.kiro/specs/hardener/tasks.md) keeps such code away from the supervisor, not out of the test process, so this limit stays.
-- The import check shares the test process, so it catches accidental outside imports (an installed copy, a `build/lib` copy or a shadowing `PYTHONPATH` entry) but not deliberate tampering there. Tests or planted patches can rebind `os.path` internals, and on drill, replay and planter controls such code can steer its own result more simply. No Hardener proof is judged until the boundary of [task 1.9](.kiro/specs/hardener/tasks.md) and an origin check that reads no rebindable state are in place.
-- On Windows the guard refuses paths at or above 260 characters, or 256 for directory listings. It checks both raw and normalized absolute paths, even with git's `core.longpaths`. A packed clone hits the file limit at about 191 characters for its root path.
-- On Linux, Guard Drill's census sandbox refuses a Python interpreter installed inside the protected home folder, such as a venv under `~`. Its real-sandbox tests have not yet passed on a Linux machine. The slice drill and its tests do run on Linux.
-- Clean controls are recorded as unverified observations. A cleanliness claim needs human sign-off. Gate ratings exclude controls.
-- The [three local detection limits](docs/CONTAINMENT.md) still apply.
-- The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off.
+Red Rabbit uses its own product on itself. The runtime guard and the hooks of `/.kiro` are set up as follows. The narrative is under [How Kiro built it](#how-kiro-built-it).
 
-## Red Rabbit's own `/.kiro`
-
-Red Rabbit uses its own product on itself. `/.kiro` holds:
-
-- `specs/`: the 13 specs the code was built from, each with requirements, design and tasks.
-- `steering/`: the product, structure and technology rules.
-- `hooks/dev-*.json` and `dev-hooks/devhooks.py`: the development hooks and their helper (see Development hooks below).
-- `agents/red-rabbit-reviewer.json`: the built-in reviewer agent, written by `agents.write_config` from the engine's `REVIEWER()` spec.
 - `hooks/red-rabbit-guard.json`: the Kiro `PreToolUse` guard, written by `kirohook.write_portable`. With no rabbit live it allows every valid tool call. While a drill has a live entry, the portable hook allows only `read_file` of an existing path inside the workspace, and refuses writes and every other tool, including `execute_pwsh`. A network or device path (`\\server\share`, `//server/share`, `\\?\`, `\\.\`) is refused before the guard touches it, also through a link. The file is not shipped in the repository and is written by `python -m redrabbit containment install . --portable-hook`, so a fresh clone opens in Kiro with no guard until containment is installed.
 
 Containment is installed in this repository too, with the portable hook:
@@ -254,7 +274,7 @@ Guard Drill lists these four development hooks as `workspace_hook` rules marked 
 
 | Kiro feature | How Red Rabbit uses it | Evidence (repo-relative path or file) |
 |---|---|---|
-| Specs | Each build promises its acceptance criteria, so a rabbit can aim at one criterion. Thirteen specs: `census`, `containment`, `gates`, `guard-drill`, `hardener`, `line-app`, `linux-isolation`, `planter`, `report`, `reviewer-block-location-scoring`, `skeleton-core`, `slice`, `wiring`. | `.kiro/specs/` |
+| Specs | Gives Line a written acceptance criterion to target with each planted change. | `.kiro/specs/` |
 | Steering | Fixes the product, structure and technology rules that every agent session follows. | `.kiro/steering/` |
 | Hooks | Four Kiro hooks in `.kiro/hooks/` run on a save, a finished task or the end of a turn: the right tests, a spec-link check, and a privacy scan of new lines. | `.kiro/hooks/` |
 | Dev hooks | One stdlib-only helper that three of the four hooks call, so none needs a shell or a package. | `.kiro/dev-hooks/devhooks.py` |
@@ -264,8 +284,8 @@ Guard Drill lists these four development hooks as `workspace_hook` rules marked 
 | MCP | Lets an agent start a drill and read its map without a shell. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
 | Property-based tests | Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked. | `skeleton/tests/test_properties.py`, `skeleton/tests/test_mcp_properties.py` |
 | Kiro CLI headless | The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3. | `skeleton/redrabbit/agents.py` |
-| Kiro IDE | Not yet run in a live session. | pending |
-| Kiro Crew | Not built yet. | pending |
+| Kiro IDE | Not run in a live session. Disclosed under Honest limits. | pending |
+| Kiro Crew | Graveyard Shift has one recorded night and no verified Crew scheduler run. Disclosed under Honest limits. | pending |
 
 The Driver runs each trial by hand. See [`TRIALS.md`](TRIALS.md) for the trial list and `apps/line/power/TRIALS.md` and `apps/guarddrill/power/TRIALS.md` for the evidence.
 
@@ -293,4 +313,72 @@ Linux checks bubblewrap isolation; Windows omits native AppContainer/ACL cases; 
 
 ## Licence
 
-MIT. See `LICENSE`.
+RedRabbit uses the MIT licence. The cachetools source lines reproduced in the exhibit diffs retain the upstream MIT licence and copyright of Thomas Kemmer. [RedRabbit licence][licence] · [Exhibit attribution][cachetools] · [cachetools licence at the exhibit pin][ct-licence]
+
+## Honest limits
+
+- Tree code inside the test process (a test, fixture, `conftest.py` or plugin) shares the judge's memory and can find and rewrite its objects. The OS boundary of [task 1.9](.kiro/specs/hardener/tasks.md) keeps such code away from the supervisor, not out of the test process, so this limit stays.
+- The import check shares the test process, so it catches accidental outside imports (an installed copy, a `build/lib` copy or a shadowing `PYTHONPATH` entry) but not deliberate tampering there. Tests or planted patches can rebind `os.path` internals, and on drill, replay and planter controls such code can steer its own result more simply. No Hardener proof is judged until the boundary of [task 1.9](.kiro/specs/hardener/tasks.md) and an origin check that reads no rebindable state are in place.
+- On Windows the guard refuses paths at or above 260 characters, or 256 for directory listings. It checks both raw and normalized absolute paths, even with git's `core.longpaths`. A packed clone hits the file limit at about 191 characters for its root path.
+- On Linux, Guard Drill's census sandbox refuses a Python interpreter installed inside the protected home folder, such as a venv under `~`. Its real-sandbox tests have not yet passed on a Linux machine. The slice drill and its tests do run on Linux.
+- Clean controls are recorded as unverified observations. A cleanliness claim needs human sign-off. Gate ratings exclude controls.
+- The [three local detection limits](docs/CONTAINMENT.md) still apply.
+- The planter keeps a rabbit only when its patch applies, the test written for its criterion fails on it, and the available tests for the other criteria and the base commit stay green. Calling a rabbit a real bug takes a one-line human sign-off.
+
+- **Native Windows isolation.** Native Windows isolation for Guard Drill (AppContainer) is unfinished and does not pass. Where no isolation backend passes its self-test, Guard Drill reports hook and git hook rules as `DID NOT RUN` and starts nothing, so it fails closed. The recorded Guard Drill ran in WSL on the bwrap backend. Windows 11 runs the offline tests. See [`TESTING.md`](TESTING.md) for what is tested where.
+- **Scope.** The headline experiment covers six planted changes to one parser. Each change breaks a written promise. The records show which of those changes escaped the selected tests. [Exhibit and coverage][coverage]
+- **Foreign code.** The cachetools exhibit shows that Line works on another project. Its four changes reintroduce behavior already covered by upstream regression tests. Credit for the original fixes belongs upstream. [Changes and upstream tests][cachetools]
+- **Reviewer.** In one recorded trial the Kiro reviewer caught all six planted changes. In the accompanying clean control run it let seven changes through and returned no usable verdict on the eighth. The public browser runs the test gates. It displays the reviewer’s saved answer for a recorded rabbit. The Kiro reviewer result on the site is recorded, not live. [Reviewer record][review-record] · [Control record][control-record] · [Browser drill][live-service]
+- **Live service.** The live drill service account belongs to the Docker group. That group has root equivalent access on the shared host. This is a property of the service account even though each submitted function runs inside a restricted container. [Service unit][service-unit] · [Deployment notes][deployment]
+- **Kiro surfaces.** The recorded Guard Drill ran in WSL with bubblewrap. A live Guard Drill with native Windows isolation remains unverified. Kiro IDE has not been run in a live session. Graveyard Shift has a Crew manifest, a drill runner and one recorded night. No run of it by the Crew scheduler has been verified. [Guard Drill trials][guard-trials] · [Graveyard Shift][crew]
+- **Report check.** A build account named `agent` collides with public phrases such as “reviewer agent.” The privacy scanner refused five report pages in the outside review. The same check passed there under a neutral build identity. [Login rule][login-rule] · [Final scan][final-scan]
+- **Authorship.** Kiro wrote the first version of every spec, steering file and hook, and most of the code and tests. Our line estimate credits Kiro with about 90% of the surviving spec, steering and hook material and about 70% of surviving Python code and tests. Codex, Claude Opus and DeepSeek also contributed: they drove and reviewed Kiro, wrote fixes and added integration commits. The exact figures are in `KIRO-SHARE.md` and `AUTHORSHIP-LEDGER.md`, which are kept with the build records and are not in this repository. A rebuild of the non-Kiro portion using Kiro alone is planned. It may be partial at submission.
+
+[before]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/results-before/drill-record.json
+[after]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/results-after/drill-record.json
+[coverage]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/README.md#results
+[ac2diff]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/sc-rabbit-2.diff
+[ac2test]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/setup-after/test_parser.py.after#L250-L254
+[ac2failure]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/results-after/drill-record.json#L535-L545
+[live-service]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/livedrill/README.md#L24-L33
+[replay-test]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/livedrill/tests/test_livedrill_entry.py#L74-L84
+[guard-first]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/exhibit-guard/results/before-after.txt
+[guard-live-record]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/exhibit-guard/results-live/before-after.txt
+[guard-later]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/exhibit-guard/README.md#L225-L235
+[exhibit-test]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/tests/test_exhibit_self.py
+[devcontainer]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.devcontainer/devcontainer.json
+[dependencies]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/requirements-dev.txt
+[engine-record]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/redrabbit/records.py
+[guard-record]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/guarddrill/record.py#L69
+[rating]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/redrabbit/promisemap.py#L40-L65
+[guard-rating]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/guarddrill/ratings.py#L61
+[specs]: https://github.com/Ridwannurudeen/red-rabbit/tree/128efa0/.kiro/specs
+[live-spec]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.kiro/specs/live-drill/requirements.md
+[bugfix-spec]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.kiro/specs/reviewer-block-location-scoring/bugfix.md
+[steering]: https://github.com/Ridwannurudeen/red-rabbit/tree/128efa0/.kiro/steering
+[hooks]: https://github.com/Ridwannurudeen/red-rabbit/tree/128efa0/.kiro/hooks
+[hook-helper]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.kiro/dev-hooks/devhooks.py
+[reviewer]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.kiro/agents/red-rabbit-reviewer.json
+[cli-launch]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/redrabbit/agents.py#L174
+[line-power]: https://github.com/Ridwannurudeen/red-rabbit/tree/128efa0/apps/line/power
+[guard-power]: https://github.com/Ridwannurudeen/red-rabbit/tree/128efa0/apps/guarddrill/power
+[parser-properties]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/tests/test_properties.py#L199
+[consent-property]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/tests/test_mcp_properties.py#L1802
+[line-trials]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/power/TRIALS.md
+[guard-trials]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/guarddrill/power/TRIALS.md
+[mutmut]: https://mutmut.readthedocs.io/en/latest/
+[stryker]: https://stryker-mutator.io/docs/
+[pit]: https://pitest.org/
+[cosmic]: https://cosmic-ray.readthedocs.io/en/latest/index.html
+[ach]: https://engineering.fb.com/2025/02/05/security/revolutionizing-software-testing-llm-powered-bug-catchers-meta-ach/
+[containment]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/docs/CONTAINMENT.md
+[cachetools]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-cachetools/README.md
+[review-record]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/results-reviewer/drill-record.json
+[control-record]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/line/exhibit-self/results-controls/drill-record.json
+[service-unit]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/livedrill/deploy/livedrill.service
+[deployment]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/apps/livedrill/deploy/README.md#L15
+[crew]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/crew-app/graveyard-shift/README.md#L3
+[licence]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/LICENSE
+[ct-licence]: https://github.com/tkem/cachetools/blob/eba200635273fe45b67e669b84cb45f995b27c24/LICENSE
+[login-rule]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/.kiro/specs/report/requirements.md#L328
+[final-scan]: https://github.com/Ridwannurudeen/red-rabbit/blob/128efa0/skeleton/redrabbit/report/cli.py#L499-L525
