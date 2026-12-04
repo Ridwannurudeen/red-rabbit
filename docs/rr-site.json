@@ -6,9 +6,9 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 25610,
+      "bytes": 25087,
       "name": "cachetools.html",
-      "sha256": "5b739521a6fa2072a4a539e9f205ea3f94efee96799d5eb5eaab18ae9a3f7333"
+      "sha256": "d43c9e08a770393841daa4ada6f69f81837da0bf6d540fbfef250cd8529573ea"
     },
     {
       "bytes": 55331,
@@ -21,19 +21,19 @@
       "sha256": "b54959bba363678d30b729d520055f287143ec8a2f0d42ff02e7810fd8058134"
     },
     {
-      "bytes": 29224,
+      "bytes": 29589,
       "name": "how.html",
-      "sha256": "08b7b4f63780550b8d3cae46c54ede954ef5780e2215aa9f13d2a276018d676c"
+      "sha256": "a95a9b02f7d81fab88a3bbd179a488755cf5fbd20b29c52b60c4482fa5af0d5d"
     },
     {
-      "bytes": 41613,
+      "bytes": 41591,
       "name": "index.html",
-      "sha256": "5b58c5a9996310035ca3253c72ab373ddfdca2fdb44f83b30ac08517d400c7d4"
+      "sha256": "3f7af9759c079d7ad1dc816ce39b01dc09b15e94a37d902c5f5e0ed7171a1b47"
     },
     {
-      "bytes": 89998,
+      "bytes": 89680,
       "name": "line.html",
-      "sha256": "bfad753c4a8cfea2ee05ffaa07baa9649ccb234ae6f247f19607e3fdc3874bba"
+      "sha256": "885103e733a46a46056cd67ba573ebd3b5ffbc9321b10a7744e6ce12e98d7bbc"
     },
     {
       "bytes": 65014,

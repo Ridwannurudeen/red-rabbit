@@ -7,6 +7,7 @@ The site allows every word of every string constant of the modules that sit dire
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import sys
 
@@ -16,7 +17,7 @@ from redrabbit.report.allow import Privacy
 
 # Words that only the redaction page contains (its script, its texts, its link).
 PAGE_ONLY_WORDS = ("source_range", "Wipe", "wipe", "publishable", "profile_version", "output_range", "scrubber",
-                   "verifier", "Graveyard", "setSelectionRange", "MAX_LINE_BYTES", "showOutput", "Shortened", "Withheld", "createTextNode")
+                   "verifier", "Graveyard", "setSelectionRange", "inLen", "showOutput", "Shortened", "Withheld", "outLen")
 
 
 def _trunk_redact():
@@ -31,16 +32,18 @@ def _trunk_redact():
     return module
 
 
-def test_the_allowed_vocabulary_is_exactly_the_one_of_trunk(tmp_path):
-    files = generator._module_files()
-    trunk_files = []
-    for path in files:
-        relative = path.resolve().relative_to(REPO).as_posix()
-        copy = tmp_path / path.parent.name / path.name
-        copy.parent.mkdir(exist_ok=True)
-        copy.write_text(committed(relative), encoding="utf-8", newline="")
-        trunk_files.append(copy)
-    assert generator._strings_of(files) == generator._strings_of(trunk_files)
+FIXTURE = pathlib.Path(__file__).with_name("vocabulary-11a88d7.json")
+
+
+def test_the_allowed_vocabulary_is_exactly_the_recorded_one():
+    """Both sets of today's generator strings equal the ones recorded from 11a88d7, the first parent of the
+    redaction merge. A new module or string then shows as a reviewable difference of the fixture."""
+    recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert recorded["commit"] == "11a88d768f518412b1eb50c99389e3d3808afe31"
+    atoms, characters = generator._strings_of(generator._module_files())
+    assert sorted(atoms) == recorded["atoms"]
+    assert sorted(characters) == recorded["characters"]
+    assert (len(atoms), len(characters)) == (1833, 14)
 
 
 def test_page_only_words_stay_outside_the_vocabulary():
@@ -59,3 +62,16 @@ def test_redact_still_replaces_the_words_that_only_the_page_contains():
         text = "A trial note about " + word + " and more."
         assert redact(text) == trunk.redact(text)
         assert not Privacy().allowed(word.lower()), word
+
+
+def test_the_words_that_two_modules_share_are_admitted_through_those_modules():
+    from redrabbit.report import linepage, ctdrillscript
+    from redrabbit.report.redact import redact
+
+    report = pathlib.Path(linepage.__file__).parent
+    from_line, _ = generator._strings_of([report / "linepage.py"])
+    from_script, _ = generator._strings_of([report / "ctdrillscript.py"])
+    assert "max_line_bytes" in from_line
+    assert "createtextnode" in from_script
+    for word in ("MAX_LINE_BYTES", "createTextNode"):
+        assert redact(word) == word

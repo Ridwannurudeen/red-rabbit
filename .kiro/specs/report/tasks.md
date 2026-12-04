@@ -496,19 +496,40 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
   - `skeleton/tests/test_report_scan_fixes3.py` (each test fails on `f17cf9a`): the built-in spot script does not stay exempt under an unencodable override; many quoted digests scan in linear time.
   - _Requirements: 27.5, 27.10_
 
-### 13. Site v6, the security look and three polish fixes
+### 13. Public sources for the Redaction
 
-Group 13 implements Requirement 28 and Design "Site v6". The tasks run in order.
+Group 13 implements Requirement 15.11 (Public_Source_Atoms) and Design "Public sources". The tasks run in order.
 
 - [x] 13.1 Amend the spec first
+  - Requirement 15.11 (the Public_Source_Atom term, the sources, the refusals that stay), the sidecar clause on byte-identical output, and the design section, committed with the tests.
+  - _Requirements: 15.11_
+
+- [x] 13.2 Tests first
+  - `skeleton/tests/test_report_publicsrc.py`: the committed `index`, `line`, `how` and `cachetools` pages hold no `<redacted>` for the words of the examples of the site test (each fails on `0fb60a8`), and the privacy fixture (a fake login name, a home path, an email, a token and a credit figure in a fixture spec) stays refused. `test_redactioncheck_vocabulary.py` reads the recorded vocabulary fixture of `11a88d7`.
+  - _Requirements: 15.11, 15.14_
+
+- [x] 13.3 Add `publicsrc.py` and wire it
+  - `Privacy.public_atoms`, `allowed`, `cli` and the how page note; `scan.py` unchanged.
+  - _Requirements: 15.11_
+
+- [x] 13.4 Rebuild `docs/` and check it
+  - The CI `site` command without `--check` writes `docs/`; `--check` exits 0 with no publication violation; the remaining `<redacted>` of the pages are the sentences that explain the rule.
+  - _Requirements: 15.11, 26.10_
+
+### 14. Site v6, the security look and three polish fixes
+
+Group 14 implements Requirement 28 and Design "Site v6". The tasks run in order.
+
+- [x] 14.1 Amend the spec first
   - Requirement 28, the design section and this group.
   - _Requirements: 28.1, 28.2, 28.3, 28.4, 28.5, 28.6, 28.7, 28.8, 28.9, 28.10_
-- [x] 13.2 Restyle and fix
+- [x] 14.2 Restyle and fix
   - Tokens, Stylesheet, header pill, hero strip and headline split, primary and secondary pills, dossier rhythm (issue 5), wrapping navigation (issue 4), wrapping commands (issue 6), the unified diff of the live drill (issue 3); the tests that pin the old panel colours follow.
   - _Requirements: 28.1, 28.2, 28.3, 28.4, 28.5, 28.6, 28.7, 28.8, 28.9_
-- [x] 13.3 Rebuild `docs/` and check it
+- [x] 14.3 Rebuild `docs/` and check it
   - The CI `site` command writes `docs/`; `--check` exits 0 with no publication violation; the report test files give no new failure against trunk on Windows and in WSL.
   - _Requirements: 28.10_
+
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -570,7 +591,11 @@ Group 13 implements Requirement 28 and Design "Site v6". The tasks run in order.
     { "id": 43, "tasks": ["12.9"] },
     { "id": 44, "tasks": ["13.1"] },
     { "id": 45, "tasks": ["13.2"] },
-    { "id": 46, "tasks": ["13.3"] }
+    { "id": 46, "tasks": ["13.3"] },
+    { "id": 47, "tasks": ["13.4"] },
+    { "id": 48, "tasks": ["14.1"] },
+    { "id": 49, "tasks": ["14.2"] },
+    { "id": 50, "tasks": ["14.3"] }
   ]
 }
 ```

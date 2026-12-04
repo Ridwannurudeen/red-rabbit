@@ -231,3 +231,17 @@ def test_witness_importing_repository_test_module_fails_after_strip(world):
     v = run_proof(world.ctx, Cand("r6", "1", d), {"1": ("test_w1.py", imp)})
     assert v.kind == "refused" and v.reason.startswith("bug is not real")
     assert "pass" != v.checks["own_witness_fails"]
+
+
+def test_run_proof_with_an_own_witness_that_never_started_is_did_not_run(world, monkeypatch):
+    # Requirement 19.8: an unstarted witness is did-not-run, never "bug is not real" from the
+    # launcher's exit status.
+    from redrabbit.planter import witnessrun
+    from redrabbit.procguard import ContainedProcess
+
+    d = make_diff(world, "pkg/a.py", "return N", "return N + 1")
+    monkeypatch.setattr(witnessrun, "run_contained", lambda cmd, *a, **k: ContainedProcess(
+        list(cmd), 1, "", "bwrap: execvp python: No such file or directory\n", target_exec=False))
+    v = run_proof(world.ctx, Cand("r9", "1", d), WITNESSES)
+    assert v.kind == "did_not_run", v
+    assert "could not start" in v.reason and v.own is None

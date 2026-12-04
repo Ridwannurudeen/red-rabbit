@@ -46,7 +46,7 @@ from redrabbit.manifest import MANIFEST_NAME as RABBIT_MANIFEST_NAME
 from redrabbit.manifest import parse_manifest
 from redrabbit.mapview import build_map_view
 from redrabbit.records import CodeRabbit, drill_record_from_dict
-from redrabbit.report import build, exhibit, gitblob, livepage, outdir, privacyfile, scan, site2, trail, ui
+from redrabbit.report import build, exhibit, gitblob, livepage, outdir, privacyfile, publicsrc, scan, site2, trail, ui
 from redrabbit.report.allow import EMPTY, Privacy
 from redrabbit.report.hardenread import HardenError, HoleView, load_harden
 from redrabbit.report.controls import MAX_FILE_BYTES, load_controls
@@ -439,6 +439,9 @@ def main(argv: Sequence[str] | None = None, providers: ProviderLoader | None = N
             privacy = privacy.merged(privacyfile.privacy_of_harden(harden))
         if spot is not None:
             privacy = privacy.merged(privacyfile.privacy_of_spot(spot))
+        if args.repo is not None:
+            # Words of text that the repository already publishes (Requirement 15.11); nothing when the pin is absent.
+            privacy = privacy.merged(publicsrc.privacy_of(Path(args.repo)))
     except InputError as exc:
         return _refuse(str(exc))
     if not drills and not hardens and not loaded:
