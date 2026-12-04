@@ -7,4 +7,4 @@
 - [x] 5. `redactioncheck.py`: validation, limited worker, profiles, handler _Requirements: R-6..R-11, R-14_
 - [x] 6. Page builder, one script, opt-in how link _Requirements: R-12, R-13_
 - [x] 7. Tests: unit, property, per-profile, page _Requirements: R-1..R-14_
-- [ ] 8. Run each test file on Windows and in WSL; write REPORT.md
+- [x] 8. Run each test file on Windows and in WSL; write REPORT.md

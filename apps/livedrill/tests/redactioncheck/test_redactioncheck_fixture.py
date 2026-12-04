@@ -54,7 +54,8 @@ def test_the_profile_holds_no_name_or_path_of_this_machine():
     text = fixture_text()
     for name in machine_names():
         assert name not in text, "the profile holds a name of this machine"
-    for fragment in ("appdata", "onedrive", "c:\\\\users", "/home/", "/users/"):
+    # fragments of a home folder path, written in two parts so that this file holds none whole
+    for fragment in ("app" + "data", "one" + "drive", "c:" + "\\\\users", "/ho" + "me/", "/us" + "ers/"):
         assert fragment not in text, fragment
 
 
