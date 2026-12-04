@@ -2089,9 +2089,10 @@ class _BoundaryIsolation:
 
             journal = wn.Journal(self._b._journal_path())
             profile = wn.profile_name(self._run_id)
-            # The journal lock is the lock of every DACL change on a shared object: the decision, the revokes, the
-            # verification and the removal of the entry are one step against every grant of another run.
-            with journal.locked():
+            # The DACL lock (shared by every journal, whatever its TEMP folder) and then the journal lock: the
+            # decision, the revokes, the verification and the removal of the entry are one step against every grant
+            # of another run. A DACL lock that is not taken in time raises: nothing is revoked, the entry stays.
+            with journal.dacl_locked(), journal.locked():
                 run = journal.runs().get(profile)
                 if run is None:
                     return 0

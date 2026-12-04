@@ -29,7 +29,9 @@ owns the whole tree):
    marked compromised, and nothing is revoked while it may still run (Requirement 23.13).
 
 The journal is locked for every update and replaced atomically; a journal that cannot be read is an error,
-never an empty journal (Requirement 23.12). Every failure text is fixed text with counts (``fixed_text``).
+never an empty journal (Requirement 23.12). Every DACL change also holds one lock shared by every journal and every
+run (``DaclLock``, a named mutex of the session): two runs whose journals live in different TEMP folders can still
+share an interpreter root. Every failure text is fixed text with counts (``fixed_text``).
 
 When ``procguard`` kills the launcher itself (a timeout), step 5 does not run; the gate then does it from
 the journal (``isolation._BoundaryIsolation.release_grants``, Requirement 23.7).
@@ -70,6 +72,8 @@ RIGHTS_MODIFY = "(OI)(CI)(M)"
 MAX_GRANTS = 4096
 TREE_KILL_WAIT_SECONDS = 10.0
 LOCK_WAIT_SECONDS = 30.0  # how long a journal update waits for the lock of another run (Requirement 23.12)
+DACL_LOCK_NAME = "Local\\RedRabbit-proof-dacl"  # one named mutex for every DACL change of every run in this session
+DACL_LOCK_WAIT_SECONDS = 30.0  # how long a DACL change waits for another run's (then: no grant, the entry is kept)
 REPLACE_WAIT_SECONDS = 5.0  # how long the atomic replace of the journal retries a sharing violation (Windows)
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003  # a junction or a mount point
@@ -98,6 +102,11 @@ class JournalError(Unavailable):
     """The grant journal cannot be read, is not a journal, is locked too long or cannot be written."""
 
 
+class DaclLockError(JournalError):
+    """The DACL lock (``DaclLock``) was not taken in time or cannot be taken: every caller that fails closed on a
+    locked journal fails closed on this as well."""
+
+
 # Every failure text of this module (Requirement 23.15): fixed words and counts, never a path, a base name or
 # the text of an exception. ``{n}`` and ``{total}`` are counts, ``{kind}`` one word of ``_KINDS``.
 T_PROFILE = "AppContainer profile refused: {kind}"
@@ -122,10 +131,12 @@ T_SANDBOX = "the sandbox could not be set up"
 T_SPLIT = "the interpreter needs grants below a root that cannot be granted by inheritance"
 T_OBJECT = "{n} granted objects could not be verified by identity; their grants are kept"
 T_PENDING = "the child of the command was not confirmed to have joined its job or ended; {n} grants are kept"
+T_DACL_LOCKED = "the DACL lock is held by another run"
+T_DACL_LOCK = "the DACL lock cannot be taken"
 _KINDS = ("PermissionError", "OSError", "error")
 _TEMPLATES = (T_PROFILE, T_GRANT, T_LIST, T_STATE, T_LINK, T_TOO_MANY, T_JOURNAL_READ, T_JOURNAL_INVALID,
               T_JOURNAL_LOCKED, T_JOURNAL_LOCK, T_JOURNAL_WRITE, T_REVOKE, T_DELETE, T_STILL, T_TREE, T_LAUNCHER,
-              T_REOPEN, T_CHANGED, T_SANDBOX, T_SPLIT, T_OBJECT, T_PENDING)
+              T_REOPEN, T_CHANGED, T_SANDBOX, T_SPLIT, T_OBJECT, T_PENDING, T_DACL_LOCKED, T_DACL_LOCK)
 _FIXED = tuple(re.compile(re.escape(t).replace(r"\{n\}", "[0-9]{1,9}").replace(r"\{total\}", "[0-9]{1,9}")
                           .replace(r"\{kind\}", "(?:" + "|".join(_KINDS) + ")")) for t in _TEMPLATES)
 
@@ -476,6 +487,117 @@ def _unlock_fd(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
 
 
+class NamedMutex:
+    """A named kernel mutex (``CreateMutexW``, not owned at creation) of this user's session: the machine-wide part
+    of ``DaclLock`` on Windows. ``acquire`` waits at most ``timeout`` seconds (``WaitForSingleObject``) and answers
+    whether it now owns the mutex; ``WAIT_ABANDONED`` (the holder died) counts as owned. A mutex that cannot be made
+    or waited for raises ``OSError``. The mutex is owned by the thread that took it, which also releases it."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self._handle = None
+
+    @staticmethod
+    def _kernel():
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel.ReleaseMutex.argtypes = [ctypes.c_void_p]
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        return kernel
+
+    def acquire(self, timeout: float) -> bool:
+        kernel = self._kernel()
+        handle = kernel.CreateMutexW(None, False, self.name)
+        if not handle:
+            raise OSError("the DACL lock cannot be created")
+        result = kernel.WaitForSingleObject(handle, max(0, int(timeout * 1000)))
+        if result in (WAIT_OBJECT_0, WAIT_ABANDONED):
+            self._handle = handle
+            return True
+        kernel.CloseHandle(handle)
+        if result == WAIT_TIMEOUT:
+            return False
+        raise OSError("the DACL lock cannot be waited for")
+
+    def release(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle:
+            kernel = self._kernel()
+            try:
+                kernel.ReleaseMutex(handle)
+            finally:
+                kernel.CloseHandle(handle)
+
+
+class DaclLock:
+    """The one lock of every DACL change that this module makes, shared by every journal and every run.
+
+    Two runs can share an interpreter root while their journals (and the journal locks) live in different TEMP
+    folders, so the journal lock alone does not serialise their DACL changes. This lock does: a grant holds it from its
+    DACL read to its DACL write, and a cleanup from its snapshot through every revoke, every verification and the
+    removal of the journal entry. It is taken before the journal lock, never after it.
+
+    In one process a re-entrant thread lock; across processes ``primitive`` (``NamedMutex(DACL_LOCK_NAME)`` on
+    Windows; elsewhere there is no DACL and no machine-wide part). The wait is bounded by ``DACL_LOCK_WAIT_SECONDS``;
+    after it ``held`` raises ``DaclLockError`` (``T_DACL_LOCKED``), and ``T_DACL_LOCK`` when the primitive fails: the
+    caller then makes no grant, or keeps the journal entry."""
+
+    def __init__(self, primitive=None):
+        self._primitive = primitive
+        self._mutex = threading.RLock()
+        self._depth = 0
+
+    @contextlib.contextmanager
+    def held(self):
+        deadline = time.monotonic() + DACL_LOCK_WAIT_SECONDS
+        if not self._mutex.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            raise DaclLockError(T_DACL_LOCKED)
+        try:
+            if self._depth:
+                self._depth += 1
+                try:
+                    yield
+                finally:
+                    self._depth -= 1
+                return
+            if self._primitive is not None:
+                try:
+                    taken = self._primitive.acquire(max(0.0, deadline - time.monotonic()))
+                except Exception:  # noqa: BLE001 - a lock that cannot be taken is not taken
+                    raise DaclLockError(T_DACL_LOCK) from None
+                if not taken:
+                    raise DaclLockError(T_DACL_LOCKED)
+            self._depth = 1
+            try:
+                yield
+            finally:
+                self._depth = 0
+                if self._primitive is not None:
+                    try:
+                        self._primitive.release()
+                    except Exception:  # noqa: BLE001 - closing the handle (or the process) releases it as well
+                        pass
+        finally:
+            self._mutex.release()
+
+
+_DACL_LOCK: DaclLock | None = None
+_DACL_LOCK_MADE = threading.Lock()
+
+
+def dacl_lock() -> DaclLock:
+    """This process's ``DaclLock`` (one for every journal)."""
+    global _DACL_LOCK
+    with _DACL_LOCK_MADE:
+        if _DACL_LOCK is None:
+            _DACL_LOCK = DaclLock(NamedMutex(DACL_LOCK_NAME) if sys.platform == "win32" else None)
+        return _DACL_LOCK
+
 class Journal:
     """``grants.json``: every grant and profile of every run that has not been cleaned up yet.
 
@@ -487,15 +609,24 @@ class Journal:
 
     Every read and every read-modify-write holds an exclusive lock on ``<journal>.lock`` (``msvcrt.locking`` on
     Windows, ``fcntl.flock`` elsewhere: the system drops the lock of a holder that dies, so no stale lock is
-    left), and every write replaces the file atomically (Requirement 23.12). The lock file is never removed. The same
-    lock serialises every DACL change that this module makes: a grant holds it from its DACL read to its write, and a
-    cleanup from its snapshot through revoke, verification and the removal of the entry.
+    left), and every write replaces the file atomically (Requirement 23.12). The lock file is never removed. The journal
+    lock does not serialise DACL changes on its own (two runs may keep journals in two TEMP folders): every DACL change
+    also holds ``dacl()``, the one ``DaclLock`` of every journal, taken before the journal lock.
     """
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, dacl: DaclLock | None = None):
         self.path = path
+        self._dacl = dacl  # None: the DACL lock of this process (``dacl_lock``), the same for every journal
         self._mutex = threading.RLock()  # threads of one process that share this object
         self._depth = 0
+
+    def dacl(self) -> DaclLock:
+        """The DACL lock of this journal: shared by every journal of every run, whatever its path."""
+        return self._dacl if self._dacl is not None else dacl_lock()
+
+    def dacl_locked(self):
+        """Hold the DACL lock (re-entrant in one thread). Raises ``DaclLockError`` after ``DACL_LOCK_WAIT_SECONDS``."""
+        return self.dacl().held()
 
     @contextlib.contextmanager
     def locked(self):
@@ -692,10 +823,11 @@ def remove_run(layer, journal: Journal, profile: str, *, child_confirmed: bool =
     verified clean, Requirement 23.12), stays in the journal for the next sweep, and so does the run. A journal
     that cannot be read removes nothing.
 
-    The whole cleanup holds the journal lock, the one lock of every DACL change of this module: from the snapshot
-    through every revoke, every verification and the removal of the entry. A grant of another run on a shared object
-    (an interpreter root) therefore never reads a DACL before a revoke and writes it back after the verification, so
-    an SID removed here cannot come back while its entry is dropped.
+    The whole cleanup holds the DACL lock (``Journal.dacl``, one lock for every journal of every run, whatever its
+    TEMP folder) and the journal lock: from the snapshot through every revoke, every verification and the removal of
+    the entry. A grant of another run on a shared object (an interpreter root) therefore never reads a DACL before a
+    revoke and writes it back after the verification, so an SID removed here cannot come back while its entry is
+    dropped. A DACL lock that is not taken in time revokes nothing and keeps the entry (``T_DACL_LOCKED``).
 
     A grant whose journal entry holds the identity of its object (``ids``) is revoked only through a handle that
     ``layer.hold`` opened on its path and only when ``layer.held_state`` shows that very object behind it; the
@@ -710,7 +842,7 @@ def remove_run(layer, journal: Journal, profile: str, *, child_confirmed: bool =
     start time and no grant written since): a path appended meanwhile, a path granted again, or an entry that
     another owner took over is never dropped by this cleanup."""
     try:
-        with journal.locked():
+        with journal.dacl_locked(), journal.locked():
             return _remove_locked(layer, journal, profile, child_confirmed)
     except JournalError as exc:
         return [str(exc)]
@@ -889,9 +1021,11 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
         hold = getattr(layer, "hold", None)
         for path, rights in grants:
             # One lock from the journal entry through the mutation (the DACL read and its write): a cleanup of this or
-            # another run (another thread or process) waits here, so it never snapshots an entry whose grant has not
-            # landed yet, and never revokes an SID on a shared object between this grant's DACL read and its write.
-            with journal.locked():
+            # another run (another thread or process, with this journal or another) waits here, so it never snapshots
+            # an entry whose grant has not landed yet, and never revokes an SID on a shared object between this
+            # grant's DACL read and its write. The DACL lock comes first; when it is not taken in time nothing is
+            # granted (``DaclLockError``, an ``Unavailable``).
+            with journal.dacl_locked(), journal.locked():
                 try:
                     with (hold(path) if callable(hold) else contextlib.nullcontext()) as held:
                         ident = held_check(layer, held, path, bind)  # the object behind the handle, as checked
@@ -1017,6 +1151,7 @@ CONTAINER_INHERIT_ACE = 0x2
 ERROR_INVALID_PARAMETER = 87  # OpenProcess of a PID that does not exist
 ERROR_ACCESS_DENIED = 5
 WAIT_OBJECT_0 = 0
+WAIT_ABANDONED = 0x80
 WAIT_TIMEOUT = 258
 
 
