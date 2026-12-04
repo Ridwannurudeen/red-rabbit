@@ -471,3 +471,8 @@ Requirement 16 lists the contract. In the rewrite the output step is a small cla
 ## The Landlock module contract (Kiro rewrite)
 
 Requirement 17 lists the contract. The rewrite keeps the syscall wrapper behind one small function (`_libc_syscall`) and the opening and directory test behind two (`_open_path`, `_is_dir`), so that the fake kernel of the tests plugs in at the same three places. The constants of the kernel headers are kept in one table at the top with the header and the line each one was checked against, and the three values the header of the reference host did not carry (`IOCTL_DEV`, the two scopes and the 24-byte attribute) are named as unverified.
+
+
+## Fix round 1 (Requirement 18)
+
+The supervisor keeps one ledger of owned descriptors and now fills it at the moment each descriptor opens. After the `bwrap` start, one `try` around the pump and the reaper kills and reaps on any exception, so the failure paths of the selector, of `register` and of an interrupt all end with no running child. A read error on an evidence stream is a refusal. `judge` is a list of small checks in the order of Requirement 15.8, and the architecture is asked only by the last of them. The shim builds the poll set in `_arm`, and `main` closes what is left in `ctx.pipes` in a `finally`. The Landlock builder checks the type of a path first.

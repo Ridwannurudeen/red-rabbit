@@ -250,3 +250,15 @@ Rules for every task:
 - [x] 10.3 Rewrite `landlock.py` from Requirement 17
   - The names, the constants, the messages and the policy text stay; the body is new. `digests.json` lists `landlock.py`, so its digest changes and is regenerated.
   - _Requirements: 17.1 to 17.8_
+
+
+### 11. Fix round 1 of the rewrite (Requirement 18)
+
+- [ ] 11.1 Supervisor: register pipes at once, kill and reap after the start, refuse on evidence read errors, check the evidence before the architecture, catch the decoder `RecursionError`, range-check the timeout, and rewrite the runs that equal the old module
+  - _Requirements: 18.1 to 18.5, 18.11_
+
+- [ ] 11.2 Guest: poll set in `_arm`, close `ctx.pipes` when `main` returns, `EBADF` only, descriptor `ValueError` to `NoRecord`, and rewrite the runs that equal the old module; regenerate `digests.json`
+  - _Requirements: 18.6 to 18.9, 18.11_
+
+- [ ] 11.3 Landlock: type check before set membership, rewrite the runs that equal the old module; regenerate `digests.json`
+  - _Requirements: 18.10, 18.11_
