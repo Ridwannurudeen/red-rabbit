@@ -27,8 +27,23 @@ launcher and the init stay in the launcher's process group, whose number the com
 name. The init ignores SIGINT, so no signal from inside ends it without a report. A process
 made with ``CLONE_PARENT`` or by a double fork stays in the namespace.
 
-The report is one line: ``ok`` or ``escape``, then ``exit N`` or ``signal N``. The launcher
-exits with the status of the command, or kills itself with its signal.
+The report is one line: ``ok`` or ``escape``, then ``exit N`` or ``signal N``, then ``exec`` or
+``noexec``. The launcher exits with the status of the command, or kills itself with its signal.
+It writes ``ok`` or ``escape`` to ``REPORT_FD``, with `` noexec`` added when the command was
+never exec'd.
+
+``exec`` is the exec status: it means ``execve`` of the command succeeded. The command process
+holds the write end of a close-on-exec pipe. A successful ``execve`` closes it with nothing
+written. Any failure before ``execve`` (no such file, no permission, a filter that cannot be
+installed) writes one byte first. So ``noexec`` is never a status of the command, and a command
+that really exits 127 is ``exec``.
+
+A second mode gives the same status to a command that runs under ``bwrap``::
+
+    python -I -B pidns_init.py --exec-report REPORT_FD -- COMMAND [ARGUMENT ...]
+
+It forks the command, writes ``exec`` or ``noexec`` to ``REPORT_FD`` as soon as the ``execve``
+has happened or failed, and exits with the status of the command (or its signal).
 """
 from __future__ import annotations
 
@@ -107,9 +122,38 @@ class _SockFprog(ctypes.Structure):
     _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
 
 
+_EXEC_FD: int | None = None  # in the command process only: the close-on-exec status pipe
+
+
+def _note_no_exec() -> None:
+    """Tell the reader of the exec-status pipe that ``execve`` was not reached."""
+    fd = _EXEC_FD
+    if fd is not None:
+        try:
+            os.write(fd, b"x")
+        except OSError:
+            pass
+
+
 def _fail(text: str, code: int = 125) -> None:
+    _note_no_exec()
     os.write(2, ("pidns-init: " + text + "\n").encode("utf-8", "replace"))
     os._exit(code)
+
+
+def _read_exec_status(fd: int) -> str:
+    """``noexec`` when the command process wrote to the status pipe, else ``exec``."""
+    data = b""
+    while True:
+        try:
+            chunk = os.read(fd, 16)
+        except InterruptedError:
+            continue
+        if not chunk:
+            break
+        data += chunk
+    os.close(fd)
+    return "noexec" if data else "exec"
 
 
 def _install_filter(libc) -> None:
@@ -136,9 +180,13 @@ def _run_init(libc, report_w: int, command: list[str]) -> None:
         # Python's SIGINT handler would raise KeyboardInterrupt here and end the init with no
         # report. The command gets the default action back before it runs.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        exec_r, exec_w = os.pipe()  # non-inheritable: a successful execve closes it
         pid = os.fork()
         if pid == 0:
+            global _EXEC_FD
             try:
+                os.close(exec_r)
+                _EXEC_FD = exec_w
                 os.close(report_w)
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 # Own session and process group: ``kill(0, sig)`` and ``killpg`` of the command
@@ -152,6 +200,8 @@ def _run_init(libc, report_w: int, command: list[str]) -> None:
             except BaseException as exc:  # nothing may end this child with the status 0
                 _fail("cannot run %s: %r" % (command[0], exc), 127)
             os._exit(127)
+        os.close(exec_w)
+        executed = _read_exec_status(exec_r)
         while True:
             done, st = os.waitpid(-1, 0)
             if done == pid:
@@ -166,13 +216,16 @@ def _run_init(libc, report_w: int, command: list[str]) -> None:
             if done == 0:
                 alive = True
                 break
-        os.write(report_w, ("%s %s\n" % ("escape" if alive else "ok", _describe(status))).encode("ascii"))
+        os.write(report_w, ("%s %s %s\n" % ("escape" if alive else "ok", _describe(status), executed)).encode("ascii"))
     except BaseException:
         os._exit(1)  # no report: the launcher answers "ended without a report"
     os._exit(0)
 
 
 def main(argv: list[str]) -> None:
+    if len(argv) >= 2 and argv[1] == "--exec-report":
+        _main_exec_report(argv)
+        return
     if len(argv) < 4 or argv[2] != "--":
         _fail("usage: pidns_init.py REPORT_FD -- COMMAND ...", 2)
     report_fd, command = int(argv[1]), argv[3:]
@@ -196,13 +249,54 @@ def main(argv: list[str]) -> None:
             break
         data += chunk
     words = data.decode("ascii", "replace").split()
-    if len(words) != 3 or words[0] not in ("ok", "escape") or words[1] not in ("exit", "signal") \
-            or not words[2].isdigit():
+    if len(words) != 4 or words[0] not in ("ok", "escape") or words[1] not in ("exit", "signal") \
+            or not words[2].isdigit() or words[3] not in ("exec", "noexec"):
         _fail("the namespace init ended without a report")
-    os.write(report_fd, (words[0] + "\n").encode("ascii"))
+    # ``ok`` or ``escape`` alone means the command was exec'd; ``noexec`` is added only when not.
+    tail = " noexec" if words[3] == "noexec" else ""
+    os.write(report_fd, (words[0] + tail + "\n").encode("ascii"))
     if words[1] == "signal":
         _die_by(int(words[2]))
     os._exit(int(words[2]))
+
+
+def _main_exec_report(argv: list[str]) -> None:
+    """``--exec-report REPORT_FD -- COMMAND ...``: run the command and say whether it exec'd."""
+    global _EXEC_FD
+    if len(argv) < 5 or argv[3] != "--":
+        _fail("usage: pidns_init.py --exec-report REPORT_FD -- COMMAND ...", 2)
+    report_fd, command = int(argv[2]), argv[4:]
+    exec_r, exec_w = os.pipe()  # non-inheritable: a successful execve closes it
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(exec_r)
+            _EXEC_FD = exec_w
+            os.close(report_fd)  # the command never holds the report descriptor
+            for name in ("SIGPIPE", "SIGXFSZ"):  # Python ignores these; the command gets the default
+                signal.signal(getattr(signal, name), signal.SIG_DFL)
+            os.execvp(command[0], command)
+        except OSError as exc:
+            _fail("cannot run %s: %s" % (command[0], exc), 127)
+        except BaseException as exc:
+            _fail("cannot run %s: %r" % (command[0], exc), 127)
+        os._exit(127)
+    os.close(exec_w)
+    executed = _read_exec_status(exec_r)
+    try:
+        os.write(report_fd, (executed + "\n").encode("ascii"))
+        os.close(report_fd)
+    except OSError:
+        pass
+    while True:
+        try:
+            _done, st = os.waitpid(pid, 0)
+            break
+        except InterruptedError:
+            continue
+    if os.WIFSIGNALED(st):
+        _die_by(os.WTERMSIG(st))
+    os._exit(os.WEXITSTATUS(st))
 
 
 def _die_by(number: int) -> None:

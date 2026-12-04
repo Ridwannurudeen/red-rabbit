@@ -129,7 +129,8 @@ from pathlib import Path
 
 from redrabbit import live as live_list
 
-__all__ = ["ContainError", "escapes_pending", "exclusive_run", "run_contained", "take_escapes"]
+__all__ = ["ContainError", "ContainedProcess", "escapes_pending", "exclusive_run", "not_started_message",
+           "run_contained", "take_escapes"]
 
 JOB_KILL_WAIT_SECONDS = 10.0
 # How long a run waits for another contained run on the machine to finish (Windows).
@@ -141,6 +142,29 @@ _RUN_LOCK_NAME = "Local\\RedRabbit-contained-run"
 CONHOST_GRACE_SECONDS = 5.0
 CONHOST_POLL_SECONDS = 0.05
 _CONHOST_NAME = "conhost.exe"
+
+
+class ContainedProcess(subprocess.CompletedProcess):
+    """A ``CompletedProcess`` that also says whether the target command really started.
+
+    ``target_exec`` is True when the operating system ran the command (``execve`` succeeded, or
+    Windows created the process). It is False when the start was refused or failed (no such
+    file, no permission, a launcher that never reached ``execve``). On Linux the launcher
+    reports it through a close-on-exec pipe (``pidns_init.py``), so the command cannot forge it
+    and a command that really exits with 127 is still ``target_exec`` True. A ``returncode``
+    is the command's own only when ``target_exec`` is True.
+    """
+
+    def __init__(self, args, returncode, stdout=None, stderr=None, target_exec: bool = True) -> None:
+        super().__init__(args, returncode, stdout, stderr)
+        self.target_exec = target_exec
+
+
+def not_started_message(cmd, done) -> str:
+    """Why a command with ``target_exec`` False never ran: the first line the launcher printed."""
+    name = cmd if isinstance(cmd, str) else (cmd[0] if cmd else "")
+    lines = [l.strip() for l in (done.stderr or "").splitlines() if l.strip()]
+    return f"could not start {name}: " + (lines[0] if lines else "the launcher never reached the command")[:200]
 
 
 class ContainError(OSError):
@@ -416,11 +440,12 @@ def _run_contained(
                 f"{container.proc.returncode}); the run is refused")
         out.seek(0)
         err.seek(0)
-        return subprocess.CompletedProcess(
+        return ContainedProcess(
             popen_cmd if isinstance(popen_cmd, list) else [popen_cmd],
             container.proc.returncode,
             out.read().decode("utf-8", errors="replace"),
             err.read().decode("utf-8", errors="replace"),
+            target_exec=getattr(container, "target_exec", True),
         )
 
 
@@ -527,6 +552,11 @@ def _outer_sandbox_problems() -> list[str]:
         problems.append(f"/proc/net/dev unreadable: {exc}")
     return problems
 
+def _exec_report_argv(report_fd: int, cmd) -> list[str]:
+    """``cmd`` behind the launcher that reports on ``report_fd`` whether ``cmd`` was exec'd."""
+    return [sys.executable, "-I", "-B", str(_PIDNS_INIT), "--exec-report", str(report_fd), "--", *list(cmd)]
+
+
 def _init_argv(report_fd: int, cmd) -> list[str]:
     return [sys.executable, "-I", "-B", str(_PIDNS_INIT), str(report_fd), "--", *list(cmd)]
 
@@ -560,10 +590,13 @@ def containment_mode() -> str | None:
     return "pidns-init" if _init_available() else None
 
 class _PosixContainer:
-    def __init__(self, proc: subprocess.Popen, report_fd: int | None = None) -> None:
+    def __init__(self, proc: subprocess.Popen, report_fd: int | None = None,
+                 init_report: bool = True) -> None:
         self.proc = proc
         self.report_fd = report_fd
+        self.init_report = init_report  # False: ``bwrap`` mode, the report is only the exec status
         self.report_missing = False
+        self.target_exec = report_fd is None  # no report channel: nothing to say, as on Windows
 
     def escape_messages(self) -> list[str]:
         """What the namespace init reported: a process was still alive when the command ended.
@@ -586,12 +619,20 @@ class _PosixContainer:
                 if not chunk:
                     break
                 data += chunk
+                if data.endswith(b"\n"):
+                    break
         except OSError:
             pass
         finally:
             os.close(fd)
-        first = data.split()[:1]
-        self.report_missing = first not in ([b"ok"], [b"escape"])
+        words = data.split()
+        if self.init_report:
+            first = words[:1]
+            self.report_missing = first not in ([b"ok"], [b"escape"])
+            self.target_exec = words[1:2] != [b"noexec"]  # ``ok`` alone: the command was exec'd
+        else:
+            first = []
+            self.target_exec = words[:1] == [b"exec"]
         if first != [b"escape"]:
             return []
         return [
@@ -613,11 +654,11 @@ def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
     if mode is None:
         raise ContainError("pid namespace unavailable")
     guarded = {k: v for k, v in env.items() if k not in _HIDDEN_SOCKET_ENV}
-    report_read = report_write = None
+    report_read, report_write = os.pipe()
     if mode == "bwrap":
+        cmd = _exec_report_argv(report_write, cmd)  # the exec status comes back on the pipe
         namespaced = _pidns_argv(cmd, cwd)
     else:
-        report_read, report_write = os.pipe()
         namespaced = _init_argv(report_write, cmd)
     # live_list.launch adds the run marker and, with a delegated cgroup, the stop-exec
     # wrapper around the whole bwrap command, so the namespace starts inside the run cgroup.
@@ -626,7 +667,7 @@ def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
         proc = subprocess.Popen(
             launched, cwd=cwd, env=run_env, shell=False, stdin=stdin,
             stdout=out, stderr=err, start_new_session=True,
-            pass_fds=() if report_write is None else (report_write,),
+            pass_fds=(report_write,),
         )
     except BaseException:
         if report_read is not None:
@@ -643,7 +684,7 @@ def _start_posix(cmd, cwd, env, out, err, stdin) -> _PosixContainer:
             if report_read is not None:
                 os.close(report_read)
             raise
-    return _PosixContainer(proc, report_read)
+    return _PosixContainer(proc, report_read, init_report=mode != "bwrap")
 
 
 # ---------------------------------------------------------------- Linux watch

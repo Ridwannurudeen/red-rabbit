@@ -27,7 +27,7 @@ from typing import Any
 from redrabbit import _guard, containment, live
 from redrabbit.gateapi import GateContext
 from redrabbit.gateenv import build_gate_env, pin_cwd
-from redrabbit.procguard import run_contained
+from redrabbit.procguard import not_started_message, run_contained
 from redrabbit.records import WORKSPACE_TOKEN, GateAnswer, GuardRabbit, ScratchEdit, excerpt
 from redrabbit.worktree import WorktreeManager, _remove_tree
 
@@ -593,10 +593,15 @@ class GuardSession:
 
     def run(self, cmd, cwd=None, timeout=None, stdin_bytes=None, command_string=False):
         """Start a command through ``run_contained``; the only way a gate starts a process."""
-        return run_contained(
+        done = run_contained(
             cmd, cwd if cwd is not None else self.scratch, self.env(cwd), timeout,
             stdin_bytes=stdin_bytes, command_string=command_string,
         )
+        if done is not None and getattr(done, "target_exec", True) is False:
+            # The command never ran: its exit status is the launcher's. The gates catch OSError
+            # and answer DID_NOT_RUN with no process created, as for a refused start on Windows.
+            raise OSError(not_started_message(cmd, done))
+        return done
 
     # -- outcome
 
