@@ -482,6 +482,21 @@ Rules for every task:
   - `procguard.py`: `_begin_launch` marks each launch pending before the process starts; the watcher binding is inside the teardown; the last wait of `_WindowsContainer.kill` is bounded by the drain deadline. `gateruns.py`: a failed worktree is recorded as `<opaque label>/tree`.
   - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
 
+- [x] 7.18 Object identity at mutation: read on the held handle, journalled, verified again at cleanup
+  - Test first in `skeleton/tests/test_harden_win_boundary9.py` (fakes and pure functions): another object or a link behind the held handle while a pathname lookup still shows the checked object is refused before any ACE; the journal holds `ids[path] = [volume, file index]` before each ACE; cleanup keeps the entry for a replaced name and for a grant journalled without an identity, and revokes through the handle only for the same object; `held_state` reads the held handle and opens no name; `held_kind`; `acl_names_sid` on known ACL bytes.
+  - `isolation_windows.py`: `held_check` compares kind and identity from `layer.held_state(held)` (`GetFileInformationByHandle`, the reparse tag and `GetSecurityInfo` on the mutation handle) against what `grant_list` bound, and returns the identity that `record_grant` journals; `remove_run` opens each journalled object with `hold`, compares the identity on that handle, and only then calls `revoke_held` and `present_held` on it (`T_OBJECT` keeps the entry otherwise). Layers without handles keep the pathname calls.
+  - _Requirements: 23.7, 23.11, 23.12, 23.15_
+
+- [x] 7.19 One serialisation for DACL changes on a shared object
+  - Test first: a fake forces the old interleaving (a grant reads the shared root's DACL, cleanup of another run revokes and verifies its SID, the grant writes the DACL back), and asserts the removed SID is not restored while its entry is dropped; revoke and verification run while another journal object cannot take the lock; the self-test's release runs while `procguard.exclusive_run` is held.
+  - `isolation_windows.py`: `remove_run` holds the journal lock from the snapshot through every revoke, verification and `drop_verified`. `isolation.py`: `_release_once` decides and removes under the journal lock; the self-test runs the probe and `release_grants` inside `procguard.exclusive_run`, so the release comes before the contained-run lock is released.
+  - _Requirements: 23.7, 23.12, 23.13_
+
+- [x] 7.20 Child assignment: pending in the journal, the handle kept across interrupts, no inner-job proof for a pending child
+  - Test first: `assigning` is in the journal before `create_process`; a `KeyboardInterrupt`, `SystemExit` or `OSError` from `create_process` with an empty inner job and an unconfirmed child revokes nothing and keeps the entry; the sweep keeps a pending entry whose launcher is dead and whose inner job is gone; the gate revokes a pending entry only after the outer job drained; through a faked `kernel32`, an interrupt at assignment leaves the child handle open, `kill_tree` fails until the child's exit is confirmed, and `on_assigned` runs only after `AssignProcessToJobObject`.
+  - `isolation_windows.py`: `Journal.mark_assigning`/`clear_assigning`; `run_sandboxed` marks the run before the child is created and clears it only when the inner job took the child (`on_assigned`), the layer saw its exit, or `child_gone` confirms it; `remove_run` refuses a pending entry unless the caller confirmed the child's exit or the outer drain (`child_confirmed`, passed by the gate after `tree_confirmed`); `NativeLayer.create_process` keeps the `PROCESS_INFORMATION` from before `CreateProcessW` until the exit is confirmed, on every exception (`BaseException`); `kill_tree` settles that child through its own handle.
+  - _Requirements: 23.7, 23.8, 23.13_
+
 - [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_
