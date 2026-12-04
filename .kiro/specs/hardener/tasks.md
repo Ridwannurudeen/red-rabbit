@@ -502,6 +502,11 @@ Rules for every task:
   - `isolation_windows.py`: `DaclLock` (a re-entrant thread lock plus `NamedMutex(DACL_LOCK_NAME)` on Windows, waits at most `DACL_LOCK_WAIT_SECONDS`, raises `DaclLockError`, a `JournalError`), one per process (`dacl_lock`, `Journal.dacl`), always taken before the journal lock: `run_sandboxed` holds it from the DACL read through the grant write, `remove_run` from the snapshot through every revoke, verification and `drop_verified`. `isolation.py`: `_release_once` (the self-test release and the ordinary gate cleanup in `finish`) holds it around the decision and `remove_run`.
   - _Requirements: 23.7, 23.12, 23.13_
 
+- [x] 7.22 The DACL mutex is global: one lock for every session that can mutate the same root
+  - Test first in `skeleton/tests/test_harden_win_boundary10.py` (a fake `kernel32` that gives a `Local\` name a different mutex per session and a `Global\` name one shared mutex; no kernel object): two sessions (two `DaclLock` on that fake), two journals and one interpreter root run the interleaving of 7.19 and do not restore the removed SID while the entry is dropped; the fake itself tells the two namespaces apart; `DACL_LOCK_NAME` is one fixed `Global\` name; a `Global\` mutex that cannot be created fails closed (`T_DACL_LOCK`, no grant) and no `Local\` name is ever created as a fallback.
+  - `isolation_windows.py`: `DACL_LOCK_NAME = "Global\\RedRabbit-proof-dacl"`. The wait, the 30-second shared deadline, `WAIT_ABANDONED` handling, the lock scope and the fail-closed acquisition are unchanged: on failure or timeout no grant, and a cleanup keeps its journal entry.
+  - _Requirements: 23.7, 23.12, 23.13_
+
 - [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_
