@@ -6,7 +6,6 @@ from redrabbit.report.redact import redact
 
 import re
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 from hypothesis import example, given, settings, strategies as st
@@ -270,17 +269,21 @@ def test_hardener_evidence_checks_reject_missing_or_changed_output(monkeypatch, 
 
 
 def test_present_hardener_module_without_a_loader_fails_compatibility(monkeypatch):
-    monkeypatch.setattr(reader_tests.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(reader_tests.importlib, "import_module", lambda name: SimpleNamespace())
-    with pytest.raises(AssertionError, match="load_file"):
+    # The compatibility test imports hardenrecord directly and calls its validate and dumps.
+    import test_harden_record  # noqa: F401 - its fixtures load before the loader goes missing
+    from redrabbit.hardener import hardenrecord
+
+    monkeypatch.delattr(hardenrecord, "validate")
+    with pytest.raises(AttributeError, match="validate"):
         reader_tests.test_every_record_that_the_hardener_loader_accepts_is_accepted_here()
 
 
 def test_present_hardener_module_rejecting_fixtures_fails_compatibility(monkeypatch):
-    def reject(path):
+    from redrabbit.hardener import hardenrecord
+
+    def reject(data):
         raise ValueError("schema drift")
 
-    monkeypatch.setattr(reader_tests.importlib.util, "find_spec", lambda name: object())
-    monkeypatch.setattr(reader_tests.importlib, "import_module", lambda name: SimpleNamespace(load_file=reject))
+    monkeypatch.setattr(hardenrecord, "validate", reject)
     with pytest.raises(ValueError, match="schema drift"):
         reader_tests.test_every_record_that_the_hardener_loader_accepts_is_accepted_here()

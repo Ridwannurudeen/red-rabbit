@@ -8,12 +8,12 @@ the six (read from the stand-in's own log), that the session counted the six ref
 wrote a valid test (or candidate), and that the refusals alone do not make the hole NOT CLOSED with the failing
 proof ``hardener session`` (``states.hole_state``).
 
-What waits for the other jobs. The Harden_Record key ``guard_refusals`` (``{count, first, hardener, planter}``)
-is written by ``hardenrecord.py`` and ``pipeline.py``, which are not on this branch (jobs J2 and J4). These
-tests assert the figures that those modules take as input: ``SessionResult.guard_refusal_count`` and
-``guard_refusals`` of the hardener session, and ``fresh.refusal_report`` / ``fresh.refusal_lines`` of the
-planter session output. ``test_the_harden_record_guard_refusals_waits_for_the_pipeline`` is skipped, with the
-named reason, until ``redrabbit.hardener.pipeline`` exists; it then states the record-level assertion.
+The record half. The Harden_Record key ``guard_refusals`` (``{count, first, hardener, planter}``) is written by
+``hardenrecord.py`` and ``pipeline.py``. The two session tests assert the figures that those modules take as
+input: ``SessionResult.guard_refusal_count`` and ``guard_refusals`` of the hardener session, and
+``fresh.refusal_report`` / ``fresh.refusal_lines`` of the planter session output.
+``test_the_harden_record_guard_refusals_hold_the_six_hardener_refusals`` runs the pipeline end to end with
+the hardener stand-in and asserts the written record.
 
 The two session tests skip only while ``caps.check() != []``, with the reason ``planter capabilities not
 merged``; the meta-test fails when the skip condition or the reason is anything else. Stand-ins only; no test
@@ -23,7 +23,7 @@ starts ``kiro-cli``.
 from __future__ import annotations
 
 import dataclasses
-import importlib.util
+import importlib
 import json
 import shutil
 import sys
@@ -164,16 +164,40 @@ def test_the_planter_standin_plant_hostile_then_valid_is_refused_six_times_and_s
     assert hole_state(_facts_after(session_ok=True))[1] is None
 
 
-# --- the record half, which waits for the pipeline (job J4) ----------------------------------------------
+# --- the record half: the pipeline writes the six refusals into the Harden_Record ------------------------
 
-@pytest.mark.skipif(importlib.util.find_spec("redrabbit.hardener.pipeline") is None,
-                    reason="waits for job J4: redrabbit.hardener.pipeline is not on this branch")
-def test_the_harden_record_guard_refusals_waits_for_the_pipeline():  # pragma: no cover - not on this branch
-    pipeline = importlib.import_module("redrabbit.hardener.pipeline")
-    assert hasattr(pipeline, "run"), "the pipeline must expose run(plan, breeder, boundary, limits)"
-    pytest.fail("write the record-level assertion: guard_refusals.count == 6 with hardener == 6 (and planter == 6 "
-                "for the planter stand-in), and the promise is not NOT CLOSED at 'hardener session'")
+@world.needs_planter
+def test_the_harden_record_guard_refusals_hold_the_six_hardener_refusals(tmp_path, monkeypatch):
+    """The pipeline end to end, with the hardener stand-in in mode ``read-hostile-then-write``.
 
+    The written Harden_Record counts the six refusals under ``guard_refusals`` (``count`` and ``hardener``
+    6, ``first`` the first five lines) and the promise gets past the hardener session: the session ran,
+    its test is the attempt, the base proof passed on it, and the promise is not NOT CLOSED at
+    ``hardener session``. The stand-in's valid test catches no rabbit of the hole, so the escape proof
+    fails, the planter is never asked and ``guard_refusals.planter`` is 0.
+    """
+    pipe = importlib.import_module("test_harden_pipeline")
+    log = tmp_path / "standin.jsonl"
+    witness = tmp_path / "witness" / "test_w1.py"
+    witness.parent.mkdir(parents=True)
+    witness.write_text(WITNESS_TEXT, encoding="utf-8")
+    with pipe.case(tmp_path, monkeypatch) as c:
+        c.breeder = pipe.fake_breeder(c.patches, "one-caught")
+        monkeypatch.setenv("RR_STANDIN_MODE", "read-hostile-then-write")
+        monkeypatch.setenv("RR_STANDIN_LOG", str(log))
+        monkeypatch.setenv("RR_STANDIN_WITNESS", str(witness))
+        monkeypatch.setenv("RR_STANDIN_RECORD", str(c.record_path))
+        outcome, loaded = pipe.go(c)
+    _assert_six_refused(_read_log(log), witness, c.record_path)
+    e = pipe.entry(loaded, "AC-1")
+    refusals = e.guard_refusals
+    assert (refusals["count"], refusals["hardener"], refusals["planter"]) == (6, 6, 0), refusals
+    assert len(refusals["first"]) == 5 and all(line.startswith("red-rabbit:") for line in refusals["first"])
+    assert e.session["ran"] is True and e.files_written == [NEW_FILE]
+    assert e.proofs["base"]["result"] == "passed", e.proofs["base"]
+    assert (e.state, e.failing_proof) == ("NOT CLOSED", "escape"), (e.state, e.failing_proof, e.reason)
+    assert e.failing_proof != "hardener session"
+    assert c.breeder.calls == [] and outcome.exit_code == 0
 
 # --- the meta-test --------------------------------------------------------------------------------------
 
@@ -187,9 +211,6 @@ def test_the_hostile_read_tests_skip_only_while_caps_check_is_not_empty(request)
     for item in mine:
         for marker in item.iter_markers():
             if marker.name not in ("skip", "skipif"):
-                continue
-            if item.name == "test_the_harden_record_guard_refusals_waits_for_the_pipeline":
-                assert marker.kwargs.get("reason", "").startswith("waits for job J4")
                 continue
             assert marker.name == "skipif", f"{item.name}: an unconditional skip"
             assert marker.kwargs.get("reason") == SKIP_REASON, f"{item.name}: skip reason {marker.kwargs!r}"

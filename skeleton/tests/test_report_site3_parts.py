@@ -63,11 +63,18 @@ def test_every_chart_fill_has_a_ui_pair_against_the_track():
 
 def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_or_url():
     css = layout2.stylesheet((("x", 1, 3),))
-    rules = css[css.index("}") + 1:]
+    # CSS comments are parsed out first: their delimiters are slashes, and a comment loads nothing.
+    comments = re.findall(r"/\*.*?\*/", css, re.S)
+    code = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    assert "/*" not in code and "*/" not in code  # every comment is closed
+    for comment in comments:
+        for forbidden in ("url(", "@import", "@font-face", "http", "\\"):
+            assert forbidden not in comment, (forbidden, comment)
+    rules = code[code.index("}") + 1:]
     assert not re.search(r"#[0-9A-Fa-f]{3,8}\b", rules)
     assert not re.search(r"\b(rgb|rgba|hsl|hsla)\(", rules)
     for forbidden in ("url(", "@import", "@font-face", "attr(", "http", "prefers-color-scheme", "/", "\\"):
-        assert forbidden not in css, forbidden
+        assert forbidden not in code, forbidden
     assert "color-scheme: dark;" in css
     assert "prefers-reduced-motion: reduce" in css
     for n in (0, 37, 100):

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import json
 import re
 import sys
 from pathlib import Path
@@ -79,6 +80,7 @@ CONDITIONAL_ROWS = ("skeleton/redrabbit/procguard.py", "skeleton/redrabbit/gatee
 DOUBLE_NAMES = ("StubBoundary", "LeakyBoundary", "test-double")
 RENDERER_MODULES = ("mapview", "maptext", "maphtml", "rendercmd", "promisemap")
 DRILL_RECORD_WRITERS = ("write_record", "drill_record_to_dict")
+RENDERCMD_LOADERS = frozenset({"load_record"})  # what rendercmd holds besides rendering: the record loader
 
 
 # --- readers ----------------------------------------------------------------------------------
@@ -181,8 +183,9 @@ def _mentions_boundary(node: ast.AST) -> bool:
 
 def run_arm_without_boundary(tree: ast.AST) -> list[int]:
     """Lines of a ``run_arm`` call that is outside the boundary: no argument names the boundary (a
-    ``boundary`` name, or an attribute such as ``world.boundary``), or the call sits in an
-    ``except`` or ``finally`` body, which is a retry of a Gate_Run after a failure."""
+    ``boundary`` name, or an attribute such as ``world.boundary``) and the first argument is not the
+    ``world`` whose boundary ``gateruns.run_arm`` starts (see ``run_arm_starts_the_world_boundary``),
+    or the call sits in an ``except`` or ``finally`` body, which is a retry of a Gate_Run after a failure."""
     bad: list[int] = []
 
     def visit(node: ast.AST, in_handler: bool) -> None:
@@ -191,6 +194,8 @@ def run_arm_without_boundary(tree: ast.AST) -> list[int]:
             name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
             if name == "run_arm":
                 with_boundary = any(_mentions_boundary(a) for a in [*node.args, *(k.value for k in node.keywords)])
+                with_boundary = with_boundary or bool(
+                    node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == "world")
                 if in_handler or not with_boundary:
                     bad.append(node.lineno)
         for field, value in ast.iter_fields(node):
@@ -205,34 +210,113 @@ def run_arm_without_boundary(tree: ast.AST) -> list[int]:
     return bad
 
 
+def run_arm_starts_the_world_boundary(tree: ast.AST) -> bool:
+    """True when the ``run_arm`` function of ``tree`` starts its work through ``world.boundary.start``:
+    the delegation that a ``run_arm(world, ...)`` call relies on.
+
+    A function starts the boundary when it calls ``world.boundary.start``, or calls a function of the same
+    module that does with ``world`` as its first argument. Neither call may sit in an ``except`` or
+    ``finally`` body (a retry after a failure), and ``run_arm``'s first parameter must be ``world``.
+    """
+    functions = {fn.name: fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef)}
+    run_arm = functions.get("run_arm")
+    if run_arm is None or not (run_arm.args.posonlyargs + run_arm.args.args) or \
+            (run_arm.args.posonlyargs + run_arm.args.args)[0].arg != "world":
+        return False
+
+    def calls_outside_handlers(fn: ast.FunctionDef) -> list[ast.Call]:
+        handled = {id(n) for h in ast.walk(fn)
+                   for part in (h.body if isinstance(h, ast.ExceptHandler) else
+                                h.finalbody if isinstance(h, ast.Try) else [])
+                   for n in ast.walk(part)}
+        return [n for n in ast.walk(fn) if isinstance(n, ast.Call) and id(n) not in handled]
+
+    def is_world_boundary_start(call: ast.Call) -> bool:
+        f = call.func
+        return (isinstance(f, ast.Attribute) and f.attr == "start" and isinstance(f.value, ast.Attribute)
+                and f.value.attr == "boundary" and isinstance(f.value.value, ast.Name)
+                and f.value.value.id == "world")
+
+    starting = {name for name, fn in functions.items()
+                if any(map(is_world_boundary_start, calls_outside_handlers(fn)))}
+    grew = True
+    while grew:
+        grew = False
+        for name, fn in functions.items():
+            if name in starting:
+                continue
+            if any(isinstance(c.func, ast.Name) and c.func.id in starting and c.args
+                   and isinstance(c.args[0], ast.Name) and c.args[0].id == "world"
+                   for c in calls_outside_handlers(fn)):
+                starting.add(name)
+                grew = True
+    return "run_arm" in starting
+
 def non_stdlib_imports(tree: ast.AST, allowed: frozenset[str]) -> list[str]:
     return [m for m in imported_modules(tree) if top(m) not in allowed]
 
 
+def _rendercmd_attributes(tree: ast.AST) -> set[str]:
+    """The attributes read from the ``rendercmd`` module (``rendercmd.x`` or ``redrabbit.rendercmd.x``)."""
+    return {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and (
+        isinstance(n.value, ast.Name) and n.value.id == "rendercmd"
+        or isinstance(n.value, ast.Attribute) and n.value.attr == "rendercmd")}
+
+
 def renderer_imports(tree: ast.AST) -> list[str]:
+    """Renderer modules a file imports to render. ``rendercmd`` also holds the record loader
+    (``RENDERCMD_LOADERS``): an import of it counts unless the file uses it, and uses only the loader."""
+    loads_only = bool(_rendercmd_attributes(tree)) and _rendercmd_attributes(tree) <= RENDERCMD_LOADERS
     found: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             parts = node.module.split(".")
             if parts[0] == "redrabbit":
                 if len(parts) > 1 and parts[1] in RENDERER_MODULES:
-                    found.append(node.module)
+                    if not (parts[1:] == ["rendercmd"] and {a.name for a in node.names} <= RENDERCMD_LOADERS):
+                        found.append(node.module)
                 elif len(parts) == 1:
-                    found.extend(f"redrabbit.{a.name}" for a in node.names if a.name in RENDERER_MODULES)
+                    found.extend(f"redrabbit.{a.name}" for a in node.names if a.name in RENDERER_MODULES
+                                 and not (a.name == "rendercmd" and loads_only))
         elif isinstance(node, ast.Import):
             found.extend(a.name for a in node.names
                          if a.name.split(".")[:1] == ["redrabbit"] and a.name.split(".")[1:2] and
-                         a.name.split(".")[1] in RENDERER_MODULES)
+                         a.name.split(".")[1] in RENDERER_MODULES
+                         and not (a.name == "redrabbit.rendercmd" and loads_only))
     return found
 
 
+def _in_memory_round_trip(call: ast.Call, parents: dict[int, ast.AST]) -> bool:
+    """True for ``json.loads(json.dumps(<call>))``: the dictionary goes back into memory, never to a file."""
+    dumps = parents.get(id(call))
+    loads = parents.get(id(dumps)) if dumps is not None else None
+
+    def is_json(node, name):
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == name
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "json")
+
+    return (is_json(dumps, "dumps") and dumps.args == [call] and not dumps.keywords
+            and is_json(loads, "loads") and loads.args == [dumps])
+
+
 def drill_record_writer_uses(tree: ast.AST) -> list[str]:
+    """Uses of a drill record writer. ``write_record`` counts wherever it is named. ``drill_record_to_dict``
+    counts unless it is called and the dictionary only goes back into memory (``_in_memory_round_trip``);
+    importing it writes nothing."""
+    parents = {id(kid): node for node in ast.walk(tree) for kid in ast.iter_child_nodes(node)}
     found: list[str] = []
     for node in ast.walk(tree):
         name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else (
             node.name if isinstance(node, ast.alias) else "")
-        if name in DRILL_RECORD_WRITERS:
-            found.append(name)
+        if name not in DRILL_RECORD_WRITERS:
+            continue
+        if name == "drill_record_to_dict":
+            if isinstance(node, ast.alias):
+                continue
+            call = parents.get(id(node))
+            if isinstance(call, ast.Call) and call.func is node and _in_memory_round_trip(call, parents):
+                continue
+        found.append(name)
     return found
 
 
@@ -321,6 +405,8 @@ def test_pipeline_never_retries_run_arm_outside_the_boundary():
     if not path.is_file():
         pytest.skip("pipeline.py is not built yet")
     assert run_arm_without_boundary(parse(path)) == []
+    # a run_arm(world, ...) call counts as inside the boundary only because run_arm starts world.boundary
+    assert run_arm_starts_the_world_boundary(parse(HARDENER / "gateruns.py"))
 
 
 def test_isolate_launcher_imports_nothing_of_redrabbit():
@@ -351,10 +437,25 @@ def _text_files_outside_tests() -> list[Path]:
     return files
 
 
+def _without_sidecar_identifiers(path: Path, text: str) -> str:
+    """The text of ``path`` to scan. A report privacy sidecar (``*.privacy.json``) lists the public
+    identifiers of the tracked source, the test doubles among them; that list names, it runs nothing.
+    Its other keys are still scanned, and a sidecar that is not that JSON object is scanned whole."""
+    if not path.name.endswith(".privacy.json"):
+        return text
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    if not isinstance(data, dict) or not isinstance(data.get("identifiers"), list):
+        return text
+    return json.dumps({key: value for key, value in data.items() if key != "identifiers"})
+
+
 def test_boundary_doubles_and_test_double_string_live_only_under_skeleton_tests():
     bad: dict[str, list[str]] = {}
     for path in _text_files_outside_tests():
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = _without_sidecar_identifiers(path, path.read_text(encoding="utf-8", errors="replace"))
         hits = [name for name in DOUBLE_NAMES if name in text]
         if hits:
             bad[rel(path)] = hits
@@ -512,8 +613,29 @@ def test_run_arm_scan_names_a_retry_and_a_call_without_the_boundary():
     assert run_arm_without_boundary(retry) == [4]
     in_finally = ast.parse("try:\n    pass\nfinally:\n    run_arm(world, boundary, a)\n")
     assert run_arm_without_boundary(in_finally) == [4]
-    no_boundary = ast.parse("run_arm(world, label, patch)\n")
+    no_boundary = ast.parse("run_arm(other, label, patch)\n")
     assert run_arm_without_boundary(no_boundary) == [1]
+    delegated = ast.parse("run_arm(world, label, patch)\n")  # run_arm starts world.boundary itself
+    assert run_arm_without_boundary(delegated) == []
+    retry_delegated = ast.parse("try:\n    run_arm(world, a)\nexcept OSError:\n    run_arm(world, a)\n")
+    assert run_arm_without_boundary(retry_delegated) == [4]
+
+
+def test_the_boundary_start_scan_needs_world_boundary_start_outside_a_handler():
+    good = ast.parse("def run_arm(world, label):\n    iso = world.boundary.start('base', area)\n")
+    assert run_arm_starts_the_world_boundary(good)
+    other = ast.parse("def run_arm(world, label):\n    iso = stub.start('base', area)\n")
+    assert not run_arm_starts_the_world_boundary(other)
+    only_retry = ast.parse("def run_arm(world, label):\n    try:\n        pass\n"
+                           "    except OSError:\n        world.boundary.start('base', area)\n")
+    assert not run_arm_starts_the_world_boundary(only_retry)
+    assert not run_arm_starts_the_world_boundary(ast.parse("def other(world):\n    world.boundary.start()\n"))
+    through = ast.parse("def run_arm(world, a):\n    return _inner(world, a)\n\n\n"
+                        "def _inner(world, a):\n    return world.boundary.start('base', a)\n")
+    assert run_arm_starts_the_world_boundary(through)
+    other_world = ast.parse("def run_arm(world, a):\n    return _inner(stub, a)\n\n\n"
+                            "def _inner(world, a):\n    return world.boundary.start('base', a)\n")
+    assert not run_arm_starts_the_world_boundary(other_world)
 
 
 def test_import_scans_see_function_level_imports():
@@ -528,3 +650,30 @@ def test_renderer_and_record_writer_scans():
                      "outfiles.write_record(p, r)\nx = drill_record_to_dict(r)\n")
     assert renderer_imports(tree) == ["redrabbit.maptext", "redrabbit.mapview", "redrabbit.rendercmd"]
     assert drill_record_writer_uses(tree) == ["write_record", "drill_record_to_dict"]
+
+
+def test_the_record_loader_of_rendercmd_and_an_in_memory_round_trip_are_no_rendering_or_writing():
+    loader = ast.parse("from redrabbit import rendercmd\nrecord = rendercmd.load_record(p)\n")
+    assert renderer_imports(loader) == []
+    assert renderer_imports(ast.parse("from redrabbit.rendercmd import load_record\n")) == []
+    renders = ast.parse("from redrabbit import rendercmd\nrendercmd.load_record(p)\nrendercmd.run_render(a)\n")
+    assert renderer_imports(renders) == ["redrabbit.rendercmd"]
+    assert renderer_imports(ast.parse("from redrabbit.rendercmd import load_record, run_render\n")) == [
+        "redrabbit.rendercmd"]
+    trip = ast.parse("from redrabbit.records import drill_record_to_dict\n"
+                     "r = drill_record_from_dict(json.loads(json.dumps(drill_record_to_dict(record))))\n")
+    assert drill_record_writer_uses(trip) == []
+    to_file = ast.parse("path.write_text(json.dumps(drill_record_to_dict(record)), encoding='utf-8')\n")
+    assert drill_record_writer_uses(to_file) == ["drill_record_to_dict"]
+    passed_on = ast.parse("save(drill_record_to_dict)\n")
+    assert drill_record_writer_uses(passed_on) == ["drill_record_to_dict"]
+
+
+def test_the_double_scan_skips_only_the_identifier_list_of_a_privacy_sidecar(tmp_path):
+    sidecar = tmp_path / "r.json.0123456789ab.privacy.json"
+    text = json.dumps({"format": "rr-privacy/1", "identifiers": ["StubBoundary"], "tracked_paths": []})
+    assert not any(name in _without_sidecar_identifiers(sidecar, text) for name in DOUBLE_NAMES)
+    leaked = json.dumps({"format": "rr-privacy/1", "identifiers": [], "tracked_paths": ["StubBoundary.py"]})
+    assert "StubBoundary" in _without_sidecar_identifiers(sidecar, leaked)
+    assert "StubBoundary" in _without_sidecar_identifiers(tmp_path / "notes.json", text)
+    assert "StubBoundary" in _without_sidecar_identifiers(sidecar, "StubBoundary {")

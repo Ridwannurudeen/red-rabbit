@@ -257,8 +257,16 @@ def test_a_module_of_the_tree_with_the_plugins_name_is_never_imported():
 
 def test_there_is_no_key_option_no_hmac_and_no_key_file_in_the_plugin():
     source = Path(judge_plugin.__file__).read_text(encoding="utf-8")
-    for word in ("hmac", "hashlib", "rr-judge-key", "rr_judge_key", "secrets", ".key"):
+    for word in ("hmac", "rr-judge-key", "rr_judge_key", "secrets", ".key"):
         assert word not in source, word
+    # hashlib only names external code locations: an unkeyed SHA-256 of the path, never a keyed digest.
+    tree = ast.parse(source)
+    uses = [node for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "hashlib"]
+    assert [use.attr for use in uses] == ["sha256"], [use.attr for use in uses]
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.func is uses[0]]
+    assert len(calls) == 1 and len(calls[0].args) == 1 and calls[0].keywords == []
+    assert ast.unparse(calls[0].args[0]) == "os.fsencode(filename)"
     proc_text, code, _plugin = run_plugin({NEW: "def test_a():\n    assert True\n"}, phase="run")
     assert code == 0
     rows = [json.loads(line) for line in proc_text.splitlines()]

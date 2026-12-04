@@ -266,9 +266,12 @@ def test_conftest_and_parametrization_are_built_natively_in_the_child():
 
 
 def _facts(result):
+    # An enforced boundary counts only with a passed self-test and an unchanged canary.
+    held = result == "enforced"
     return IsolationFacts(role="base", path="/p", required=True, mechanism=None, platform="test", result=result,
-                          reason="no mechanism", self_test="not run", readable_forbidden_paths=(),
-                          writable_paths=(), canary_result="not run")
+                          reason="no mechanism", self_test="passed" if held else "not run",
+                          readable_forbidden_paths=(), writable_paths=(),
+                          canary_result="unchanged" if held else "not run")
 
 
 @pytest.mark.parametrize("result", ["unavailable", "denied", "compromised"])
