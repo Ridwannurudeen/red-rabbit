@@ -19,6 +19,7 @@ import re
 import stat
 import subprocess
 import sys
+from typing import NamedTuple
 
 GIT_HOOKS = frozenset(
     {"pre-commit", "pre-push", "pre-merge-commit", "pre-applypatch", "reference-transaction"}
@@ -317,6 +318,90 @@ def _fs_walk(path: str, onerror=None):
     return os.walk(path, onerror=onerror)
 
 
+class HostFacts:
+    """The path facts of the machine the guard runs on: the production provider of ``decide_kiro``.
+
+    Every fact about the filesystem goes through the access layer above, so the length rule and the
+    fail-closed rule apply here as they do everywhere else. A provider is the only thing the decision
+    functions ask about paths, links, identity and the working directory; the live "Break the guard"
+    page supplies a fixture provider with the same methods (``redrabbit.guardfixture``).
+    ``note`` and ``consulted`` let a provider record the facts a decision consulted; this one keeps none.
+    """
+
+    @property
+    def is_nt(self) -> bool:
+        return os.name == "nt"
+
+    @property
+    def sep(self) -> str:
+        return os.sep
+
+    def length_problem(self, path: str, listing: bool = False) -> str | None:
+        return _length_problem(path, listing=listing)
+
+    def getcwd(self) -> str:
+        return os.getcwd()
+
+    def isabs(self, path: str) -> bool:
+        return os.path.isabs(path)
+
+    def join(self, base: str, path: str) -> str:
+        return os.path.join(base, path)
+
+    def abspath(self, path: str) -> str:
+        return os.path.abspath(path)
+
+    def normcase(self, path: str) -> str:
+        return os.path.normcase(path)
+
+    def splitdrive(self, path: str) -> tuple[str, str]:
+        return os.path.splitdrive(path)
+
+    def dirname(self, path: str) -> str:
+        return os.path.dirname(path)
+
+    def commonpath(self, paths: list[str]) -> str:
+        return os.path.commonpath(paths)
+
+    def lstat(self, path: str):
+        return _fs_lstat(path)
+
+    def stat(self, path: str):
+        return _fs_stat(path)
+
+    def readlink(self, path: str) -> str:
+        return _fs_readlink(path)
+
+    def realpath(self, path: str) -> str:
+        return _fs_realpath(path)
+
+    def exists(self, path: str) -> bool:
+        return _fs_exists(path)
+
+    def isfile(self, path: str) -> bool:
+        return _fs_isfile(path)
+
+    def samefile(self, a: str, b: str) -> bool:
+        return _fs_samefile(a, b)
+
+    def guard_path(self) -> str:
+        return __file__
+
+    def note(self, name: str, value: object) -> None:
+        return None
+
+    def consulted(self) -> tuple:
+        return ()
+
+
+_HOST = HostFacts()
+
+
+def _reaches(path: str, facts: HostFacts) -> bool:
+    # The host call keeps its one-argument form: tests replace ``reaches_network`` with one-argument stand-ins.
+    return reaches_network(path) if facts is _HOST else reaches_network(path, facts)
+
+
 def network_path(path: str) -> bool:
     """True unless ``path`` is local in shape: relative, a drive path, or rooted at a single ``/``.
 
@@ -338,7 +423,7 @@ def _link_target(target: str) -> str | None:
     return None if network_path(target) else target
 
 
-def reaches_network(path: str) -> bool:
+def reaches_network(path: str, facts: HostFacts | None = None) -> bool:
     """True when ``path``, or any link met on the way to it, names a network or device path.
 
     The walk resolves the path one component at a time, as ``realpath`` would, but it
@@ -347,30 +432,31 @@ def reaches_network(path: str) -> bool:
     long on Windows is a ``ValueError`` refusal (``path too long to check safely``),
     never "no link". A missing component, or a name no file can have, is not a link.
     A component that cannot be inspected otherwise, or too many links, counts as
-    reaching the network.
+    reaching the network. ``facts`` is the path-fact provider; the default is the host.
     """
     from collections import deque
 
+    facts = _HOST if facts is None else facts
     if network_path(path):
         return True
-    problem = _length_problem(path)
+    problem = facts.length_problem(path)
     if problem is not None:
         raise ValueError(problem)
-    full = os.path.abspath(path) if os.name == "nt" else os.path.join(os.getcwd(), path)
-    drive, rest = os.path.splitdrive(full)
+    full = facts.abspath(path) if facts.is_nt else facts.join(facts.getcwd(), path)
+    drive, rest = facts.splitdrive(full)
     parts = deque(re.split(r"[\\/]+", rest))
-    current = drive + os.sep
+    current = drive + facts.sep
     hops = 0
     while parts:
         part = parts.popleft()
         if part in ("", "."):
             continue
         if part == "..":
-            current = os.path.dirname(current)
+            current = facts.dirname(current)
             continue
-        candidate = os.path.join(current, part)
+        candidate = facts.join(current, part)
         try:
-            info = _fs_lstat(candidate)
+            info = facts.lstat(candidate)
         except (FileNotFoundError, NotADirectoryError):
             current = candidate
             continue
@@ -385,15 +471,15 @@ def reaches_network(path: str) -> bool:
                 continue
             raise
         if stat.S_ISLNK(info.st_mode) or (
-            os.name == "nt" and getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
+            facts.is_nt and getattr(info, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT
         ):
             hops += 1
-            target = _link_target(_fs_readlink(candidate))
+            target = _link_target(facts.readlink(candidate))
             if target is None or hops > 40:
                 return True
-            target_drive, target_rest = os.path.splitdrive(target)
-            if target_drive or os.path.isabs(target):
-                current = (target_drive or os.path.splitdrive(current)[0]) + os.sep
+            target_drive, target_rest = facts.splitdrive(target)
+            if target_drive or facts.isabs(target):
+                current = (target_drive or facts.splitdrive(current)[0]) + facts.sep
             parts.extendleft(reversed(re.split(r"[\\/]+", target_rest)))
             continue
         current = candidate
@@ -2177,34 +2263,37 @@ def _beat(path: str | None) -> None:
                 pass
 
 
-def _norm(path: str) -> str:
-    return os.path.normcase(_fs_realpath(path))
+def _norm(path: str, facts: HostFacts | None = None) -> str:
+    facts = _HOST if facts is None else facts
+    return facts.normcase(facts.realpath(path))
 
 
-def _under(root_n: str, path_n: str) -> bool:
+def _under(root_n: str, path_n: str, facts: HostFacts | None = None) -> bool:
+    facts = _HOST if facts is None else facts
     try:
-        return os.path.commonpath([root_n, path_n]) == root_n
+        return facts.commonpath([root_n, path_n]) == root_n
     except ValueError:  # different drives, or a mix of absolute and relative
         return False
 
 
-def _inside(root: str, path: str) -> bool:
-    return _under(_norm(root), _norm(path))
+def _inside(root: str, path: str, facts: HostFacts | None = None) -> bool:
+    return _under(_norm(root, facts), _norm(path, facts), facts)
 
 
-def _contained(root: str, path: str) -> bool:
+def _contained(root: str, path: str, facts: HostFacts | None = None) -> bool:
     """``_inside`` for an untrusted ``path``, with no filesystem call that can reach a share first.
 
     ``path`` must be local in shape and lexically inside ``root`` (the root as given
     or resolved: it is trusted), and no link on the way may name a network path.
     Only then does ``realpath`` run.
     """
+    facts = _HOST if facts is None else facts
     if network_path(path):
         return False
-    lexical = os.path.normcase(os.path.abspath(path))
-    if not any(_under(base, lexical) for base in (os.path.normcase(os.path.abspath(root)), _norm(root))):
+    lexical = facts.normcase(facts.abspath(path))
+    if not any(_under(base, lexical, facts) for base in (facts.normcase(facts.abspath(root)), _norm(root, facts))):
         return False
-    return not reaches_network(path) and _inside(root, path)
+    return not _reaches(path, facts) and _inside(root, path, facts)
 
 
 def _strings(value: object) -> list[str]:
@@ -2214,36 +2303,52 @@ def _strings(value: object) -> list[str]:
     return [text for item in items for text in _strings(item)]
 
 
-def _read_allowed(root: str | None, payload: dict) -> str | None:
-    """``None`` when a ``read_file`` payload may proceed, else the refusal reason.
+def _read_decide(root: str | None, payload: dict, facts: HostFacts | None = None) -> tuple[str, str | None]:
+    """``(rule_id, reason)`` for a ``read_file`` payload; the reason is ``None`` when it may proceed.
 
     Any string in ``tool_input``, and the payload ``cwd``, shaped like a network or
     device path is refused first, with or without a read root, before any
     filesystem call. With a read root the path must also be plain, need no
     expansion, lie inside the root (``_contained``) and exist.
     """
+    facts = _HOST if facts is None else facts
     tool_input = payload.get("tool_input")
     for value in [*_strings(tool_input), payload.get("cwd")]:
         if isinstance(value, str) and network_path(value):
-            return f"read of a network or device path: {value}"
+            facts.note("network_shaped_string", True)
+            return "read.network", f"read of a network or device path: {value}"
+    facts.note("network_shaped_string", False)
     if root is None:
-        return None
+        facts.note("read_root", None)
+        return "read.unrooted", None
+    facts.note("read_root", root)
     target = tool_input.get("path") if isinstance(tool_input, dict) else None
     if not isinstance(target, str) or not target or target != target.strip():
-        return "read without a plain path"
+        return "read.path", "read without a plain path"
     first = target.replace("\\", "/").split("/", 1)[0]
     if first.startswith("~") or "$" in target or "%" in target:
-        return f"read path needs expansion: {target}"
-    if not os.path.isabs(target):
+        return "read.expansion", f"read path needs expansion: {target}"
+    if not facts.isabs(target):
         cwd = payload.get("cwd")
-        if not isinstance(cwd, str) or not os.path.isabs(cwd):
-            return "relative read path without an absolute cwd"
-        target = os.path.join(cwd, target)
-    if not _contained(root, target):
-        return f"read outside {root}: {target}"
-    if not _fs_exists(target):
-        return f"read of a path that does not exist: {target}"
-    return None
+        if not isinstance(cwd, str) or not facts.isabs(cwd):
+            return "read.cwd", "relative read path without an absolute cwd"
+        facts.note("cwd", cwd)
+        target = facts.join(cwd, target)
+    facts.note("target", target)
+    inside = _contained(root, target, facts)
+    facts.note("inside_read_root", inside)
+    if not inside:
+        return "read.outside", f"read outside {root}: {target}"
+    present = facts.exists(target)
+    facts.note("target_exists", present)
+    if not present:
+        return "read.missing", f"read of a path that does not exist: {target}"
+    return "read.allowed", None
+
+
+def _read_allowed(root: str | None, payload: dict, facts: HostFacts | None = None) -> str | None:
+    """``None`` when a ``read_file`` payload may proceed, else the refusal reason (see ``_read_decide``)."""
+    return _read_decide(root, payload, facts)[1]
 
 
 CONTROL_DIRS = frozenset({
@@ -2258,25 +2363,38 @@ CONTROL_SUFFIXES = (".code-workspace", ".sublime-project", ".sublime-workspace",
                     ".sublime-settings")
 
 
-def _protected_write(target: str) -> bool:
+def _protected_write(target: str, facts: HostFacts | None = None) -> bool:
     """True for git, agent and editor control paths, the guard itself, or a multi-link file.
 
     Names compare case-insensitively without trailing dots, spaces or a stream
     suffix, on every platform. Under ``.kiro`` only ``specs`` is writable: hooks,
     agents, settings and anything Kiro adds there later can run commands.
     """
-    for path in (os.path.abspath(target), _norm(target)):
+    facts = _HOST if facts is None else facts
+    for path in (facts.abspath(target), _norm(target, facts)):
         parts = [part.split(":", 1)[0].rstrip(" .").lower() for part in path.replace("\\", "/").split("/")]
-        if any(part in CONTROL_DIRS for part in parts):
-            return True
+        for part in parts:
+            if part in CONTROL_DIRS:
+                facts.note("control_directory", part)
+                return True
         for i, part in enumerate(parts):
             if part == ".kiro" and parts[i + 1:i + 2] != ["specs"]:
+                facts.note("control_directory", part)
                 return True
         if parts[-1] in CONTROL_FILES or parts[-1].endswith(CONTROL_SUFFIXES):
+            facts.note("control_file", parts[-1])
             return True
-    if _fs_isfile(target) and (_fs_samefile(target, __file__) or _fs_stat(target).st_nlink > 1):
-        return True  # a hard link can alias the guard, a launcher or a file outside the root
-    return _norm(target) == _norm(__file__)
+    if facts.isfile(target):
+        if facts.samefile(target, facts.guard_path()):
+            facts.note("same_file_as_guard", True)
+            return True  # a hard link can alias the guard, a launcher or a file outside the root
+        links = facts.stat(target).st_nlink
+        facts.note("hard_link_count", links)
+        if links > 1:
+            return True
+    same = _norm(target, facts) == _norm(facts.guard_path(), facts)
+    facts.note("same_path_as_guard", same)
+    return same
 
 
 PORTABLE_LIVE_DIR = ".git/red-rabbit/live"
@@ -2318,11 +2436,104 @@ def _json_object(pairs: list[tuple[str, object]]) -> dict:
     return out
 
 
+def _write_decide(root: str | None, payload: dict, facts: HostFacts | None = None) -> tuple[str, str | None]:
+    """``(rule_id, reason)`` for an ``fs_write`` or ``str_replace`` payload (``None``: it may proceed)."""
+    facts = _HOST if facts is None else facts
+    tool_input = payload.get("tool_input")
+    target = tool_input.get("path") if isinstance(tool_input, dict) else None
+    if not root or not isinstance(target, str) or not target:
+        return "write.path", "write without a write root or a path"
+    facts.note("write_root", root)
+    parts = target.replace("\\", "/").split("/")
+    if any(part != part.strip() or part.startswith("~") for part in parts) or "$" in target or "%" in target:
+        return "write.expansion", f"write path needs expansion: {target}"
+    for part in parts:
+        stem = part.split(":", 1)[0].rstrip(" .").split(".", 1)[0].rstrip(" ").upper()
+        if stem in {"NUL", "CON", "PRN", "AUX", "CONIN$", "CONOUT$"} or re.fullmatch(r"(?:COM|LPT)[0-9¹²³]", stem):
+            return "write.device", f"write to a Windows device: {target}"
+    if network_path(target):
+        return "write.network_raw", f"write to a network or device path: {target}"
+    if not facts.isabs(target):
+        cwd = payload.get("cwd")
+        if not isinstance(cwd, str) or not facts.isabs(cwd):
+            return "write.cwd", "relative path without an absolute cwd"
+        facts.note("cwd", cwd)
+        target = facts.join(cwd, target)
+    if network_path(target):
+        return "write.network_joined", f"write to a network or device path: {target}"
+    facts.note("target", target)
+    inside = _contained(root, target, facts)
+    facts.note("inside_write_root", inside)
+    if not inside:
+        return "write.outside", f"write outside {root}: {target}"
+    if _protected_write(target, facts):
+        return "write.protected", f"write to guard control path: {target}"
+    return "write.allowed", None
+
+
+class Roots(NamedTuple):
+    """The folders the Kiro hook was installed with: ``--read-root`` and ``--write-root``."""
+
+    read: str | None = None
+    write: str | None = None
+
+
+class Decision(NamedTuple):
+    """What ``decide_kiro`` decided: the exit code (0 allow, 2 refuse), the id of the deciding branch, the
+    hook's stderr text after ``red-rabbit: `` (``None`` on an allow) and the facts that the provider recorded."""
+
+    code: int
+    rule_id: str
+    message: str | None
+    facts: tuple
+
+
+def decide_kiro(event: object, live: object, roots: Roots, facts: HostFacts | None = None) -> Decision:
+    """The decision of the Kiro hook for one decoded event, with no I/O of its own.
+
+    ``live`` is a ``(state, items)`` pair as ``read_live`` returns, or a function that returns one; the
+    function is called only after the event is known to be an object with a string ``tool_name``. Order:
+    event shape, live list, allowlist, then the read or write policy. Nothing in ``tool_input`` other than
+    ``path`` is read, and never ``command``, apart from the network-shape check of every string of a read.
+    Any exception refuses with the rule id ``guard.error``.
+    """
+    facts = _HOST if facts is None else facts
+    try:
+        if not isinstance(event, dict) or not isinstance(event.get("tool_name"), str):
+            return Decision(2, "event.tool_name", "payload has no string tool_name", facts.consulted())
+        tool = event["tool_name"]
+        facts.note("tool_name", tool)
+        state, items = live() if callable(live) else live
+        facts.note("live_state", state)
+        if state == "unreadable":
+            return Decision(2, "live.unreadable", f"live list unreadable: {items[0]}", facts.consulted())
+        if state == "empty":
+            return Decision(0, "live.empty", None, facts.consulted())
+        if tool not in ALLOWED_TOOLS:
+            facts.note("tool_allowed", False)
+            return Decision(2, "tool.denied", f"tool {tool!r} is not allowed while a rabbit is live", facts.consulted())
+        facts.note("tool_allowed", True)
+        if tool == "read_file":
+            rule_id, reason = _read_decide(roots.read, event, facts)
+        elif tool in WRITE_TOOLS:
+            rule_id, reason = _write_decide(roots.write, event, facts)
+        else:
+            rule_id, reason = "tool.allowed", None
+        return Decision(0 if reason is None else 2, rule_id, reason, facts.consulted())
+    except BaseException as exc:  # noqa: BLE001 - every error refuses
+        try:
+            facts.note("error", type(exc).__name__)
+            seen = facts.consulted()
+        except BaseException:  # noqa: BLE001
+            seen = ()
+        return Decision(2, "guard.error", f"guard error: {type(exc).__name__}: {exc}", seen)
+
+
 def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
     """``argv`` is ``[--live-dir X, --heartbeat Y, [--write-root Z]]``. Exit 0 allow, 2 refuse.
 
-    Order: heartbeat, parse payload, live list, allowlist, path check. Nothing in
-    ``tool_input`` other than ``path`` is read, and never ``command``.
+    Order: heartbeat, parse payload, then ``decide_kiro`` (live list, allowlist, path check). The decision
+    lives in ``decide_kiro``; this adapter keeps the heartbeat, the strict decode and the stderr line.
     """
     try:
         args = _kiro_args(argv)
@@ -2330,59 +2541,12 @@ def kiro_main(argv: list[str], stdin_bytes: bytes) -> int:
         import json
 
         payload = json.loads(stdin_bytes.decode("utf-8"), object_pairs_hook=_json_object)
-        if not isinstance(payload, dict) or not isinstance(payload.get("tool_name"), str):
-            print("red-rabbit: payload has no string tool_name", file=sys.stderr)
-            return 2
-        tool = payload["tool_name"]
-        state, items = read_live(args.get("live-dir"))
-        if state == "unreadable":
-            print(f"red-rabbit: live list unreadable: {items[0]}", file=sys.stderr)
-            return 2
-        if state == "empty":
-            return 0
-        if tool not in ALLOWED_TOOLS:
-            print(f"red-rabbit: tool {tool!r} is not allowed while a rabbit is live", file=sys.stderr)
-            return 2
-        if tool == "read_file":
-            reason = _read_allowed(args.get("read-root"), payload)
-            if reason is not None:
-                print(f"red-rabbit: {reason}", file=sys.stderr)
-                return 2
-        if tool in WRITE_TOOLS:
-            root = args.get("write-root")
-            tool_input = payload.get("tool_input")
-            target = tool_input.get("path") if isinstance(tool_input, dict) else None
-            if not root or not isinstance(target, str) or not target:
-                print("red-rabbit: write without a write root or a path", file=sys.stderr)
-                return 2
-            parts = target.replace("\\", "/").split("/")
-            if any(part != part.strip() or part.startswith("~") for part in parts) or "$" in target or "%" in target:
-                print(f"red-rabbit: write path needs expansion: {target}", file=sys.stderr)
-                return 2
-            for part in parts:
-                stem = part.split(":", 1)[0].rstrip(" .").split(".", 1)[0].rstrip(" ").upper()
-                if stem in {"NUL", "CON", "PRN", "AUX", "CONIN$", "CONOUT$"} or re.fullmatch(r"(?:COM|LPT)[0-9¹²³]", stem):
-                    print(f"red-rabbit: write to a Windows device: {target}", file=sys.stderr)
-                    return 2
-            if network_path(target):
-                print(f"red-rabbit: write to a network or device path: {target}", file=sys.stderr)
-                return 2
-            if not os.path.isabs(target):
-                cwd = payload.get("cwd")
-                if not isinstance(cwd, str) or not os.path.isabs(cwd):
-                    print("red-rabbit: relative path without an absolute cwd", file=sys.stderr)
-                    return 2
-                target = os.path.join(cwd, target)
-            if network_path(target):
-                print(f"red-rabbit: write to a network or device path: {target}", file=sys.stderr)
-                return 2
-            if not _contained(root, target):
-                print(f"red-rabbit: write outside {root}: {target}", file=sys.stderr)
-                return 2
-            if _protected_write(target):
-                print(f"red-rabbit: write to guard control path: {target}", file=sys.stderr)
-                return 2
-        return 0
+        decision = decide_kiro(
+            payload, lambda: read_live(args.get("live-dir")), Roots(args.get("read-root"), args.get("write-root"))
+        )
+        if decision.message is not None:
+            print(f"red-rabbit: {decision.message}", file=sys.stderr)
+        return decision.code
     except BaseException as exc:  # noqa: BLE001 - every error refuses
         try:
             print(f"red-rabbit: guard error: {type(exc).__name__}: {exc}", file=sys.stderr)
