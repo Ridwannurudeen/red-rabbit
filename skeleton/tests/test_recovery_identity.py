@@ -617,7 +617,15 @@ def test_recover_keeps_entry_while_a_double_fork_orphan_of_the_run_lives(repo, t
     try:
         _wait_file(pidfile, runner)
         orphan = _recorded_host_process(entry, str(pidfile))
-        # Started while the runner lives: the run cgroup goes with its scope once empty.
+        # The engine's own propagation, seen on the real orphan while the runner lives: it
+        # inherited the run marker, or it joined the recorded run cgroup (no marker in cgroup mode).
+        run = json.loads(entry.read_text(encoding="utf-8"))
+        if mode == "marker":
+            environ = Path(f"/proc/{orphan}/environ").read_bytes().split(b"\0")
+            assert f"{live.MARKER_ENV}={run['marker']}".encode() in environ, "the orphan did not inherit the run marker"
+        elif mode == "cgroup":
+            members = (Path(run["cgroup"]) / "cgroup.procs").read_text(encoding="ascii").split()
+            assert str(orphan) in members, "the orphan did not join the recorded run cgroup"        # Started while the runner lives: the run cgroup goes with its scope once empty.
         survivor = _survivor(mode, json.loads(entry.read_text(encoding="utf-8")))
         runner.kill()
         assert runner.wait(timeout=30) == -signal.SIGKILL

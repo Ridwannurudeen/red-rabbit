@@ -255,12 +255,55 @@ def test_a_module_of_the_tree_with_the_plugins_name_is_never_imported():
 # ---------------------------------------------------------------------------
 
 
+def hashlib_problems(tree: ast.AST) -> list[str]:
+    """Every way ``tree`` reaches ``hashlib`` other than one plain ``import hashlib`` whose only use is the
+    attribute ``hashlib.sha256``: another import form (``from hashlib import ...``, an alias, a submodule,
+    ``_hashlib``), a bare use of the name (an alias assignment, an argument), and the module name as a string
+    (``__import__("hashlib")``, ``importlib.import_module``)."""
+    parents = {id(kid): node for node in ast.walk(tree) for kid in ast.iter_child_nodes(node)}
+    problems: list[str] = []
+    plain = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] in ("hashlib", "_hashlib"):
+                    if alias.name == "hashlib" and alias.asname is None:
+                        plain += 1
+                    else:
+                        problems.append(f"import {alias.name}" + (f" as {alias.asname}" if alias.asname else ""))
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("hashlib", "_hashlib"):
+            problems.append(f"from {node.module} import {', '.join(a.name for a in node.names)}")
+        elif isinstance(node, ast.Name) and node.id in ("hashlib", "_hashlib"):
+            parent = parents.get(id(node))
+            if not (isinstance(parent, ast.Attribute) and parent.value is node and parent.attr == "sha256"):
+                problems.append(f"{node.id} used as more than {node.id}.sha256")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.split(".")[0] in (
+                "hashlib", "_hashlib"):
+            problems.append(f"the module name {node.value!r} as a string")
+    if plain != 1:
+        problems.append(f"{plain} plain imports of hashlib, not one")
+    return problems
+
+
+def test_the_hashlib_check_names_every_other_way_to_a_second_algorithm():
+    good = "import os\nimport hashlib\nx = hashlib.sha256(os.fsencode(f)).hexdigest()\n"
+    assert hashlib_problems(ast.parse(good)) == []
+    for extra in ("from hashlib import md5\n", "from hashlib import sha256\n", "from hashlib import *\n",
+                  "import hashlib as h\n", "import hashlib.sub\n", "from hashlib.x import y\n", "import _hashlib\n",
+                  "from _hashlib import openssl_md5\n", "alias = hashlib\n", "use(hashlib)\n",
+                  "m = hashlib.md5(b'')\n", "m = __import__('hashlib')\n", "m = importlib.import_module('hashlib')\n"):
+        assert hashlib_problems(ast.parse(good + extra)), extra
+    assert hashlib_problems(ast.parse("x = 1\n")) != []  # the permitted import itself must be there
+    assert hashlib_problems(ast.parse(good + "import hashlib\n")) != []
+
+
 def test_there_is_no_key_option_no_hmac_and_no_key_file_in_the_plugin():
     source = Path(judge_plugin.__file__).read_text(encoding="utf-8")
     for word in ("hmac", "rr-judge-key", "rr_judge_key", "secrets", ".key"):
         assert word not in source, word
     # hashlib only names external code locations: an unkeyed SHA-256 of the path, never a keyed digest.
     tree = ast.parse(source)
+    assert hashlib_problems(tree) == [], hashlib_problems(tree)
     uses = [node for node in ast.walk(tree)
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "hashlib"]
     assert [use.attr for use in uses] == ["sha256"], [use.attr for use in uses]

@@ -166,7 +166,6 @@ def test_the_planter_standin_plant_hostile_then_valid_is_refused_six_times_and_s
 
 # --- the record half: the pipeline writes the six refusals into the Harden_Record ------------------------
 
-@world.needs_planter
 def test_the_harden_record_guard_refusals_hold_the_six_hardener_refusals(tmp_path, monkeypatch):
     """The pipeline end to end, with the hardener stand-in in mode ``read-hostile-then-write``.
 
