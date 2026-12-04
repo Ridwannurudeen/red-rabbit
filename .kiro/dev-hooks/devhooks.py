@@ -42,7 +42,8 @@ TAIL_LINES = 15
 
 
 def say(tag: str, message: str) -> None:
-    print(f"dev-hook {tag}: {message}", flush=True)
+    line = f"dev-hook {tag}: {message}"
+    print(line, flush=True)
 
 
 def child_env(extra_pythonpath: list[Path] | None = None) -> dict[str, str]:
@@ -126,28 +127,29 @@ def payload_files(payload: object) -> list[str]:
     return files
 
 
+def _status_entries(fields: list[str]):
+    """(code, path, earlier name or None) for each entry of ``git status -z``.
+
+    A rename or copy entry is followed by one more field, the name it had before;
+    when that field is missing, ``list.pop`` raises IndexError, as it always has.
+    """
+    pending = fields[::-1]
+    while pending:
+        entry = pending.pop()
+        if len(entry) < 4:
+            continue
+        code = entry[:2]
+        earlier = pending.pop() if ("R" in code or "C" in code) else None
+        yield code, entry[3:], earlier
+
+
 def changed_files() -> list[tuple[str, str | None]] | None:
     """(path, original path of a rename or copy) for each changed file; None without git."""
     status = run_git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--find-renames"])
     if status is None or status.returncode != 0:
         return None
-    fields = status.stdout.split("\x00")
-    result: list[tuple[str, str | None]] = []
-    position = 0
-    while position < len(fields):
-        field = fields[position]
-        position += 1
-        if len(field) < 4:
-            continue
-        code, path = field[:2], field[3:]
-        source = None
-        if "R" in code or "C" in code:
-            # The next NUL-separated field is the name the file had before.
-            source = fields[position]
-            position += 1
-        if "D" not in code:
-            result.append((path, source))
-    return result
+    entries = _status_entries(status.stdout.split("\x00"))
+    return [(path, earlier) for code, path, earlier in entries if "D" not in code]
 
 
 # == focused-tests ==
@@ -162,38 +164,40 @@ def _tests_folder(parts: list[str]) -> tuple[Path, list[str]] | None:
     return None
 
 
+def _in_tests_folder(parts: list[str]) -> bool:
+    if parts[0] == "skeleton":
+        return len(parts) >= 3 and parts[1] == "tests"
+    return parts[0] == "apps" and len(parts) >= 4 and parts[2] == "tests"
+
+
+def _prefixes(parts: list[str], packages: list[str]) -> list[str]:
+    """The test-file prefixes of one module (Requirement 3.3, including its ``init__`` quirk)."""
+    module = parts[-1][:-3].lstrip("_")
+    if module in ("init", "main"):
+        module = parts[-2].lstrip("_")
+    found = [module]
+    if packages:
+        package = packages[-1].lstrip("_")
+        found += [f"{short}_{module}" for short in set((package, package.removesuffix("server"))) if short]
+    return found
+
+
 def tests_for(rel: str) -> list[Path]:
     """The test files that go with one repository-relative path."""
     parts = rel.split("/")
-    leaf = parts[-1]
-    if not leaf.endswith(".py"):
+    if not parts[-1].endswith(".py"):
         return []
-    is_test_folder = ((parts[0] == "skeleton" and len(parts) >= 3 and parts[1] == "tests")
-                      or (parts[0] == "apps" and len(parts) >= 4 and parts[2] == "tests"))
-    if is_test_folder:
-        return [ROOT / rel] if leaf.startswith("test_") else []
+    if _in_tests_folder(parts):
+        return [ROOT / rel] if parts[-1].startswith("test_") else []
     located = _tests_folder(parts)
-    if located is None:
+    if located is None or not located[0].is_dir():
         return []
     folder, packages = located
-    module = leaf[:-3].lstrip("_")
-    if module in ("init", "main"):
-        module = parts[-2].lstrip("_")
-    prefixes = [module]
-    if packages:
-        package = packages[-1].lstrip("_")
-        for short in {package, package.removesuffix("server")}:
-            if short:
-                prefixes.append(f"{short}_{module}")
-    matches: list[Path] = []
-    if not folder.is_dir():
-        return matches
-    for prefix in prefixes:
+    found: list[Path] = []
+    for prefix in _prefixes(parts, packages):
         for pattern in (f"test_{prefix}.py", f"test_{prefix}_*.py"):
-            for match in sorted(folder.glob(pattern)):
-                if match not in matches:
-                    matches.append(match)
-    return matches
+            found += [match for match in sorted(folder.glob(pattern)) if match not in found]
+    return found
 
 
 def in_scope(rel: str) -> bool:
@@ -217,28 +221,36 @@ def _pythonpath_for(saved: list[str]) -> list[Path]:
     return entries
 
 
+def _focus(tag: str) -> tuple[list[str], str] | None:
+    """The in-scope files to find tests for and where they came from; None after a skip line."""
+    named = [rel for rel in payload_files(read_payload()) if in_scope(rel)]
+    if named:
+        return named, "saved file"
+    changes = changed_files()
+    if changes is None:
+        say(tag, "skipped, could not tell which file was saved and git is not available")
+        return None
+    return [rel for rel, _source in changes if in_scope(rel) and (ROOT / rel).is_file()], "changed files"
+
+
 def focused_tests() -> None:
     tag = "focused-tests"
     # The suite's conftest imports hypothesis, so both packages are needed.
-    for package in ("pytest", "hypothesis"):
-        if importlib.util.find_spec(package) is None:
-            say(tag, f"skipped, {package} is not installed for this Python")
-            return
-    saved = [rel for rel in payload_files(read_payload()) if in_scope(rel)]
-    origin = "saved file"
-    if not saved:
-        changes = changed_files()
-        if changes is None:
-            say(tag, "skipped, could not tell which file was saved and git is not available")
-            return
-        saved = [rel for rel, _source in changes if in_scope(rel) and (ROOT / rel).is_file()]
-        origin = "changed files"
+    missing = next((name for name in ("pytest", "hypothesis") if importlib.util.find_spec(name) is None), None)
+    if missing is not None:
+        say(tag, f"skipped, {missing} is not installed for this Python")
+        return
+    focus = _focus(tag)
+    if focus is None:
+        return
+    saved, origin = focus
     if not saved:
         say(tag, "nothing to run, no Python file of skeleton/redrabbit or apps/ is involved")
         return
     selected: list[Path] = []
-    for rel in saved:
-        selected += [test for test in tests_for(rel) if test not in selected]
+    for test in (test for rel in saved for test in tests_for(rel)):
+        if test not in selected:
+            selected.append(test)
     if not selected:
         say(tag, f"no focused test file found for {len(saved)} {origin}, nothing run")
         return
@@ -338,6 +350,37 @@ def _scannable(path: Path) -> bool:
         return False
 
 
+def _numbered_lines(rel: str, source: str | None, untracked: set[str], note) -> list[tuple[int, str]] | None:
+    """The lines to scan in one changed file, or None when it is skipped."""
+    path = ROOT / rel
+    if rel not in untracked:
+        targets = [rel, source] if source is not None else [rel]
+        diff = run_git(["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
+                        "--no-color", "--find-renames", "--no-prefix", "-U0", "HEAD", "--", *targets])
+        if diff is not None and diff.returncode == 0:
+            return _added_lines(diff.stdout, rel)
+        note(f"skipped {rel}, git could not provide added lines")
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if b"\x00" in data:
+        return None
+    return list(enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1))
+
+
+def _privacy_inputs() -> tuple[list[tuple[str, str | None]], set[str]] | str:
+    """The changed files and the untracked names, or the reason the scan is skipped."""
+    changes = changed_files()
+    if changes is None:
+        return "skipped, git is not available or this folder is not a git checkout"
+    listing = run_git(["ls-files", "--others", "--exclude-standard", "-z"])
+    if listing is None or listing.returncode != 0:
+        return "skipped, git could not list untracked files"
+    return changes, set(listing.stdout.split("\x00"))
+
+
 def privacy(stop_json: bool) -> None:
     tag = "privacy"
     # In Stop mode stdout stays empty and the notes go to stderr; nothing here blocks.
@@ -346,42 +389,21 @@ def privacy(stop_json: bool) -> None:
     def note(message: str) -> None:
         print(f"dev-hook {tag}: {message}", file=stream, flush=True)
 
-    changes = changed_files()
-    if changes is None:
-        note("skipped, git is not available or this folder is not a git checkout")
+    inputs = _privacy_inputs()
+    if isinstance(inputs, str):
+        note(inputs)
         return
-    listing = run_git(["ls-files", "--others", "--exclude-standard", "-z"])
-    if listing is None or listing.returncode != 0:
-        note("skipped, git could not list untracked files")
-        return
-    untracked = set(listing.stdout.split("\x00"))
+    changes, untracked = inputs
     hits: list[str] = []
     scanned = 0
     for rel, source in changes:
-        if rel == ".git" or rel.startswith(".git/"):
+        inside_git = rel == ".git" or rel.startswith(".git/")
+        lines = None if inside_git or not _scannable(ROOT / rel) else _numbered_lines(rel, source, untracked, note)
+        if lines is None:
             continue
-        path = ROOT / rel
-        if not _scannable(path):
-            continue
-        if rel in untracked:
-            try:
-                data = path.read_bytes()
-            except OSError:
-                continue
-            if b"\x00" in data:
-                continue
-            lines = list(enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1))
-        else:
-            targets = [rel] if source is None else [rel, source]
-            diff = run_git(["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
-                            "--no-color", "--find-renames", "--no-prefix", "-U0", "HEAD", "--", *targets])
-            if diff is None or diff.returncode != 0:
-                note(f"skipped {rel}, git could not provide added lines")
-                continue
-            lines = _added_lines(diff.stdout, rel)
         scanned += 1
-        for number, text in lines:
-            hits += [f"{rel}:{number}: {label}: {shown}" for _n, label, shown in scan_text(text)]
+        hits.extend(f"{rel}:{number}: {label}: {shown}"
+                    for number, text in lines for _n, label, shown in scan_text(text))
     if not hits:
         note(f"clean, {scanned} changed file(s) scanned")
         return
@@ -410,8 +432,7 @@ def requirement_ids(text: str) -> tuple[set[str], set[str]]:
     """The requirement numbers, and the criterion ids (``N.M`` and ``AC-n``), a file defines."""
     numbers: set[str] = set()
     criteria: set[str] = set()
-    requirement: str | None = None
-    listing = False
+    requirement, listing = None, False
     for line in text.splitlines():
         heading = _REQUIREMENT_HEADING.match(line)
         if heading is not None:
@@ -432,10 +453,11 @@ def requirement_ids(text: str) -> tuple[set[str], set[str]]:
 def _expand(token_text: str) -> set[str]:
     """Every id in a reference list; ``A.B to A.D`` within one requirement is filled in."""
     ids = set(re.findall(r"\d+(?:\.\d+)?", token_text))
-    for span in _RANGE.finditer(token_text):
-        first_req, first, last_req, last = map(int, span.groups())
-        if first_req == last_req and 0 < first <= last <= first + _MAX_RANGE:
-            ids.update(f"{first_req}.{n}" for n in range(first, last + 1))
+    for found in _RANGE.finditer(token_text):
+        requirement, low, last_requirement, high = (int(group) for group in found.groups())
+        if requirement != last_requirement or not 0 < low <= high <= low + _MAX_RANGE:
+            continue
+        ids |= {f"{requirement}.{number}" for number in range(low, high + 1)}
     return ids
 
 
@@ -453,7 +475,8 @@ def references(text: str, tasks_style: bool) -> set[str]:
 
 
 def _sort_key(token: str) -> tuple:
-    return tuple(int(n) for n in re.findall(r"\d+", token)), token
+    numbers = [int(part) for part in re.findall(r"\d+", token)]
+    return tuple(numbers), token
 
 
 def _read_spec_file(path: Path) -> str | None:
