@@ -152,7 +152,12 @@ setTimeout(() => { out.sent = sent; out.result = byId["rr-ct-result-body"].textC
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
-def test_the_script_runs_pick_line_rule_diff_run_rating_on_a_stand_in_dom(page) -> None:
+@pytest.mark.parametrize("record,shown", [
+    ({"matches": True, "result": "match"}, "The failing tests match the committed record"),
+    ({"matches": False, "result": "known variation"}, "Known variation:"),
+    ({"matches": False, "result": "differs"}, "The failing tests differ from the committed record"),
+])
+def test_the_script_runs_pick_line_rule_diff_run_rating_on_a_stand_in_dom(page, record, shown) -> None:
     body = page.body
     elements = [(m.group(1), m.group(2), (re.search(r'class="([^"]*)"', m.group(0)) or [None, ""])[1])
                 for m in re.finditer(r"<(\w+)[^>]*\bid=\"([^\"]+)\"[^>]*>", body)]
@@ -167,7 +172,8 @@ def test_the_script_runs_pick_line_rule_diff_run_rating_on_a_stand_in_dom(page) 
                                    for a, n in ctconfig.GATES],
                          "mutant": [{"id": a, "name": n, "verdict": "CAUGHT", "selected": 360, "executed": 360, "seconds": 1.4,
                                      "failing": ["tests/test_rr.py::RRCacheTest::test_x"]} for a, n in ctconfig.GATES]},
-              "rating": [{"id": a, "rating": "AWAKE", "why": "A test failed on the change: the gate caught it."} for a, _ in ctconfig.GATES]}
+              "rating": [{"id": a, "rating": "AWAKE", "why": "A test failed on the change: the gate caught it."} for a, _ in ctconfig.GATES],
+              "record": {"rabbit": "ct-rabbit-3", "arms": [{"id": a, **record} for a, _ in ctconfig.GATES]}}
     spec = {"elements": elements, "values": {"rr-ct-pick": "3.1"}, "disabled": disabled, "hidden": hidden, "data": data_text,
             "promises": [q["id"] for q in DATA["promises"]], "line": f"rr-ct-l-3-1-{row['line']}", "rule": "drop_negation",
             "answer": answer, "script": CT_SCRIPT}
@@ -186,4 +192,6 @@ def test_the_script_runs_pick_line_rule_diff_run_rating_on_a_stand_in_dom(page) 
     assert any(line.startswith("+        if keys:") for line in out["diff"])
     assert out["sent"] == [["api/drill/cachetools", {"promise": "3.1", "line": row["line"], "rule": "drop_negation"}]]
     assert out["resultHidden"] is False and "AWAKE" in out["result"] and ctconfig.LABEL in out["result"]
+    assert shown in out["result"]
+    assert ("match the committed record of this rabbit" in out["result"]) == record["matches"]  # a variation is never shown as a match
     assert "tests/test_rr.py::RRCacheTest::test_x" in out["result"] and out["toolsHidden"] == [False]

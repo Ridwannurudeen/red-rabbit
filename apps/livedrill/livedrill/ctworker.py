@@ -36,6 +36,9 @@ except ImportError:  # started as a script: the files next to it
 ARMS = {"examples": "Tests, examples", "full": "Tests, full"}
 SELF_LIMIT = 15.0
 FIXED_ERROR = grader.FIXED_ERROR
+PINNED_SUBTESTS = tuple("tests/test_threading.py::ThreadingTest::" + name for name in (
+    "test_cached_lock", "test_cachedmethod_lock", "test_cached_cond", "test_cachedmethod_cond"))
+NOREPORT = "the run did not report"  # config.REASONS["noreport"]
 
 
 def sha(data: bytes) -> str:
@@ -50,15 +53,31 @@ class CtObserver(grader.Observer):
     def __init__(self) -> None:
         super().__init__()
         self.sub: dict[str, str] = {}
+        self.seen: dict[tuple[str, str], list[str]] = {}  # (test, subcase) -> the outcome of each report
 
     def pytest_runtest_logreport(self, report) -> None:
         if type(report).__name__ == "SubtestReport":
-            if report.skipped or hasattr(report, "wasxfail"):
+            context = getattr(report, "context", None)
+            kwargs = getattr(context, "kwargs", None) or {}
+            case = repr((getattr(context, "msg", None), sorted((str(k), str(v)) for k, v in kwargs.items())))
+            skipped = report.skipped or hasattr(report, "wasxfail")
+            self.seen.setdefault((report.nodeid, case), []).append("skipped" if skipped else report.outcome)
+            if skipped:
                 self.sub[report.nodeid] = "skipped"
             elif report.outcome != "passed" and self.sub.get(report.nodeid) != "skipped":
                 self.sub[report.nodeid] = "failed"
             return
         super().pytest_runtest_logreport(report)
+
+    def subtests_complete(self) -> bool:
+        """True when each ``info=False`` and ``info=True`` case of the four pinned threading tests was
+        reported exactly once, and passed or failed (a skipped case, a missing one or a repeat is not)."""
+        for nodeid in PINNED_SUBTESTS:
+            for info in (False, True):
+                case = repr((None, [("info", repr(info))]))
+                if self.seen.get((nodeid, case)) not in (["passed"], ["failed"]):
+                    return False
+        return True
 
     def folded(self) -> dict[str, dict[str, str]]:
         phases = {k: dict(v) for k, v in self.phases.items()}
@@ -91,6 +110,25 @@ def verify_tree(root: str, manifest: dict) -> None:
                 raise ValueError("a file of the tree differs from the manifest")
 
 
+def imports_from(tree: str, name: str) -> bool:
+    """Import the edited module from the edited tree, as the tests will, before anything is graded."""
+    import importlib
+
+    parts = name[:-3].split("/") if name.endswith(".py") else []
+    if len(parts) < 3 or parts[0] != "src":
+        return False
+    if parts[-1] == "__init__":
+        parts.pop()
+    module = ".".join(parts[1:])
+    src = os.path.join(tree, "src")
+    sys.path.insert(0, src)
+    try:
+        loaded = importlib.import_module(module)
+        return os.path.realpath(getattr(loaded, "__file__", "") or "").startswith(os.path.realpath(src) + os.sep)
+    except BaseException:  # noqa: BLE001  (any failure of the edit's import)
+        return False
+
+
 def run(root: str, work: str, arm: str, name: str | None, source: str | None, started: float) -> dict:
     """The gate of one arm. ``name`` and ``source`` are None for the clean pin."""
     with open(os.path.join(root, "manifest.json"), encoding="utf-8") as handle:
@@ -114,6 +152,8 @@ def run(root: str, work: str, arm: str, name: str | None, source: str | None, st
     tempfile.tempdir = home
     sys.dont_write_bytecode = True
     os.chdir(tree)
+    if name is not None and not imports_from(tree, name):
+        return dnr(arm, NOREPORT, started, mutant)  # an edit that cannot be imported must never count as CAUGHT
     import pytest
 
     observer = CtObserver()
@@ -124,6 +164,8 @@ def run(root: str, work: str, arm: str, name: str | None, source: str | None, st
         code = None
     expected, print_ = manifest["roster"]["count"], manifest["roster"]["fingerprint"]
     result = grader.evaluate(expected, observer.ids, observer.folded(), code, False, print_)
+    if not observer.subtests_complete():
+        result = {**result, "verdict": "DID_NOT_RUN", "reason": NOREPORT, "failing": [], "executed": 0}
     return {"id": arm, "name": ARMS[arm], "verdict": result["verdict"], "reason": result["reason"],
             "failing": result["failing"], "first_error": FIXED_ERROR if result["failing"] else "",
             "selected": result["selected"], "executed": result["executed"], "exit_code": code,

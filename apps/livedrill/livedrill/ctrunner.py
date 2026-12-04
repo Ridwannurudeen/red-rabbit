@@ -75,7 +75,7 @@ class CtRunner(DockerRunner):
         procs: list[subprocess.Popen] = []
         threads: list[threading.Thread] = []
         got: list[bytes] = []
-        reason, failed = "", False
+        reason, failed, code = "", False, None
         try:
             frame = req.frame()
             cand = self._popen(list(argv), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -105,7 +105,7 @@ class CtRunner(DockerRunner):
                 thread.start()
                 threads.append(thread)
             try:
-                cand.wait(timeout=budget)
+                code = cand.wait(timeout=budget)
             except subprocess.TimeoutExpired:
                 reason = config.REASONS["timeout"]
         except (OSError, RuntimeError, wire.WireError):
@@ -116,6 +116,8 @@ class CtRunner(DockerRunner):
             return dnr(req.arm, name, config.REASONS["failed"]), confirmed
         if reason:
             return dnr(req.arm, name, reason), confirmed
+        if code != 0:  # the worker exits 0 after it wrote its one result line; any other status is no verdict
+            return dnr(req.arm, name, config.REASONS["failed"]), confirmed
         raw = got[0] if got else b""
         if len(raw) > self.max_output:
             return dnr(req.arm, name, config.REASONS["output"]), confirmed
@@ -131,6 +133,16 @@ class CtRunner(DockerRunner):
     def run_arms(self, requests: list[ArmRequest]) -> CtOutcome:
         """Every arm, one after the other, in one slot, inside the run deadline."""
         slot = self.allocator.take()
+        try:
+            return self._arms(requests, slot)
+        except CleanupUncertain:
+            raise  # the slot is held on purpose
+        except Exception:
+            if self.release(slot):  # any other error: the slot comes back once its container is confirmed gone
+                self.allocator.give(slot)
+            raise
+
+    def _arms(self, requests: list[ArmRequest], slot: str) -> CtOutcome:
         deadline = time.monotonic() + self.timeout
         phases: dict[str, list[dict]] = {}
         for req in requests:

@@ -120,9 +120,10 @@ def test_a_recorded_rabbit_is_compared_with_the_record(ct_pin) -> None:
 def test_the_optional_id_of_rabbit_2_1_may_differ_and_nothing_else(ct_pin) -> None:
     examples = ct_pin.recorded["2.1"]["failing"]["examples"]
     full = ct_pin.recorded["2.1"]["failing"]["full"]
-    for live in (examples, full):
-        out = ctdrill.compare_record(ct_pin, "2.1", [gate("examples", "CAUGHT", live), gate("full", "CAUGHT", live)])
-        assert [a["matches"] for a in out["arms"]] == [True, True]
+    out = ctdrill.compare_record(ct_pin, "2.1", [gate("examples", "CAUGHT", examples), gate("full", "CAUGHT", full)])
+    assert [a["matches"] for a in out["arms"]] == [True, True]  # each arm equals its own record
+    out = ctdrill.compare_record(ct_pin, "2.1", [gate("examples", "CAUGHT", full), gate("full", "CAUGHT", examples)])
+    assert [a["result"] for a in out["arms"]] == ["known variation", "known variation"]  # the flaky id: never a match
     out = ctdrill.compare_record(ct_pin, "2.1", [gate("examples", "CAUGHT", full[1:]), gate("full", "CAUGHT", full[1:])])
     assert [a["matches"] for a in out["arms"]] == [False, False]
 

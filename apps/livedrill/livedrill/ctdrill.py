@@ -141,11 +141,12 @@ def shape(outcome: CtOutcome) -> dict[str, list[dict]]:
     return out
 
 
-def ratings(phases: dict[str, list[dict]]) -> list[dict]:
-    """The rating of each arm: the mutant's verdict counts only when the clean pin passed in that arm."""
+def ratings(phases: dict[str, list[dict]], roster: int = ctconfig.ROSTER_COUNT) -> list[dict]:
+    """The rating of each arm: the mutant's verdict counts only when the clean pin passed in that arm,
+    with every test of the roster selected and executed."""
     out = []
     for clean, mutant in zip(phases["clean"], phases["mutant"]):
-        if clean["verdict"] != "ESCAPED":
+        if clean["verdict"] != "ESCAPED" or clean["selected"] != roster or clean["executed"] != roster:
             rating, why = "NOT RATED", "The clean pin did not pass in this arm, so the answer on the change is not rated."
         else:
             rating = ctconfig.RATINGS[mutant["verdict"]]
@@ -163,8 +164,11 @@ def compare_record(pin: CtPin, promise: str, mutant: list[dict]) -> dict:
     for gate in mutant:
         want = set(row["failing"][gate["id"]])
         live = set(gate["failing"])
-        same = gate["verdict"] == "CAUGHT" and (live == want or (live ^ want) <= optional)
-        out["arms"].append({"id": gate["id"], "recorded_failing": sorted(want), "matches": same})
+        caught = gate["verdict"] == "CAUGHT"
+        same = caught and live == want  # an exact match of this arm's record, nothing less
+        varies = caught and not same and (live ^ want) <= optional  # only the reviewed flaky id differs
+        result = "match" if same else "known variation" if varies else "differs"
+        out["arms"].append({"id": gate["id"], "recorded_failing": sorted(want), "matches": same, "result": result})
     out["optional"] = sorted(optional)
     return out
 
@@ -226,7 +230,7 @@ class CtService:
             return self._fail("failed", 502)
         LOG.info("%s", self._line(mutant.promise, what, ",".join(g["verdict"] for ph in ctconfig.PHASES for g in phases[ph]), seconds))
         answer = {**head, "seconds": seconds, "layers": dict(ctconfig.LAYERS), "gates": phases["mutant"],
-                  "phases": phases, "rating": ratings(phases)}
+                  "phases": phases, "rating": ratings(phases, self.pin.roster_count)}
         if mutant.recorded:
             answer["record"] = compare_record(self.pin, mutant.promise, phases["mutant"])
         return 200, answer, {}

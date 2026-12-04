@@ -146,3 +146,27 @@ def test_the_clean_pin_runs_360_of_360_and_matches_the_roster_fingerprint(ct_ctx
     assert gate["verdict"] == "ESCAPED" and gate["reason"] == ""
     assert gate["selected"] == gate["executed"] == 360 and gate["exit_code"] == 0 and gate["failing"] == []
     assert gate["mutant_sha256"] == ""
+
+
+# ------------------------------------------------------------------ fix round 1
+
+def test_every_wheel_that_pytest_imports_at_startup_is_pinned() -> None:
+    """The image installs with --no-deps, so each runtime requirement of the installed pytest must be
+    pinned by its exact name (a typo such as ``iconfig`` leaves pytest unable to start)."""
+    from importlib.metadata import requires
+
+    from packaging.requirements import Requirement
+
+    env = {"sys_platform": "linux", "python_version": "3.12", "python_full_version": "3.12.0",
+           "platform_system": "Linux", "implementation_name": "cpython", "os_name": "posix", "extra": ""}
+    needed = {Requirement(r).name.lower().replace("_", "-") for r in requires("pytest") or []
+              if Requirement(r).marker is None or Requirement(r).marker.evaluate(env)}
+    assert {"iniconfig", "packaging", "pluggy", "pygments"} <= needed, needed
+    pinned = {}
+    for line in (DATA / "requirements-ct-image.txt").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            name, _, version = line.partition("==")
+            assert version, line
+            pinned[name.strip().lower().replace("_", "-")] = version.strip()
+    assert needed <= set(pinned), sorted(needed - set(pinned))
+    assert set(pinned) <= needed | {"pytest"}, sorted(set(pinned) - needed)

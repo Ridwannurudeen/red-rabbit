@@ -17,6 +17,7 @@ RATINGS = {"CAUGHT": "AWAKE", "ESCAPED": "ASLEEP", "DID_NOT_RUN": "NOT RATED"}
 DEFAULT_IMAGE = "rr-ctdrill:1"
 ENDPOINT = "/api/drill/cachetools"
 
+ROSTER_COUNT = 360  # the tests of the pinned suite; a clean arm passes only when all were selected and executed
 MAX_BODY_BYTES = 512
 MAX_INDEX_PROBE = 8
 ARM_TIMEOUT_SECONDS = 25.0

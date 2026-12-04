@@ -116,7 +116,8 @@ var m=make("p","rr-muted","Your change: ");m.appendChild(stamp(mutant.verdict));
 if(mutant.reason){card.appendChild(make("p","rr-gate-reason",String(mutant.reason)))}
 if(Array.isArray(mutant.failing)&&mutant.failing.length){card.appendChild(make("p","rr-gate-sub","Failing tests ("+mutant.failing.length+")"));
 var ul=make("ul","rr-gate-fails");mutant.failing.forEach(function(x){ul.appendChild(make("li","",String(x)))});card.appendChild(ul)}
-if(rec){card.appendChild(make("p",rec.matches?"rr-gate-rec":"rr-gate-reason",rec.matches?"The failing tests match the committed record of this rabbit.":"The failing tests differ from the committed record of this rabbit."))}
+if(rec){var rr=rec.matches===true?"match":rec.result==="known variation"?"known variation":"differs";
+card.appendChild(make("p",rr==="match"?"rr-gate-rec":"rr-gate-reason",rr==="match"?"The failing tests match the committed record of this rabbit.":rr==="known variation"?"Known variation: the failing tests match the committed record except for one test that depends on random eviction and is known to vary between runs. This is not an exact match.":"The failing tests differ from the committed record of this rabbit."))}
 return card}
 function show(ans){
 clear(body);res.hidden=false;

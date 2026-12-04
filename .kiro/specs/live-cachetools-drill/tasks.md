@@ -27,3 +27,12 @@ Python 3.12, standard library, `pytest` and `hypothesis==6.150.0` only. No route
 
 - [x] 4.1 `apps/livedrill/tests/cachetoolsdrill/`: unit, property, parity, shared slots, Docker acceptance (skips without Docker)
   - _Requirements: 4.1, 4.2_
+
+### 5. Fix round 1 (review ASTRA-REVIEW-CACHE-R1)
+
+- [x] 5.1 Pin `iniconfig==2.3.1` in the worker image; test that every wheel the installed pytest requires at startup is pinned
+- [x] 5.2 `CtObserver` records every subtest report; each `info` case of the four pinned threading tests exactly once, or the arm is DID_NOT_RUN
+- [x] 5.3 Record parity: `matches` only on exact per-arm equality; the reviewed flaky id of 2.1 is a "known variation" that the page shows as such
+- [x] 5.4 The worker imports the edited module from the edited tree before grading; an import failure is DID_NOT_RUN, never CAUGHT
+- [x] 5.5 `CtRunner`: a non-zero worker exit is DID_NOT_RUN; a clean arm is rated only with 360 selected and executed; the slot returns after an unexpected error once cleanup is confirmed
+- [x] 5.6 `NOTICE.md` acknowledges the upstream excerpts of `page-data.json`
