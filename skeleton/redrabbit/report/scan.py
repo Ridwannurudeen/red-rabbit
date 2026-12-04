@@ -336,8 +336,9 @@ def _allowed_scripts(scripts: Mapping[str, str] | None) -> dict[str, str]:
         spot = getattr(importlib.import_module("redrabbit.report.spotpage"), "SPOT_SCRIPT", None)
     except ImportError:
         spot = None
-    offered = chain([(SPOT_PAGE_NAME, spot)], (scripts or {}).items())
-    return {page: script for page, script in offered if isinstance(script, str) and script and _encodable(script)}
+    merged = {SPOT_PAGE_NAME: spot}
+    merged.update((page, script) for page, script in (scripts or {}).items() if isinstance(script, str) and script)
+    return {page: script for page, script in merged.items() if isinstance(script, str) and script and _encodable(script)}
 
 
 def _decoded(name: str, blob: bytes, script: str | None) -> str:
@@ -422,18 +423,27 @@ class _Outline(_Tokenizer):
             self.links.append(attrs)
 
 
+def _quoted_digest_spans(value: str) -> Iterator[tuple[int, int]]:
+    """The (start, stop) of each complete quoted ``'sha256-...'`` text of ``value``, from left to right."""
+    opener = "'sha256-"
+    at = value.find(opener)
+    while at >= 0:
+        stop = value.find("'", at + len(opener)) + 1
+        if not stop:
+            return
+        yield at, stop
+        at = value.find(opener, stop)
+
+
 def _without_quoted_digests(value: str) -> str:
     """``value`` with every complete quoted ``'sha256-...'`` text taken out and its two sides joined."""
-    kept: list[str] = []
-    rest = value
-    while "'sha256-" in rest:
-        before, _, after = rest.partition("'sha256-")
-        end = after.find("'")
-        if end < 0:
-            break
-        kept.append(before)
-        rest = after[end + 1:]
-    return "".join(kept) + rest
+    pieces: list[str] = []
+    resume = 0
+    for first, stop in _quoted_digest_spans(value):
+        pieces.append(value[resume:first])
+        resume = stop
+    pieces.append(value[resume:])
+    return "".join(pieces)
 
 
 def _site_prefix(outlines: Mapping[str, _Outline], given: str | None) -> str | None:

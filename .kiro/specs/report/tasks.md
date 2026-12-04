@@ -481,10 +481,10 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
 - [x] 12.7 Review fix round 2: tests first, then the fixes
   - `skeleton/tests/test_report_scan_fixes2.py` (each test fails on `9153e7b`): a login or credit figure split by a quoted `sha256` text, and a page scripted with an unencodable string; the declaration callbacks record their finding in their own structure.
   - _Requirements: 27.5, 27.10_
-- [ ] 12.8 Review fix round 3: amend the spec first
+- [x] 12.8 Review fix round 3: amend the spec first
   - Requirement 27.5 (overrides replace the default before unencodable scripts are discarded) and design D-scan-4 (the quoted-digest cleanup is linear).
   - _Requirements: 27.5, 27.10_
-- [ ] 12.9 Review fix round 3: tests first, then the fixes
+- [x] 12.9 Review fix round 3: tests first, then the fixes
   - `skeleton/tests/test_report_scan_fixes3.py` (each test fails on `f17cf9a`): the built-in spot script does not stay exempt under an unencodable override; many quoted digests scan in linear time.
   - _Requirements: 27.5, 27.10_
 
