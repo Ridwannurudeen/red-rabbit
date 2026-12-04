@@ -14,6 +14,7 @@ and real paths that leave the output folder raise ``UnsafePathError``.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -133,8 +134,9 @@ def _check(root: Path, path: Path, kind: str) -> os.stat_result | None:
 
 
 def _need_dir(root: Path, path: Path) -> None:
-    if _check(root, path, "dir") is None:
-        raise UnsafePathError("refused: a folder in the output folder is missing")
+    if _check(root, path, "dir") is not None:
+        return
+    raise UnsafePathError("refused: a folder in the output folder is missing")
 
 
 def _make_dir(root: Path, path: Path) -> bool:
@@ -196,15 +198,16 @@ class _TooLarge(ValueError):
 
 def _read_text(root: Path, path: Path, limit: int, errors: str = "strict", max_bytes: int | None = None) -> str | None:
     """The first ``limit`` characters of a checked plain file, or None when it does not exist."""
-    seen = _check(root, path, "file")
-    if seen is None:
+    leaf = _check(root, path, "file")
+    if leaf is None:
         return None
-    if max_bytes is not None and seen.st_size > max_bytes:
+    if max_bytes is not None and leaf.st_size > max_bytes:
         raise _TooLarge("file is too large")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
     with os.fdopen(fd, "r", encoding="utf-8", errors=errors) as handle:
         opened = os.fstat(handle.fileno())
-        if not _same_object(opened, seen) or opened.st_nlink != 1:
+        if not _same_object(opened, leaf) or opened.st_nlink != 1:
             raise UnsafePathError("refused: a file in the output folder changed while it was opened")
         return handle.read(limit)
 
@@ -214,28 +217,38 @@ def allow_for(cfg: Config) -> Allow:
     return build_allow(cfg.repo, [cfg.out_dir, cfg.rabbits], [cfg.label])
 
 
+_RECORD_TOO_BIG = "record: file is too large"
+_RECORD_UNREADABLE = "record: file cannot be read"
+
+
+def _record_complaint(cause: BaseException) -> str:
+    """The pinned message for a failure while reading the record file."""
+    if isinstance(cause, _TooLarge):
+        return _RECORD_TOO_BIG
+    if isinstance(cause, UnicodeDecodeError):
+        return "record: not valid JSON"
+    return _RECORD_UNREADABLE
+
+
 def _load_record(root: Path, path: Path, allow: Allow | None = None) -> RecordView:
     """Read and decode a drill record. Raises ``RecordError`` when it is missing or unusable."""
+    ceiling = MAX_RECORD_BYTES
     try:
-        text = _read_text(root, path, MAX_RECORD_BYTES + 1, max_bytes=MAX_RECORD_BYTES)
-    except _TooLarge as exc:
-        raise RecordError("record: file is too large") from exc
-    except UnicodeDecodeError as exc:
-        raise RecordError("record: not valid JSON") from exc
-    except OSError as exc:
-        raise RecordError("record: file cannot be read") from exc
-    if text is None:
-        raise RecordError("record: file cannot be read")
-    if len(text) > MAX_RECORD_BYTES:
-        raise RecordError("record: file is too large")
-    return decode_record(text, allow)
+        body = _read_text(root, path, ceiling + 1, max_bytes=ceiling)
+    except (_TooLarge, UnicodeDecodeError, OSError) as cause:
+        raise RecordError(_record_complaint(cause)) from cause
+    if body is None:
+        raise RecordError(_RECORD_UNREADABLE)
+    if len(body) > ceiling:
+        raise RecordError(_RECORD_TOO_BIG)
+    return decode_record(body, allow)
 
 
 # ------------------------------------------------------------------ night folders
 
 def nights_dir(cfg_or_out: Config | Path) -> Path:
-    out = cfg_or_out.out_dir if isinstance(cfg_or_out, Config) else cfg_or_out
-    return out / "nights"
+    base = cfg_or_out.out_dir if isinstance(cfg_or_out, Config) else cfg_or_out
+    return base / "nights"
 
 
 class _Lock:
@@ -246,22 +259,31 @@ class _Lock:
         self.stale_after = timeout_secs + LOCK_GRACE_SECS
         self.held = False
 
+    def _expired(self) -> bool | None:
+        """True when the lock file is older than the stale limit, None when it has vanished."""
+        try:
+            modified = os.lstat(self.path).st_mtime
+        except OSError:
+            return None
+        return time.time() - modified > self.stale_after
+
+    def _clear(self) -> bool:
+        try:
+            self.path.unlink()
+        except OSError:
+            return False
+        return True
+
     def acquire(self) -> bool:
+        """Take the lock, clearing one expired holder on the way. False when someone else holds it."""
         for _attempt in range(2):
             try:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                try:
-                    age = time.time() - os.lstat(self.path).st_mtime
-                except OSError:
-                    continue  # it vanished: try to take it
-                if age <= self.stale_after:
+                expired = self._expired()
+                if expired is False or (expired and not self._clear()):
                     return False
-                try:
-                    self.path.unlink()
-                except OSError:
-                    return False
-                continue
+                continue  # vanished or cleared: try to take it
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(str(os.getpid()))
             self.held = True
@@ -269,6 +291,7 @@ class _Lock:
         return False
 
     def release(self) -> None:
+        """Remove the lock file if this object took it."""
         if not self.held:
             return
         self.held = False
@@ -300,24 +323,20 @@ def new_night(out_dir: Path, now: datetime) -> tuple[str, Path]:
 def list_night_ids(out_dir: Path) -> list[str]:
     """Ids of the stored nights, newest first. Links and badly named entries are not listed."""
     parent = nights_dir(out_dir)
+    names: list[str] = []
     try:
-        if _check(out_dir, parent, "dir") is None:
-            return []
-        names = os.listdir(parent)
+        if _check(out_dir, parent, "dir") is not None:
+            names = os.listdir(parent)
     except (OSError, UnsafePathError):
-        return []
-    found = []
-    for name in names:
-        if not NIGHT_ID.fullmatch(name):
-            continue
+        names = []
+
+    def real_night(name: str) -> bool:
         try:
-            real = _check(out_dir, parent / name, "dir") is not None
+            return _check(out_dir, parent / name, "dir") is not None
         except (OSError, UnsafePathError):
-            continue
-        if real:
-            found.append(name)
-    found.sort(reverse=True)
-    return found
+            return False
+
+    return sorted((n for n in names if NIGHT_ID.fullmatch(n) and real_night(n)), reverse=True)
 
 
 def _stored_json(out_dir: Path, night_id: str) -> object | None:
@@ -415,10 +434,11 @@ if os.name == "nt":
     ]
 
     def _long_path(path: str) -> str:
+        prefix = "\\\\?\\"
         text = str(path)
-        if not text.startswith("\\\\?\\"):
-            text = "\\\\?\\" + os.path.abspath(text)
-        return text
+        if not text.startswith(prefix):
+            text = os.path.abspath(text)  # may itself return an extended-length path
+        return text if text.startswith(prefix) else prefix + text
 
     def _win_open_no_follow(path: str):
         """Open ``path`` for deletion without following a reparse point. None on failure.
@@ -639,11 +659,14 @@ def _pin_folder(folder: Path, seen: os.stat_result):
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
         return None
-    opened = os.fstat(fd)
-    if not stat.S_ISDIR(opened.st_mode) or not _same_object(opened, seen):
-        os.close(fd)
-        return None
-    return fd
+    keep = False
+    try:  # from here on the descriptor is closed on every path except a confirmed match
+        opened = os.fstat(fd)
+        keep = stat.S_ISDIR(opened.st_mode) and _same_object(opened, seen)
+    finally:
+        if not keep:
+            os.close(fd)
+    return fd if keep else None
 
 
 def _unpin_folder(pinned) -> None:
@@ -668,9 +691,7 @@ def prune(out_dir: Path, keep: int) -> int:
         seen = _check(out_dir, parent, "dir")
     except (OSError, UnsafePathError):
         return 0
-    if seen is None:
-        return 0
-    pinned = _pin_folder(parent, seen)
+    pinned = None if seen is None else _pin_folder(parent, seen)
     if pinned is None:
         return 0
     removed = 0
@@ -697,10 +718,11 @@ class NightResult:
     night_id: str
     status: str  # "ok" or the failure category
     report: Report
-    stored: bool
+    stored: bool  # False when the night ended before its report was written
 
     @property
     def ok(self) -> bool:
+        """True only for the status ``ok``."""
         return self.status == "ok"
 
 
@@ -737,8 +759,8 @@ def _store(cfg: Config, night_dir: Path, report: Report, allow: Allow | None = N
 
 
 def _refused(cfg: Config, night_id: str, exit_code: int | None, credits_used: bool) -> NightResult:
-    report = build_failure_report(cfg.label, night_id, "unsafe_output", exit_code, credits_used)
-    return NightResult(night_id, "unsafe_output", report, False)
+    failure = build_failure_report(cfg.label, night_id, "unsafe_output", exit_code, credits_used)
+    return NightResult(night_id, "unsafe_output", failure, False)
 
 
 def _failure_log(headline: str, out: str, err: str) -> str:
@@ -791,9 +813,10 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
     does not start, or nothing further is stored."""
     now = now or datetime.now(timezone.utc)
     night_id = now.astimezone(timezone.utc).strftime(_NIGHT_STAMP)
-    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = cfg.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     try:
-        _need_dir(cfg.out_dir, cfg.out_dir)
+        _need_dir(out_dir, out_dir)
     except UnsafePathError:
         return _refused(cfg, night_id, None, False)
 
@@ -851,17 +874,16 @@ def _clean_read(out_dir: Path, path: Path, allow: Allow | None = None) -> str | 
 
     Text that passes the independent check is returned as it is. Otherwise it is scrubbed and
     checked again, and if that fails too the fixed ``WITHHELD`` notice is returned."""
-    try:
+    text = None
+    with contextlib.suppress(OSError):
         text = _read_text(out_dir, path, MAX_REPORT_CHARS, errors="replace")
-    except OSError:
-        return None
     if text is None:
         return None
-    allow = (allow or default_allow()).extended(private=(str(out_dir),))
-    if not check_text(text, allow):
+    rules = (allow or default_allow()).extended(private=(str(out_dir),))
+    if not check_text(text, rules):
         return text
-    cleaned = scrub(text, allow)
-    return WITHHELD if check_text(cleaned, allow) else cleaned
+    cleaned = scrub(text, rules)
+    return WITHHELD if check_text(cleaned, rules) else cleaned
 
 
 def latest_report_text(out_dir: Path, allow: Allow | None = None) -> str:
