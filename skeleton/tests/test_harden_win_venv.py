@@ -263,6 +263,14 @@ def test_every_venv_grant_is_journalled_and_removed(tmp_path):
 
 # --- the self-test reason explains a probe that did not report ----------------------------------------
 
+@pytest.fixture(autouse=True)
+def _split_roots_allowed(monkeypatch):
+    """These tests run the gate on this interpreter, a venv with a left-out base site-packages, and the explicit
+    child grants around it. The shipped default refuses such a root (``wn.SPLIT_ROOTS`` is False until inheritance is
+    secured through the mutation); that default is tested in ``test_harden_win_boundary8.py``."""
+    monkeypatch.setattr(wn, "SPLIT_ROOTS", True)
+
+
 @pytest.fixture
 def area():
     try:

@@ -15,7 +15,7 @@ owns the whole tree):
 3. Grant that SID read and execute on the tree, the judge folder and what the interpreter needs of every
    root that ``ALL APPLICATION PACKAGES`` cannot read already (``grant_list``: the outermost roots only,
    and none of the base site-packages that a venv does not read), and modify on the scratch. Each grant is
-   written to the journal **before** ``icacls`` runs, so a crash between the two is still swept. A listed
+   written to the journal **before** the ACE is applied (through a held handle, never by pathname), so a crash between the two is still swept. A listed
    folder that holds a reparse point makes the run ``Unavailable``, and a protected entry is not granted, so
    no grant reaches more than the old inheritable grants did (Requirement 23.11).
 4. ``CreateProcessW`` with ``PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES``, suspended, into a Job Object of
@@ -56,7 +56,9 @@ import threading
 import time
 
 PROFILE_PREFIX = "redrabbit-proof-"
-JOURNAL_VERSION = 1
+JOURNAL_VERSION = 2  # 1: no job record; its entries are legacy and are kept until something else shows them safe
+LEGACY_JOURNAL_VERSIONS = (1,)
+SPLIT_ROOTS = False  # True: explicit child grants around a left-out folder (off until inheritance is secured through the mutation)
 _RUN_ID = re.compile(r"[a-z0-9]{1,32}\Z")
 RIGHTS_READ = "(OI)(CI)(RX)"
 RIGHTS_SELF = "(RX)"  # the object itself, no inheritance: nothing below it is rewritten (Requirement 23.10)
@@ -113,10 +115,11 @@ T_LAUNCHER = "the launcher failed"
 T_REOPEN = "the grant journal holds this run for another owner"
 T_CHANGED = "an entry of the interpreter changed after it was checked"
 T_SANDBOX = "the sandbox could not be set up"
+T_SPLIT = "the interpreter needs grants below a root that cannot be granted by inheritance"
 _KINDS = ("PermissionError", "OSError", "error")
 _TEMPLATES = (T_PROFILE, T_GRANT, T_LIST, T_STATE, T_LINK, T_TOO_MANY, T_JOURNAL_READ, T_JOURNAL_INVALID,
               T_JOURNAL_LOCKED, T_JOURNAL_LOCK, T_JOURNAL_WRITE, T_REVOKE, T_DELETE, T_STILL, T_TREE, T_LAUNCHER,
-              T_REOPEN, T_CHANGED, T_SANDBOX)
+              T_REOPEN, T_CHANGED, T_SANDBOX, T_SPLIT)
 _FIXED = tuple(re.compile(re.escape(t).replace(r"\{n\}", "[0-9]{1,9}").replace(r"\{total\}", "[0-9]{1,9}")
                           .replace(r"\{kind\}", "(?:" + "|".join(_KINDS) + ")")) for t in _TEMPLATES)
 
@@ -213,6 +216,11 @@ def grant_list(plan: dict, layer, bind: dict | None = None) -> list[tuple[str, s
         if not any(_below(s, key) for s in skips):
             add(folder, RIGHTS_READ)
             return
+        if not SPLIT_ROOTS:
+            # Explicit child grants around a left-out folder would reach only what the checks saw, and the check
+            # of a child cannot show that a folder between it and the root stayed eligible for inheritance. Until
+            # that is secured through the mutation, the run is refused before any grant.
+            raise Unavailable(T_SPLIT)
         add(folder, RIGHTS_SELF)
         try:
             entries = layer.list_dir(folder)
@@ -348,7 +356,8 @@ def _empty() -> dict:
 
 def _valid(data: object) -> bool:
     """True when ``data`` has the journal's shape (Requirement 23.12)."""
-    if not isinstance(data, dict) or data.get("version") != JOURNAL_VERSION or not isinstance(data.get("runs"), dict):
+    if (not isinstance(data, dict) or data.get("version") not in (JOURNAL_VERSION, *LEGACY_JOURNAL_VERSIONS)
+            or isinstance(data.get("version"), bool) or not isinstance(data.get("runs"), dict)):
         return False
     for name, run in data["runs"].items():
         if not isinstance(name, str) or not isinstance(run, dict):
@@ -361,7 +370,17 @@ def _valid(data: object) -> bool:
         pid = run.get("pid")
         if pid is not None and (not isinstance(pid, int) or isinstance(pid, bool)):
             return False
+        job = run.get("job")
+        if job is not None and not _valid_job(job):
+            return False
     return True
+
+
+def _valid_job(job: object) -> bool:
+    """A job record: the name of the launch's Job Object (it holds the launch's own generation) and the session
+    that made the name (a ``Local\\`` name means something only in that session)."""
+    return (isinstance(job, dict) and isinstance(job.get("name"), str) and bool(job["name"])
+            and isinstance(job.get("session"), int) and not isinstance(job["session"], bool))
 
 
 def _load(path: str) -> dict:
@@ -382,6 +401,12 @@ def _load(path: str) -> dict:
         raise JournalError(T_JOURNAL_INVALID) from None
     if not _valid(data):
         raise JournalError(T_JOURNAL_INVALID)
+    if data["version"] in LEGACY_JOURNAL_VERSIONS:
+        # An older launcher wrote these entries: it named no job generation and no session, so nothing can show
+        # that its process tree ended. They are kept, flagged, and the next write puts the file in the new version.
+        for run in data["runs"].values():
+            run["legacy"] = True
+        data["version"] = JOURNAL_VERSION
     return data
 
 
@@ -501,8 +526,12 @@ class Journal:
         with self.locked():
             return dict(_load(self.path)["runs"])
 
-    def open_run(self, profile: str, sid: str = "") -> None:
+    def open_run(self, profile: str, sid: str = "", job: dict | None = None) -> None:
         """Start the run of ``profile``, or start it again for the same owner.
+
+        ``job`` is the launch's job record (``{"name": <Job Object name with this launch's generation>, "session":
+        <session id>}``); it is written here, before any grant and before the launch, so a later sweep asks about the
+        job of this very launch and about nothing else.
 
         A run that is already in the journal keeps every path it holds (the paths are merged, never dropped). It
         is reopened only when its owner is verified: it was written by this process (``pid``), it is not marked
@@ -512,7 +541,8 @@ class Journal:
             run = data["runs"].get(profile)
             if isinstance(run, dict):
                 known = run.get("sid", "")
-                if run.get("pid") != os.getpid() or run.get("compromised") or (sid and known and known != sid):
+                if (run.get("pid") != os.getpid() or run.get("compromised") or run.get("legacy")
+                        or (sid and known and known != sid)):
                     raise JournalError(T_REOPEN)
                 run["pid"] = os.getpid()
                 run["started"] = time.time()
@@ -520,9 +550,13 @@ class Journal:
                 run["seq"] = int(run.get("seq", 0)) + 1
                 if sid:
                     run["sid"] = sid
+                if job:
+                    run["job"] = dict(job)
             else:
                 data["runs"][profile] = {"pid": os.getpid(), "sid": sid, "grants": [], "started": time.time(),
                                          "seq": 0}
+                if job:
+                    data["runs"][profile]["job"] = dict(job)
         self._update(change)
 
     def set_sid(self, profile: str, sid: str) -> None:
@@ -669,26 +703,42 @@ def remove_run(layer, journal: Journal, profile: str) -> list[str]:
     return errors
 
 
+def _tree_confirmed_gone(layer, run: dict) -> bool:
+    """True only when the run names the job of its own launch (a version 2 entry that is not legacy) and the layer
+    confirms that job is gone or empty. No job record, a legacy entry, a layer that cannot ask and a failed
+    question all answer False: nothing else shows that a dead launcher left no process behind (Requirement 23.13)."""
+    job = run.get("job")
+    confirm = getattr(layer, "tree_gone", None)
+    if run.get("legacy") or not _valid_job(job) or not callable(confirm):
+        return False
+    try:
+        return confirm(dict(job)) is True
+    except Exception:  # noqa: BLE001 - a failed check is not a confirmation
+        return False
+
+
 def sweep(layer, journal: Journal) -> list[str]:
     """Remove the grants and profiles of runs whose launcher is gone. Returns the errors.
+
+    A launcher counts as gone only when the layer says so (``pid_alive`` is ``False``): a failed lookup answers
+    ``None``, which is unknown liveness, and the run is left alone. Every run that is removed also needs
+    ``_tree_confirmed_gone``: a dead launcher PID or a closed handle shows nothing about its tree, and an entry
+    without a job record (legacy, or unflagged by an older launcher) is kept until something else shows it safe.
 
     Raises ``JournalError`` when the journal cannot be read: the caller then makes no new grant."""
     errors: list[str] = []
     for profile, run in sorted(journal.runs().items()):
         pid = run.get("pid")
-        if isinstance(pid, int) and pid != os.getpid() and layer.pid_alive(pid):
-            continue  # another run that is still going
-        if run.get("compromised") or run.get("unconfirmed"):
-            # A dead launcher PID or a closed handle does not show that its tree ended: only the layer can confirm
-            # that the job is gone or empty (``tree_gone``). Without that, nothing is revoked (Requirement 23.13).
-            confirm = getattr(layer, "tree_gone", None)
+        if pid != os.getpid():
             try:
-                gone = bool(confirm(run.get("sid", ""))) if callable(confirm) else False
-            except Exception:  # noqa: BLE001 - a failed check is not a confirmation
-                gone = False
-            if not gone:
-                errors.append(T_TREE.format(n=len(run.get("grants", []))))
-                continue
+                alive = layer.pid_alive(pid) if isinstance(pid, int) and not isinstance(pid, bool) else None
+            except Exception:  # noqa: BLE001 - a failed lookup is unknown, not dead
+                alive = None
+            if alive is not False:
+                continue  # another run that is still going, or one whose launcher cannot be told
+        if not _tree_confirmed_gone(layer, run):
+            errors.append(T_TREE.format(n=len(run.get("grants", []))))
+            continue
         errors += remove_run(layer, journal, profile)
     return errors
 
@@ -704,7 +754,16 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
     """
     profile = profile_name(plan["run_id"])
     sweep_errors = sweep(layer, journal)
-    journal.open_run(profile)
+    job = None
+    new_job = getattr(layer, "new_job", None)
+    if callable(new_job):
+        try:
+            job = new_job()  # this launch's generation and session, written below before any grant or launch
+        except Exception:  # noqa: BLE001
+            raise Unavailable(T_SANDBOX) from None
+        if not _valid_job(job):
+            raise Unavailable(T_SANDBOX)
+    journal.open_run(profile, job=job)
     started = time.monotonic()
     facts: dict = {}
     try:
@@ -717,17 +776,26 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
         grants = grant_list(plan, layer, bind)
         granted = 0
         for path, rights in grants:
-            journal.record_grant(profile, path)
-            hold = getattr(layer, "hold", None)
-            try:
-                with (hold(path) if callable(hold) else contextlib.nullcontext()):
-                    commit_check(layer, path, bind)  # the same plain object that was checked, with it held
-                    try:
-                        layer.grant(path, sid, rights)
-                    except Exception:  # noqa: BLE001
-                        raise Unavailable(T_GRANT.format(n=granted, total=len(grants))) from None
-            except OSError:  # the object cannot be held: it is not the one that was checked
-                raise Unavailable(T_CHANGED) from None
+            # One lock from the journal entry through the mutation: a cleanup of this run (another thread or process)
+            # waits here, so it never snapshots an entry whose grant has not landed yet and drops it as "absent".
+            with journal.locked():
+                journal.record_grant(profile, path)
+                hold = getattr(layer, "hold", None)
+                try:
+                    with (hold(path) if callable(hold) else contextlib.nullcontext()) as held:
+                        commit_check(layer, path, bind)  # the same plain object that was checked, with it held
+                        try:
+                            by_handle = getattr(layer, "grant_held", None)
+                            if held is not None and callable(by_handle):
+                                by_handle(held, sid, rights)  # the ACE goes onto the object that was checked
+                            else:
+                                layer.grant(path, sid, rights)
+                        except Exception:  # noqa: BLE001
+                            raise Unavailable(T_GRANT.format(n=granted, total=len(grants))) from None
+                except PermissionError:  # no right to change the ACL of this object: nothing can be granted on it
+                    raise Unavailable(T_GRANT.format(n=granted, total=len(grants))) from None
+                except OSError:  # the object cannot be held: it is not the one that was checked
+                    raise Unavailable(T_CHANGED) from None
             granted += 1
         for path, _rights in grants:  # nothing was swapped while the later grants were made
             commit_check(layer, path, bind)
@@ -763,6 +831,92 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
     return code, [*sweep_errors, *errors], facts
 
 
+# --- pure helpers of the real layer (tested with known bytes and known answers) ------------------------
+
+READ_CONTROL = 0x00020000
+WRITE_DAC = 0x00040000
+FILE_GENERIC_READ_EXECUTE = 0x001200A9  # FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, what icacls ``RX`` grants
+FILE_MODIFY = 0x001301BF  # what icacls ``M`` grants
+OBJECT_INHERIT_ACE = 0x1
+CONTAINER_INHERIT_ACE = 0x2
+ERROR_INVALID_PARAMETER = 87  # OpenProcess of a PID that does not exist
+ERROR_ACCESS_DENIED = 5
+WAIT_OBJECT_0 = 0
+WAIT_TIMEOUT = 258
+
+
+def by_handle_structure():
+    """``BY_HANDLE_FILE_INFORMATION`` (52 bytes): the attributes, three ``FILETIME`` values of two ``DWORD`` each
+    (4-byte aligned, not a 64-bit integer, which would be 8-byte aligned and shift everything after it), the volume
+    serial number, the size, the link count and the file index."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FileTime(ctypes.Structure):
+        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+    class ByHandle(ctypes.Structure):
+        _fields_ = [("attributes", wintypes.DWORD), ("created", FileTime), ("accessed", FileTime),
+                    ("written", FileTime), ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
+                    ("size_low", wintypes.DWORD), ("links", wintypes.DWORD), ("index_high", wintypes.DWORD),
+                    ("index_low", wintypes.DWORD)]
+
+    return ByHandle
+
+
+def rights_mask(rights: str) -> tuple[int, int]:
+    """``(access mask, inheritance flags)`` of one of this module's rights words (``RIGHTS_READ``, ``RIGHTS_SELF``,
+    ``RIGHTS_MODIFY``): the ACE that the held handle gets. Raises ``ValueError`` for any other word."""
+    words = re.findall(r"\(([A-Z]+)\)", rights) if isinstance(rights, str) else []
+    if not words or "".join(f"({w})" for w in words) != rights:
+        raise ValueError("unknown rights")
+    inherit = 0
+    kinds = []
+    for word in words:
+        if word == "OI":
+            inherit |= OBJECT_INHERIT_ACE
+        elif word == "CI":
+            inherit |= CONTAINER_INHERIT_ACE
+        else:
+            kinds.append(word)
+    if kinds == ["RX"]:
+        return FILE_GENERIC_READ_EXECUTE, inherit
+    if kinds == ["M"]:
+        return FILE_MODIFY, inherit
+    raise ValueError("unknown rights")
+
+
+def pid_state_after_open(error: int) -> bool | None:
+    """What a failed ``OpenProcess`` says of the PID: ``False`` (no such process) only for
+    ``ERROR_INVALID_PARAMETER``, ``True`` for access denied (the process exists), ``None`` (unknown) otherwise."""
+    if error == ERROR_INVALID_PARAMETER:
+        return False
+    if error == ERROR_ACCESS_DENIED:
+        return True
+    return None
+
+
+def pid_state_after_wait(result: int) -> bool | None:
+    """A zero-time wait on an open process handle: still running (``True``), ended (``False``), or unknown."""
+    if result == WAIT_TIMEOUT:
+        return True
+    if result == WAIT_OBJECT_0:
+        return False
+    return None
+
+
+def job_confirms_gone(*, found: bool, active: int | None, error: int, job_session: int, my_session: int | None) -> bool:
+    """Whether the Job Object of a launch is confirmed to hold no process.
+
+    The job exists and a successful query counts zero active processes: gone. The job does not exist
+    (``ERROR_FILE_NOT_FOUND``): gone only for the session that made the name, because a ``Local\\`` name is looked
+    up in the caller's own session, and the generation in the name belongs to one launch only. Everything else, a
+    failed open, a failed query and a session that is not the recorded one included, is not a confirmation."""
+    if found:
+        return active == 0
+    return error == ERROR_FILE_NOT_FOUND and my_session is not None and job_session == my_session
+
+
 # --- the real OS layer --------------------------------------------------------------------
 
 class NativeLayer:
@@ -776,26 +930,67 @@ class NativeLayer:
         import ctypes  # noqa: F401  (fails at once on a platform without it)
         self._ct = ctypes
         self._job: TreeJob | None = None  # the Job Object of the running command (Requirement 23.8)
+        self._job_name = ""  # the name that ``new_job`` made for the launch that is about to start
+        self._stray = None  # the handle of a child that was ended but not yet confirmed ended
+
+    def new_job(self) -> dict:
+        """The record of the next launch's Job Object: a name with a fresh generation, and this session. It is the
+        caller's to write to the journal before ``create_process``."""
+        import uuid
+
+        self._job_name = tree_job_name(uuid.uuid4().hex)
+        return {"name": self._job_name, "session": self.session()}
+
+    def session(self) -> int | None:
+        """The session of this process, or ``None`` when it cannot be read."""
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        number = wintypes.DWORD()
+        kernel.GetCurrentProcessId.restype = wintypes.DWORD
+        kernel.ProcessIdToSessionId.restype = wintypes.BOOL
+        kernel.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ct.POINTER(wintypes.DWORD)]
+        if not kernel.ProcessIdToSessionId(kernel.GetCurrentProcessId(), ct.byref(number)):
+            return None
+        return int(number.value)
 
     # the process tree
     def kill_tree(self) -> None:
-        """Terminate the Job Object of the command and everything in it, and wait until it is empty.
-        Raises ``OSError`` when a process is left after ``TREE_KILL_WAIT_SECONDS``. No job: nothing to do."""
+        """Terminate the Job Object of the command and everything in it, and wait until it is empty. A child that
+        the launcher ended but could not confirm ended counts too. Raises ``OSError`` when a process is left after
+        ``TREE_KILL_WAIT_SECONDS``. No job and no such child: nothing to do."""
         job, self._job = self._job, None
-        if job is None:
-            return
+        left = False
         try:
-            if not job.terminate():
-                raise OSError("a process of the command is still alive")
+            if job is not None and not job.terminate():
+                left = True
         finally:
-            job.close()
+            if job is not None:
+                job.close()
+        if self._stray is not None and not self._settle_stray():
+            left = True
+        if left:
+            raise OSError("a process of the command is still alive")
 
-    def tree_gone(self, sid: str) -> bool:
-        """True only when the Job Object of the run with package SID ``sid`` is confirmed to hold no process: it
-        no longer exists (the system destroys a job once its last handle is closed and its last process ended), or
-        it exists and a successful query counts zero active processes. Any other answer, a failed open or a failed
-        query included, is False: a dead launcher or a closed handle alone shows nothing (Requirement 23.13)."""
-        if not isinstance(sid, str) or not sid:
+    def _settle_stray(self) -> bool:
+        """Wait (bounded) for the child that was ended but not confirmed ended; close its handle only when it is."""
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.WaitForSingleObject.argtypes = [ct.c_void_p, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [ct.c_void_p]
+        if kernel.WaitForSingleObject(self._stray, CHILD_EXIT_WAIT_MS) != WAIT_OBJECT_0:
+            return False
+        kernel.CloseHandle(self._stray)
+        self._stray = None
+        return True
+
+    def tree_gone(self, job: dict) -> bool:
+        """True only when the Job Object of the launch recorded in ``job`` (``name`` and ``session``) is confirmed to
+        hold no process (``job_confirms_gone``). A failed open or query is False: a dead launcher or a closed handle
+        alone shows nothing (Requirement 23.13)."""
+        if not _valid_job(job) or not job["name"].startswith("Local\\RedRabbit-tree-"):
             return False
         ct = self._ct
         from ctypes import wintypes
@@ -807,16 +1002,16 @@ class NativeLayer:
                                                      ct.c_void_p]
         kernel.CloseHandle.restype = wintypes.BOOL
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel.OpenJobObjectW(JOB_OBJECT_QUERY, False, tree_job_name(sid))
+        handle = kernel.OpenJobObjectW(JOB_OBJECT_QUERY, False, job["name"])
         if not handle:
-            return ct.get_last_error() == ERROR_FILE_NOT_FOUND
+            return job_confirms_gone(found=False, active=None, error=ct.get_last_error(),
+                                     job_session=job["session"], my_session=self.session())
         try:
             _limits, accounting = _job_structures()
             info = accounting()
-            if not kernel.QueryInformationJobObject(handle, _JOB_BASIC_ACCOUNTING, ct.byref(info),
-                                                    ct.sizeof(info), None):
-                return False
-            return int(info.ActiveProcesses) == 0
+            ok = kernel.QueryInformationJobObject(handle, _JOB_BASIC_ACCOUNTING, ct.byref(info), ct.sizeof(info), None)
+            return job_confirms_gone(found=True, active=int(info.ActiveProcesses) if ok else None, error=0,
+                                     job_session=job["session"], my_session=None)
         finally:
             kernel.CloseHandle(handle)
 
@@ -872,15 +1067,17 @@ class NativeLayer:
 
     @contextlib.contextmanager
     def hold(self, path: str):
-        """Keep ``path`` open (without ``FILE_SHARE_DELETE``) while a grant names it: the object cannot be deleted
-        or renamed to another place meanwhile. Raises ``OSError`` when it cannot be opened without following a link."""
-        handle = self._open_raw(path)
+        """Open ``path`` for the ACE (read control and write DAC) without following a link and without
+        ``FILE_SHARE_DELETE``, and keep it open while the grant names it: the object cannot be deleted or renamed to
+        another place meanwhile. Yields the handle, which ``grant_held`` takes. Raises ``OSError`` when it cannot be
+        opened."""
+        handle = self._open_raw(path, access=FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC)
         try:
-            yield
+            yield handle
         finally:
             self._ct.WinDLL("kernel32", use_last_error=True).CloseHandle(self._ct.c_void_p(handle))
 
-    def _open_raw(self, path: str, share: int = 0x3) -> int:
+    def _open_raw(self, path: str, share: int = 0x3, access: int = FILE_READ_ATTRIBUTES) -> int:
         ct = self._ct
         from ctypes import wintypes
         kernel = ct.WinDLL("kernel32", use_last_error=True)
@@ -888,10 +1085,11 @@ class NativeLayer:
         create.restype = ct.c_void_p
         create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ct.c_void_p, wintypes.DWORD,
                            wintypes.DWORD, ct.c_void_p]
-        handle = create(path, FILE_READ_ATTRIBUTES, share, None, OPEN_EXISTING,
+        handle = create(path, access, share, None, OPEN_EXISTING,
                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
         if handle is None or handle == ct.c_void_p(-1).value:
-            raise OSError(f"CreateFileW failed: {ct.get_last_error()}")
+            error = ct.get_last_error()
+            raise (PermissionError if error == ERROR_ACCESS_DENIED else OSError)(f"CreateFileW failed: {error}")
         return handle
 
     def _raw(self, path: str) -> tuple[int, int, tuple[int, int]]:
@@ -901,12 +1099,7 @@ class NativeLayer:
         ct = self._ct
         from ctypes import wintypes
         kernel = ct.WinDLL("kernel32", use_last_error=True)
-
-        class ByHandle(ct.Structure):
-            _fields_ = [("attributes", wintypes.DWORD), ("created", ct.c_uint64), ("accessed", ct.c_uint64),
-                        ("written", ct.c_uint64), ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
-                        ("size_low", wintypes.DWORD), ("links", wintypes.DWORD), ("index_high", wintypes.DWORD),
-                        ("index_low", wintypes.DWORD)]
+        ByHandle = by_handle_structure()
 
         class TagInfo(ct.Structure):
             _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
@@ -1024,7 +1217,59 @@ class NativeLayer:
         return done.stdout
 
     def grant(self, path: str, sid: str, rights: str) -> None:
-        self._icacls([path, "/grant", f"*{sid}:{rights}", "/Q", *self._link_flag(path)])
+        """Hold ``path`` and apply the ACE through that handle (``grant_held``): the name is opened once, never twice."""
+        with self.hold(path) as held:
+            self.grant_held(held, sid, rights)
+
+    def grant_held(self, held: int, sid: str, rights: str) -> None:
+        """Add an allow ACE for ``sid`` to the DACL of the object behind the open handle ``held`` and write it back
+        with ``SetSecurityInfo`` on that handle (no pathname is resolved, so a name swapped after the check cannot
+        redirect it; Windows hands an inheritable entry down to the existing children as it does for a named set).
+        Raises ``OSError`` on any failure; the rights word is one of this module's three."""
+        mask, inherit = rights_mask(rights)
+        ct = self._ct
+        from ctypes import wintypes
+        advapi = ct.WinDLL("advapi32", use_last_error=True)
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+
+        class TRUSTEE(ct.Structure):
+            _fields_ = [("pMultipleTrustee", ct.c_void_p), ("MultipleTrusteeOperation", ct.c_int),
+                        ("TrusteeForm", ct.c_int), ("TrusteeType", ct.c_int), ("ptstrName", ct.c_void_p)]
+
+        class EXPLICIT_ACCESS(ct.Structure):
+            _fields_ = [("grfAccessPermissions", wintypes.DWORD), ("grfAccessMode", ct.c_int),
+                        ("grfInheritance", wintypes.DWORD), ("Trustee", TRUSTEE)]
+
+        advapi.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ct.POINTER(ct.c_void_p)]
+        advapi.GetSecurityInfo.restype = wintypes.DWORD
+        advapi.GetSecurityInfo.argtypes = [ct.c_void_p, ct.c_int, wintypes.DWORD, ct.c_void_p, ct.c_void_p,
+                                           ct.POINTER(ct.c_void_p), ct.c_void_p, ct.POINTER(ct.c_void_p)]
+        advapi.SetEntriesInAclW.restype = wintypes.DWORD
+        advapi.SetEntriesInAclW.argtypes = [wintypes.ULONG, ct.c_void_p, ct.c_void_p, ct.POINTER(ct.c_void_p)]
+        advapi.SetSecurityInfo.restype = wintypes.DWORD
+        advapi.SetSecurityInfo.argtypes = [ct.c_void_p, ct.c_int, wintypes.DWORD, ct.c_void_p, ct.c_void_p,
+                                           ct.c_void_p, ct.c_void_p]
+        kernel.LocalFree.argtypes = [ct.c_void_p]
+        sid_ptr, old_acl, descriptor, new_acl = ct.c_void_p(), ct.c_void_p(), ct.c_void_p(), ct.c_void_p()
+        if not advapi.ConvertStringSidToSidW(sid, ct.byref(sid_ptr)):
+            raise OSError("ConvertStringSidToSidW failed")
+        try:
+            # SE_FILE_OBJECT = 1, DACL_SECURITY_INFORMATION = 4, GRANT_ACCESS = 1, TRUSTEE_IS_SID = 0
+            status = advapi.GetSecurityInfo(ct.c_void_p(held), 1, 4, None, None, ct.byref(old_acl), None,
+                                            ct.byref(descriptor))
+            if status != 0:
+                raise OSError(f"GetSecurityInfo failed: {status}")
+            access = EXPLICIT_ACCESS(mask, 1, inherit, TRUSTEE(None, 0, 0, 0, sid_ptr))
+            status = advapi.SetEntriesInAclW(1, ct.byref(access), old_acl, ct.byref(new_acl))
+            if status != 0:
+                raise OSError(f"SetEntriesInAclW failed: {status}")
+            status = advapi.SetSecurityInfo(ct.c_void_p(held), 1, 4, None, None, new_acl, None)
+            if status != 0:
+                raise OSError(f"SetSecurityInfo failed: {status}")
+        finally:
+            for pointer in (new_acl, descriptor, sid_ptr):
+                if pointer.value:
+                    kernel.LocalFree(pointer)
 
     def revoke(self, path: str, sid: str) -> None:
         self._icacls([path, "/remove", f"*{sid}", "/Q", *self._link_flag(path)])
@@ -1041,15 +1286,24 @@ class NativeLayer:
             return False
         return app_packages_can_read_text(text, is_dir=not os.path.isfile(path), path=path)
 
-    def pid_alive(self, pid: int) -> bool:
+    def pid_alive(self, pid: int) -> bool | None:
+        """``True`` while the process runs, ``False`` only when Windows says there is no such process or that it
+        ended, ``None`` (unknown) when the lookup itself fails: a failed lookup is never a dead launcher."""
         ct = self._ct
+        from ctypes import wintypes
         kernel = ct.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.restype = ct.c_void_p
-        handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.WaitForSingleObject.argtypes = [ct.c_void_p, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [ct.c_void_p]
+        handle = kernel.OpenProcess(0x00101000, False, int(pid))  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
-            return False
-        kernel.CloseHandle(ct.c_void_p(handle))
-        return True
+            return pid_state_after_open(ct.get_last_error())
+        try:
+            return pid_state_after_wait(kernel.WaitForSingleObject(handle, 0))
+        finally:
+            kernel.CloseHandle(handle)
 
     def create_process(self, command: list[str], cwd: str, sid: str) -> int:
         ct = self._ct
@@ -1112,34 +1366,49 @@ class NativeLayer:
             # The command starts suspended, joins a Job Object of the launcher (nested in procguard's job)
             # and only then runs, so everything it starts is in that job and ``kill_tree`` ends it all
             # before a grant is removed (Requirement 23.8).
-            self._job = TreeJob(tree_job_name(sid))
+            self._job = TreeJob(self._job_name or tree_job_name(sid))
+            self._job_name = ""
             ok = kernel.CreateProcessW(None, line, None, None, True,
                                        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                                        None, cwd, ct.byref(info), ct.byref(proc))
             if not ok:
                 raise OSError(f"CreateProcessW failed: {ct.get_last_error()}")
+            keep_process = False
             try:
                 kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+                kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                kernel.WaitForSingleObject.restype = wintypes.DWORD
                 try:
                     self._job.assign(proc.hProcess)
                 except OSError:
-                    kernel.TerminateProcess(proc.hProcess, 1)
+                    keep_process = not self._end_child(kernel, proc.hProcess)
                     raise
                 kernel.ResumeThread.argtypes = [wintypes.HANDLE]
                 kernel.ResumeThread.restype = wintypes.DWORD
                 if kernel.ResumeThread(proc.hThread) == 0xFFFFFFFF:
-                    kernel.TerminateProcess(proc.hProcess, 1)
+                    keep_process = not self._end_child(kernel, proc.hProcess)
                     raise OSError(f"ResumeThread failed: {ct.get_last_error()}")
                 kernel.WaitForSingleObject(proc.hProcess, 0xFFFFFFFF)
                 code = wintypes.DWORD(1)
                 kernel.GetExitCodeProcess(proc.hProcess, ct.byref(code))
                 return int(code.value)
             finally:
-                kernel.CloseHandle(proc.hProcess)
+                if not keep_process:
+                    kernel.CloseHandle(proc.hProcess)
                 kernel.CloseHandle(proc.hThread)
         finally:
             kernel.DeleteProcThreadAttributeList(buffer)
             kernel.LocalFree(pointer)
+
+    def _end_child(self, kernel, process) -> bool:
+        """End a suspended child that never ran (the job refused it, or it could not be resumed) and wait, bounded,
+        until it is gone. ``False`` when that is not confirmed: the handle then stays open in ``_stray``, ``kill_tree``
+        keeps asking, and nothing may be revoked while it may still run (the empty job does not hold it)."""
+        kernel.TerminateProcess(process, 1)
+        if kernel.WaitForSingleObject(process, CHILD_EXIT_WAIT_MS) == WAIT_OBJECT_0:
+            return True
+        self._stray = process
+        return False
 
 
 def _quote_command(command: list[str]) -> str:
@@ -1148,14 +1417,16 @@ def _quote_command(command: list[str]) -> str:
 
 
 CREATE_SUSPENDED = 0x00000004
+CHILD_EXIT_WAIT_MS = 10000  # how long a child that was ended is waited for before it counts as not confirmed
 JOB_OBJECT_QUERY = 0x0004
 ERROR_FILE_NOT_FOUND = 2
 
 
-def tree_job_name(sid: str) -> str:
-    """The name of the Job Object of the run whose package SID is ``sid``. Another launcher or a later sweep can
-    open it by that name to see whether the tree of a dead launcher is gone."""
-    return "Local\\RedRabbit-tree-" + str(sid)
+def tree_job_name(generation: str) -> str:
+    """The name of the Job Object of one launch: ``generation`` is unique to that launch (``NativeLayer.new_job``),
+    and the name is written to the journal, with the session, before the launch. A later sweep opens it by that
+    name to see whether the tree of a dead launcher is gone."""
+    return "Local\\RedRabbit-tree-" + str(generation)
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _JOB_BASIC_ACCOUNTING = 1

@@ -29,8 +29,17 @@ from hypothesis import given, settings, strategies as st
 
 from redrabbit.hardener import isolation_windows as wn
 
+JOB = {"name": "Local\\RedRabbit-tree-" + "b" * 32, "session": 1}  # the job record of a launch
 LAUNCHER = Path(wn.__file__).with_name("isolate_launcher.py")
 NATIVE = os.environ.get("RR_NATIVE_WINDOWS_ISOLATION") == "1"
+
+
+@pytest.fixture(autouse=True)
+def _split_roots_allowed(monkeypatch):
+    """These tests cover the explicit child grants around a left-out folder. The shipped default refuses such a
+    root (``wn.SPLIT_ROOTS`` is False until inheritance is secured through the mutation); that default is tested
+    in ``test_harden_win_boundary8.py``."""
+    monkeypatch.setattr(wn, "SPLIT_ROOTS", True)
 
 
 class FakeLayer:
@@ -115,8 +124,11 @@ class FakeLayer:
             raise OSError("access denied")
         self.grants.setdefault(path, set()).add(sid)
 
-    def tree_gone(self, sid):
-        self.calls.append(("tree_gone", sid))
+    def new_job(self):
+        return dict(JOB)
+
+    def tree_gone(self, job):
+        self.calls.append(("tree_gone", job))
         return self.gone
 
     def revoke(self, path, sid):
@@ -260,8 +272,9 @@ def test_a_sweep_removes_a_crashed_runs_grants_and_keeps_those_of_a_run_that_is_
     journal = wn.Journal(path)
     for profile, pid, where in (("redrabbit-proof-dead", 1111, "a"), ("redrabbit-proof-live", 4242, "b")):
         layer.profiles.add(profile)
-        data = json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).exists() else {"version": 1, "runs": {}}
-        data["runs"][profile] = {"pid": pid, "sid": "S-1-15-2-" + where, "grants": [str(tmp_path / where)]}
+        data = json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).exists() else {"version": 2, "runs": {}}
+        data["runs"][profile] = {"pid": pid, "sid": "S-1-15-2-" + where, "grants": [str(tmp_path / where)],
+                               "job": JOB}
         Path(path).write_text(json.dumps(data), encoding="utf-8")
         layer.grants[str(tmp_path / where)] = {"S-1-15-2-" + where}
     assert wn.sweep(layer, journal) == []
@@ -273,8 +286,8 @@ def test_a_sweep_removes_a_crashed_runs_grants_and_keeps_those_of_a_run_that_is_
 def test_the_next_run_starts_with_a_sweep_of_the_last_runs_leftovers(tmp_path):
     path = str(tmp_path / "grants.json")
     layer = FakeLayer()
-    Path(path).write_text(json.dumps({"version": 1, "runs": {"redrabbit-proof-old": {
-        "pid": 1111, "sid": "S-1-15-2-9", "grants": [str(tmp_path / "old")]}}}), encoding="utf-8")
+    Path(path).write_text(json.dumps({"version": 2, "runs": {"redrabbit-proof-old": {
+        "pid": 1111, "sid": "S-1-15-2-9", "grants": [str(tmp_path / "old")], "job": JOB}}}), encoding="utf-8")
     layer.profiles.add("redrabbit-proof-old")
     layer.grants[str(tmp_path / "old")] = {"S-1-15-2-9"}
     _code, errors, facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
@@ -286,7 +299,7 @@ def test_a_journal_that_cannot_be_read_or_is_not_a_journal_is_an_error_never_an_
     path = tmp_path / "grants.json"
     assert wn.Journal(str(path)).runs() == {}  # a missing journal is an empty one
     for text in ("", "not json", "[]", '{"runs": 5}', '{"version": 1, "runs": {"p": {"grants": "x"}}}',
-                 '{"version": 1, "runs": {"p": {"grants": [5]}}}', '{"version": 2, "runs": {}}'):
+                 '{"version": 1, "runs": {"p": {"grants": [5]}}}', '{"version": 3, "runs": {}}'):
         path.write_text(text, encoding="utf-8")
         with pytest.raises(wn.JournalError) as caught:
             wn.Journal(str(path)).runs()
@@ -346,9 +359,9 @@ _RUN = "redrabbit-proof-abc123"
 
 
 def _write_run(path, **run):
-    entry = {"pid": 1111, "sid": "S-1-15-2-9", "grants": []}
+    entry = {"pid": 1111, "sid": "S-1-15-2-9", "grants": [], "job": JOB}
     entry.update(run)
-    Path(path).write_text(json.dumps({"version": 1, "runs": {_RUN: entry}}), encoding="utf-8")
+    Path(path).write_text(json.dumps({"version": 2, "runs": {_RUN: entry}}), encoding="utf-8")
 
 
 def _entry(path):
@@ -912,11 +925,10 @@ def test_the_native_layer_acts_on_a_link_itself_with_slash_l(monkeypatch):
 
     layer = Recorder()
     monkeypatch.setattr(layer, "_is_link", lambda path: path == "D:\\link")
-    layer.grant("D:\\link", "S-1-15-2-1-2", wn.RIGHTS_SELF)
     layer.revoke("D:\\link", "S-1-15-2-1-2")
     layer.grant_present("D:\\link", "S-1-15-2-1-2")
-    layer.grant("D:\\plain", "S-1-15-2-1-2", wn.RIGHTS_SELF)
-    assert [c.count("/L") for c in calls] == [1, 1, 1, 0]
+    layer.revoke("D:\\plain", "S-1-15-2-1-2")
+    assert [c.count("/L") for c in calls] == [1, 1, 0]  # a grant no longer goes through icacls at all (held handle)
 
 
 def test_the_native_layer_names_a_reparse_point_from_lstat(monkeypatch, tmp_path):

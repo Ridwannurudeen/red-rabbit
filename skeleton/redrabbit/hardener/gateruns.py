@@ -163,6 +163,18 @@ def _base_commit(world: Any) -> str:
     raise ValueError("the world names no base commit")
 
 
+def _opaque_tree(area: Any = None) -> str:
+    """The worktree of a failed run in the form a successful run records: ``<label>/tree``, the opaque label of the
+    exported area (or a fresh opaque label when no area exists yet). Never a path of the host: no account name and
+    no TEMP folder can reach a record through it."""
+    from redrabbit.hardener import proofarea
+
+    label = getattr(area, "label", None)
+    if not isinstance(label, str) or not label or not label.isalnum():
+        label = proofarea.opaque_label()
+    return f"{label}/tree"
+
+
 def _failed_facts(role: str, path: str, result: str, reason: str, self_test: str = "not run"
                   ) -> IsolationFacts:
     """Isolation facts of a worktree whose boundary never ran (``required`` true, never ``enforced``)."""
@@ -323,7 +335,7 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
                      ) -> tuple[GateRunRecord, tuple[PerIdRun, ...]]:
     from redrabbit.hardener import forbidden, proofarea
 
-    path = str(handle.path)
+    path = _opaque_tree()
     prep = forbidden.prepare_worktree(handle, role, world.material)
     if prep.fault:
         return _dnr(label, arm, seed, prep.fault, _failed_facts(role, path, "unavailable", prep.fault)), ()
@@ -385,7 +397,7 @@ def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, see
                ) -> tuple[GateRunRecord, tuple[PerIdRun, ...]]:
     from redrabbit.gate import SeededPytestGate
 
-    path = str(area.tree)
+    path = _opaque_tree(area)
     iso = answer = None
     stage = "start"
     try:
@@ -429,7 +441,7 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
     from redrabbit.hardener.collection import per_id_answer, seal_fault
 
     run_label = proofarea.opaque_label()  # its own opaque label: three runs, three labels (is_per_id_catch)
-    path = str(area.tree)
+    path = _opaque_tree(area)
 
     def no_evidence(reason: str, facts: IsolationFacts | None, record: GateRunRecord | None = None) -> PerIdRun:
         run = record if record is not None else _dnr(run_label, arm, seed, reason, facts)
@@ -541,7 +553,7 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
     from redrabbit.hardener import forbidden, proofarea
     from redrabbit.hardener.collection import compare_collection
 
-    path = str(handle.path)
+    path = _opaque_tree()
     prep = forbidden.prepare_worktree(handle, "base", world.material)
     if prep.fault:
         facts = _failed_facts("base", path, "unavailable", prep.fault)
@@ -579,7 +591,7 @@ def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Se
         facts = iso.finish(answer, prep)
         stage = "done"
     except Exception:  # noqa: BLE001
-        facts = _failed_facts("base", str(area.tree), "compromised", _stage_failure(stage))
+        facts = _failed_facts("base", _opaque_tree(area), "compromised", _stage_failure(stage))
         return CollectRunRecord("isolation", f"proof isolation compromised: {_stage_failure(stage)}",
                                 None, _discard(label, "full", 0, facts), facts, prep)
     finally:
