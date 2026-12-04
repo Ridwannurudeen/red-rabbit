@@ -1,13 +1,13 @@
-"""Glue for the acceptance run on sample B (Requirement 9 of the line-app spec).
+"""Acceptance glue for sample B, as Requirement 9 of the line-app spec describes it.
 
-The module offers three groups of functions:
+The module has three parts:
 
-* the checker of the planter run (``parse_signoff``, ``findings``, ``render``, ``check_main``),
-  which ``acceptance-planter-sample-b/check_acceptance.py`` forwards to;
+* the planter-run checker (``parse_signoff``, ``findings``, ``render``, ``check_main``), which the
+  script ``acceptance-planter-sample-b/check_acceptance.py`` calls;
 * the check of the committed rabbit set (``check_sample_set``, ``render_set``);
-* the builders of the runbook command lines (``acceptance_commands`` and its parts).
+* the runbook command-line builders (``acceptance_commands`` and one builder per step).
 
-Everything here reads files and prints text. No function starts a process or ``kiro-cli``.
+The functions read files and print text. None of them starts a process or ``kiro-cli``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import os
 import re
 import shlex
 import sys
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from redrabbit.inputs import InputError, gates_spend_credits
@@ -53,6 +53,9 @@ FOLDER_PLACEHOLDER = "<folder>"
 PYTHON = "python"
 ACTIONS = ("commands", "check", "set")
 
+_LINE_HEAD = (PYTHON, "-m", "line")
+_DIFF_SUFFIX = ".diff"
+
 
 def _find_repo_root() -> Path | None:
     """The source checkout this file lives in, or None for an installed copy."""
@@ -75,20 +78,19 @@ _SIGNOFF_LINE = re.compile(
 )
 
 
-# ---------------------------------------------------------------- reading files
+# ---------------------------------------------------------------- reading files and refusing
 
 
 def _read_text(path: Path) -> str:
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
+    return Path(path).read_text(encoding="utf-8")
 
 
 def _read_json(path: Path) -> dict:
-    with open(path, encoding="utf-8") as handle:
-        try:
-            loaded = json.load(handle)
-        except RecursionError as exc:
-            raise ValueError(f"{path}: JSON nesting is too deep") from exc
+    raw = _read_text(path)
+    try:
+        loaded = json.loads(raw)
+    except RecursionError as exc:
+        raise ValueError(f"{path}: JSON nesting is too deep") from exc
     if isinstance(loaded, dict):
         return loaded
     raise ValueError(f"{path}: expected a JSON object")
@@ -96,6 +98,12 @@ def _read_json(path: Path) -> dict:
 
 def _one_line(exc: BaseException) -> str:
     return " ".join(str(exc).splitlines())
+
+
+def _refuse(what: str, exc: BaseException) -> int:
+    """Print the refusal as one standard-error line and give the exit code 2."""
+    print(f"cannot {what}: {_one_line(exc)}", file=sys.stderr)
+    return 2
 
 
 # ---------------------------------------------------------------- shape validation
@@ -110,9 +118,9 @@ def _get(obj: dict, key: str, kind: type, where: str, default: Any) -> Any:
 
 def _get_objects(obj: dict, key: str, where: str) -> list[dict]:
     items = _get(obj, key, list, where, [])
-    for position, item in enumerate(items):
-        if not isinstance(item, dict):
-            raise ValueError(f"{where}.{key}[{position}]: expected object")
+    bad = next((n for n, item in enumerate(items) if not isinstance(item, dict)), None)
+    if bad is not None:
+        raise ValueError(f"{where}.{key}[{bad}]: expected object")
     return items
 
 
@@ -122,15 +130,21 @@ def _need_text(obj: dict, keys: tuple[str, ...], where: str) -> None:
         raise ValueError(f"{where}.{wrong}: expected string")
 
 
-def _check_planter(planter: dict) -> None:
-    where = "planter.promises[].rabbits[]"
-    known: set[str] = set()
+def _shaped_planter_rabbits(planter: dict):
+    """The planter's rabbits one at a time, each with its text fields checked first."""
     for promise in _get_objects(planter, "promises", "planter"):
         for rabbit in _get_objects(promise, "rabbits", "planter.promises[]"):
-            _need_text(rabbit, ("rabbit_id", "promise_id", "quote"), where)
-            if rabbit["rabbit_id"] in known:
-                raise ValueError(f"{where}: duplicate rabbit_id: {rabbit['rabbit_id']}")
-            known.add(rabbit["rabbit_id"])
+            _need_text(rabbit, ("rabbit_id", "promise_id", "quote"), "planter.promises[].rabbits[]")
+            yield rabbit
+
+
+def _check_planter(planter: dict) -> None:
+    taken: set[str] = set()
+    for rabbit in _shaped_planter_rabbits(planter):
+        before = len(taken)
+        taken.add(rabbit["rabbit_id"])
+        if len(taken) == before:
+            raise ValueError(f"planter.promises[].rabbits[]: duplicate rabbit_id: {rabbit['rabbit_id']}")
     strip = _get(planter, "strip", dict, "planter", {})
     witness = strip.get("witness")
     if witness is not None and not isinstance(witness, dict):
@@ -170,8 +184,12 @@ def sample_b_folder() -> Path:
     return REPO_ROOT.parent / SAMPLE_B_FOLDER_NAME
 
 
+def _spec_requirements(sample_b: str | Path) -> Path:
+    return Path(sample_b).joinpath(SPEC_REL, "requirements.md")
+
+
 def default_requirements() -> Path:
-    return sample_b_folder() / SPEC_REL / "requirements.md"
+    return _spec_requirements(sample_b_folder())
 
 
 # ---------------------------------------------------------------- sign-off and findings
@@ -188,13 +206,13 @@ def parse_signoff(text: str) -> dict[str, str]:
 
 
 def _check(name: str, ok: bool, detail: str) -> dict[str, Any]:
-    return {"name": name, "ok": bool(ok), "detail": detail}
+    return dict(name=name, ok=bool(ok), detail=detail)
 
 
 def _exit_check(name: str, code: int | None) -> dict[str, Any]:
-    if code is None:
-        return _check(name, False, "exit code not given")
-    return _check(name, code == 0, f"exit code {code}")
+    if code is not None:
+        return _check(name, code == 0, f"exit code {code}")
+    return _check(name, False, "exit code not given")
 
 
 def _verdicts_by_pair(drill_record: dict) -> dict[tuple[str, str], list[str]]:
@@ -247,13 +265,13 @@ def findings(
     through_full = [i for i in ids if _escaped(table, i, "full")]
 
     texts = {p.id: p.text for p in parse_requirements(requirements_text).promises}
-    unquoted = []
-    for rabbit in planted:
+
+    def quoted(rabbit: dict) -> bool:
         quote = rabbit.get("quote")
         source = texts.get(str(rabbit.get("promise_id")))
-        valid = isinstance(quote, str) and quote != "" and source is not None and quote in source
-        if not valid:
-            unquoted.append(f"{rabbit.get('rabbit_id')} ({rabbit.get('promise_id')})")
+        return isinstance(quote, str) and quote != "" and source is not None and quote in source
+
+    unquoted = [f"{r.get('rabbit_id')} ({r.get('promise_id')})" for r in planted if not quoted(r)]
 
     witness = (planter_record.get("strip") or {}).get("witness") or {}
     removed = [*(witness.get("deleted_first_200") or []), *(witness.get("deleted_dirs") or [])]
@@ -277,20 +295,18 @@ def findings(
     ]
 
     signed = parse_signoff(signoff_text)
-    gates = sorted({gate for _, gate in table})
-    escapes = []
-    for rabbit_id in ids:
-        got_through = [g for g in gates if _escaped(table, rabbit_id, g)]
-        if got_through:
-            escapes.append({"rabbit_id": rabbit_id, "gates": got_through,
-                            "signoff": signed.get(rabbit_id, UNSIGNED)})
+    gates = sorted({gate for _rabbit, gate in table})
+    per_rabbit = [(rabbit_id, [g for g in gates if _escaped(table, rabbit_id, g)]) for rabbit_id in ids]
+    escapes = [{"rabbit_id": rabbit_id, "gates": got, "signoff": signed.get(rabbit_id, UNSIGNED)}
+               for rabbit_id, got in per_rabbit if got]
+    holes = [e["rabbit_id"] for e in escapes if e["signoff"] == "real bug"]
     return {
         "ok": all(c["ok"] for c in checks),
         "checks": checks,
         "rabbit_count": len(ids),
         "distinct_patch_ids": len(distinct),
         "escapes": escapes,
-        "holes": [e["rabbit_id"] for e in escapes if e["signoff"] == "real bug"],
+        "holes": holes,
     }
 
 
@@ -314,7 +330,7 @@ def render(result: dict[str, Any]) -> str:
 def add_check_options(parser: argparse.ArgumentParser, default_dir: Path | None) -> None:
     """Options of the planter check, shared by the script and ``acceptance check``."""
     def under(name: str) -> Path | None:
-        return None if default_dir is None else default_dir / name
+        return default_dir / name if default_dir else None
 
     parser.add_argument("--plant-dir", type=Path, default=under("plant"))
     parser.add_argument("--drill-dir", type=Path, default=under("drill"))
@@ -329,16 +345,16 @@ def add_check_options(parser: argparse.ArgumentParser, default_dir: Path | None)
 
 
 def _load_check_inputs(args: argparse.Namespace) -> tuple[dict, dict, str, str]:
+    """The two records, the requirements text and the sign-off text, in this reading order."""
     if args.plant_dir is None or args.drill_dir is None:
         raise ValueError("provide --plant-dir and --drill-dir outside a source checkout")
     req_path = default_requirements() if args.requirements is None else args.requirements
-    planter = _read_json(Path(args.plant_dir) / PLANTER_RECORD_NAME)
-    drill = _read_json(Path(args.drill_dir) / DRILL_RECORD_NAME)
+    sources = ((args.plant_dir, PLANTER_RECORD_NAME), (args.drill_dir, DRILL_RECORD_NAME))
+    planter, drill = (_read_json(Path(folder) / name) for folder, name in sources)
     _validate_check_records(planter, drill)
     requirements = _read_text(Path(req_path))
-    signoff = ""
-    if args.signoff is not None and Path(args.signoff).is_file():
-        signoff = _read_text(Path(args.signoff))
+    chosen = None if args.signoff is None else Path(args.signoff)
+    signoff = _read_text(chosen) if chosen is not None and chosen.is_file() else ""
     return planter, drill, requirements, signoff
 
 
@@ -349,88 +365,91 @@ def run_check(args: argparse.Namespace) -> int:
     try:
         planter, drill, requirements, signoff = _load_check_inputs(args)
     except (OSError, ValueError) as exc:
-        print(f"cannot read the acceptance inputs: {_one_line(exc)}", file=sys.stderr)
-        return 2
+        return _refuse("read the acceptance inputs", exc)
     verdict = findings(planter, drill, requirements, plant_exit=args.plant_exit,
                        drill_exit=args.drill_exit, signoff_text=signoff)
     print(render(verdict))
-    return 0 if verdict["ok"] else 1
+    return int(not verdict["ok"])
 
 
 def check_main(argv: list[str] | None, default_dir: Path) -> int:
     """Entry of the Check_Script."""
     parser = argparse.ArgumentParser(
-        description="Check the planter acceptance run on sample B.", allow_abbrev=False
+        allow_abbrev=False, description="Check the planter acceptance run on sample B."
     )
     add_check_options(parser, default_dir)
-    return run_check(parser.parse_args(argv))
+    parsed = parser.parse_args(argv)
+    return run_check(parsed)
 
 
 # ---------------------------------------------------------------- the set action
 
 
+def _patch_matches(rabbit: dict, contents: dict[str, bytes]) -> bool:
+    """The recorded patch equals the UTF-8 text of the diff file named after the rabbit."""
+    raw = contents.get(f"{rabbit.get('rabbit_id')}{_DIFF_SUFFIX}")
+    if raw is None:
+        return False
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return rabbit.get("patch") == text
+
+
 def check_sample_set(folder: Path) -> list[dict[str, Any]]:
     """Check a committed rabbit set without git. ``OSError`` or ``ValueError`` on unreadable files."""
-    folder = Path(folder)
-    manifest_text = _read_text(folder / "rabbits.json")
-    record = _read_json(folder / DRILL_RECORD_NAME)
-    diffs = {
-        p.name: p.read_bytes()
-        for p in sorted((q for q in folder.glob("*.diff") if q.is_file()), key=lambda q: q.name)
-    }
-    diff_names = list(diffs)
+    base = Path(folder)
+    manifest_text = _read_text(base / "rabbits.json")
+    record = _read_json(base / DRILL_RECORD_NAME)
+    diff_files = sorted(filter(Path.is_file, base.glob("*" + _DIFF_SUFFIX)), key=lambda p: p.name)
+    names = [p.name for p in diff_files]
+    contents = {p.name: p.read_bytes() for p in diff_files}
 
-    criteria = _get_objects(record, "criteria", "drill")
-    recorded = _get_objects(record, "rabbits", "drill")
-    for criterion in criteria:
-        _need_text(criterion, ("id",), "drill.criteria[]")
-    for rabbit in recorded:
-        _need_text(rabbit, ("rabbit_id", "patch"), "drill.rabbits[]")
+    criteria, recorded = (_get_objects(record, key, "drill") for key in ("criteria", "rabbits"))
+    for items, fields, where in ((criteria, ("id",), "drill.criteria[]"),
+                                 (recorded, ("rabbit_id", "patch"), "drill.rabbits[]")):
+        for item in items:
+            _need_text(item, fields, where)
 
-    fits = "rabbits.json fits the diff files and the recorded criteria"
-    entries: tuple = ()
+    fits_name = "rabbits.json fits the diff files and the recorded criteria"
     try:
-        entries = parse_manifest(manifest_text, diff_names, [str(c.get("id")) for c in criteria])
-        first = _check(fits, True, f"{len(entries)} entries, {len(diff_names)} diff files")
+        entries = parse_manifest(manifest_text, names, [str(c.get("id")) for c in criteria])
     except InputError as exc:
-        first = _check(fits, False, str(exc))
+        entries = ()
+        fits = _check(fits_name, False, str(exc))
+    else:
+        fits = _check(fits_name, True, f"{len(entries)} entries, {len(names)} diff files")
 
-    with_cr = [name for name, raw in diffs.items() if b"\r" in raw]
-    stems = sorted(name.removesuffix(".diff") for name in diff_names)
+    carriage = [name for name in names if b"\r" in contents[name]]
+    # The match may return the suffix in another case (Windows), so cut by length, not by text.
+    stems = sorted(name[: len(name) - len(_DIFF_SUFFIX)] for name in names)
     listed = sorted(str(r.get("rabbit_id")) for r in recorded)
-
-    def differs(rabbit: dict) -> bool:
-        raw = diffs.get(f"{rabbit.get('rabbit_id')}.diff")
-        if raw is None:
-            return True
-        try:
-            return rabbit.get("patch") != raw.decode("utf-8")
-        except UnicodeDecodeError:
-            return True
-
-    unequal = [str(r.get("rabbit_id")) for r in recorded if differs(r)]
+    mismatched = [str(r.get("rabbit_id")) for r in recorded if not _patch_matches(r, contents)]
     planted = record.get("planted_count")
-    expected = len(entries) if entries else len(diff_names)
+    expected = len(entries) if entries else len(names)
+    counted = isinstance(planted, int) and not isinstance(planted, bool) and planted == expected
 
     return [
-        first,
-        _check("every diff holds LF line endings only", bool(diff_names) and not with_cr,
-               f"carriage return in: {', '.join(with_cr)}" if with_cr
-               else f"{len(diff_names)} diffs checked"),
+        fits,
+        _check("every diff holds LF line endings only", bool(names) and not carriage,
+               f"carriage return in: {', '.join(carriage)}" if carriage
+               else f"{len(names)} diffs checked"),
         _check("the recorded rabbit ids equal the diff names", bool(stems) and stems == listed,
                f"diffs: {', '.join(stems) or 'none'}; record: {', '.join(listed) or 'none'}"),
-        _check("each recorded patch equals its diff file", bool(recorded) and not unequal,
-               f"different or missing: {', '.join(unequal)}" if unequal
+        _check("each recorded patch equals its diff file", bool(recorded) and not mismatched,
+               f"different or missing: {', '.join(mismatched)}" if mismatched
                else f"{len(recorded)} patches compared"),
-        _check("planted_count equals the number of rabbits",
-               isinstance(planted, int) and not isinstance(planted, bool) and planted == expected,
+        _check("planted_count equals the number of rabbits", counted,
                f"planted_count {planted!r}, rabbits {expected}"),
     ]
 
 
 def render_set(checks: list[dict[str, Any]]) -> str:
-    closing = "RABBIT SET " + ("PASSED" if all(c["ok"] for c in checks) else "FAILED")
-    return "\n".join([*map(_verdict_line, checks), "", closing])
+    rows = [_verdict_line(c) for c in checks]
+    passed = all(c["ok"] for c in checks)
+    rows += ["", "RABBIT SET " + ("PASSED" if passed else "FAILED")]
+    return "\n".join(rows)
 
 
 def run_set(args: argparse.Namespace) -> int:
@@ -443,8 +462,7 @@ def run_set(args: argparse.Namespace) -> int:
             raise ValueError("provide --folder outside a source checkout")
         checks = check_sample_set(folder)
     except (OSError, ValueError) as exc:
-        print(f"cannot read the rabbit set: {_one_line(exc)}", file=sys.stderr)
-        return 2
+        return _refuse("read the rabbit set", exc)
     print(render_set(checks))
     return int(not all(c["ok"] for c in checks))
 
@@ -452,37 +470,42 @@ def run_set(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------- command builders
 
 
-def _posix(path: str | Path) -> str:
-    return Path(path).as_posix()
+def _slashes(path: str | Path) -> str:
+    return PurePath(path).as_posix()
 
 
 def _folder_arg(path: str | Path) -> str:
-    return str(path) if str(path) == FOLDER_PLACEHOLDER else _posix(path)
+    return str(path) if str(path) == FOLDER_PLACEHOLDER else _slashes(path)
 
 
-def _line(*words: str) -> list[str]:
-    return [PYTHON, "-m", "line", *words]
+def _credit_words(gates: list[str] | tuple[str, ...]) -> list[str]:
+    if gates_spend_credits(gates):
+        return ["--confirm-credits"]
+    return []
 
 
-def _credit_flag(gates: list[str] | tuple[str, ...]) -> list[str]:
-    return ["--confirm-credits"] if gates_spend_credits(gates) else []
+def _on_sample_b(verb: str, sample_b: str | Path) -> list[str]:
+    """The start of a run line: ``python -m line <verb> --repo=<sample B> --spec <spec>``."""
+    return [*_LINE_HEAD, verb, f"--repo={_slashes(sample_b)}", "--spec", SPEC_REL]
 
 
 def canary_argv(sample_b: str | Path, out: str | Path = FOLDER_PLACEHOLDER) -> list[str]:
-    return _line("plant", f"--repo={_posix(sample_b)}", "--spec", SPEC_REL,
-                 f"--out={_folder_arg(out)}", "--promise", "AC-1", "--per-promise", "1",
-                 "--confirm-credits")
+    argv = _on_sample_b("plant", sample_b)
+    argv += [f"--out={_folder_arg(out)}", "--promise", "AC-1", "--per-promise", "1", "--confirm-credits"]
+    return argv
 
 
 def plant_argv(sample_b: str | Path, plant_out: str | Path) -> list[str]:
-    return _line("plant", f"--repo={_posix(sample_b)}", "--spec", SPEC_REL,
-                 f"--out={_posix(plant_out)}", "--confirm-credits", "--controls")
+    argv = _on_sample_b("plant", sample_b)
+    argv += [f"--out={_slashes(plant_out)}", "--confirm-credits", "--controls"]
+    return argv
 
 
 def drill_argv(sample_b: str | Path, plant_out: str | Path, drill_out: str | Path) -> list[str]:
-    return _line("drill", f"--repo={_posix(sample_b)}", "--spec", SPEC_REL,
-                 f"--rabbits={_posix(plant_out)}", "--reviewer-agent", REVIEWER_AGENT_REL,
-                 f"--out={_posix(drill_out)}", *_credit_flag(DEFAULT_GATES))
+    argv = _on_sample_b("drill", sample_b)
+    argv += [f"--rabbits={_slashes(plant_out)}", "--reviewer-agent", REVIEWER_AGENT_REL,
+             f"--out={_slashes(drill_out)}"]
+    return argv + _credit_words(DEFAULT_GATES)
 
 
 def check_argv(plant_exit: int | None = None, drill_exit: int | None = None, *,
@@ -497,19 +520,19 @@ def check_argv(plant_exit: int | None = None, drill_exit: int | None = None, *,
         "--requirements": requirements,
         "--signoff": None if signoff is None else Path(signoff).absolute(),
     }
-    options = [f"{flag}={_posix(value)}" for flag, value in given.items() if value is not None]
+    options = [f"{flag}={_slashes(value)}" for flag, value in given.items() if value is not None]
     codes = [("--plant-exit", plant_exit), ("--drill-exit", drill_exit)]
     tail = [word for flag, code in codes
             for word in (flag, CODE_PLACEHOLDER if code is None else str(code))]
-    return _line("acceptance", "check", *options, *tail)
+    return [*_LINE_HEAD, "acceptance", "check", *options, *tail]
 
 
 def sample_set_drill_argv(sample_b: str | Path, out: str | Path = FOLDER_PLACEHOLDER,
                           rabbits: str | Path = SAMPLE_SET_REL) -> list[str]:
+    argv = _on_sample_b("drill", sample_b)
     named = ["examples", "full"]
-    return _line("drill", f"--repo={_posix(sample_b)}", "--spec", SPEC_REL,
-                 f"--rabbits={_posix(rabbits)}", f"--out={_folder_arg(out)}",
-                 "--gates", *named, *_credit_flag(named))
+    argv += [f"--rabbits={_slashes(rabbits)}", f"--out={_folder_arg(out)}", "--gates", *named]
+    return argv + _credit_words(named)
 
 
 def acceptance_commands(
@@ -521,14 +544,13 @@ def acceptance_commands(
     *, set_rabbits: str | Path = SAMPLE_SET_REL, signoff: str | Path | None = None,
 ) -> dict[str, list[str]]:
     """The runbook command lines, in order: canary, plant, drill, check, sample-set-drill."""
-    requirements = Path(sample_b) / SPEC_REL / "requirements.md"
     plan = {
         "canary": canary_argv(sample_b, canary_out),
         "plant": plant_argv(sample_b, plant_out),
         "drill": drill_argv(sample_b, plant_out, drill_out),
     }
     plan["check"] = check_argv(plant_dir=plant_out, drill_dir=drill_out,
-                            requirements=requirements, signoff=signoff)
+                               requirements=_spec_requirements(sample_b), signoff=signoff)
     plan["sample-set-drill"] = sample_set_drill_argv(sample_b, set_out, set_rabbits)
     return plan
 
@@ -543,8 +565,7 @@ def run_commands(args: argparse.Namespace) -> int:
         if REPO_ROOT is None and None in (args.plant_out, args.drill_out):
             raise ValueError("provide --plant-out and --drill-out outside a source checkout")
     except ValueError as exc:
-        print(f"cannot build acceptance commands: {_one_line(exc)}", file=sys.stderr)
-        return 2
+        return _refuse("build acceptance commands", exc)
     default_base = PLANTER_ACCEPTANCE_REL
     plant_out = f"{default_base}/plant" if args.plant_out is None else args.plant_out
     drill_out = f"{default_base}/drill" if args.drill_out is None else args.drill_out
@@ -559,7 +580,7 @@ def run_commands(args: argparse.Namespace) -> int:
 
 
 def add_acceptance_parser(sub) -> None:
-    """Register ``acceptance commands|check|set`` on the subparsers of ``line.cli``."""
+    """Add ``acceptance`` and its three actions (commands, check, set) to the ``line.cli`` parser."""
     top = sub.add_parser("acceptance", help="acceptance-run glue for sample B")
     actions = top.add_subparsers(dest="action", metavar="{" + ",".join(ACTIONS) + "}", required=True)
 
@@ -578,5 +599,8 @@ def add_acceptance_parser(sub) -> None:
 
 
 def run_action(args: argparse.Namespace) -> int:
-    handlers = {"commands": run_commands, "check": run_check, "set": run_set}
-    return handlers.get(args.action, run_set)(args)
+    # Compared by equality, not looked up: an unhashable or unknown action runs ``set``.
+    for name, handler in (("commands", run_commands), ("check", run_check)):
+        if args.action == name:
+            return handler(args)
+    return run_set(args)

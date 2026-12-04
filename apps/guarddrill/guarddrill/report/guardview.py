@@ -246,7 +246,8 @@ def _deciders(entry, layer_of: dict[str, str], answers: list[object]) -> tuple[s
 def _cell_words(tally: dict[str, int], family: str) -> tuple[tuple[str, int], ...]:
     table = _CTL_LETTERS if family == "control" else _CELL_LETTERS
     known = [word for word, _letter in table]
-    leftover = sorted(set(tally) - set(known))
+    # Filter in the tally's own order: the sort of mixed-type words then fails as before.
+    leftover = sorted(word for word in tally if word not in known)
     return tuple((word, tally[word]) for word in known + leftover if tally.get(word))
 
 
