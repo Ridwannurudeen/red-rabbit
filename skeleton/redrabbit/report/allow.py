@@ -355,6 +355,9 @@ class Privacy:
     # sha256 and the Run_Id of each Source_Record, and the sha256 of each generated file.
     digests: frozenset[str] = frozenset()
     labels: frozenset[str] = frozenset()  # the exact labels that the Providers of the build generate (R01)
+    # Word atoms (lower case) of text that is already public in the repository (``publicsrc``): committed specs,
+    # exhibit folders and the pinned cachetools context, and the ids of their diff ``index`` lines.
+    public_atoms: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tracked", clean_tracked(self.tracked))
@@ -365,6 +368,7 @@ class Privacy:
         object.__setattr__(self, "fixed_characters", frozenset(self.fixed_characters))
         object.__setattr__(self, "digests", frozenset(d for d in self.digests if is_digest(d)))
         object.__setattr__(self, "labels", frozenset(label for label in self.labels if is_label(label)))
+        object.__setattr__(self, "public_atoms", frozenset(a.lower() for a in self.public_atoms if a))
 
     # -- sets ---------------------------------------------------------------
 
@@ -410,6 +414,7 @@ class Privacy:
             fixed_characters=self.fixed_characters | other.fixed_characters,
             digests=self.digests | other.digests,
             labels=self.labels | other.labels,
+            public_atoms=self.public_atoms | other.public_atoms,
         )
 
     # -- rules --------------------------------------------------------------
@@ -426,7 +431,7 @@ class Privacy:
         In this order: never an atom of a Login_Name; a digest that this record holds; never
         any other hexadecimal token (``hex_token``), whatever list holds it; a label that a Provider of
         the build generated; a number; a NAME of the Identifier_Set; the ISO ``T`` joint; a Python, pytest,
-        wordlist or Generator_Atom word.
+        wordlist, Generator_Atom or Public_Source_Atom word.
         """
         if self.is_login(atom):
             return False
@@ -441,7 +446,7 @@ class Privacy:
         if _iso_joint(atom):
             return True
         low = atom.lower()
-        return low in _LOWER_BASE or low in generator.atoms() or low in self.fixed_atoms
+        return low in _LOWER_BASE or low in generator.atoms() or low in self.fixed_atoms or low in self.public_atoms
 
     def scan_allowed(self, atom: str) -> bool:
         """``allowed``, and the pieces of a tracked path, which the Redaction passes as a whole."""
