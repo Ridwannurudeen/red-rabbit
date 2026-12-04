@@ -205,6 +205,8 @@ until a person removes them.
 
 - `allow.py`, `_words.py`, `generator.py`: the allowlist (the Privacy_Record, the atom
   rules, the vendored wordlist and the words of the builder's own strings).
+- `publicsrc.py`: the words of text that the repository already publishes (committed specs, the two
+  exhibit folders, the pinned cachetools context, the README), read as git blobs of one pinned commit.
 - `redact.py`: `redact(text)`, one linear pass of set lookups, no `re`.
 - `privacyfile.py`: Login_Names, Known_Private_Values and the Privacy_Sidecar reader.
 - `text.py`: `h`, `pre`, `criterion` and `NumberLedger`.

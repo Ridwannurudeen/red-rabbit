@@ -62,12 +62,14 @@ require_unprivileged() {
   done
 }
 
-# The commits whose objects the check reads: the exhibit pin of --spot-ref, and the commits that the
-# spot record and the exhibit pin file name.
+# The commits whose objects the check reads: the exhibit pin of --spot-ref, the commit of the public
+# sources of the redaction (skeleton/redrabbit/report/publicsrc.py, PUBLIC_COMMIT), and the commits that
+# the spot record and the exhibit pin file name.
 exhibit_commits() {
   local root="$1"
   {
     echo "51296d916ca671e0e1fbe711e9657ae0b956eec3"
+    echo "0fb60a8f37aa5a242d3c13f7e761cb9fa9ff7b3f"
     sudo -u "$BUILD_USER" grep -hoE '"(base_commit|pin|source_commit)": *"[0-9a-f]{40}"' \
       "$root/apps/line/exhibit-self/results-before/drill-record.json" \
       "$root/apps/line/exhibit-self/pin.json" | grep -oE '[0-9a-f]{40}'
