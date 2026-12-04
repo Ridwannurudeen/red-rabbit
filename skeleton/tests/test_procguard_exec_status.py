@@ -3,7 +3,7 @@
 A refused or failed start must not look like a command that ran and exited. ``run_contained``
 returns a ``ContainedProcess`` whose ``target_exec`` is False when the operating system never ran
 the command, in both Linux launchers (``bwrap`` and ``pidns_init.py``). A command that really exits
-127 keeps ``target_exec`` True. See Requirement 40 of .kiro/specs/gates.
+127 keeps ``target_exec`` True. See Requirement 19 of .kiro/specs/gates.
 """
 from __future__ import annotations
 
