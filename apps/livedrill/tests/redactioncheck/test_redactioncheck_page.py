@@ -48,7 +48,7 @@ def test_the_page_sends_nothing_on_load_paste_or_keystroke():
     assert sorted(listeners) == sorted([("ed", "input"), ("pick", "change"), ("ed", "keydown"), ("runb", "click"),
                                         ("clearb", "click"), ("button", "click")])  # input and change only measure; the
     # button is a change row of the result, which selects text and sends nothing
-    assert 'if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}' in script
+    assert 'if((evt.ctrlKey||evt.metaKey)&&evt.key==="Enter"){evt.preventDefault();run()}' in script
     measure = re.search(r"function measure\(\)\{.*?\n\}", script, re.S).group(0)
     assert "fetch(" not in measure and "run(" not in measure
 
@@ -90,6 +90,14 @@ def test_the_example_text_is_joined_from_fragments_so_no_private_looking_word_jo
         assert word not in mine, word
     assert "cred" in mine and "its" in mine  # the fragments are there, the word is not
 
+
+def test_the_page_script_adds_no_one_letter_word_to_the_site_vocabulary():
+    # A drive letter or a mail initial that the scan reads as private must stay unlisted text (test_report_scan).
+    from redrabbit.report.allow import _LOWER_BASE
+
+    mine = generator._strings_of([pathlib.Path(howpage2.__file__)])[0]
+    others = generator._strings_of([p for p in generator._module_files() if p.name != "howpage2.py"])[0]
+    assert sorted(a for a in mine if len(a) == 1 and a not in others and a not in _LOWER_BASE) == []
 def test_page_renders_in_the_frame_once_its_name_is_registered():
     # shell.py is owned by the integration pass, which adds redaction.html to the script pages; until then the
     # frame is exercised under a name that it already allows.

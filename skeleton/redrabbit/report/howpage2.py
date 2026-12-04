@@ -299,20 +299,20 @@ REDACTION_PROFILES = (
 # which the visitor may have edited since, and a response that is not for the latest request is dropped. It
 # holds no storage, no innerHTML, no eval and no URL but the one above. The limits repeat those of
 # ``livedrill.redactioncheck``. The words of every string constant of this module join the vocabulary that the
-# site allows (``generator``), so the example text is joined from fragments: no private-looking word is added whole.
+# site allows (``generator``), so the example text is joined from fragments, and its drive letter is a character code: no private-looking word or letter is added.
 REDACTION_SCRIPT = r'''(function(){
 "use strict";
-var d=document,ENDPOINT="api/privacy/check",MAX_BYTES=16384,MAX_LINES=256,MAX_LINE_BYTES=2048,WAIT_MS=8000;
-var EXAMPLE=["Ask Gra","ce Hop","per (gra","ce@exam","ple.com) about notes in C:/fixt","ure/private/work/notes.txt.\n",
+var doc=document,ENDPOINT="api/privacy/check",MAX_BYTES=16384,MAX_LINES=256,MAX_LINE_BYTES=2048,WAIT_MS=8000;
+var EXAMPLE=["Ask Gra","ce Hop","per (gra","ce@exam","ple.com) about notes in ",String.fromCharCode(67),":/fixt","ure/private/work/notes.txt.\n",
 "The run used 12 cred","its.\n","pass","word: not-a-real-sec","ret\n","See README.md for the rest.\n"].join("");
-function $(i){return d.getElementById(i)}
-function make(tag,cls,txt){var e=d.createElement(tag);if(cls){e.className=cls}if(txt!==undefined){e.textContent=txt}return e}
-function clear(e){while(e.firstChild){e.removeChild(e.firstChild)}}
-function breaks(s){return s.split(/\r\n|\r|\n/)}
-function bytes(s){return typeof TextEncoder==="function"?new TextEncoder().encode(s).length:s.length}
-function points(s){return Array.from(s).length}
-function unit(s,cp){var i=0,n=0,c;while(n<cp&&i<s.length){c=s.charCodeAt(i);i+=(c>=55296&&c<=56319&&i+1<s.length)?2:1;n++}return i}
-d.documentElement.classList.add("rr-js");
+function $(id){return doc.getElementById(id)}
+function make(tag,cls,txt){var node=doc.createElement(tag);if(cls){node.className=cls}if(txt!==undefined){node.textContent=txt}return node}
+function clear(node){while(node.firstChild){node.removeChild(node.firstChild)}}
+function breaks(str){return str.split(/\r\n|\r|\n/)}
+function bytes(str){return typeof TextEncoder==="function"?new TextEncoder().encode(str).length:str.length}
+function points(str){return Array.from(str).length}
+function unit(str,cp){var i=0,count=0,code;while(count<cp&&i<str.length){code=str.charCodeAt(i);i+=(code>=55296&&code<=56319&&i+1<str.length)?2:1;count++}return i}
+doc.documentElement.classList.add("rr-js");
 var ed=$("rr-rc-edit"),pick=$("rr-rc-profile"),runb=$("rr-rc-run"),clearb=$("rr-rc-clear"),state=$("rr-rc-state"),size=$("rr-rc-size"),
 res=$("rr-rc-result"),verdict=$("rr-rc-verdict"),out=$("rr-rc-out"),list=$("rr-rc-list"),finds=$("rr-rc-finds"),note=$("rr-rc-note"),
 sent="",sentProfile="",answer=null,buttons=[],seq=0,busy=false,ctl=null;
@@ -327,9 +327,9 @@ tail:["Withheld","The rest of the text was withheld"],truncation:["Shortened","T
 refusal:["Refused","The verifier refused the whole output"]};
 function say(msg,bad){state.textContent=msg;state.classList.toggle("rr-over",!!bad)}
 function measure(){
-var n=breaks(ed.value).length,b=bytes(ed.value);
-size.textContent=n+" of "+MAX_LINES+" lines, "+b+" of "+MAX_BYTES+" bytes";
-size.classList.toggle("rr-over",n>MAX_LINES||b>MAX_BYTES);
+var lines=breaks(ed.value).length,total=bytes(ed.value);
+size.textContent=lines+" of "+MAX_LINES+" lines, "+total+" of "+MAX_BYTES+" bytes";
+size.classList.toggle("rr-over",lines>MAX_LINES||total>MAX_BYTES);
 note.hidden=!answer||(ed.value===sent&&pick.value===sentProfile);
 }
 function tooBig(text){
@@ -340,46 +340,46 @@ for(i=0;i<all.length;i++){if(bytes(all[i])>MAX_LINE_BYTES){return "Line "+(i+1)+
 return ""}
 function showOutput(from,to){
 clear(out);
-var o=answer.output;
-if(o===null){out.appendChild(d.createTextNode("No text is published. The output is withheld."));return}
-if(from===null){out.appendChild(d.createTextNode(o));return}
-var a=unit(o,from),b=unit(o,to);
-out.appendChild(d.createTextNode(o.slice(0,a)));
-out.appendChild(make("mark","",o.slice(a,b)));
-out.appendChild(d.createTextNode(o.slice(b)))}
+var shown=answer.output;
+if(shown===null){out.appendChild(doc.createTextNode("No text is published. The output is withheld."));return}
+if(from===null){out.appendChild(doc.createTextNode(shown));return}
+var lo=unit(shown,from),hi=unit(shown,to);
+out.appendChild(doc.createTextNode(shown.slice(0,lo)));
+out.appendChild(make("mark","",shown.slice(lo,hi)));
+out.appendChild(doc.createTextNode(shown.slice(hi)))}
 function choose(button,change){
-var i,a,b;
+var i,lo,hi;
 for(i=0;i<buttons.length;i++){buttons[i].setAttribute("aria-pressed",buttons[i]===button?"true":"false")}
 if(ed.value===sent){
-a=unit(sent,change.source_range[0]);b=unit(sent,change.source_range[1]);
-ed.focus();ed.setSelectionRange(a,b)}
+lo=unit(sent,change.source_range[0]);hi=unit(sent,change.source_range[1]);
+ed.focus();ed.setSelectionRange(lo,hi)}
 if(change.output_range){showOutput(change.output_range[0],change.output_range[1])}else{showOutput(null,null)}
 }
-function pair(r,max){
-return Array.isArray(r)&&r.length===2&&typeof r[0]==="number"&&typeof r[1]==="number"&&r[0]>=0&&r[0]<=r[1]&&r[1]<=max&&r[0]%1===0&&r[1]%1===0}
+function pair(range,max){
+return Array.isArray(range)&&range.length===2&&typeof range[0]==="number"&&typeof range[1]==="number"&&range[0]>=0&&range[0]<=range[1]&&range[1]<=max&&range[0]%1===0&&range[1]%1===0}
 function fits(data,text){
-var i,c,n=points(text),m=data.output===null?0:points(data.output);
+var i,chg,inLen=points(text),outLen=data.output===null?0:points(data.output);
 if(typeof data.publishable!=="boolean"||(data.output===null)===data.publishable){return false}
 if(!Array.isArray(data.changes)||!Array.isArray(data.findings)){return false}
 for(i=0;i<data.changes.length;i++){
-c=data.changes[i];
-if(!c||!KIND.hasOwnProperty(c.kind)||!pair(c.source_range,n)){return false}
-if(c.output_range!==null&&!pair(c.output_range,m)){return false}}
+chg=data.changes[i];
+if(!chg||!KIND.hasOwnProperty(chg.kind)||!pair(chg.source_range,inLen)){return false}
+if(chg.output_range!==null&&!pair(chg.output_range,outLen)){return false}}
 return true}
 function draw(data){
 clear(list);clear(finds);buttons=[];answer=data;
-var i,li,b,c,kind,r,s;
+var i,li,btn,chg,kind,range;
 verdict.textContent=data.publishable?"Publishable. This text passed the check.":"Withheld. The verifier refused the output.";
 verdict.className=data.publishable?"rr-stamp rr-stamp-good":"rr-stamp rr-stamp-bad";
 showOutput(null,null);
 if(!data.changes.length){list.appendChild(make("li","rr-muted","The text passed unchanged. No rule changed it."))}
 for(i=0;i<data.changes.length;i++){
-c=data.changes[i];kind=KIND[c.kind];r=c.source_range;
+chg=data.changes[i];kind=KIND[chg.kind];range=chg.source_range;
 li=make("li","");
-b=make("button","rr-btn-sm",kind[0]+" \u00b7 "+kind[1]+" \u00b7 characters "+(r[0]+1)+" to "+r[1]);
-b.type="button";b.setAttribute("aria-pressed","false");
-(function(button,change){button.addEventListener("click",function(){choose(button,change)})})(b,c);
-buttons.push(b);li.appendChild(b);list.appendChild(li)}
+btn=make("button","rr-btn-sm",kind[0]+" \u00b7 "+kind[1]+" \u00b7 characters "+(range[0]+1)+" to "+range[1]);
+btn.type="button";btn.setAttribute("aria-pressed","false");
+(function(button,change){button.addEventListener("click",function(){choose(button,change)})})(btn,chg);
+buttons.push(btn);li.appendChild(btn);list.appendChild(li)}
 for(i=0;i<data.findings.length;i++){finds.appendChild(make("li","",String(data.findings[i])))}
 if(!data.findings.length){finds.appendChild(make("li","rr-muted","The verifier found nothing to report."))}
 $("rr-rc-version").textContent=String(data.profile_version);
@@ -395,14 +395,14 @@ busy=true;runb.disabled=true;mine=++seq;say("Checking...",false);
 ctl=typeof AbortController==="function"?new AbortController():null;
 timer=setTimeout(function(){over=true;if(ctl){ctl.abort()}},WAIT_MS);
 fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile:profile,text:text}),
-credentials:"omit",cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(r){
-return r.json().then(function(j){return {status:r.status,data:j}},function(){return {status:r.status,data:null}})})
-.then(function(o){
+credentials:"omit",cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(resp){
+return resp.json().then(function(parsed){return {status:resp.status,data:parsed}},function(){return {status:resp.status,data:null}})})
+.then(function(reply){
 if(mine!==seq){return}
-if(o.status===200&&o.data&&o.data.ok===true&&fits(o.data,text)){
+if(reply.status===200&&reply.data&&reply.data.ok===true&&fits(reply.data,text)){
 sent=text;sentProfile=profile;
-draw(o.data);say(o.data.publishable?"Checked. The text can be published.":"Checked. The output is withheld.",false)}
-else{failed(MESSAGE.hasOwnProperty(o.status)?MESSAGE[o.status]:"The check could not be made.")}})
+draw(reply.data);say(reply.data.publishable?"Checked. The text can be published.":"Checked. The output is withheld.",false)}
+else{failed(MESSAGE.hasOwnProperty(reply.status)?MESSAGE[reply.status]:"The check could not be made.")}})
 .catch(function(){if(mine===seq){failed(over?"The request took too long.":"The request failed.")}})
 .then(function(){clearTimeout(timer);if(mine===seq){busy=false;runb.disabled=false}});
 }
@@ -412,7 +412,7 @@ ed.value="";sent="";sentProfile="";answer=null;buttons=[];
 clear(out);clear(list);clear(finds);res.hidden=true;say("",false);measure();ed.focus()}
 ed.addEventListener("input",measure);
 pick.addEventListener("change",measure);
-ed.addEventListener("keydown",function(e){if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}});
+ed.addEventListener("keydown",function(evt){if((evt.ctrlKey||evt.metaKey)&&evt.key==="Enter"){evt.preventDefault();run()}});
 runb.addEventListener("click",run);
 clearb.addEventListener("click",wipe);
 if(ed.value===""){ed.value=EXAMPLE}
