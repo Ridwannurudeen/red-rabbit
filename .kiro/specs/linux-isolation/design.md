@@ -466,3 +466,8 @@ Requirement 15 lists the public surface. The module is organised in five layers,
 ## The guest shim module contract (Kiro rewrite)
 
 Requirement 16 lists the contract. In the rewrite the output step is a small class (`_OutputPump`) with one method per decision (feed stdin, take bytes from a stream, flush, cut, settle after exit), so that each rule of Requirements 5.2 and 10.6 to 10.10 has one place in the code. `Context` keeps the same attribute names, because the step tests set them directly.
+
+
+## The Landlock module contract (Kiro rewrite)
+
+Requirement 17 lists the contract. The rewrite keeps the syscall wrapper behind one small function (`_libc_syscall`) and the opening and directory test behind two (`_open_path`, `_is_dir`), so that the fake kernel of the tests plugs in at the same three places. The constants of the kernel headers are kept in one table at the top with the header and the line each one was checked against, and the three values the header of the reference host did not carry (`IOCTL_DEV`, the two scopes and the 24-byte attribute) are named as unverified.

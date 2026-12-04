@@ -246,3 +246,7 @@ Rules for every task:
 - [x] 10.2 Rewrite `guest.py` from Requirement 16
   - The names, the command line, the limits and the reason texts stay; the body is new. `digests.json` lists `guest.py`, so the digest of that one file changes and is regenerated with `python -m guarddrill.linuxiso.supervisor --digests`.
   - _Requirements: 16.1 to 16.10_
+
+- [x] 10.3 Rewrite `landlock.py` from Requirement 17
+  - The names, the constants, the messages and the policy text stay; the body is new. `digests.json` lists `landlock.py`, so its digest changes and is regenerated.
+  - _Requirements: 17.1 to 17.8_
