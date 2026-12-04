@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from livedrill import wire
+from livedrill.redactionfixture import VERSION as FIXTURE_VERSION
 
 MAX_BODY_BYTES = 32 * 1024
 MAX_TEXT_BYTES = 16 * 1024
@@ -128,10 +129,11 @@ def validate_text(text: str) -> str:
         raise RedactionCheckError(400) from None
     if len(encoded) > MAX_TEXT_BYTES:
         raise RedactionCheckError(422)
-    if len(_BREAK_RE.split(text)) > MAX_LINES:
+    # One physical-line split (CR LF, LF or a lone CR) counts the lines and measures each of them.
+    lines = _BREAK_RE.split(text)
+    if len(lines) > MAX_LINES:
         raise RedactionCheckError(422)
-    # The engines read lines at LF only, so a line is measured at LF only (a stricter cut than CR or CR LF).
-    for line in text.split("\n"):
+    for line in lines:
         if len(line) > MAX_LINE_BYTES or len(line.encode("utf-8")) > MAX_LINE_BYTES:
             raise RedactionCheckError(422)
     return text
@@ -202,18 +204,52 @@ def _shift_changes(traced) -> list[dict]:
                     None if c.output_start is None else (c.output_start, c.output_end)) for c in traced.changes]
 
 
+def _universal_newlines(text: str) -> tuple[str, list[tuple[int, int]] | None]:
+    """``text`` as a text-mode file read returns it (CR LF and a lone CR become LF), and for each character of
+    the result the (start, end) of the characters it came from. The table is None when nothing changes."""
+    if "\r" not in text:
+        return text, None
+    kept: list[str] = []
+    table: list[tuple[int, int]] = []
+    i, size = 0, len(text)
+    while i < size:
+        if text[i] == "\r":
+            j = i + 2 if text[i + 1:i + 2] == "\n" else i + 1
+            kept.append("\n")
+        else:
+            j = i + 1
+            kept.append(text[i])
+        table.append((i, j))
+        i = j
+    return "".join(kept), table
+
+
+def _original(table: list[tuple[int, int]] | None, size: int, start: int, end: int) -> tuple[int, int]:
+    """The range of the submitted text for the range ``start:end`` of its normalised form."""
+    if table is None:
+        return start, end
+    lo = table[start][0] if start < len(table) else size
+    hi = table[end - 1][1] if end > start else lo
+    return lo, hi
+
+
 def _shift_text(text: str, version: str, fixture) -> dict:
     from graveyard_shift import scrub
     from graveyard_shift.verify import check_text
 
     allow = fixture.shift_report_allow()
-    if not check_text(text, allow):
-        return _answer(version, text, [], [])  # the stored-report path returns verified text unchanged
-    traced = scrub.scrub_traced(text, allow)
+    # `runner._clean_read` reads the stored file in text mode: CR LF and a lone CR are LF before it verifies.
+    read, table = _universal_newlines(text)
+    if not check_text(read, allow):
+        return _answer(version, read, [], [])  # the stored-report path returns verified text unchanged
+    traced = scrub.scrub_traced(read, allow)
     again = check_text(traced.output, allow)
     if traced.refused or again:
         return _refusal(version, text, sorted(set(traced.findings) | set(again)))
-    return _answer(version, traced.output, _shift_changes(traced), [])
+    changes = _shift_changes(traced)
+    for change in changes:
+        change["source_range"] = list(_original(table, len(text), *change["source_range"]))
+    return _answer(version, traced.output, changes, [])
 
 
 def _shift_claim(text: str, version: str, fixture) -> dict:
@@ -377,7 +413,7 @@ def _check_reply(obj, profile: str, size: int) -> dict:
         if set(obj) != {"ok", "profile_version", "publishable", "output", "findings", "changes"} or obj["ok"] is not True:
             raise ValueError
         output, findings, changes = obj["output"], obj["findings"], obj["changes"]
-        if not isinstance(obj["profile_version"], str) or not isinstance(obj["publishable"], bool):
+        if obj["profile_version"] != FIXTURE_VERSION or not isinstance(obj["publishable"], bool):
             raise ValueError
         if output is not None and not isinstance(output, str):
             raise ValueError
@@ -390,7 +426,10 @@ def _check_reply(obj, profile: str, size: int) -> dict:
         for finding in findings:
             if not isinstance(finding, str):
                 raise ValueError
-            ok = finding in SHIFT_FINDINGS or finding == OTHER_FINDING or (profile == "site-report" and _CONSTRUCT.fullmatch(finding))
+            if profile == "site-report":
+                ok = _CONSTRUCT.fullmatch(finding) is not None
+            else:
+                ok = finding in SHIFT_FINDINGS
             if not ok:
                 raise ValueError
         if output is not None and findings:
@@ -406,7 +445,7 @@ def _check_reply(obj, profile: str, size: int) -> dict:
             if kind not in KINDS[profile] or not _int_pair(change["source_range"], 0, size):
                 raise ValueError
             if kind == "refusal":
-                if output is not None or change["output_range"] is not None or len(changes) != 1:
+                if output is not None or change["output_range"] is not None or len(changes) != 1 or change["source_range"] != [0, size]:
                     raise ValueError
                 continue
             if output is None:
@@ -508,6 +547,20 @@ def _supervise(proc, payload: bytes, wall: float) -> bytes:
     return result[0]
 
 
+def _reap(proc) -> None:
+    """Kill ``proc`` if it still runs, wait for it and close its pipes. Never raises (the caller is unwinding)."""
+    for step in (proc.kill, proc.wait):
+        try:
+            step()
+        except BaseException:  # noqa: BLE001 - a failing step must not stop the next one
+            pass
+    for stream in (proc.stdin, proc.stdout):
+        try:
+            stream.close()
+        except BaseException:  # noqa: BLE001
+            pass
+
+
 def run_worker(profile: str, text: str, *, worker: str = WORKER, wall: float = WALL_SECONDS) -> dict:
     """Run the limited worker on a validated request and return the checked result payload.
 
@@ -529,10 +582,14 @@ def run_worker(profile: str, text: str, *, worker: str = WORKER, wall: float = W
         )
     except OSError:
         raise RedactionCheckError(502) from None
-    out = _supervise(proc, payload, wall)
-    if proc.returncode != 0:
-        raise RedactionCheckError(502)
-    reply = _check_reply(_loads_reply(out), profile, len(text))
+    try:  # from the first line after the spawn: nothing may leave the child running
+        out = _supervise(proc, payload, wall)
+        if proc.returncode != 0:
+            raise RedactionCheckError(502)
+        reply = _check_reply(_loads_reply(out), profile, len(text))
+    except BaseException:
+        _reap(proc)
+        raise
     if reply.get("ok") is False:
         raise RedactionCheckError(422)
     return reply

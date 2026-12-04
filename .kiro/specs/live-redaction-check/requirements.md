@@ -1,4 +1,4 @@
-﻿# Requirements: Redaction check (live)
+# Requirements: Redaction check (live)
 
 ## Introduction
 
@@ -20,7 +20,7 @@ to the integration pass.
    and the range of the replacement in the output, and SHALL never put the removed text in a span.
 3. **[R-3] Span invariants** - Spans SHALL be in order, inside the text, non-overlapping and non-empty on the
    source side; for the site redactor the text outside the spans SHALL be equal in the source and the output, and
-   the output slice of a span SHALL be its fixed token. A placeholder token typed by the visitor SHALL get no span.
+   the output slice of a span SHALL be its fixed token. A placeholder token typed by the visitor SHALL get no span. A Shift span whose token another span already shows (a dropped `./`, a word after a typed `[x]`) SHALL have an empty output range, and no span SHALL cover text that the output keeps.
 4. **[R-4] Shift provenance** - Spans of the scrubber SHALL name original offsets through NFKC, whitespace
    splitting, name runs across lines, credential blocks (including the discarded continuation and the PEM end),
    the exhausted budget tail, coalesced `[x]` marks and claim truncation.
@@ -33,7 +33,7 @@ to the integration pass.
 7. **[R-7] Refusal** - WHEN the verifier refuses, THE handler SHALL answer 200 with `publishable` false, `output`
    null, fixed finding categories and one `refusal` change.
 8. **[R-8] Limits** - The body SHALL be at most 32 KiB, the text 16 KiB decoded, 256 lines, 2,048 bytes a line,
-   1,024 spans and 128 KiB of output; an excess SHALL be refused whole (413 body, 422 text and result).
+   1,024 spans and 128 KiB of output; an excess SHALL be refused whole (413 body, 422 text and result). Lines are counted and measured with one split (CR LF, LF or a lone CR), in the service and in the page.
 9. **[R-9] Wire errors** - Not UTF-8 JSON, wrong keys, duplicate keys, unknown profile, deep nesting: 400, before
    any engine runs.
 10. **[R-10] Isolation** - THE engines SHALL run in a limited subprocess (1 CPU-second, 2 s wall time, 128 MiB where

@@ -52,14 +52,19 @@ def test_the_page_sends_nothing_on_load_paste_or_keystroke():
     measure = re.search(r"function measure\(\)\{.*?\n\}", script, re.S).group(0)
     assert "fetch(" not in measure and "run(" not in measure
 
-def test_static_text_survives_the_redactor_unchanged():
+def test_static_text_is_escaped_and_not_redacted_because_the_words_are_not_in_the_site_vocabulary():
+    # The page is live and holds words that the redactor does not allow (that is the point of the vocabulary test),
+    # so it escapes its fixed text and does not pass it through the redactor.
     strings = [getattr(howpage2, name) for name in dir(howpage2)
-               if name.startswith("REDACTION_") and name not in ("REDACTION_SCRIPT", "REDACTION_NAME", "REDACTION_PROFILES")]
+               if name.startswith("REDACTION_") and not name.startswith("REDACTION_LINK")
+               and name not in ("REDACTION_SCRIPT", "REDACTION_NAME", "REDACTION_PROFILES")]
     strings += [label for _, label in howpage2.REDACTION_PROFILES]
     strings += ["Redaction check", "Your text", "Publishing profile", "Check text", "Clear", "The result", "Published text",
                 "Changes", "Verifier findings", "The text to check, editable", "The text that would be published"]
+    body = howpage2.build_redaction().body
+    assert "<redacted>" not in body and "&lt;redacted&gt;" not in body
     for text in strings:
-        assert h(text) == maphtml.esc(text), text
+        assert maphtml.esc(text) in body, text
 
 
 def test_script_rules():
@@ -148,7 +153,7 @@ const tick=()=>new Promise(r=>setTimeout(r,20));
     ed.value=c.text; reply=c.reply; els["rr-rc-profile"].value=c.profile||"site-report";
     els["rr-rc-run"].listeners.click(); await tick();
     const list=els["rr-rc-list"].children;
-    const row={calls, sent:sentBody, buttons:list.length, state:els["rr-rc-state"].textContent, hidden:els["rr-rc-result"].hidden};
+    const row={calls, sent:sentBody, buttons:list.length, listText:list.map(n=>n.textContent||(n.children[0]&&n.children[0].textContent)||""), state:els["rr-rc-state"].textContent, hidden:els["rr-rc-result"].hidden};
     if(c.pick!==undefined && list.length){
       if(c.edit){ed.value=c.edit; ed.listeners.input&&ed.listeners.input()}
       list[c.pick].children[0].listeners.click();
@@ -256,8 +261,36 @@ def test_the_how_link_is_opt_in_and_the_default_page_is_byte_identical_to_the_co
     assert plain.body == trunk.body and plain.script == trunk.script and plain.title == trunk.title
     assert "redaction.html" not in plain.body
     assert linked.body.count('href="redaction.html"') == 1
-    start = linked.body.index('<p class="rr-muted">Try the redaction')
+    start = linked.body.index('<p class="rr-muted">Try the privacy check')
     end = linked.body.index("</p>", start) + len("</p>")
     assert linked.body[:start] + linked.body[end + 1:] == plain.body  # one paragraph added, nothing else
     assert linked.body.index("redaction.html") < linked.body.index('id="checksums"')  # inside the privacy section
     assert linked.script == plain.script
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_page_says_unchanged_only_when_the_output_equals_the_submitted_text(tmp_path):
+    same = ok_reply("gate claim", "gate claim", [])
+    joined = ok_reply("gate\nclaim", "gate claim", [])
+    _, row_same, row_joined = run_page(tmp_path, [{"text": "gate claim", "reply": same, "profile": "shift-claim"},
+                                                  {"text": "gate\nclaim", "reply": joined, "profile": "shift-claim"}])
+    assert row_same["listText"] == ["The text passed unchanged. No rule changed it."]
+    assert len(row_joined["listText"]) == 1 and "unchanged" not in row_joined["listText"][0]
+    assert "no rule" in row_joined["listText"][0].lower() and "changed" in row_joined["listText"][0].lower()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("sep", ["\r\n", "\n", "\r"])
+def test_the_page_measures_lines_like_the_service(tmp_path, sep):
+    fits = "a" * rc.MAX_LINE_BYTES + sep + "b"
+    over = "a" * (rc.MAX_LINE_BYTES + 1) + sep + "b"
+    reply = ok_reply(fits, fits, [])
+    _, row_fits, row_over = run_page(tmp_path, [{"text": fits, "reply": reply}, {"text": over, "reply": reply}])
+    assert row_fits["calls"] == 1 and row_fits["state"].startswith("Checked")
+    assert row_over["calls"] == 1 and row_over["state"] == "Line 1 is over 2,048 bytes."
+
+def test_the_words_of_the_how_page_link_are_all_allowed_so_the_scan_of_the_site_accepts_the_page():
+    from redrabbit.report.allow import Privacy
+
+    privacy = Privacy()
+    for text in (howpage2.REDACTION_LINK_1, howpage2.REDACTION_LINK_2, howpage2.REDACTION_LINK_3):
+        assert [a for a in generator._split_atoms(text) if not privacy.scan_allowed(a)] == [], text

@@ -205,8 +205,10 @@ def _word(word: str, allow: Allow, marks: list | None = None) -> str:
         inner: list | None = None if marks is None else []
         rest = _word(word[2:], allow, inner)
         if inner:
-            # A mark makes the rest hold "[", so "./" is dropped from the output: the first span takes it in.
-            marks.extend((kind, 0 if n == 0 else a + 2, b + 2, c, d) for n, (kind, a, b, c, d) in enumerate(inner))
+            # A mark makes the rest hold "[", so "./" is dropped from the output. The dropped prefix is a mark of
+            # its own with an empty output range; the marks of the rest keep to the text that they replace.
+            marks.append((inner[0][0], 0, 2, 0, 0))
+            marks.extend((kind, a + 2, b + 2, c, d) for kind, a, b, c, d in inner)
         return rest if "[" in rest else "./" + rest
     lead, core, trail = _split_punct(word)
     if core.startswith("/"):
@@ -495,7 +497,8 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
     start = 0
     for line_no, end in enumerate(ends):
         clean: list[str] = []
-        mark_of: list[list | None] = []  # the mark of clean[k], when that item holds exactly one
+        mark_of: list[list | None] = []  # the mark that owns the output of clean[k] (None for a typed "[x]")
+        sealed: list[bool] = []  # a typed "[x]" came after that mark: a later word must not widen it over the marker
         size = 0
         for slot in range(start, end):
             word = words[slot]
@@ -508,7 +511,8 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
                 lo = _raw(origin, lead, lead + 1)[0]
                 hi = _raw(trace.origins[last], stop - 1, stop)[1]
                 found.append((KIND_NAME, lo, hi, lead, lead + len(NAME_MARK)))
-                whole = (_raw(origin, 0, 1)[0], hi)
+                final = trace.origins[last]  # the kept tail of the last word is part of what the piece stands for
+                whole = (_raw(origin, 0, 1)[0], _raw(final, 0, final[3] - final[2])[1])
             elif "[" in word:
                 if kind[0] == KIND_BLOCK:
                     lo, hi = kind[1]
@@ -525,15 +529,22 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
                     found.append((what, *_raw(origin, a, b), c, d))
             if word == X_MARK and clean and clean[-1] == X_MARK:
                 previous = mark_of[-1]
-                if found:
-                    if previous is None:  # the item before was a typed "[x]": the mark starts here
+                if not found:  # a typed "[x]" joins the token: it is no change and no highlight covers it
+                    sealed[-1] = previous is not None
+                else:
+                    if previous is None or sealed[-1]:
+                        # The token is a typed "[x]", or a typed "[x]" follows its mark. This word has a mark of
+                        # its own: the whole token, or an empty range at its end when another mark owns the token.
                         before = trace.pieces[-1]
-                        previous = [found[0][0], found[0][1], found[0][2], line_no, before[1], before[2]]
+                        shown = (before[1], before[2]) if previous is None else (before[2], before[2])
+                        previous = [found[0][0], found[0][1], found[-1][2], line_no, *shown]
                         trace.marks.append(previous)
-                        mark_of[-1] = previous
-                    previous[2] = max(previous[2], found[0][2])
-                    if _SEVERITY[found[0][0]] > _SEVERITY[previous[0]]:
-                        previous[0] = found[0][0]
+                        mark_of[-1], sealed[-1] = previous, False
+                    else:
+                        previous[2] = max(previous[2], found[-1][2])
+                    for item in found:
+                        if _SEVERITY[item[0]] > _SEVERITY[previous[0]]:
+                            previous[0] = item[0]
                 trace.pieces[-1][4] = max(trace.pieces[-1][4], whole[1])
                 continue
             offset = size + (1 if clean else 0)
@@ -542,7 +553,8 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
             for what, a, b, c, d in found:
                 trace.marks.append([what, a, b, line_no, offset + c, offset + d])
             trace.pieces.append([line_no, offset, offset + len(word), whole[0], whole[1]])
-            mark_of.append(trace.marks[-1] if len(found) == 1 else None)
+            mark_of.append(trace.marks[-1] if found else None)
+            sealed.append(False)
         out.append(" ".join(clean))
         start = end
     return out
@@ -624,11 +636,11 @@ def one_line_traced(text: str, limit: int = 160, allow: Allow | None = None) -> 
         kept = _cut(clean, max(0, limit - 3))
         size = len(kept)
         dropped = [p for p in trace.pieces if starts[p[0]] + p[2] > size]
-        changes = [c for c in changes if c.output_end <= size]
         if dropped:
             lo, hi = min(p[3] for p in dropped), max(p[4] for p in dropped)
         else:
             lo = hi = len(text)
+        changes = [c for c in changes if c.output_end <= size and c.source_end <= lo]
         changes.append(Change(KIND_TRUNCATION, lo, hi, size, size + 3))
         clean = kept + "..."
     findings = check_text(clean, allow, True)

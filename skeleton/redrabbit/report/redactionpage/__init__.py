@@ -2,19 +2,21 @@
 
 This package sits below ``report`` and not in it on purpose: the site's allowed vocabulary
 (``generator``) reads every string constant of the modules that sit directly in ``report``, and the words
-of this page, its script and its link must not widen it. ``howpage2`` imports the names below.
+of this page and its script must not widen it. The words of its link on the how page are all words that the site already allows, because that page is scanned with the site. ``howpage2`` imports the names below.
 """
 
 from __future__ import annotations
 
+from redrabbit.maphtml import esc
 from redrabbit.report.shell import HOW_NAME, Page, link
-from redrabbit.report.text import h
 from redrabbit.report.ui import DOT, next_link
 
 REDACTION_NAME = "redaction.html"
-REDACTION_LINK_1 = "Try the redaction on text of your own:"
-REDACTION_LINK_2 = "Redaction check"
-REDACTION_LINK_3 = "shows what the site and the Graveyard Shift scrubber would publish from it, and what each one changes."
+# The three parts of the link on the how page use only words that the site already allows, because that page is
+# scanned with the rest of the site.
+REDACTION_LINK_1 = "Try the privacy check on text of your own:"
+REDACTION_LINK_2 = "Live privacy check"
+REDACTION_LINK_3 = "shows what this site would keep of it, and what each rule changes."
 REDACTION_INTRO = (
     "Paste text, choose a publishing profile and press Check text. The page shows the text that would be published, "
     "each change with the kind of rule that made it, and the result of an independent check."
@@ -73,7 +75,7 @@ size.classList.toggle("rr-over",lines>MAX_LINES||total>MAX_BYTES);
 note.hidden=!answer||(ed.value===sent&&pick.value===sentProfile);
 }
 function tooBig(text){
-var all=text.split("\n"),i;
+var all=breaks(text),i;
 if(bytes(text)>MAX_BYTES){return "The text is over 16 KiB."}
 if(breaks(text).length>MAX_LINES){return "The text is over 256 lines."}
 for(i=0;i<all.length;i++){if(bytes(all[i])>MAX_LINE_BYTES){return "Line "+(i+1)+" is over 2,048 bytes."}}
@@ -112,7 +114,7 @@ var i,li,btn,chg,kind,range;
 verdict.textContent=data.publishable?"Publishable. This text passed the check.":"Withheld. The verifier refused the output.";
 verdict.className=data.publishable?"rr-stamp rr-stamp-good":"rr-stamp rr-stamp-bad";
 showOutput(null,null);
-if(!data.changes.length){list.appendChild(make("li","rr-muted","The text passed unchanged. No rule changed it."))}
+if(!data.changes.length){list.appendChild(make("li","rr-muted",data.output===sent?"The text passed unchanged. No rule changed it.":"The text was changed, but no rule is listed for it."))}
 for(i=0;i<data.changes.length;i++){
 chg=data.changes[i];kind=KIND[chg.kind];range=chg.source_range;
 li=make("li","");
@@ -162,36 +164,36 @@ measure();
 
 
 def _redaction_body(next_page: tuple[str, str] | None) -> str:
-    options = "".join('<option value="' + value + '">' + h(label) + "</option>" for value, label in REDACTION_PROFILES)
+    options = "".join('<option value="' + value + '">' + esc(label) + "</option>" for value, label in REDACTION_PROFILES)
     return "\n".join([
         '<header class="rr-dossier-head">',
-        '<p class="rr-eyebrow">' + h("Live") + DOT + h("Redaction check") + "</p>",
-        "<h1>" + h("Redaction check") + "</h1>",
-        '<p class="rr-sub">' + h(REDACTION_INTRO) + "</p>",
-        '<p class="rr-note-plain"><strong>' + h(REDACTION_CLAIM) + "</strong></p>",
+        '<p class="rr-eyebrow">' + esc("Live") + DOT + esc("Redaction check") + "</p>",
+        "<h1>" + esc("Redaction check") + "</h1>",
+        '<p class="rr-sub">' + esc(REDACTION_INTRO) + "</p>",
+        '<p class="rr-note-plain"><strong>' + esc(REDACTION_CLAIM) + "</strong></p>",
         "</header>",
         '<section class="rr-section" aria-labelledby="rc-edit-h">',
-        '<h2 id="rc-edit-h">' + h("Your text") + "</h2>",
-        '<p><label for="rr-rc-profile">' + h("Publishing profile") + '</label> <select id="rr-rc-profile" class="rr-select">'
+        '<h2 id="rc-edit-h">' + esc("Your text") + "</h2>",
+        '<p><label for="rr-rc-profile">' + esc("Publishing profile") + '</label> <select id="rr-rc-profile" class="rr-select">'
         + options + "</select></p>",
-        '<p class="rr-code-head"><span>' + h("text.txt") + '</span><span id="rr-rc-size" class="rr-size" aria-live="off"></span></p>',
+        '<p class="rr-code-head"><span>' + esc("text.txt") + '</span><span id="rr-rc-size" class="rr-size" aria-live="off"></span></p>',
         '<textarea id="rr-rc-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" '
-        'aria-label="' + h("The text to check, editable") + '" aria-describedby="rr-rc-help" rows="10"></textarea>',
-        '<p id="rr-rc-help" class="rr-muted">' + h(REDACTION_HELP) + " " + h(REDACTION_LIMITS) + "</p>",
-        '<p class="rr-ed-actions"><button type="button" id="rr-rc-run" class="rr-btn rr-btn-ship">' + h("Check text") + "</button> "
-        '<button type="button" id="rr-rc-clear" class="rr-btn-sm">' + h("Clear") + "</button> "
+        'aria-label="' + esc("The text to check, editable") + '" aria-describedby="rr-rc-help" rows="10"></textarea>',
+        '<p id="rr-rc-help" class="rr-muted">' + esc(REDACTION_HELP) + " " + esc(REDACTION_LIMITS) + "</p>",
+        '<p class="rr-ed-actions"><button type="button" id="rr-rc-run" class="rr-btn rr-btn-ship">' + esc("Check text") + "</button> "
+        '<button type="button" id="rr-rc-clear" class="rr-btn-sm">' + esc("Clear") + "</button> "
         '<span id="rr-rc-state" class="rr-state" role="status"></span></p>',
-        '<p class="rr-note-plain">' + h(REDACTION_NOJS_1) + ' <a href="' + link("", HOW_NAME, "privacy") + '">' + h(REDACTION_NOJS_2) + "</a>.</p>",
+        '<p class="rr-note-plain">' + esc(REDACTION_NOJS_1) + ' <a href="' + link("", HOW_NAME, "privacy") + '">' + esc(REDACTION_NOJS_2) + "</a>.</p>",
         "</section>",
         '<section id="rr-rc-result" class="rr-section" aria-labelledby="rc-result-h" tabindex="-1" hidden>',
-        '<h2 id="rc-result-h">' + h("The result") + "</h2>",
-        '<p><span id="rr-rc-verdict" class="rr-stamp"></span> ' + h("Profile") + ' <code id="rr-rc-version"></code></p>',
-        '<p id="rr-rc-note" class="rr-note" hidden>' + h("The text or the profile changed after the check. The result shows the text that was sent.") + "</p>",
-        "<h3>" + h("Published text") + "</h3>",
-        '<pre id="rr-rc-out" class="rr-diffprev" aria-label="' + h("The text that would be published") + '"></pre>',
-        "<h3>" + h("Changes") + "</h3>",
+        '<h2 id="rc-result-h">' + esc("The result") + "</h2>",
+        '<p><span id="rr-rc-verdict" class="rr-stamp"></span> ' + esc("Profile") + ' <code id="rr-rc-version"></code></p>',
+        '<p id="rr-rc-note" class="rr-note" hidden>' + esc("The text or the profile changed after the check. The result shows the text that was sent.") + "</p>",
+        "<h3>" + esc("Published text") + "</h3>",
+        '<pre id="rr-rc-out" class="rr-diffprev" aria-label="' + esc("The text that would be published") + '"></pre>',
+        "<h3>" + esc("Changes") + "</h3>",
         '<ul id="rr-rc-list" class="rr-lines"></ul>',
-        "<h3>" + h("Verifier findings") + "</h3>",
+        "<h3>" + esc("Verifier findings") + "</h3>",
         '<ul id="rr-rc-finds" class="rr-lines"></ul>',
         "</section>",
         next_link(*next_page) if next_page else "",
@@ -203,11 +205,11 @@ def build_redaction(next_page: tuple[str, str] | None = None) -> Page:
 
     The integration pass registers the page name for the inline script, adds its hash to the page's policy
     and wires the route ``POST /api/privacy/check`` to ``livedrill.redactioncheck.handle``."""
-    return Page(name=REDACTION_NAME, title=h("Redaction check"), body=_redaction_body(next_page),
+    return Page(name=REDACTION_NAME, title=esc("Redaction check"), body=_redaction_body(next_page),
                 script=REDACTION_SCRIPT, connect_self=True)
 
 
 def link_paragraph() -> str:
     """The paragraph that the how page adds to its privacy section when the page is built."""
-    return ('<p class="rr-muted">' + h(REDACTION_LINK_1) + ' <a href="' + link("", REDACTION_NAME) + '">' + h(REDACTION_LINK_2)
-            + "</a> " + h(REDACTION_LINK_3) + "</p>")
+    return ('<p class="rr-muted">' + esc(REDACTION_LINK_1) + ' <a href="' + link("", REDACTION_NAME) + '">' + esc(REDACTION_LINK_2)
+            + "</a> " + esc(REDACTION_LINK_3) + "</p>")

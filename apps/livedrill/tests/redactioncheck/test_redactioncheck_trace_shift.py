@@ -50,8 +50,10 @@ def check_invariants(text, traced):
             continue
         assert change.kind in TOKENS
         assert source_edge <= change.source_start < change.source_end <= len(text)
-        assert output_edge <= change.output_start < change.output_end <= len(traced.output)
-        assert traced.output[change.output_start:change.output_end] == TOKENS[change.kind]
+        assert output_edge <= change.output_start <= change.output_end <= len(traced.output)
+        # A word that another mark already stands for in the output (a dropped "./", a word after a typed "[x]")
+        # has an empty output range.
+        assert traced.output[change.output_start:change.output_end] in (TOKENS[change.kind], "")
         source_edge, output_edge = change.source_end, change.output_end
 
 
@@ -95,11 +97,13 @@ def test_a_rejected_relative_path_keeps_its_edges():
     assert traced.output == "run [path]. now" and kinds(traced, text) == [("path", "x/y/zqxv")]
 
 
-def test_a_dot_slash_prefix_that_is_dropped_belongs_to_the_span():
+def test_a_dot_slash_prefix_that_is_dropped_is_a_change_of_its_own_with_an_empty_output_range():
     text = "./zzzzzzzzzzzzzzzzzzzzzzzzz ./src/app.py ./zqxv/zqxv"
     traced = scrub_traced(text, ALLOW)
     assert traced.output == "[x] ./src/app.py [path]"
-    assert kinds(traced, text) == [("word", "./zzzzzzzzzzzzzzzzzzzzzzzzz"), ("path", "./zqxv/zqxv")]
+    assert kinds(traced, text) == [("word", "./zzzzzzzzzzzzzzzzzzzzzzzzz"), ("path", "./"), ("path", "zqxv/zqxv")]
+    assert [(c.output_start, c.output_end) for c in traced.changes[1:]] == [(17, 17), (17, 23)]
+    check_invariants(text, traced)
 
 
 def test_long_words_are_replaced_whole_and_adjacent_x_marks_coalesce_into_one_span():
@@ -117,11 +121,11 @@ def test_a_typed_x_mark_is_no_change_but_a_typed_other_mark_is_a_replacement():
 
 
 def test_a_typed_x_mark_beside_a_real_one_still_labels_the_real_one():
-    for text, expected in (("[x] zqxvjkwpzq", "zqxvjkwpzq"), ("zqxvjkwpzq [x]", "zqxvjkwpzq"), ("zqxvjkwpzq [x] zqxvjkwpzqz", None)):
+    for text, expected in (("[x] zqxvjkwpzq", ["zqxvjkwpzq"]), ("zqxvjkwpzq [x]", ["zqxvjkwpzq"]),
+                           ("zqxvjkwpzq [x] zqxvjkwpzqz", ["zqxvjkwpzq", "zqxvjkwpzqz"])):  # the typed marker is in none
         traced = scrub_traced(text, ALLOW)
-        assert traced.output == "[x]" and len(traced.changes) == 1
-        if expected:
-            assert kinds(traced, text) == [("word", expected)]
+        assert traced.output == "[x]"
+        assert kinds(traced, text) == [("word", piece) for piece in expected]
         check_invariants(text, traced)
 
 

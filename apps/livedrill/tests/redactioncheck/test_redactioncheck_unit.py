@@ -172,7 +172,7 @@ def test_invalid_worker_replies_are_502(code):
 
 
 def _reply(**fields):
-    base = {"ok": True, "profile_version": "v", "publishable": True, "output": "abc", "findings": [], "changes": []}
+    base = {"ok": True, "profile_version": rc.FIXTURE_VERSION, "publishable": True, "output": "abc", "findings": [], "changes": []}
     base.update(fields)
     return "import json;print(json.dumps(%r))" % base
 
