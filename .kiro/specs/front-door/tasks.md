@@ -27,6 +27,6 @@ Documentation only. Python 3.12 and the existing environment. Nothing is install
   - [x] 5.1 Button, command, result line, time, live drill steps, platform table.
   - _Requirements: 4.1, 4.2, 4.3, 4.4_
 
-- [ ] 6. Verify
-  - [ ] 6.1 Run each README-reading test file on Windows and in WSL, one process per file, and check for private paths.
+- [x] 6. Verify
+  - [x] 6.1 Run each README-reading test file on Windows and in WSL, one process per file, and check for private paths.
   - _Requirements: 5.1, 5.2_
