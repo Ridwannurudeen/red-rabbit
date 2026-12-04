@@ -382,13 +382,13 @@ Acceptance criteria covered: AC-49, AC-47.
 
 ## Group 13 - Kiro rewrite of `githooks.py`
 
-### [ ] Task 13.1 - Specify the integrity record, the verifier and the exact refusals
+### [x] Task 13.1 - Specify the integrity record, the verifier and the exact refusals
 
 Add AC-50 and the design section "Integrity record, verifier and check (AC-50)", from the behaviour the frozen tests pin (`test_githooks.py`, `test_githooks_exec_path.py`, `test_githookgate.py`, `test_containment_*.py`, `test_kirohook*.py`, `test_hookreplay_platform.py`).
 
 Acceptance criteria covered: AC-50, AC-35.
 
-### [ ] Task 13.2 - Rewrite `skeleton/redrabbit/githooks.py` from this spec
+### [x] Task 13.2 - Rewrite `skeleton/redrabbit/githooks.py` from this spec
 
 Rewrite the module in place, keeping every public name, signature, return shape, message and refusal that callers and tests use. No test file changes. Every test file that imports the module or its callers passes on Windows and in WSL, and the docs `--check` result is unchanged.
 
