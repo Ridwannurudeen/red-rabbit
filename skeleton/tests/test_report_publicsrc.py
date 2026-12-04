@@ -38,7 +38,7 @@ def test_a_page_holds_no_placeholder_but_the_ones_that_explain_the_rule(name):
 
 
 @pytest.mark.parametrize("name,text", [
-    ("how.html", "Thirteen specs: `census`"),
+    ("how.html", "Graveyard Shift has one recorded night"),
     ("how.html", "Kiro Crew"),
     ("index.html", "`_legacy_id` now uppercases bracket labels"),
     ("index.html", "after an unparseable line"),
@@ -52,7 +52,7 @@ def test_the_examples_of_the_site_test_show_their_words(name, text):
 
 
 def test_the_example_words_do_not_come_from_the_generator_strings():
-    for word in ("thirteen", "unparseable", "uppercases", "tlrucache", "line_number"):
+    for word in ("graveyard", "unparseable", "uppercases", "tlrucache", "line_number"):
         assert word not in allow.generator.atoms(), word
 
 
