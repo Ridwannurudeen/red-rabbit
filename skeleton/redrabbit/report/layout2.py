@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.tokens2 import css_variables
 
 _RULES = """\
@@ -95,11 +96,13 @@ main.rr-wrap {
 
 .rr-mark {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  background: var(--rr-bad);
-  outline: 1px solid var(--rr-bad);
-  outline-offset: 2px;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background-image: MARK_URL;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
 }
 
 .rr-status {
@@ -3312,4 +3315,4 @@ def width_rules() -> str:
 
 def stylesheet(bars: Sequence[tuple[str, int, int]] = ()) -> str:
     """The whole ``rr.css`` of a v2 site."""
-    return css_variables() + "\n" + _RULES + "\n" + width_rules() + ("\n" + bar_rules(bars) if bars else "")
+    return css_variables() + "\n" + _RULES.replace("MARK_URL", MARK_URL, 1) + "\n" + width_rules() + ("\n" + bar_rules(bars) if bars else "")

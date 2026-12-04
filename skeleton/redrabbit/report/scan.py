@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from itertools import chain
 
-from redrabbit.report import allow, outdir, shell
+from redrabbit.report import allow, logo, outdir, shell
 from redrabbit.report.allow import Privacy
 
 # The trunk module bound these names by import; they stay importable from here.
@@ -342,8 +342,16 @@ def _allowed_scripts(scripts: Mapping[str, str] | None) -> dict[str, str]:
 
 
 def _decoded(name: str, blob: bytes, script: str | None) -> str:
-    """The text of a file, with the allowed inline script of a Page cut out when it stands there once."""
+    """The text of a file, with the allowed inline script of a Page cut out when it stands there once.
+
+    The logo is admitted the same way, by its exact text: `favicon.svg` that is the logo byte for byte
+    reads as empty, and the Stylesheet's one logo URI (`logo.MARK_URL`) is cut out once."""
+    if name == logo.FAVICON_NAME and blob == logo.LOGO_BYTES:
+        return ""
     text = blob.decode("utf-8", errors="replace")
+    if name == STYLESHEET_NAME:
+        before, hit, after = text.partition(logo.MARK_URL)
+        return before + after if hit and logo.MARK_URL not in after else text
     if script is None or not name.endswith(".html"):
         return text
     inline = "".join(("<script>", script, "</script>"))
@@ -354,6 +362,11 @@ def _decoded(name: str, blob: bytes, script: str | None) -> str:
 def _is_stylesheet_link(attrs: Attrs, href: str | None) -> bool:
     """The one allowed ``<link>``: ``rel="stylesheet"`` and ``href``, and no other attribute."""
     return href is not None and len(attrs) == 2 and set(attrs) == {("rel", "stylesheet"), ("href", href)}
+
+
+def _is_favicon_link(attrs: Attrs) -> bool:
+    """The one allowed icon `<link>`: exactly the shell's `logo.FAVICON_LINK` attributes, in order."""
+    return list(attrs) == [("rel", "icon"), ("type", logo.FAVICON_TYPE), ("href", logo.FAVICON_NAME)]
 
 
 def _link_prefix(attrs: Attrs) -> str | None:
@@ -519,6 +532,8 @@ class _PageScan(_Tokenizer):
         if tag in _RAW_TEXT_ELEMENTS:
             self._raw = tag
         sheet = False
+        if tag == "link" and _is_favicon_link(attrs):
+            return
         if tag == "link":
             sheet = _is_stylesheet_link(attrs, self._sheet)
             if not sheet:

@@ -24,6 +24,7 @@ from redrabbit.report.build import (
     site_privacy,
 )
 from redrabbit.report.exhibit import roles
+from redrabbit.report.logo import FAVICON_NAME, LOGO_BYTES
 from redrabbit.report.outdir import MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, SiteFiles, SitePlan, SourceInfo
 from redrabbit.report.drillscript import DRILL_SCRIPT
@@ -130,6 +131,7 @@ def _build(plan: SitePlan) -> SiteFiles:
 
     files: dict[str, bytes] = {name: markup.encode("utf-8") for name, markup in rendered.items()}
     files[STYLESHEET_NAME] = layout2.stylesheet(play.bar_specs(facts)).encode("utf-8")
+    files[FAVICON_NAME] = LOGO_BYTES
     files[NOJEKYLL_NAME] = b""
     hashes = {name: _sha256(data) for name, data in files.items()}
     with using(current().with_digests(hashes.values())):

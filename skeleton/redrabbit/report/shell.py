@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Sequence
 
+from redrabbit.report.logo import FAVICON_LINK
 from redrabbit.report.text import h
 
 STYLESHEET_NAME = "rr.css"
@@ -35,6 +36,8 @@ _REPO_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"
 _README_SUFFIX = "/blob/main/README.md"
 
 _CSP_BASE = "default-src 'none'; style-src 'self' file:; base-uri 'none'; form-action 'none'"
+# A v2 page shows the logo: the favicon file and the data: image of the brand mark.
+_CSP_IMAGES = "; img-src 'self' data:"
 
 
 @dataclass(frozen=True)
@@ -107,13 +110,14 @@ def script_source(script: str) -> str:
     return "'sha256-" + base64.b64encode(digest).decode("ascii") + "'"
 
 
-def csp(script: str | None = None, connect_self: bool = False) -> str:
+def csp(script: str | None = None, connect_self: bool = False, images: bool = False) -> str:
     """The Content-Security-Policy text. ``script-src`` appears only with a script.
 
     ``connect_self`` adds ``connect-src 'self'``, for the one page that posts to its own origin."""
     if connect_self and script is None:
         raise ValueError("connect-src is for a page that holds the inline script")
-    text = _CSP_BASE if script is None else _CSP_BASE + "; script-src " + script_source(script)
+    base = _CSP_BASE + _CSP_IMAGES if images else _CSP_BASE
+    text = base if script is None else base + "; script-src " + script_source(script)
     return text + "; connect-src 'self'" if connect_self else text
 
 
@@ -170,9 +174,10 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: 
         '<meta charset="utf-8">',
         '<meta name="color-scheme" content="dark">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script, page.connect_self) + '">',
+        '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script, page.connect_self, images=True) + '">',
         "<title>" + page.title + "</title>",
         '<link rel="stylesheet" href="' + link("", STYLESHEET_NAME) + '">',
+        FAVICON_LINK,
         "</head>",
         "<body>",
         '<a class="rr-skip" href="' + link("", page.name, "main") + '">' + h("Skip to main content") + "</a>",
