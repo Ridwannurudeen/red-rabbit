@@ -19,6 +19,19 @@ readonly BUILD_USER="rrbuild"
 # An existing account must hold none of these groups, or it is refused.
 readonly PRIVILEGED_GROUPS="root sudo wheel admin docker"
 
+# Refuses (returns 1) unless sudo itself reports that the account may not run sudo. Run as root,
+# non-interactive, in the C locale. Any grant, any error and any unexpected answer is a refusal,
+# because the account is then not proven to be unprivileged.
+require_no_sudo_grant() {
+  local user="$1" answer
+  answer="$(LC_ALL=C sudo -n -l -U "$user" 2>&1)" || true
+  case "$answer" in
+    *"is not allowed to run sudo"*) return 0 ;;
+  esac
+  echo "refused: build account $user has a sudo grant, or sudo could not prove it has none" >&2
+  return 1
+}
+
 # Refuses (returns 1) an account that is root, has primary group 0, or belongs to a privileged group.
 require_unprivileged() {
   local user="$1" uid gid group member
@@ -28,6 +41,7 @@ require_unprivileged() {
     echo "refused: build account $user is privileged (uid $uid, gid $gid)" >&2
     return 1
   fi
+  require_no_sudo_grant "$user" || return 1
   for group in $PRIVILEGED_GROUPS; do
     for member in $(id -Gn "$user"); do
       if [ "$member" = "$group" ]; then
@@ -44,7 +58,7 @@ exhibit_commits() {
   local root="$1"
   {
     echo "51296d916ca671e0e1fbe711e9657ae0b956eec3"
-    grep -hoE '"(base_commit|pin|source_commit)": *"[0-9a-f]{40}"' \
+    sudo -u "$BUILD_USER" grep -hoE '"(base_commit|pin|source_commit)": *"[0-9a-f]{40}"' \
       "$root/apps/line/exhibit-self/results-before/drill-record.json" \
       "$root/apps/line/exhibit-self/pin.json" | grep -oE '[0-9a-f]{40}'
   } | sort -u
@@ -83,12 +97,13 @@ main() {
   trap 'sudo rm -rf "$WORK"' EXIT
   stage_checkout "$root" "$work"
 
-  cd "$work"
+  # The caller never enters the 0700 folder: the build account changes into it, inside its own process.
   sudo -u "$BUILD_USER" -H env -i \
     PATH="$PATH" HOME="$build_home" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
     PYTHONPATH="$work/skeleton:$work/apps/guarddrill:$work/apps/line" \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 \
     GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='" \
+    "$BASH" -c 'cd "$1" && shift && exec "$@"' rr-build "$work" \
     "$python" -m guarddrill.report --out docs \
       --drill apps/line/exhibit-self/results-before/drill-record.json \
       --drill apps/line/exhibit-self/results-after/drill-record.json \
