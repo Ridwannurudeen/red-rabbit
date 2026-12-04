@@ -460,6 +460,42 @@ Group 11 implements Requirement 26 and Design "Site v5". The tasks run in order.
 - [x] 11.6 Rebuild `docs/`, check it and look at it
   - The CI `site` command without `--check` writes `docs/`; `--check` exits 0; screenshots at 1440, 390 and 320 px; fixes; retake.
   - _Requirements: 26.10_
+### 12. Output_Scan rewrite
+
+Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks run in order.
+
+- [x] 12.1 Amend the spec first
+  - Requirement 27, the design section and this group, committed before the rewrite.
+  - _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15_
+
+- [x] 12.2 Rewrite `scan.py` in place
+  - The same public names and the same findings, written afresh from the clauses and the frozen tests. No test, fixture or record changes.
+  - _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15_
+
+- [ ] 12.3 Run the frozen tests and the check
+  - Every test file that imports the scan or a caller passes as before; `--check` exits 0.
+  - _Requirements: 27.1, 27.15_
+
+- [x] 12.4 Review fix round 1: amend the spec first
+  - Qualify 27.1 (ambient inputs) and 27.5 (a `scripts` entry for `spot.html`); 27.8 bogus declarations and marked sections; 27.10 the CSP exemption only for the real element and the Page's own script source; 27.12 the lower-case length; 27.15 the eight trunk names and `_json_strings(value=...)`; design D-scan-4 to D-scan-6.
+  - _Requirements: 27.1, 27.5, 27.8, 27.10, 27.12, 27.15_
+
+- [x] 12.5 Review fix round 1: rewrite in its own structure, fix and test
+  - `scan.py` written again so that no normalised body or run of four statements matches trunk; tests first in `skeleton/tests/test_report_scan_fixes.py` (each fails on `15e9fcd`); the frozen tests give the same results as trunk on Windows and in WSL; the differential check finds differences only where 27.8, 27.10 and 27.12 make the scan stricter.
+  - _Requirements: 27.1, 27.5, 27.8, 27.10, 27.12, 27.15_
+- [x] 12.6 Review fix round 2: amend the spec first
+  - Requirement 27.5 (an unencodable script is ignored) and 27.10 (the joined view of a `meta content` is asked the privacy questions); design D-scan-4.
+  - _Requirements: 27.5, 27.10_
+- [x] 12.7 Review fix round 2: tests first, then the fixes
+  - `skeleton/tests/test_report_scan_fixes2.py` (each test fails on `9153e7b`): a login or credit figure split by a quoted `sha256` text, and a page scripted with an unencodable string; the declaration callbacks record their finding in their own structure.
+  - _Requirements: 27.5, 27.10_
+- [x] 12.8 Review fix round 3: amend the spec first
+  - Requirement 27.5 (overrides replace the default before unencodable scripts are discarded) and design D-scan-4 (the quoted-digest cleanup is linear).
+  - _Requirements: 27.5, 27.10_
+- [x] 12.9 Review fix round 3: tests first, then the fixes
+  - `skeleton/tests/test_report_scan_fixes3.py` (each test fails on `f17cf9a`): the built-in spot script does not stay exempt under an unencodable override; many quoted digests scan in linear time.
+  - _Requirements: 27.5, 27.10_
+
 ## Notes
 
 - Every task is required. Required property tests: Properties 1 to 13, in tasks 1.5, 2.6, 2.7, 3.3, 3.4, 3.6, 3.7, 4.5, 5.1, 5.2, 5.3, 5.4 and 5.5. The review fix of groups 1 and 2 adds Property 14 (the rebuild command) in `skeleton/tests/test_report_build.py`, and a Property 1 test over criterion texts in `skeleton/tests/test_report_cells.py`.
@@ -509,7 +545,16 @@ Group 11 implements Requirement 26 and Design "Site v5". The tasks run in order.
     { "id": 31, "tasks": ["11.2", "11.4"] },
     { "id": 32, "tasks": ["11.3"] },
     { "id": 33, "tasks": ["11.5"] },
-    { "id": 34, "tasks": ["11.6"] }
+    { "id": 34, "tasks": ["11.6"] },
+    { "id": 35, "tasks": ["12.1"] },
+    { "id": 36, "tasks": ["12.2"] },
+    { "id": 37, "tasks": ["12.3"] },
+    { "id": 38, "tasks": ["12.4"] },
+    { "id": 39, "tasks": ["12.5"] },
+    { "id": 40, "tasks": ["12.6"] },
+    { "id": 41, "tasks": ["12.7"] },
+    { "id": 42, "tasks": ["12.8"] },
+    { "id": 43, "tasks": ["12.9"] }
   ]
 }
 ```
