@@ -5,44 +5,107 @@
 # login that is not ordinary public vocabulary. The scanner keeps its rule: building under any other
 # account, including one named "agent", still refuses output that contains that login.
 #
+# The build account never sees the caller's checkout as it is on disk. It gets a private (0700)
+# temporary folder that holds only the committed files of HEAD and the git objects of the exhibit
+# commits the check reads. No .git folder of the caller, no ignored file, no untracked file is
+# copied. The folder is removed on exit.
+#
 # Used by the "site" job of .github/workflows/ci.yml and by the Codespaces command in
 # .devcontainer/README.md. Needs sudo. Writes nothing in the checkout: --check only compares.
 set -euo pipefail
 
-BUILD_USER="${RR_BUILD_USER:-rrbuild}"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="${RR_PYTHON:-$(command -v python)}"
+# The build account is fixed. It is not read from the environment.
+readonly BUILD_USER="rrbuild"
+# An existing account must hold none of these groups, or it is refused.
+readonly PRIVILEGED_GROUPS="root sudo wheel admin docker"
 
-if ! id "$BUILD_USER" >/dev/null 2>&1; then
-  sudo useradd --create-home --shell /usr/sbin/nologin "$BUILD_USER"
+# Refuses (returns 1) an account that is root, has primary group 0, or belongs to a privileged group.
+require_unprivileged() {
+  local user="$1" uid gid group member
+  uid="$(id -u "$user")"
+  gid="$(id -g "$user")"
+  if [ "$uid" -eq 0 ] || [ "$gid" -eq 0 ]; then
+    echo "refused: build account $user is privileged (uid $uid, gid $gid)" >&2
+    return 1
+  fi
+  for group in $PRIVILEGED_GROUPS; do
+    for member in $(id -Gn "$user"); do
+      if [ "$member" = "$group" ]; then
+        echo "refused: build account $user is in the $group group" >&2
+        return 1
+      fi
+    done
+  done
+}
+
+# The commits whose objects the check reads: the exhibit pin of --spot-ref, and the commits that the
+# spot record and the exhibit pin file name.
+exhibit_commits() {
+  local root="$1"
+  {
+    echo "51296d916ca671e0e1fbe711e9657ae0b956eec3"
+    grep -hoE '"(base_commit|pin|source_commit)": *"[0-9a-f]{40}"' \
+      "$root/apps/line/exhibit-self/results-before/drill-record.json" \
+      "$root/apps/line/exhibit-self/pin.json" | grep -oE '[0-9a-f]{40}'
+  } | sort -u
+}
+
+# Stage the committed public inputs of $1 (HEAD) into the private folder $2, owned by the build account.
+stage_checkout() {
+  local root="$1" work="$2" commit
+  git -C "$root" archive --format=tar HEAD | sudo -u "$BUILD_USER" tar -x -C "$work"
+  sudo -u "$BUILD_USER" git -C "$work" init -q
+  for commit in $(exhibit_commits "$work"); do
+    if git -C "$root" cat-file -e "$commit^{commit}" 2>/dev/null; then
+      git -C "$root" rev-list --objects --no-walk "$commit" | cut -d' ' -f1 \
+        | git -C "$root" pack-objects --stdout -q \
+        | sudo -u "$BUILD_USER" git -C "$work" unpack-objects -q
+    fi
+  done
+}
+
+main() {
+  local root python build_home
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  python="${RR_PYTHON:-$(command -v python)}"
+
+  if id "$BUILD_USER" >/dev/null 2>&1; then
+    require_unprivileged "$BUILD_USER"
+  else
+    sudo useradd --create-home --shell /usr/sbin/nologin "$BUILD_USER"
+    require_unprivileged "$BUILD_USER"
+  fi
+  build_home="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
+
+  # mktemp -d makes a folder that only its owner, the build account, can enter.
+  work="$(sudo -u "$BUILD_USER" mktemp -d "${TMPDIR:-/tmp}/rr-report-check.XXXXXX")"
+  WORK="$work"
+  trap 'sudo rm -rf "$WORK"' EXIT
+  stage_checkout "$root" "$work"
+
+  cd "$work"
+  sudo -u "$BUILD_USER" -H env -i \
+    PATH="$PATH" HOME="$build_home" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
+    PYTHONPATH="$work/skeleton:$work/apps/guarddrill:$work/apps/line" \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 \
+    GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='" \
+    "$python" -m guarddrill.report --out docs \
+      --drill apps/line/exhibit-self/results-before/drill-record.json \
+      --drill apps/line/exhibit-self/results-after/drill-record.json \
+      --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
+      --drill apps/line/exhibit-self/results-controls/drill-record.json \
+      --drill apps/line/exhibit-cachetools/results/drill-record.json \
+      --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
+      --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
+      --guard apps/guarddrill/exhibit-guard/results/before-record.json \
+      --guard apps/guarddrill/exhibit-guard/results/after-record.json \
+      --repo-url https://github.com/Ridwannurudeen/red-rabbit \
+      --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
+      --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
+      --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
+}
+
+# Run only when executed, so the functions can be tested by sourcing the file.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
 fi
-BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
-
-# The build account works on its own copy of the checkout, so it needs no access to the caller's home
-# folder and git sees a checkout that the build account owns. The copy is removed on exit.
-WORK="$(sudo -u "$BUILD_USER" mktemp -d "${TMPDIR:-/tmp}/rr-report-check.XXXXXX")"
-trap 'sudo rm -rf "$WORK"' EXIT
-sudo cp -a "$ROOT/." "$WORK/"
-sudo chown -R "$BUILD_USER" "$WORK"
-ROOT="$WORK"
-
-cd "$ROOT"
-sudo -u "$BUILD_USER" -H env -i \
-  PATH="$PATH" HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
-  PYTHONPATH="$ROOT/skeleton:$ROOT/apps/guarddrill:$ROOT/apps/line" \
-  PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 \
-  GIT_CONFIG_PARAMETERS="'safe.bareRepository=explicit' 'core.fsmonitor='" \
-  "$PYTHON" -m guarddrill.report --out docs \
-    --drill apps/line/exhibit-self/results-before/drill-record.json \
-    --drill apps/line/exhibit-self/results-after/drill-record.json \
-    --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
-    --drill apps/line/exhibit-self/results-controls/drill-record.json \
-    --drill apps/line/exhibit-cachetools/results/drill-record.json \
-    --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
-    --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
-    --guard apps/guarddrill/exhibit-guard/results/before-record.json \
-    --guard apps/guarddrill/exhibit-guard/results/after-record.json \
-    --repo-url https://github.com/Ridwannurudeen/red-rabbit \
-    --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
-    --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
-    --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
