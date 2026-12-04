@@ -357,8 +357,12 @@ def test_real_gate_finalization_records_require_trusted_completion(
     real_remove = guardscratch._scratch_removed
     real_finalize = guardscratch.GuardSession.finalize
 
-    def run_owned(session, argv, cwd=None, timeout=None, stdin_bytes=None, command_string=False):
+    def run_owned(session, argv, cwd=None, timeout=None, stdin_bytes=None, command_string=False,
+                  behind_launcher=False):
         # Only the launcher transport is replaced; both gates and scratch finalization run.
+        # The census receipt below is the trusted evidence this test checks, so the Engine's own
+        # completion receipt (``behind_launcher``) is part of the replaced transport.
+        assert behind_launcher is True
         prefix = argv[:argv.index("--")]
         env = session.env(cwd)
         env.update(CENSUS_TEST_ROOT=str(project), CENSUS_TEST_TRIGGER=trigger,

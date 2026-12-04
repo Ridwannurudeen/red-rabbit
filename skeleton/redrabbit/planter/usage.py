@@ -122,8 +122,8 @@ def read_usage(
         cmd = [*kiro_cli, *USAGE_ARGS]
         try:
             with procguard.exclusive_run(os.environ):
-                proc = procguard.run_contained(cmd, folder, env, timeout)
-        except (OSError, ValueError) as exc:  # ContainError is an OSError
+                proc = procguard.require_started(cmd, procguard.run_contained(cmd, folder, env, timeout))
+        except (OSError, ValueError) as exc:  # ContainError is an OSError; a start never confirmed too
             return _null("", f"the usage command could not run: {type(exc).__name__}: {exc}")
         if proc is None:
             return _null("", f"the usage command timed out after {timeout:g} seconds")

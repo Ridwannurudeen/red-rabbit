@@ -182,6 +182,25 @@ def test_each_wrong_probe_outcome_fails_the_self_test_and_the_run_is_unavailable
         iso.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect")  # no unisolated fallback
 
 
+@pytest.mark.skipif(not LINUX, reason="the fake Linux boundary only; no OsBoundary test runs on Windows here")
+def test_a_probe_that_never_started_fails_the_self_test_whatever_it_printed(area):
+    # Requirement 19.8: a clean report from a probe whose start was refused proves nothing.
+    from redrabbit.procguard import ContainedProcess
+
+    clean = fake_runner()
+
+    def refused(cmd, cwd, env, limit):
+        done = clean(cmd, cwd, env, limit)
+        return ContainedProcess(done.args, 0, done.stdout, "bwrap: execvp python: No such file\n",
+                                target_exec=False)
+
+    iso = make_boundary(runner=refused).start("base", area, HOLE)
+    facts = iso.finish(answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable" and facts.self_test.startswith("failed: could not start")
+    with pytest.raises(RuntimeError, match="proof isolation unavailable"):
+        iso.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect")
+
+
 def test_a_read_leak_is_listed_by_a_name_that_holds_no_absolute_path(area):
     boundary = make_boundary(runner=fake_runner({"reads": {"zone/record.json": True}}))
     facts = boundary.start("base", area, HOLE).finish(answer(), SimpleNamespace(fault=""))

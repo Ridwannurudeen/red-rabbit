@@ -1719,6 +1719,12 @@ class OsBoundary:
         error = iso.mechanism_errors()
         if done is None:
             return _SelfTest("failed: the probe timed out", mechanism=mechanism, platform=platform_text)
+        if getattr(done, "target_exec", True) is False:
+            # The probe never started: its output and exit status say nothing about the boundary.
+            from redrabbit.procguard import not_started_message
+
+            return _SelfTest("failed: " + not_started_message(command, done),
+                             mechanism=mechanism, platform=platform_text)
         if error:
             denied = "profile refused" in error and "PermissionError" in error
             return _SelfTest("failed: " + error, mechanism=mechanism, platform=platform_text, denied=denied)

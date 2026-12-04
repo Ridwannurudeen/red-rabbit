@@ -61,26 +61,91 @@ def test_every_chart_fill_has_a_ui_pair_against_the_track():
     assert {name for name in tokens2.COLOURS if name.startswith("--rr-viz-") and name != "--rr-viz-track"} <= fills
 
 
+def split_css(css: str) -> tuple[str, list[str]]:
+    """(the executable CSS, the comment bodies) of ``css``. A comment starts at ``/*`` outside a quoted string
+    and ends at the next ``*/``; the delimiters inside a ``"..."`` or ``'...'`` string (with ``\\`` escapes) are
+    text of the string and stay in the executable CSS. A comment that is never closed fails the test."""
+    code: list[str] = []
+    comments: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(css):
+        ch = css[i]
+        if quote:
+            code.append(ch)
+            if ch == "\\" and i + 1 < len(css):
+                code.append(css[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+            code.append(ch)
+        elif css.startswith("/*", i):
+            end = css.find("*/", i + 2)
+            assert end >= 0, "a CSS comment is never closed"
+            comments.append(css[i + 2:end])
+            code.append(" ")  # a comment separates two tokens: the text around it never joins into one word
+            i = end + 2
+            continue
+        else:
+            code.append(ch)
+        i += 1
+    return "".join(code), comments
+
+
+def test_the_css_splitter_is_quote_aware_and_a_commented_rule_is_not_executable():
+    code, comments = split_css('a::after { content: "/*"; }\n/* real */\nb::after { content: \'*/\'; }\n')
+    assert comments == [" real "]
+    assert 'content: "/*";' in code and "content: '*/';" in code and "real" not in code
+    code, comments = split_css('c { content: "a\\"/* still a string */"; }\n/* x */ d { }\n')
+    assert comments == [" x "] and "still a string" in code
+    code, comments = split_css("/* .rr-pct-0 {\n  width: 0%;\n} */\n.rr-pct-1 {\n  width: 1%;\n}\n")
+    assert ".rr-pct-0 {\n  width: 0%;\n}" not in code and ".rr-pct-1 {\n  width: 1%;\n}" in code
+    assert len(comments) == 1
+    with pytest.raises(AssertionError):
+        split_css("a { } /* open")
+
+
+def test_a_comment_inside_a_word_does_not_join_the_two_halves():
+    # In CSS a comment separates tokens: ``wi/**/dth`` is two identifiers, never ``width``.
+    code, comments = split_css("a {\n  wi/**/dth: 37%;\n}\n")
+    assert comments == [""] and "width" not in code
+    assert "width: 37%" not in split_css("a {\n  width/* x */: 37%;\n}\n")[0]
+    assert "37%" in split_css("a {\n  wi/**/dth: 37%;\n}\n")[0]
+    # the stylesheet with its required declaration broken by a comment no longer holds the required rule
+    css = layout2.stylesheet((("x", 1, 3),))
+    assert ".rr-pct-37 {\n  width: 37%;\n}" in split_css(css)[0]
+    broken = css.replace("  width: 37%;", "  wi/**/dth: 37%;", 1)
+    assert broken != css and ".rr-pct-37 {\n  width: 37%;\n}" not in split_css(broken)[0]
+
+
 def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_or_url():
     css = layout2.stylesheet((("x", 1, 3),))
-    rules = css[css.index("}") + 1:]
+    # CSS comments are parsed out first, with quotes respected: a comment loads nothing, and a rule that
+    # only sits in a comment is not a rule. Every required rule is looked for in the executable CSS.
+    code, comments = split_css(css)
+    for comment in comments:
+        for forbidden in ("url(", "@import", "@font-face", "http", "\\"):
+            assert forbidden not in comment, (forbidden, comment)
+    rules = code[code.index("}") + 1:]
     assert not re.search(r"#[0-9A-Fa-f]{3,8}\b", rules)
     assert not re.search(r"\b(rgb|rgba|hsl|hsla)\(", rules)
     for forbidden in ("url(", "@import", "@font-face", "attr(", "http", "prefers-color-scheme", "/", "\\"):
-        assert forbidden not in css, forbidden
-    assert "color-scheme: dark;" in css
-    assert "prefers-reduced-motion: reduce" in css
+        assert forbidden not in code, forbidden
+    assert "color-scheme: dark;" in code
+    assert "prefers-reduced-motion: reduce" in code
     for n in (0, 37, 100):
-        assert f".rr-pct-{n} {{\n  width: {n}%;\n}}" in css
-    assert ".rr-fill-x {\n  width: 33.3%;\n}" in css
+        assert f".rr-pct-{n} {{\n  width: {n}%;\n}}" in code
+    assert ".rr-fill-x {\n  width: 33.3%;\n}" in code
 
 
 def test_reduced_motion_removes_every_animation_transition_and_transform():
-    css = layout2.stylesheet()
+    css, _ = split_css(layout2.stylesheet())
     block = css[css.index("@media (prefers-reduced-motion: reduce)"):]
     assert "animation: none !important" in block and "transition: none !important" in block
     assert "transform: none !important" in block and ".rr-tilt" in block
-
 
 # -- stamps --------------------------------------------------------------------------------------
 
@@ -100,7 +165,7 @@ def test_each_word_has_its_tone_and_glyph(word, clean, kind, glyph):
 
 
 def test_an_escape_stamp_is_drawn_like_a_catch_stamp():
-    css = layout2.stylesheet()
+    css, _ = split_css(layout2.stylesheet())
     assert ".rr-stamp-bad, .rr-stamp-good, .rr-stamp-wait, .rr-stamp-clean {\n  border-width: 2px;" in css
     assert re.search(r"\.rr-stamp-bad \{\n  border-style: solid;", css)
     assert re.search(r"\.rr-stamp-good \{\n  border-style: solid;", css)

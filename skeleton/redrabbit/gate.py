@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from redrabbit import importcheck
 from redrabbit.gateenv import build_gate_env, pin_cwd
-from redrabbit.procguard import ContainError, run_contained
+from redrabbit.procguard import ContainError, require_started, run_contained
 from redrabbit.gateapi import GateContext, did_not_run
 from redrabbit.records import AnyRabbit, CodeRabbit, GateAnswer, SeedWarning, excerpt
 
@@ -548,9 +548,10 @@ class SeededPytestGate:
 
         Nothing the command started (detached or background children included) is
         still running afterwards, so nothing can touch git after the headcount.
-        Returns None on timeout.
+        Returns None on timeout. A command that never started raises ContainError, which the
+        gate answers as DID_NOT_RUN (``containment failed``) before any output is read.
         """
-        return run_contained(cmd, cwd, env, timeout)
+        return require_started(cmd, run_contained(cmd, cwd, env, timeout))
 
     @staticmethod
     def _read_junit(junit: Path, collected_ids: list[str]) -> tuple[int, list[str]]:

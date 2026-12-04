@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         shard: [0, 1, 2, 3]
     env:
       CI_SHARD: ${{ matrix.shard }}
@@ -45,12 +45,16 @@ jobs:
         run: |
           import os
           from pathlib import Path
+          import sys
 
           paths = ("skeleton", "apps/guarddrill", "apps/line")
           values = {
               "PYTHONPATH": os.pathsep.join(str(Path.cwd() / path) for path in paths),
               "HYPOTHESIS_STORAGE_DIRECTORY": str(Path(os.environ["RUNNER_TEMP"]) / "hypothesis"),
           }
+          if sys.platform == "darwin":
+              # /var is a symlink to /private/var; the guard refuses symlinked temporary roots.
+              values["TMPDIR"] = str(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
               for key, value in values.items():
                   output.write(f"{key}={value}\n")
@@ -80,6 +84,16 @@ jobs:
           assert os.geteuid() != 0, "Isolation tests must run without root privileges"
           state = run_self_test("bwrap", "linux")
           assert state.self_test == "passed", state.self_test_reason
+
+          # The outer self-test does not show that namespaces can be nested. The tests need that,
+          # so a runner image that refuses nested namespaces fails here, before any shard runs.
+          import subprocess
+          import sys
+
+          subprocess.run([
+              sys.executable, "-B", "-m", "pytest", "-q", "--rootdir=.", "-p", "no:cacheprovider",
+              "skeleton/tests/test_harden_isolation_linux.py::TestLinuxKernel::test_the_launcher_runs_inside_the_bwrap_namespace_of_procguard",
+          ], check=True)
       - name: Run test shard
         run: |
           import fnmatch
@@ -160,6 +174,8 @@ jobs:
                   "skeleton/tests/test_mcp_linetools.py::test_drill_summary_equals_the_record_of_the_command",
                   "skeleton/tests/test_mcp_linetools.py::test_drill_leaves_the_repository_unchanged",
                   "skeleton/tests/test_mcp_linetools.py::test_map_with_a_valid_record",
+                  # Installs real containment, which reads Linux-only /proc/self/exe; it stays on Linux and Windows.
+                  "skeleton/tests/test_mcp_credits.py::test_confirmed_default_gates_drill_starts_the_child_with_the_flag",
               ]
               print(f"macOS portable selection: {len(files)} test files", flush=True)
 
@@ -206,26 +222,12 @@ jobs:
           python-version: "3.12"
       - name: Check docs against the committed records
         shell: bash
-        env:
-          PYTHONPATH: skeleton:apps/guarddrill:apps/line
         run: |
           set -euo pipefail
-          # The --check command printed on docs/how.html. It writes nothing and exits 0 only when
+          # The --check command printed on docs/how.html, run by a script under a dedicated build
+          # account (see .devcontainer/public-report-check.sh). It writes nothing and exits 0 only when
           # every file of docs/ is what the builder makes from the committed records.
-          python -m guarddrill.report --out docs \
-            --drill apps/line/exhibit-self/results-before/drill-record.json \
-            --drill apps/line/exhibit-self/results-after/drill-record.json \
-            --drill apps/line/exhibit-self/results-reviewer/drill-record.json \
-            --drill apps/line/exhibit-self/results-controls/drill-record.json \
-            --drill apps/line/exhibit-cachetools/results/drill-record.json \
-            --drill apps/line/exhibit-cachetools/results-reviewer/drill-record.json \
-            --drill apps/line/exhibit-cachetools/results-reviewer-2/drill-record.json \
-            --guard apps/guarddrill/exhibit-guard/results/before-record.json \
-            --guard apps/guarddrill/exhibit-guard/results/after-record.json \
-            --repo-url https://github.com/Ridwannurudeen/red-rabbit \
-            --site-v2 --spot apps/line/exhibit-self/results-before/drill-record.json \
-            --rabbits apps/line/exhibit-self --repo . --controls apps/line/exhibit-self/controls \
-            --spot-ref 51296d916ca671e0e1fbe711e9657ae0b956eec3 --check
+          bash .devcontainer/public-report-check.sh
 
   scans:
     name: Privacy and output scans

@@ -7,7 +7,8 @@ found, then check ``run_contained`` and both gates that start a command:
 
 * an empty report descriptor, a launcher killed by a signal, an ``unshare`` that fails at run
   time: ``ContainError``, and ``GitHookGate`` and ``HookReplayGate`` answer DID_NOT_RUN;
-* a run that timed out is still ``None`` (no report is expected from a killed launcher);
+* a run that timed out before the launcher confirmed the exec is a ``ContainError`` (a setup
+  that hangs is no launch), and one that timed out after it is ``None``;
 * the real launcher repeats the signal that ended the command (``-9``, ``-32``, ``-33``), so a
   gate that runs pytest answers DID_NOT_RUN for a suite that kills itself.
 
@@ -77,9 +78,16 @@ def test_a_run_without_an_ok_report_is_a_contain_error(init_mode, monkeypatch, t
         run_contained([sys.executable, "-c", "print('hi')"], tmp_path, ENV, 60)
 
 
-def test_a_timed_out_run_is_still_none(init_mode, monkeypatch, tmp_path):
-    _launcher(monkeypatch, "import time\ntime.sleep(60)\n")
-    assert run_contained([sys.executable, "-c", "pass"], tmp_path, ENV, 1) is None
+def test_a_timeout_before_the_exec_is_refused_and_one_after_it_is_none(init_mode, monkeypatch, tmp_path):
+    assert run_contained([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path, ENV, 2) is None
+    _launcher(monkeypatch, "import os, sys, time\nos.write(int(sys.argv[1]), b'exec\\n')\ntime.sleep(60)\n")
+    assert run_contained([sys.executable, "-c", "pass"], tmp_path, ENV, 2) is None
+    for code in ("import time\ntime.sleep(60)\n",
+                 "import os, sys, time\nos.write(int(sys.argv[1]), b'exec')\ntime.sleep(60)\n",
+                 "import os, sys, time\nos.write(int(sys.argv[1]), b'noexec\\n')\ntime.sleep(60)\n"):
+        _launcher(monkeypatch, code)
+        with pytest.raises(ContainError, match="before the target command was confirmed started"):
+            run_contained([sys.executable, "-c", "pass"], tmp_path, ENV, 2)
 
 
 def test_the_report_is_only_read_once(init_mode, tmp_path):
@@ -130,21 +138,21 @@ def test_a_non_oserror_before_exec_does_not_exit_zero(init_mode, monkeypatch, tm
 # ---------------------------------------------------------------- the gates
 
 
-def _answer_githook(monkeypatch):
+def _answer_githook(monkeypatch, timeout=60.0):
     monkeypatch.setattr(gs.containment, "verify", lambda *a, **k: None)
     repo = build_repo()
     try:
         write_githook(hooks_dir(repo), "pre-commit", repo.parent / "out.txt", exit_code=0)
-        return GitHookGate().run(ctx(repo), githook_rabbit())
+        return GitHookGate().run(ctx(repo, timeout=timeout), githook_rabbit())
     finally:
         remove_tree(repo)
 
 
-def _answer_replay(tmp_path):
+def _answer_replay(tmp_path, timeout=60):
     repo, _sha = make_repo(hook_files(standin_command("exit", tmp_path / "seen.json", "2")))
     try:
         install_containment(repo)
-        return HookReplayGate().run(GateContext(guard_root=repo, timeout=60), hook_rabbit())
+        return HookReplayGate().run(GateContext(guard_root=repo, timeout=timeout), hook_rabbit())
     finally:
         remove_tree(repo)
 
@@ -163,6 +171,27 @@ def test_both_gates_answer_did_not_run_without_a_report(init_mode, monkeypatch, 
     replay_answer = _answer_replay(tmp_path)
     assert replay_answer.verdict == "DID_NOT_RUN", replay_answer.reason
     assert "no report" in replay_answer.reason
+
+
+HANGS_BEFORE_EXEC = "import time\ntime.sleep(60)\n"
+
+
+def test_a_setup_that_times_out_creates_no_process_in_either_gate(init_mode, monkeypatch, tmp_path):
+    _launcher(monkeypatch, HANGS_BEFORE_EXEC)
+    for answer in (_answer_githook(monkeypatch, timeout=2.0), _answer_replay(tmp_path, timeout=2)):
+        assert answer.verdict == "DID_NOT_RUN", answer.reason
+        assert "confirmed started" in answer.reason
+        evidence = answer.detail["layer_evidence"]
+        assert not evidence["process_created"] and not evidence["command_started"]
+
+
+def test_a_setup_that_times_out_is_not_a_launched_agent(init_mode, monkeypatch, tmp_path):
+    from redrabbit import agents
+
+    _launcher(monkeypatch, HANGS_BEFORE_EXEC)
+    # A TimeoutExpired here would make the session ``launched``; a refused start must not.
+    with pytest.raises(ContainError, match="confirmed started"):
+        agents._run_agent_contained([sys.executable, "-c", "pass"], tmp_path, 2)
 
 
 def test_a_suite_that_kills_itself_is_did_not_run(init_mode):

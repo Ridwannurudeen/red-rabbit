@@ -379,3 +379,30 @@ Acceptance criteria covered: AC-44, AC-41, AC-29.
 `procguard._start_posix` keeps `bwrap --unshare-pid` first. Where that probe fails and the engine is inside an outer sandbox (`NoNewPrivs 1`, a seccomp filter, only `lo`), it starts the command through `redrabbit/pidns_init.py`: `unshare(CLONE_NEWUSER | CLONE_NEWPID)`, a namespace init as process 1, the command as process 2 under its own seccomp filter (no namespace call, no `mount`, `chroot` or `clone3`), `no_new_privs` and no capability. The init reports `ok` or `escape` through a pipe; `escape` makes `run_contained` record the escape and raise `ContainError`. `guarddrill/linuxiso/seccomp.py` allows `unshare` for exactly `0x30000000` and nothing else; `digests.json` is updated. Tests: the three Neon reproductions (CLONE_PARENT adoption, `kill(getppid())` with SIGKILL and SIGSTOP at `timeout=1`, `kill(2, SIGKILL)`) inside `isolate.py --backend bwrap`, each failing on 9ebbb67 and passing here; user and mount namespace creation denied from the command; the outer filter allows exactly the pair. The README contained recipe runs unchanged and returns real verdicts.
 
 Acceptance criteria covered: AC-49, AC-47.
+
+## Group 13 - Kiro rewrite of `githooks.py`
+
+### [x] Task 13.1 - Specify the integrity record, the verifier and the exact refusals
+
+Add AC-50 and the design section "Integrity record, verifier and check (AC-50)", from the behaviour the frozen tests pin (`test_githooks.py`, `test_githooks_exec_path.py`, `test_githookgate.py`, `test_containment_*.py`, `test_kirohook*.py`, `test_hookreplay_platform.py`).
+
+Acceptance criteria covered: AC-50, AC-35.
+
+### [x] Task 13.2 - Rewrite `skeleton/redrabbit/githooks.py` from this spec
+
+Rewrite the module in place, keeping every public name, signature, return shape, message and refusal that callers and tests use. No test file changes. Every test file that imports the module or its callers passes on Windows and in WSL, and the docs `--check` result is unchanged.
+
+Acceptance criteria covered: AC-50, AC-7, AC-13, AC-14, AC-35, AC-36.
+
+### [x] Task 13.3 - Fix round 1 of the githooks rewrite (Astra review HOOKS R1)
+
+Tests first, in a new file `skeleton/tests/test_githooks_round1.py`; each fails on `84d18c9`. Restore `VERIFIER` to the bytes of `e8cdb50` and check hooks installed by that release's module with this one. Make install all-or-nothing (stage, then move, then the live folder, then the record; undo on any failure; descriptors closed). Refuse links and name-surrogate reparse points at every mutation and check, compare file identity just before each move, refuse an orphaned `<name>.redrabbit-user`, and let uninstall delete only this repository's marked hooks. Derive the runtime paths check opens, read files bounded and regular-only, cap the record's size and nesting, report instead of raising, and refuse a drive-relative `core.hooksPath`. Rewrite the bodies the review found copied from `e8cdb50`.
+
+Acceptance criteria covered: AC-50, AC-35, AC-36, AC-14.
+
+### [x] Task 13.4 - Fix round 2 of the githooks rewrite (Opus review HOOKS R2)
+
+Tests first, in a new file `skeleton/tests/test_githooks_round2.py`; each fails on `473ef5f`. Install refuses a record that is a link or reparse point, uninstall leaves it in place, the venv configuration and the guard source are read under the hook cap, and check hashes every regular recorded file before the probe runs, reporting only those the probe also reports.
+
+Acceptance criteria covered: AC-50.
+

@@ -327,6 +327,10 @@ def _run_agent_contained(args: list[str], cwd: Path, timeout: float) -> subproce
     proc = procguard.run_contained(args, cwd, dict(os.environ), timeout)
     if proc is None:
         raise subprocess.TimeoutExpired(args, timeout, output="")
+    if getattr(proc, "target_exec", True) is False:
+        # The operating system never ran the agent: the exit status is the launcher's, not the
+        # agent's. This is a refused start (an OSError, as on Windows), never a launched session.
+        raise OSError(procguard.not_started_message(args, proc))
     return proc
 
 

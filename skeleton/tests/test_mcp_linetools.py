@@ -141,7 +141,7 @@ def _ctx_free_call(handler, args: dict):
 
 
 class _World:
-    """A repo with one spec and a Rabbit_Folder, with containment installed."""
+    """A repo with one spec and a Rabbit_Folder, with containment installed unless ``install`` is False."""
 
     def __init__(self, install: bool = True) -> None:
         self.repo, self.sha = make_repo(FILES)
@@ -186,7 +186,9 @@ class _World:
 
 @pytest.fixture()
 def world():
-    w = _World()
+    # These tests start no real child (the stub runner stands in), so they need no installed
+    # containment, whose interpreter probe is Linux and Windows only. real_run installs it.
+    w = _World(install=False)
     try:
         yield w
     finally:
