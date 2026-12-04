@@ -48,15 +48,16 @@ main.rr-wrap {
 }
 
 .rr-top {
-  background: var(--rr-paper);
+  background: var(--rr-canvas);
   border-bottom: 1px solid var(--rr-rule);
 }
 
 .rr-top-in {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--rr-s5);
+  justify-content: flex-start;
+  gap: 0 var(--rr-s5);
   min-height: calc(var(--rr-header) - 1px);
 }
 
@@ -101,17 +102,39 @@ main.rr-wrap {
   outline-offset: 2px;
 }
 
-.rr-nav {
-  display: flex;
+.rr-status {
+  display: inline-flex;
   align-items: center;
-  gap: var(--rr-s5);
-  overflow-x: auto;
-  scrollbar-width: none;
-  font-size: var(--rr-t-ui);
+  gap: var(--rr-s2);
+  flex: none;
+  margin-right: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--rr-rule-strong);
+  border-radius: var(--rr-r-pill);
+  color: var(--rr-ink-secondary);
+  font-family: var(--rr-mono);
+  font-size: var(--rr-t-micro);
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
-.rr-nav::-webkit-scrollbar {
-  display: none;
+.rr-status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--rr-r-pill);
+  background: var(--rr-bad);
+}
+
+.rr-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--rr-s5);
+  min-width: 0;
+  font-size: var(--rr-t-ui);
 }
 
 .rr-nav a {
@@ -173,16 +196,16 @@ h1 {
   max-width: 20ch;
   margin: 0 0 var(--rr-s4);
   font-size: var(--rr-t-h1);
-  line-height: 1.05;
-  letter-spacing: -0.035em;
+  line-height: 1;
+  letter-spacing: var(--rr-tight);
 }
 
 h2 {
   max-width: 17ch;
   margin: var(--rr-s7) 0 var(--rr-s4);
   font-size: var(--rr-t-h2);
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  line-height: 1.05;
+  letter-spacing: var(--rr-tight);
 }
 
 h3 {
@@ -329,8 +352,8 @@ blockquote {
   max-width: none;
   margin: 0 0 var(--rr-s4);
   font-size: var(--rr-t-hero);
-  line-height: 1;
-  letter-spacing: -0.035em;
+  line-height: 0.96;
+  letter-spacing: var(--rr-tight);
 }
 
 .rr-h1-a, .rr-h1-b {
@@ -1052,9 +1075,15 @@ blockquote {
 }
 
 .rr-dossier-head {
-  margin: 0 0 var(--rr-s6);
-  padding: var(--rr-s6) 0 var(--rr-s5);
+  margin: 0;
+  padding: var(--rr-s8) 0 var(--rr-s6);
   border-bottom: 1px solid var(--rr-rule);
+}
+
+/* Issue 5: the first section after a dossier header keeps one hairline (the header's) and a tight gap. */
+.rr-dossier-head + .rr-section {
+  padding-top: var(--rr-s6);
+  border-top: 0;
 }
 
 /* drill.html: the first section follows the header directly, with no second rule and no band. */
@@ -1862,10 +1891,10 @@ a.rr-pin:hover {
 
 .rr-cmd-pre {
   margin: 0;
-  width: max-content;
+  width: auto;
   min-width: 100%;
-  white-space: pre;
-  overflow-wrap: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: all;
 }
 
@@ -1997,6 +2026,10 @@ a.rr-pin:hover {
 }
 
 .rr-h1-b {
+  color: var(--rr-dim);
+}
+
+.rr-h1-hot {
   color: var(--rr-bad);
 }
 
@@ -2011,20 +2044,21 @@ a.rr-pin:hover {
   min-height: var(--rr-touch);
   padding: 0 var(--rr-s5);
   border: 1px solid var(--rr-rule-strong);
-  border-radius: var(--rr-r-btn);
+  border-radius: var(--rr-r-pill);
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
 }
 
 .rr-hero-links .rr-link-main, .rr-cta .rr-link-main {
-  border-color: var(--rr-ink);
-  background: var(--rr-ink);
+  border-color: var(--rr-bad);
+  background: var(--rr-bad);
   color: var(--rr-canvas);
 }
 
 .rr-hero-links .rr-link-main:hover, .rr-cta .rr-link-main:hover {
-  background: var(--rr-ink-secondary);
+  border-color: var(--rr-ink);
+  background: var(--rr-ink);
   color: var(--rr-canvas);
 }
 
@@ -2347,7 +2381,7 @@ a.rr-pin:hover {
   }
 
   .rr-top-in {
-    gap: var(--rr-s3);
+    gap: 0 var(--rr-s3);
     min-height: calc(var(--rr-header-small) - 1px);
   }
 
@@ -2367,12 +2401,14 @@ a.rr-pin:hover {
   }
 
   .rr-nav {
-    gap: var(--rr-s2);
+    flex-basis: 100%;
+    justify-content: flex-start;
+    gap: 0 var(--rr-s4);
     font-size: 12px;
   }
 
   .rr-nav a {
-    min-height: calc(var(--rr-header-small) - 1px);
+    min-height: 44px;
   }
 
   .rr-nav a:last-child {
@@ -2381,7 +2417,7 @@ a.rr-pin:hover {
 
   h1 {
     font-size: var(--rr-t-h1-small);
-    line-height: 1.12;
+    line-height: 1;
   }
 
   h2 {
@@ -2395,7 +2431,7 @@ a.rr-pin:hover {
 
   .rr-hero-h1 {
     font-size: var(--rr-t-hero-small);
-    line-height: 1.06;
+    line-height: 0.98;
   }
 
   .rr-sub {
@@ -2481,8 +2517,8 @@ a.rr-pin:hover {
   }
 
   .rr-dossier-head {
-    margin-bottom: var(--rr-s5);
-    padding: var(--rr-s5) 0 var(--rr-s4);
+    margin-bottom: 0;
+    padding: var(--rr-s6) 0 var(--rr-s5);
   }
 
   .rr-meta-strip > div {
@@ -2631,7 +2667,7 @@ a.rr-pin:hover {
   }
 
   .rr-hero-h1 {
-    line-height: 1.05;
+    line-height: 0.98;
   }
 
   .rr-big {
@@ -3168,6 +3204,74 @@ a.rr-pin:hover {
   .rr-dr-result {
     padding: var(--rr-s3);
   }
+}
+
+/* Site v6 (Requirement 28): the security look. */
+.rr-cine::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: calc(50% - 50vw);
+  bottom: 0;
+  left: calc(50% - 50vw);
+  z-index: -1;
+  background-image: linear-gradient(var(--rr-grid) 1px, transparent 1px), linear-gradient(90deg, var(--rr-grid) 1px, transparent 1px);
+  background-size: var(--rr-cell) var(--rr-cell);
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, var(--rr-ink) 70%, transparent);
+  mask-image: linear-gradient(to bottom, var(--rr-ink) 70%, transparent);
+}
+
+.rr-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--rr-s2) var(--rr-s5);
+  max-width: none;
+  margin: 0 0 var(--rr-s5);
+  padding: 0;
+  font-family: var(--rr-mono);
+  font-size: var(--rr-t-micro);
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.rr-hero-meta > div {
+  display: inline-flex;
+  gap: var(--rr-s2);
+}
+
+.rr-hero-meta dt {
+  color: var(--rr-muted);
+}
+
+.rr-hero-meta dd {
+  margin: 0;
+  color: var(--rr-ink);
+  font-weight: 600;
+}
+
+.rr-bars, .rr-play, .rr-chart, .rr-method, .rr-result, .rr-dr-result, .rr-gate-card, .rr-ledger, .rr-powers,
+.rr-refusal, .rr-feedback, .rr-diffprev, .rr-cmd {
+  border-radius: var(--rr-r-card);
+}
+
+.rr-protocol, .rr-cards, .rr-kpis, .rr-meta-strip, .rr-defs, .rr-code, .rr-drawer, .rr-reveal, .rr-ed {
+  border-radius: var(--rr-r-card);
+  overflow: hidden;
+}
+
+.rr-result {
+  border: 1px solid var(--rr-rule-strong);
+}
+
+.rr-dg-hunk {
+  background: var(--rr-code-surface);
+  color: var(--rr-code-gutter);
+}
+
+.rr-dg-meta {
+  color: var(--rr-code-gutter);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -12,16 +12,20 @@ from __future__ import annotations
 
 COLOURS: dict[str, str] = {
     # Surfaces and neutrals
+    # Site v6, the security look (Requirement 28.1): near-black ground, panels one step lighter,
+    # hairline rules at about 8% white and a background grid at about 3% white behind the hero.
     "--rr-canvas": "#0A0A0B",
-    "--rr-paper": "#111316",
-    "--rr-surface": "#181B1F",
-    "--rr-surface-hover": "#1F2328",
-    "--rr-rule": "#2A2E34",
+    "--rr-paper": "#111214",
+    "--rr-surface": "#17181B",
+    "--rr-surface-hover": "#1D1E22",
+    "--rr-rule": "#1F1F22",
     "--rr-rule-strong": "#6B727C",
+    "--rr-grid": "#131314",
     "--rr-ink": "#F4F4F5",
     "--rr-ink-secondary": "#C9CDD3",
     "--rr-muted": "#9BA1AA",
     "--rr-faint": "#7C838D",
+    "--rr-dim": "#8C8C8E",  # about 55% white: the second line of the hero headline
     # The dark code scope
     "--rr-code-bg": "#0E131A",
     "--rr-code-surface": "#171F2A",
@@ -75,6 +79,10 @@ SHARED: dict[str, str] = {
     "--rr-r-ctrl": "2px",
     "--rr-r-kbd": "4px",
     "--rr-r-btn": "4px",
+    "--rr-r-card": "6px",
+    "--rr-r-pill": "999px",
+    "--rr-cell": "64px",
+    "--rr-tight": "-0.03em",
     "--rr-header": "56px",
     "--rr-header-small": "48px",
     "--rr-touch": "48px",
@@ -147,6 +155,10 @@ PAIRS: tuple[tuple[str, str, float], ...] = (
         "--rr-viz-baseline", "--rr-viz-caught", "--rr-viz-escaped", "--rr-viz-escaped-hatch", "--rr-viz-notrun",
         "--rr-viz-notrun-hatch", "--rr-viz-control", "--rr-viz-control-hatch", "--rr-viz-reviewer")),
     ("--rr-rule", "--rr-paper", DECORATION),
+    # Site v6: the muted second line of the hero headline, on the canvas and on the hero grid line
+    ("--rr-dim", "--rr-canvas", TEXT),
+    ("--rr-dim", "--rr-grid", TEXT),
+    ("--rr-grid", "--rr-canvas", DECORATION),
 )
 
 

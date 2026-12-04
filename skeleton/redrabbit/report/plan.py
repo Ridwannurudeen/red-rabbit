@@ -81,6 +81,7 @@ class BuildContext:
     ledger: NumberLedger
     v2: bool = False  # a v2 site: the provider renders with ``shell.render_v2`` and the Repo_Url is ``repo_url``
     footer: str | None = None  # the footer markup of a v2 site (Requirement 24.4), passed to ``shell.render_v2``
+    status: str | None = None  # the status pill of a v2 site (Requirement 28.2), passed to ``shell.render_v2``
 
 
 @runtime_checkable

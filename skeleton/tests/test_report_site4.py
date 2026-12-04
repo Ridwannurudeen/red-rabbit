@@ -45,7 +45,7 @@ def test_faint_is_never_paired_with_hover_and_would_fail_there():
 def test_the_brief_tokens():
     c = tokens2.COLOURS
     assert (c["--rr-canvas"], c["--rr-paper"], c["--rr-surface"], c["--rr-surface-hover"]) == (
-        "#0A0A0B", "#111316", "#181B1F", "#1F2328")
+        "#0A0A0B", "#111214", "#17181B", "#1D1E22")  # Requirement 28.1 (site v6) amends the panel steps
     assert (c["--rr-ink"], c["--rr-bad"], c["--rr-good"], c["--rr-wait"], c["--rr-clean"]) == (
         "#F4F4F5", "#FF5A5F", "#3DD68C", "#F5B544", "#6CB2FF")
     assert "color-scheme: dark" in RULES

@@ -26,6 +26,11 @@ CONTROL_PREFIX = "control clean (verified): "
 EYEBROW = "A fire drill for agent-written code"
 EYEBROW_RECORDS = "committed records"
 HEAD_1 = "All green."
+HEAD_2 = "promises"
+HEAD_3 = "broken."
+META_LABEL = "The drill"
+META = (("Drill", "self"), ("Records", ""), ("Seed", ""), ("Promises", ""))
+RIGHT = " \u2192"
 SUBHEAD_1 = "tests pass and cover"
 SUBHEAD_2 = "of the parser. We planted a bug against each of its"
 SUBHEAD_3 = "promises. The tests caught"
@@ -128,6 +133,18 @@ def _strip(facts: Facts, records: int, ledger: NumberLedger) -> str:
     return '<ol class="rr-strip" aria-label="' + h("The drill in four lines") + '">' + items + "</ol>"
 
 
+def _meta(facts: Facts, records: int, ledger: NumberLedger) -> str:
+    """The mono metadata strip above the hero headline (Requirement 28.2). Every figure is ledgered."""
+    values = (
+        h(META[0][1]),
+        ledger.count(records, "committed records of the build, hero strip"),
+        ledger.count(rounds_mod.SEED, "seed of the rounds, hero strip"),
+        ledger.count(facts.promises, "promises drilled, hero strip"),
+    )
+    items = "".join("<div><dt>" + h(label) + "</dt><dd>" + value + "</dd></div>" for (label, _), value in zip(META, values))
+    return '<dl class="rr-hero-meta" aria-label="' + h(META_LABEL) + '">' + items + "</dl>"
+
+
 def _head(facts: Facts, records: int, rounds: Sequence[Round2], ledger: NumberLedger) -> str:
     ledger.count(facts.broken, "promises with an escaped planted change")
     word = number_word(facts.broken)
@@ -141,10 +158,11 @@ def _head(facts: Facts, records: int, rounds: Sequence[Round2], ledger: NumberLe
         '<header class="rr-cine">',
         backdrop(rounds[0].card, ledger),
         '<div class="rr-head">',
+        _meta(facts, records, ledger),
         '<p class="rr-eyebrow">' + h(EYEBROW) + DOT + ledger.count(records, "committed records of the build") + " "
         + h(EYEBROW_RECORDS) + '<span class="rr-rule" aria-hidden="true"></span></p>',
         '<h1 class="rr-hero-h1"><span class="rr-h1-a">' + h(HEAD_1) + '</span> <span class="rr-h1-b">'
-        + h(word + " promises broken.") + "</span></h1>",
+        + h(word + " " + HEAD_2) + ' <span class="rr-h1-hot">' + h(HEAD_3) + "</span></span></h1>",
         '<p class="rr-sub">' + tests + " " + h(SUBHEAD_1) + " " + pct + " " + h(SUBHEAD_2) + " " + promises + " "
         + h(SUBHEAD_3) + " " + guarded + ". " + h(SUBHEAD_4) + " " + reviewer + ".</p>",
         '<p class="rr-hero-links"><a class="rr-link-main" href="' + link("", INDEX_NAME, "results") + '">' + h(LINK_RESULTS) + DOWN
@@ -357,7 +375,8 @@ def _numbers(facts: Facts, total_rounds: int, ledger: NumberLedger) -> str:
 def _final() -> str:
     """The final band (Requirement 25.9). The one absolute Repo link of a page stays in the header."""
     return ('<section class="rr-final" aria-labelledby="final-h"><h2 id="final-h">' + h(FINAL_HEAD) + '</h2><p class="rr-cta">'
-            + '<a class="rr-link-main" href="' + link("", HOW_NAME, "rebuild") + '">' + h(FINAL_CHECK) + "</a> "
+            + '<a class="rr-link-main" href="' + link("", HOW_NAME, "rebuild") + '">' + h(FINAL_CHECK)
+            + '<span aria-hidden="true">' + h(RIGHT) + "</span></a> "
             + '<a class="rr-link-quiet" href="' + link("", HOW_NAME) + '">' + h(FINAL_HOW) + "</a></p></section>")
 
 def build(exhibit: Exhibit, facts: Facts, rounds: Sequence[Round2], ledger: NumberLedger,
