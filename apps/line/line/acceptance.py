@@ -96,13 +96,9 @@ def _read_json(path: Path) -> dict:
     raise ValueError(f"{path}: expected a JSON object")
 
 
-def _one_line(exc: BaseException) -> str:
-    return " ".join(str(exc).splitlines())
-
-
 def _refuse(what: str, exc: BaseException) -> int:
-    """Print the refusal as one standard-error line and give the exit code 2."""
-    print(f"cannot {what}: {_one_line(exc)}", file=sys.stderr)
+    """Write the refusal as one standard-error line and give the exit code 2."""
+    sys.stderr.write(f"cannot {what}: {' '.join(str(exc).splitlines())}\n")
     return 2
 
 
@@ -145,25 +141,40 @@ def _check_planter(planter: dict) -> None:
         taken.add(rabbit["rabbit_id"])
         if len(taken) == before:
             raise ValueError(f"planter.promises[].rabbits[]: duplicate rabbit_id: {rabbit['rabbit_id']}")
-    strip = _get(planter, "strip", dict, "planter", {})
-    witness = strip.get("witness")
+    witness = _get(planter, "strip", dict, "planter", {}).get("witness")
     if witness is not None and not isinstance(witness, dict):
         raise ValueError("planter.strip.witness: expected dict or null")
-    for key in ("deleted_first_200", "deleted_dirs"):
-        listed = _get(witness or {}, key, list, "planter.strip.witness", [])
-        if any(not isinstance(item, str) for item in listed):
+    found = {key: (witness or {}).get(key, []) for key in ("deleted_first_200", "deleted_dirs")}
+    for key, items in found.items():
+        if not isinstance(items, list):
+            raise ValueError(f"planter.strip.witness.{key}: expected list")
+        if not all(isinstance(item, str) for item in items):
             raise ValueError(f"planter.strip.witness.{key}: expected string paths")
 
 
+def _patch_id_is_text(rabbit: dict) -> None:
+    patch_id = rabbit.get("patch_id")
+    if not (patch_id is None or isinstance(patch_id, str)):
+        raise ValueError("drill.rabbits[].patch_id: expected string or null")
+
+
+def _answer_has_verdict(entry: dict) -> None:
+    answer = _get(entry, "answer", dict, "drill.answers[]", {})
+    _need_text(answer, ("verdict",), "drill.answers[].answer")
+
+
+# list key, text fields of each row, where, and the check that follows the text fields
+_DRILL_ROWS = (
+    ("rabbits", ("rabbit_id",), "drill.rabbits[]", _patch_id_is_text),
+    ("answers", ("rabbit_id", "gate"), "drill.answers[]", _answer_has_verdict),
+)
+
+
 def _check_drill(drill: dict) -> None:
-    for rabbit in _get_objects(drill, "rabbits", "drill"):
-        _need_text(rabbit, ("rabbit_id",), "drill.rabbits[]")
-        patch_id = rabbit.get("patch_id")
-        if patch_id is not None and not isinstance(patch_id, str):
-            raise ValueError("drill.rabbits[].patch_id: expected string or null")
-    for entry in _get_objects(drill, "answers", "drill"):
-        _need_text(entry, ("rabbit_id", "gate"), "drill.answers[]")
-        _need_text(_get(entry, "answer", dict, "drill.answers[]", {}), ("verdict",), "drill.answers[].answer")
+    for key, fields, where, after in _DRILL_ROWS:
+        for row in _get_objects(drill, key, "drill"):
+            _need_text(row, fields, where)
+            after(row)
 
 
 def _validate_check_records(planter: dict, drill: dict) -> None:
@@ -216,11 +227,11 @@ def _exit_check(name: str, code: int | None) -> dict[str, Any]:
 
 
 def _verdicts_by_pair(drill_record: dict) -> dict[tuple[str, str], list[str]]:
-    table: dict[tuple[str, str], list[str]] = {}
-    for entry in drill_record.get("answers") or []:
-        pair = (str(entry.get("rabbit_id")), str(entry.get("gate")))
-        table.setdefault(pair, []).append(str((entry.get("answer") or {}).get("verdict")))
-    return table
+    rows = [
+        ((str(e.get("rabbit_id")), str(e.get("gate"))), str((e.get("answer") or {}).get("verdict")))
+        for e in drill_record.get("answers") or []
+    ]
+    return {pair: [word for other, word in rows if other == pair] for pair, _ in rows}
 
 
 def _escaped(table: dict[tuple[str, str], list[str]], rabbit_id: str, gate: str) -> bool:
@@ -254,8 +265,8 @@ def findings(
     for entry in drill_record.get("rabbits") or []:
         if entry.get("patch_id"):
             patch_of[str(entry.get("rabbit_id"))] = entry.get("patch_id")
-    distinct = {patch_of[i] for i in ids if i in patch_of}
     absent = [i for i in ids if i not in patch_of]
+    distinct = {patch_of[i] for i in ids if i not in absent}
     table = _verdicts_by_pair(drill_record)
 
     patch_detail = f"{len(ids)} rabbits, {len(distinct)} distinct patch ids"
@@ -329,57 +340,68 @@ def render(result: dict[str, Any]) -> str:
 
 def add_check_options(parser: argparse.ArgumentParser, default_dir: Path | None) -> None:
     """Options of the planter check, shared by the script and ``acceptance check``."""
-    def under(name: str) -> Path | None:
-        return default_dir / name if default_dir else None
-
-    parser.add_argument("--plant-dir", type=Path, default=under("plant"))
-    parser.add_argument("--drill-dir", type=Path, default=under("drill"))
-    parser.add_argument(
-        "--requirements", type=Path, default=None,
-        help=f"requirements.md of the sample B spec (default: from {SAMPLE_B_ENV} or the folder "
-        f"{SAMPLE_B_FOLDER_NAME} next to the repository)",
+    requirements_help = (f"requirements.md of the sample B spec (default: from {SAMPLE_B_ENV} or the folder "
+                         f"{SAMPLE_B_FOLDER_NAME} next to the repository)")
+    # flag, type, name below the default folder (None: no default), help text (None: none)
+    table = (
+        ("--plant-dir", Path, "plant", None),
+        ("--drill-dir", Path, "drill", None),
+        ("--requirements", Path, None, requirements_help),
+        ("--signoff", Path, SIGNOFF_NAME_FILE, None),
+        ("--plant-exit", int, None, "exit code of the plant command"),
+        ("--drill-exit", int, None, "exit code of the drill command"),
     )
-    parser.add_argument("--signoff", type=Path, default=under(SIGNOFF_NAME_FILE))
-    parser.add_argument("--plant-exit", type=int, default=None, help="exit code of the plant command")
-    parser.add_argument("--drill-exit", type=int, default=None, help="exit code of the drill command")
+    for flag, kind, below, note in table:
+        settings = {"type": kind, "default": default_dir / below if default_dir and below else None}
+        if note is not None:
+            settings["help"] = note
+        parser.add_argument(flag, **settings)
 
 
 def _load_check_inputs(args: argparse.Namespace) -> tuple[dict, dict, str, str]:
     """The two records, the requirements text and the sign-off text, in this reading order."""
-    if args.plant_dir is None or args.drill_dir is None:
+    if any(folder is None for folder in (args.plant_dir, args.drill_dir)):
         raise ValueError("provide --plant-dir and --drill-dir outside a source checkout")
-    req_path = default_requirements() if args.requirements is None else args.requirements
-    sources = ((args.plant_dir, PLANTER_RECORD_NAME), (args.drill_dir, DRILL_RECORD_NAME))
-    planter, drill = (_read_json(Path(folder) / name) for folder, name in sources)
-    _validate_check_records(planter, drill)
+    req_path = args.requirements
+    if req_path is None:
+        req_path = default_requirements()
+    records = []
+    for folder, name in ((args.plant_dir, PLANTER_RECORD_NAME), (args.drill_dir, DRILL_RECORD_NAME)):
+        records.append(_read_json(Path(folder) / name))
+    _validate_check_records(*records)
     requirements = _read_text(Path(req_path))
-    chosen = None if args.signoff is None else Path(args.signoff)
-    signoff = _read_text(chosen) if chosen is not None and chosen.is_file() else ""
-    return planter, drill, requirements, signoff
+    signoff = ""
+    if args.signoff is not None:
+        signoff_path = Path(args.signoff)
+        if signoff_path.is_file():
+            signoff = _read_text(signoff_path)
+    return records[0], records[1], requirements, signoff
 
 
 def run_check(args: argparse.Namespace) -> int:
     """Print the findings of the planter run. Exit 0 pass, 1 fail, 2 unreadable input."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    switch = getattr(sys.stdout, "reconfigure", None)
+    if switch is not None:
+        switch(encoding="utf-8", errors="replace")
     try:
-        planter, drill, requirements, signoff = _load_check_inputs(args)
+        inputs = _load_check_inputs(args)
     except (OSError, ValueError) as exc:
         return _refuse("read the acceptance inputs", exc)
-    verdict = findings(planter, drill, requirements, plant_exit=args.plant_exit,
-                       drill_exit=args.drill_exit, signoff_text=signoff)
+    verdict = findings(*inputs[:3], plant_exit=args.plant_exit,
+                       drill_exit=args.drill_exit, signoff_text=inputs[3])
     print(render(verdict))
     return int(not verdict["ok"])
 
 
 def check_main(argv: list[str] | None, default_dir: Path) -> int:
     """Entry of the Check_Script."""
+    chosen = argparse.Namespace()
     parser = argparse.ArgumentParser(
         allow_abbrev=False, description="Check the planter acceptance run on sample B."
     )
     add_check_options(parser, default_dir)
-    parsed = parser.parse_args(argv)
-    return run_check(parsed)
+    parser.parse_args(argv, chosen)
+    return run_check(chosen)
 
 
 # ---------------------------------------------------------------- the set action
@@ -514,13 +536,12 @@ def check_argv(plant_exit: int | None = None, drill_exit: int | None = None, *,
                signoff: str | Path | None = None) -> list[str]:
     if signoff is None and REPO_ROOT is not None:
         signoff = REPO_ROOT / SIGNOFF_REL
-    given = {
-        "--plant-dir": plant_dir,
-        "--drill-dir": drill_dir,
-        "--requirements": requirements,
-        "--signoff": None if signoff is None else Path(signoff).absolute(),
-    }
-    options = [f"{flag}={_slashes(value)}" for flag, value in given.items() if value is not None]
+    options = []
+    for flag, value in (("--plant-dir", plant_dir), ("--drill-dir", drill_dir),
+                        ("--requirements", requirements), ("--signoff", signoff)):
+        if value is not None:
+            # the sign-off path is made absolute only when its turn comes, as the other options are
+            options.append(f"{flag}={_slashes(Path(value).absolute() if flag == '--signoff' else value)}")
     codes = [("--plant-exit", plant_exit), ("--drill-exit", drill_exit)]
     tail = [word for flag, code in codes
             for word in (flag, CODE_PLACEHOLDER if code is None else str(code))]
@@ -572,7 +593,9 @@ def run_commands(args: argparse.Namespace) -> int:
     rabbits = FOLDER_PLACEHOLDER if REPO_ROOT is None else SAMPLE_SET_REL
     lines = acceptance_commands(sample_b, plant_out, drill_out,
                                 set_rabbits=rabbits, signoff=args.signoff)
-    print("\n".join(f"{label}:\n  {_shell_text(argv)}" for label, argv in lines.items()))
+    for label in lines:
+        print(f"{label}:")
+        print(f"  {_shell_text(lines[label])}")
     return 0
 
 
