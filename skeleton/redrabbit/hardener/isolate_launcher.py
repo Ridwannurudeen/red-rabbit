@@ -26,9 +26,12 @@ grant that could not be removed is a mechanism error. If the sandbox cannot be a
 import importlib.util
 import json
 import os
+import re
 import sys
 
 REFUSED = 125
+LAUNCHER_FAILED = "the launcher failed"  # the same words as ``isolation_windows.T_LAUNCHER``
+SANDBOX_FAILED = "the sandbox could not be set up"
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -97,10 +100,21 @@ def main(argv, layer=None):
         return _run_posix(plan, command, fd)
     except SystemExit:
         raise
-    except BaseException as exc:  # noqa: BLE001 - nothing may start the command unsandboxed
-        _write_marker(fd, {"ok": False, "error": type(exc).__name__ + ": " + str(exc)[:200]})
-        sys.stderr.write("rr-isolation: " + type(exc).__name__ + "\n")
+    except BaseException:  # noqa: BLE001 - nothing may start the command unsandboxed
+        # Fixed text only (Requirement 23.15): the text of an exception may hold a path or a name.
+        _write_marker(fd, {"ok": False, "error": LAUNCHER_FAILED})
+        sys.stderr.write("rr-isolation: " + LAUNCHER_FAILED + "\n")
         return REFUSED
+
+
+_PATHLESS = re.compile(r"[A-Za-z0-9_ ()+-]*")
+
+
+def _leading_words(text):
+    """The leading words of a launcher error up to the first character that may start a path or a quote."""
+    match = _PATHLESS.match(str(text)[:200])
+    words = match.group(0).strip() if match else ""
+    return words or SANDBOX_FAILED
 
 
 def _run_posix(plan, command, fd):
@@ -121,8 +135,9 @@ def _run_posix(plan, command, fd):
     try:
         facts = mod.apply_all(plan)
     except mod.IsolationError as exc:
-        _write_marker(fd, {"ok": False, "error": str(exc)[:200]})
-        sys.stderr.write("rr-isolation: " + str(exc)[:200] + "\n")
+        text = _leading_words(exc)
+        _write_marker(fd, {"ok": False, "error": text})
+        sys.stderr.write("rr-isolation: " + text + "\n")
         return REFUSED
     facts["ok"] = True
     _write_marker(fd, facts)
@@ -138,11 +153,12 @@ def _run_windows(plan, command, fd, layer):
     try:
         code, errors, facts = mod.run_sandboxed(plan, command, layer, journal)
     except mod.Unavailable as exc:
-        _write_marker(fd, {"ok": False, "error": str(exc)[:200], "cleanup_errors": []})
-        sys.stderr.write("rr-isolation: " + str(exc)[:200] + "\n")
+        text = str(exc) if mod.fixed_text(str(exc)) else mod.T_SANDBOX
+        _write_marker(fd, {"ok": False, "error": text, "cleanup_errors": []})
+        sys.stderr.write("rr-isolation: " + text + "\n")
         return REFUSED
     facts["ok"] = True
-    facts["cleanup_errors"] = errors
+    facts["cleanup_errors"] = [e if mod.fixed_text(e) else mod.T_SANDBOX for e in errors]
     _write_marker(fd, facts)
     return code
 

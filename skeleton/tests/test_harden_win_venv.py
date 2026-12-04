@@ -184,6 +184,23 @@ class _CannedLayer(wn.NativeLayer):
     def pid_alive(self, pid):
         return False
 
+    def session(self):  # no session lookup on the host: the job record needs a number
+        return 1
+
+    def inspect(self, path):  # a plain object that nothing changes (the real reads are tested elsewhere)
+        return "plain"
+
+    def inspect_root(self, path):
+        return "plain"
+
+    def identity(self, path):
+        return ("canned", path)
+
+    def hold(self, path):
+        import contextlib
+
+        return contextlib.nullcontext()
+
     def create_process(self, command, cwd, sid):
         self.calls.append(("create_process", list(command), cwd))
         return 0
@@ -214,13 +231,13 @@ def test_the_native_layer_grants_a_root_whose_only_entry_is_a_look_alike_or_a_de
     layer = _CannedLayer(acls)
     assert layer.app_packages_can_read(BASE) is False and layer.app_packages_can_read(BASE_LIB) is False
     granted = [path for path, _ in wn.grant_list(_plan(tmp_path), layer)]
-    assert granted[:4] == [VENV, SITE, BASE, BASE_LIB]
+    assert granted[:2] == [VENV, BASE]  # SITE and BASE_LIB lie inside a granted root (Requirement 23.10)
 
-def test_the_venv_and_its_site_packages_are_granted_read_and_nothing_wider(tmp_path):
+def test_the_venv_is_granted_read_once_and_nothing_wider(tmp_path):
     layer = _CannedLayer(_acls())
     plan = _plan(tmp_path)
     grants = wn.grant_list(plan, layer)
-    assert grants == [(VENV, wn.RIGHTS_READ), (SITE, wn.RIGHTS_READ),
+    assert grants == [(VENV, wn.RIGHTS_READ),
                       (str(tmp_path / "tree"), wn.RIGHTS_READ), (str(tmp_path / "judge"), wn.RIGHTS_READ),
                       (str(tmp_path / "scratch"), wn.RIGHTS_MODIFY)]
     roots = {*plan["interpreter_roots"], *plan["read_roots"], plan["scratch"]}
@@ -240,14 +257,22 @@ def test_every_venv_grant_is_journalled_and_removed(tmp_path):
 
     layer.grant = grant
     code, errors, facts = wn.run_sandboxed(_plan(tmp_path), ["python", "-c", "pass"], layer, journal)
-    assert (code, errors, facts["grants"]) == (0, [], 5)
-    assert [s[-1] for s in seen][:2] == [VENV, SITE]  # written before the grant is made
+    assert (code, errors, facts["grants"]) == (0, [], 4)
+    assert [s[-1] for s in seen][:1] == [VENV]  # written before the grant is made
     assert layer.live == {} and journal.runs() == {}
     assert sorted(c[1] for c in layer.calls if c[0] == "grant") == sorted(c[1] for c in layer.calls
                                                                          if c[0] == "revoke")
 
 
 # --- the self-test reason explains a probe that did not report ----------------------------------------
+
+@pytest.fixture(autouse=True)
+def _split_roots_allowed(monkeypatch):
+    """These tests run the gate on this interpreter, a venv with a left-out base site-packages, and the explicit
+    child grants around it. The shipped default refuses such a root (``wn.SPLIT_ROOTS`` is False until inheritance is
+    secured through the mutation); that default is tested in ``test_harden_win_boundary8.py``."""
+    monkeypatch.setattr(wn, "SPLIT_ROOTS", True)
+
 
 @pytest.fixture
 def area():
@@ -558,3 +583,584 @@ def test_the_real_boundary_pipeline_test_carries_the_gate():
              and node.name == "test_end_to_end_with_the_real_boundary_and_a_valid_stand_in_test"]
     assert len(found) == 1
     assert any(_is_gate(d, "needs_native_windows") for d in found[0].decorator_list)
+
+
+# --- a killed launch leaves no grant and no profile (Requirement 23.7) --------------------------------
+#
+# The runner plays a launcher that made its profile and its grants and was then killed with its job: no
+# ``finally`` of the launcher ran and no marker was written. The gate must remove what the journal holds.
+
+class _GateLayer:
+    """A fake OS layer for the gate's own cleanup; records every effect, touches nothing."""
+
+    def __init__(self, *, fail_revoke=(), sticky=()):
+        self.calls: list[tuple] = []
+        self.live: dict[str, str] = {}
+        self.profiles: set[str] = set()
+        self.fail_revoke = set(fail_revoke)
+        self.sticky = set(sticky)
+
+    def app_packages_can_read(self, path):
+        return False
+
+    def list_dir(self, path):
+        return []
+
+    def inspect(self, path):
+        return "plain"
+
+    def pid_alive(self, pid):
+        return True
+
+    def create_profile(self, name):
+        self.profiles.add(name)
+        return "S-1-15-2-4242"
+
+    def delete_profile(self, name):
+        self.calls.append(("delete_profile", name))
+        self.profiles.discard(name)
+
+    def grant(self, path, sid, rights):
+        self.live[path] = sid
+
+    def revoke(self, path, sid):
+        self.calls.append(("revoke", path))
+        if os.path.basename(path) in self.fail_revoke:
+            raise OSError("access denied")
+        if os.path.basename(path) not in self.sticky:
+            self.live.pop(path, None)
+
+    def grant_present(self, path, sid):
+        self.calls.append(("grant_present", path))
+        return path in self.live
+
+    def kill_tree(self):
+        self.calls.append(("kill_tree",))
+
+
+class _NoLayer:
+    def __getattr__(self, name):
+        raise AssertionError("the OS layer must not be used: " + name)
+
+
+def _killed_launcher(layer, outcome):
+    seen: dict = {}
+
+    def run(cmd, cwd, env, limit):
+        seen["limit"] = limit
+        plan = json.loads(Path(cmd[cmd.index("--plan") + 1]).read_text(encoding="utf-8"))
+        seen["plan"] = plan
+        journal = wn.Journal(plan["journal"])
+        profile = wn.profile_name(plan["run_id"])
+        journal.open_run(profile)
+        sid = layer.create_profile(profile)
+        journal.set_sid(profile, sid)
+        for path, rights in wn.grant_list(plan, layer):
+            journal.record_grant(profile, path)  # journalled before the grant, as the launcher does
+            layer.grant(path, sid, rights)
+        seen["journalled"] = journal.outstanding(profile)
+        seen["calls_at_kill"] = len(layer.calls)
+        if outcome == "timeout":
+            return None  # run_contained killed the job: the launcher's finally never ran
+        if outcome == "raise":
+            raise RuntimeError("the wait ran out")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")  # killed, no marker
+    return run, seen
+
+
+def _gate_boundary(runner, layer, tmp_path, **over):
+    return isolation.OsBoundary(origin_check_required=False, protect_supervisor=False,
+                                platform_probe=lambda: ("appcontainer", "", "win32 test"), runner=runner,
+                                platform_name="windows", windows_layer=layer,
+                                grant_journal=str(tmp_path / "grants.json"), **over)
+
+
+def _self_test(boundary, area):
+    iso = boundary.start("base", area, SimpleNamespace(promise=SimpleNamespace(id="P1")))
+    return iso, iso.finish(_answer(), SimpleNamespace(fault=""))
+
+
+TIMED_OUT = r"failed: the probe timed out after \d+ s \(start-up budget {} s\)"
+
+
+@pytest.mark.parametrize("outcome, reason", [
+    ("timeout", TIMED_OUT.format(180) + r"\Z"),
+    ("raise", r"failed: the probe could not run \(RuntimeError\)\Z"),
+    ("no marker", r"failed: the launcher did not report \(self-test\)\Z"),
+])
+def test_a_killed_self_test_launch_leaves_no_grant_and_no_profile(area, tmp_path, monkeypatch, outcome, reason):
+    import re
+
+    monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, outcome)
+    iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert seen["journalled"] and set(seen["plan"]["read_roots"]) <= set(seen["journalled"])
+    assert facts.result == "unavailable" and re.fullmatch(reason, facts.self_test), facts.self_test
+    after = layer.calls[seen["calls_at_kill"]:]
+    revoked = sorted(c[1] for c in after if c[0] == "revoke")
+    assert revoked == sorted(seen["journalled"])  # every journalled grant, after the kill
+    assert ("delete_profile", wn.profile_name(seen["plan"]["run_id"])) in after
+    assert sorted(c[1] for c in after if c[0] == "grant_present") == revoked  # checked after
+    assert layer.live == {} and layer.profiles == set()
+    assert wn.Journal(str(tmp_path / "grants.json")).runs() == {}
+    with pytest.raises(RuntimeError):
+        iso.wrap_command(["python", "-m", "pytest"], "run")  # still fail closed
+
+
+@pytest.mark.parametrize("layer_args", [{"fail_revoke": {"judge"}}, {"sticky": {"judge"}}])
+def test_a_grant_the_gate_cannot_remove_stays_in_the_journal_and_the_reason_has_no_path(area, tmp_path, layer_args):
+    layer = _GateLayer(**layer_args)
+    run, seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert facts.result == "unavailable"
+    assert facts.self_test.endswith("; the grants of the run could not all be removed (1 left)")
+    assert "\\" not in facts.self_test and "/" not in facts.self_test and "judge" not in facts.self_test
+    left = wn.Journal(str(tmp_path / "grants.json")).runs()
+    assert [os.path.basename(p) for p in left[wn.profile_name(seen["plan"]["run_id"])]["grants"]] == ["judge"]
+
+
+def test_the_gate_removes_the_grants_of_a_killed_gate_run_launch(area, tmp_path):
+    layer = _GateLayer()
+    boundary = _gate_boundary(None, layer, tmp_path)
+    dirs = isolation._Dirs(run_root=Path(area.run_root), label=area.label, tree=Path(area.tree),
+                           scratch=Path(area.scratch), private=Path(area.private), judge=Path(area.judge))
+    plan, interp = boundary._make_plan(dirs)
+    iso = isolation._BoundaryIsolation(boundary, "self-test", None, dirs, plan, interp, "appcontainer",
+                                       "win32 test", "", None)
+    command = iso.launch(["python", "-c", "pass"], "run")
+    run, seen = _killed_launcher(layer, "timeout")
+    assert run(command, area.tree, {}, 1.0) is None and layer.live
+    from redrabbit import procguard
+
+    procguard._note_tree(True)  # ``run_contained`` killed the job and confirmed it empty
+    errors = iso.mechanism_errors()
+    assert "the launcher did not report (run)" in errors
+    assert layer.live == {} and layer.profiles == set() and wn.Journal(str(tmp_path / "grants.json")).runs() == {}
+    assert iso.mechanism_errors() == "the launcher did not report (run)"  # the second call removes nothing more
+
+
+def test_a_run_that_the_journal_does_not_name_never_uses_the_os_layer(area, tmp_path):
+    _iso, facts = _self_test(_gate_boundary(_runner(3, ""), _NoLayer(), tmp_path), area)
+    assert facts.self_test.endswith("the probe did not report (exit status 3)")
+
+
+# --- the start-up budget (Requirement 23.9) ------------------------------------------------------------
+
+def test_the_budget_is_a_named_constant_with_an_override_for_the_driver():
+    assert isolation.SELF_TEST_BUDGET_SECONDS == 180.0
+    assert isolation.SELF_TEST_BUDGET_ENV == "RR_SELF_TEST_BUDGET_SECONDS"
+    assert isolation.self_test_budget({}) == 180.0
+    for text, value in (("45", 45.0), ("10", 10.0), ("3600", 3600.0), ("600", 600.0), ("90.5", 90.5),
+                        ("120.125", 120.125)):
+        assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == value
+
+
+@pytest.mark.parametrize("text", ["", " ", "abc", "nan", "inf", "-inf", "-5", "0", "9.9", "3601", "1e9", "0x10",
+                                  "45s", "4\u0665", "\u00a045", " 45", "45 ", "45\n", "\t45", " 600 ", "5", "+45",
+                                  "45.", ".5", "12345", "\u0664\u0665", "\uff14\uff15", "45\u200b", "3600.0000000000000001", "09.9999999999999999"])
+def test_any_other_override_leaves_the_constant(text):
+    assert isolation.self_test_budget({"RR_SELF_TEST_BUDGET_SECONDS": text}) == 180.0
+
+
+@pytest.mark.parametrize("override, budget", [(None, 180), ("45", 45), ("junk", 180)])
+def test_the_runner_waits_the_budget_and_the_reason_says_it(area, tmp_path, monkeypatch, override, budget):
+    import re
+
+    if override is None:
+        monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    else:
+        monkeypatch.setenv(isolation.SELF_TEST_BUDGET_ENV, override)
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert seen["limit"] == float(budget)
+    assert re.fullmatch(TIMED_OUT.format(budget), facts.self_test), facts.self_test
+
+
+def test_the_timed_out_reason_holds_no_stderr_text(area, tmp_path, fake_identity):
+    layer = _GateLayer()
+    run, _seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert "stderr" not in facts.self_test and FAKE_USER not in facts.self_test
+
+
+# --- the base site-packages that a venv does not read (Requirement 23.10) -------------------------------
+
+def test_the_unused_base_site_packages_is_left_out_only_when_nothing_needs_it(tmp_path):
+    base, venv = tmp_path / "base", tmp_path / "venv"
+    site = base / "Lib" / "site-packages"
+    unused = isolation.unused_base_site
+    assert unused(str(venv), str(base), [str(site)], keep=[str(venv), str(base / "Lib")]) == [str(site)]
+    assert unused(str(base), str(base), [str(site)], keep=[]) == []  # not a venv
+    assert unused(str(venv), str(base), [str(site)], keep=[str(site)]) == []  # a root or on sys.path
+    assert unused(str(venv), str(base), [str(site)], keep=[str(site / "pkg")]) == []  # holds a root
+    assert unused(str(venv), str(base), [str(site), str(site)], keep=[]) == [str(site)]
+    assert unused(str(venv), str(base), ["", None], keep=[]) == []
+
+
+def test_the_plan_carries_the_left_out_folders_on_windows_only(area, tmp_path):
+    skip = str(tmp_path / "base" / "Lib" / "site-packages")
+    layer = _GateLayer()
+    run, seen = _killed_launcher(layer, "timeout")
+    _self_test(_gate_boundary(run, layer, tmp_path, interpreter_skip=[skip]), area)
+    assert seen["plan"]["interpreter_skip"] == [skip]
+    assert isolation.OsBoundary(platform_name="linux", interpreter_skip=[skip])._interpreter_skip_list([]) == []
+
+
+@pytest.mark.parametrize("budget", [None, "30"])
+def test_a_grant_the_gate_cannot_remove_after_a_timeout_keeps_the_numbers(area, tmp_path, monkeypatch, budget):
+    import re
+
+    if budget is None:
+        monkeypatch.delenv(isolation.SELF_TEST_BUDGET_ENV, raising=False)
+    else:
+        monkeypatch.setenv(isolation.SELF_TEST_BUDGET_ENV, budget)
+    layer = _GateLayer(fail_revoke={"judge"})
+    run, _seen = _killed_launcher(layer, "timeout")
+    _iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    expected = TIMED_OUT.format(budget or 180) + re.escape("; the grants of the run could not all be removed (1 left)")
+    assert re.fullmatch(expected, facts.self_test), facts.self_test
+
+
+# --- the gate leaves a run whose tree did not end alone (Requirement 23.13) ------------------------------
+
+def _gate_iso(area, tmp_path, layer):
+    boundary = _gate_boundary(None, layer, tmp_path)
+    dirs = isolation._Dirs(run_root=Path(area.run_root), label=area.label, tree=Path(area.tree),
+                           scratch=Path(area.scratch), private=Path(area.private), judge=Path(area.judge))
+    plan, interp = boundary._make_plan(dirs)
+    iso = isolation._BoundaryIsolation(boundary, "self-test", None, dirs, plan, interp, "appcontainer",
+                                       "win32 test", "", None)
+    iso.launch(["python", "-c", "pass"], "run")
+    return iso
+
+
+def test_the_gate_never_revokes_a_run_whose_tree_did_not_end(area, tmp_path):
+    iso = _gate_iso(area, tmp_path, _NoLayer())
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    profile = wn.profile_name(iso._run_id)
+    journal.open_run(profile)
+    journal.set_sid(profile, "S-1-15-2-4242")
+    for path in ("D:\\a", "D:\\b"):
+        journal.record_grant(profile, path)
+    journal.mark_compromised(profile)
+    assert iso.release_grants() == 2  # the OS layer was not used (``_NoLayer`` raises)
+    assert iso.mechanism_errors().startswith("the process tree of the run did not end; its grants are kept (2 left)")
+    assert journal.outstanding(profile) == ["D:\\a", "D:\\b"]
+
+
+def test_a_journal_the_gate_cannot_read_is_a_grant_left_never_a_clean_run(area, tmp_path):
+    iso = _gate_iso(area, tmp_path, _NoLayer())
+    (tmp_path / "grants.json").write_text("not json", encoding="utf-8")
+    assert iso.release_grants() == 1
+    assert "the grants of the run could not all be removed (1 left)" in iso.mechanism_errors()
+
+
+# --- no revoke without a positive confirmation that the process tree ended (Requirement 23.13) -------------
+
+def _journalled_run(iso, tmp_path, *, flagged=False):
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    profile = wn.profile_name(iso._run_id)
+    journal.open_run(profile)
+    journal.set_sid(profile, "S-1-15-2-4242")
+    for path in ("D:\\a", "D:\\b"):
+        journal.record_grant(profile, path)
+    if flagged:
+        journal.mark_compromised(profile)
+    return journal, profile
+
+
+@pytest.mark.parametrize("state", ["never recorded", "not drained", "one run not drained"])
+def test_unknown_tree_state_never_authorizes_revoke(area, tmp_path, state):
+    from redrabbit import procguard
+
+    layer = _GateLayer()
+    iso = _gate_iso(area, tmp_path, layer)
+    journal, profile = _journalled_run(iso, tmp_path)  # no mark at all: the inner kill and the mark both failed
+    layer.live.update({"D:\\a": "S-1-15-2-4242", "D:\\b": "S-1-15-2-4242"})
+    if state == "not drained":
+        procguard._note_tree(False)  # the outer job query failed, or it still held a process at the deadline
+    elif state == "one run not drained":
+        procguard._note_tree(False)
+        procguard._note_tree(True)  # a later confirmed run does not wipe out an earlier unconfirmed one
+    assert iso.release_grants() == 2
+    assert "was not confirmed to have ended; its grants are kept (2 left)" in iso.mechanism_errors()
+    assert [c for c in layer.calls if c[0] in ("revoke", "delete_profile")] == []
+    assert journal.outstanding(profile) == ["D:\\a", "D:\\b"] and layer.live
+
+
+def test_a_confirmed_empty_tree_lets_the_gate_revoke_and_delete(area, tmp_path):
+    from redrabbit import procguard
+
+    layer = _GateLayer()
+    iso = _gate_iso(area, tmp_path, layer)
+    journal, profile = _journalled_run(iso, tmp_path)
+    layer.live.update({"D:\\a": "S-1-15-2-4242", "D:\\b": "S-1-15-2-4242"})
+    procguard._note_tree(True)
+    assert iso.release_grants() == 0
+    assert sorted(c[1] for c in layer.calls if c[0] == "revoke") == ["D:\\a", "D:\\b"]
+    assert [c for c in layer.calls if c[0] == "delete_profile"] == [("delete_profile", profile)]
+    assert journal.runs() == {}
+
+
+def test_a_confirmed_empty_tree_does_not_release_a_run_the_launcher_marked_compromised(area, tmp_path):
+    from redrabbit import procguard
+
+    iso = _gate_iso(area, tmp_path, _NoLayer())
+    journal, profile = _journalled_run(iso, tmp_path, flagged=True)
+    procguard._note_tree(True)
+    assert iso.release_grants() == 2 and journal.outstanding(profile) == ["D:\\a", "D:\\b"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows job container")
+@pytest.mark.parametrize("query", ["fails", "never zero", "zero"])
+def test_a_failed_job_query_is_not_zero_processes(monkeypatch, query):
+    from redrabbit import procguard
+
+    calls = []
+
+    class K32:
+        def QueryInformationJobObject(self, job, klass, info, size, ret):
+            calls.append("query")
+            if query == "fails":
+                return 0
+            info._obj.ActiveProcesses = 3 if query == "never zero" else 0
+            return 1
+
+        def TerminateJobObject(self, job, code):
+            return 1
+
+        def CloseHandle(self, job):
+            return 1
+
+    monkeypatch.setattr(procguard, "_k32", K32())
+    monkeypatch.setattr(procguard, "JOB_KILL_WAIT_SECONDS", 0.05)
+    box = procguard._WindowsContainer(SimpleNamespace(wait=lambda *a: 0), 1)
+    assert box._active() == (-1 if query == "fails" else (3 if query == "never zero" else 0))
+    box.kill()
+    assert box.drained is (query == "zero")
+    procguard.reset_tree_state()
+    procguard._note_tree(box.drained)
+    assert procguard.tree_confirmed() is (query == "zero")
+
+
+# --- every exception path of a Gate_Run still finishes and releases (Requirement 23.13) ------------------
+
+class _RecIso:
+    judge = None
+
+    def __init__(self, fail_finish=False):
+        self.calls: list[tuple] = []
+        self.fail_finish = fail_finish
+
+    def finish(self, answer, prep):
+        self.calls.append(("finish", getattr(answer, "verdict", None)))
+        if self.fail_finish == "interrupt":
+            raise KeyboardInterrupt
+        if self.fail_finish:
+            raise RuntimeError("finish broke")
+        return None
+
+    def release_grants(self):
+        self.calls.append(("release_grants",))
+        return 0
+
+
+class _Gate:
+    fail = True
+
+    def __init__(self, isolation):
+        self.isolation = isolation
+
+    def _answer(self):
+        if self.fail:
+            raise RuntimeError("the gate broke")
+        from redrabbit.records import GateAnswer
+
+        return GateAnswer(verdict="ESCAPED", gate="full", commands=[], exit_code=0, detail={})
+
+    def run(self, *a, **k):
+        return self._answer()
+
+    def collect(self, *a, **k):
+        return self._answer()
+
+
+@pytest.mark.parametrize("where", ["gate", "finish", "gate then interrupted finish", "interrupted finish"])
+@pytest.mark.parametrize("path", ["gate run", "per id", "collect"])
+def test_a_gate_exception_still_calls_finish_and_the_grant_release(tmp_path, monkeypatch, where, path):
+    import redrabbit.gate
+    from redrabbit.hardener import gateruns
+
+    gate = type("G", (_Gate,), {"fail": where.startswith("gate")})
+    monkeypatch.setattr(redrabbit.gate, "SeededPytestGate", gate)
+    interrupted = "interrupted" in where
+    iso = _RecIso(fail_finish="interrupt" if interrupted else where == "finish")
+    world = SimpleNamespace(boundary=SimpleNamespace(start=lambda proof, area, hole=None: iso), hole=None)
+    area = SimpleNamespace(tree=tmp_path, new_scratch=lambda: SimpleNamespace(tree=tmp_path))
+    prep = SimpleNamespace(role="base", fault="")
+    if interrupted:  # an interrupt of ``finish`` goes up, and the grants are released exactly once on the way
+        seal = SimpleNamespace(items=(SimpleNamespace(node_id="tests/test_a.py::test_a"),))
+        call = {
+            "gate run": lambda: gateruns._gate_runs(world, area, prep, "L1", "full", 0, "base", "base", None, (), None),
+            "per id": lambda: gateruns._one_id_run(world, area, prep, "base", "base", None, "full", 0, seal,
+                                                   "tests/test_a.py::test_a"),
+            "collect": lambda: gateruns._collect_runs(world, area, prep, "L1", (), (), None, gate, lambda *a: None),
+        }[path]
+        with pytest.raises(KeyboardInterrupt):
+            call()
+        stood = "DID_NOT_RUN" if where.startswith("gate") else "ESCAPED"
+        assert iso.calls == [("finish", stood), ("release_grants",)]
+        return
+    if path == "gate run":
+        record, _runs = gateruns._gate_runs(world, area, prep, "L1", "full", 0, "base", "base", None, (), None)
+        assert record.verdict == "DID_NOT_RUN" and record.isolation.result == "compromised"
+    elif path == "per id":
+        seal = SimpleNamespace(items=(SimpleNamespace(node_id="tests/test_a.py::test_a"),))
+        one = gateruns._one_id_run(world, area, prep, "base", "base", None, "full", 0, seal, "tests/test_a.py::test_a")
+        assert one.answer == "no evidence"
+    else:
+        out = gateruns._collect_runs(world, area, prep, "L1", (), (), None, gate, lambda *a: None)
+        assert out.outcome == "isolation" and out.seal is None
+    expected = [("finish", "DID_NOT_RUN" if where == "gate" else "ESCAPED"), ("release_grants",)]
+    assert iso.calls == expected
+
+
+def test_a_start_that_raises_has_nothing_to_finish(tmp_path):
+    from redrabbit.hardener import gateruns
+
+    def start(proof, area, hole=None):
+        raise RuntimeError("no boundary")
+
+    world = SimpleNamespace(boundary=SimpleNamespace(start=start), hole=None)
+    record, _runs = gateruns._gate_runs(world, SimpleNamespace(tree=tmp_path), SimpleNamespace(role="base"), "L1",
+                                        "full", 0, "base", "base", None, (), None)
+    assert record.verdict == "DID_NOT_RUN" and record.isolation.result == "compromised"
+
+
+# --- a compromised run's reason is fixed wording, never exception text (Requirement 23.15) --------------
+
+_SECRET = "C:\\Users\\Some Body\\Work Files\\x y"
+
+
+@pytest.mark.parametrize("stage", ["start", "gate", "finish"])
+@pytest.mark.parametrize("path", ["gate run", "per id", "collect"])
+def test_compromised_gate_reasons_are_fixed_in_records(tmp_path, monkeypatch, stage, path):
+    import redrabbit.gate
+    from redrabbit.hardener import gateruns, pipeline
+
+    class Iso(_RecIso):
+        def finish(self, answer, prep):
+            if stage == "finish" and not self.calls:
+                self.calls.append(("finish",))
+                raise OSError(_SECRET)
+            return super().finish(answer, prep)
+
+    class Gate(_Gate):
+        fail = False
+
+        def _answer(self):
+            if stage == "gate":
+                raise OSError(_SECRET)
+            return super()._answer()
+
+    monkeypatch.setattr(redrabbit.gate, "SeededPytestGate", Gate)
+    iso = Iso()
+
+    def start(proof, area, hole=None):
+        if stage == "start":
+            raise OSError(_SECRET)
+        return iso
+
+    world = SimpleNamespace(boundary=SimpleNamespace(start=start), hole=None)
+    area = SimpleNamespace(tree=tmp_path, new_scratch=lambda: SimpleNamespace(tree=tmp_path))
+    prep = SimpleNamespace(role="base", fault="")
+    seal = SimpleNamespace(items=(SimpleNamespace(node_id="tests/test_a.py::test_a"),))
+    if path == "gate run":
+        record, _runs = gateruns._gate_runs(world, area, prep, "L1", "full", 0, "base", "base", None, (), None)
+        shown = [record.reason, record.isolation.reason, pipeline._wt_entry(record.isolation, None).proof_isolation.reason]
+    elif path == "per id":
+        one = gateruns._one_id_run(world, area, prep, "base", "base", None, "full", 0, seal, "tests/test_a.py::test_a")
+        shown = [one.detail, one.run.reason, one.run.isolation.reason]
+    else:
+        out = gateruns._collect_runs(world, area, prep, "L1", (), (), None, Gate, lambda *a: None)
+        shown = [out.reason, out.run.reason, out.facts.reason, pipeline._wt_entry(out.facts, None).proof_isolation.reason]
+    fixed = {"start": "the isolation could not be started", "gate": "the gate raised an error",
+             "finish": "the isolation could not be finished"}[stage]
+    for text in shown:
+        assert "Some Body" not in text and "Work Files" not in text and "OSError" not in text, text
+        assert fixed in text, text
+
+
+def test_a_tree_export_or_cleanup_failure_is_fixed_wording(tmp_path, monkeypatch):
+    from redrabbit.hardener import forbidden, gateruns, proofarea
+
+    handle = SimpleNamespace(path=tmp_path)
+    monkeypatch.setattr(forbidden, "prepare_worktree", lambda *a: SimpleNamespace(fault="", role="base"))
+
+    def export(*a):
+        raise OSError(_SECRET)
+
+    monkeypatch.setattr(proofarea, "export_tree", export)
+    world = SimpleNamespace(run_root=tmp_path, material=None)
+    record, _ = gateruns._run_in_worktree(world, handle, "L1", "full", 0, "base", "base", None, (), None)
+    assert "Some Body" not in record.reason and "OSError" not in record.reason
+    assert "tree export refused" in record.reason
+
+    class Area:
+        tree = tmp_path
+
+        def cleanup(self):
+            raise OSError(_SECRET)
+
+    monkeypatch.setattr(proofarea, "export_tree", lambda *a: Area())
+    ok = gateruns.GateRunRecord(arm="full", seed=0, label="L1", verdict="CAUGHT", exit_code=1, tests_executed=1,
+                                failing_test_ids=(), reason="")
+    monkeypatch.setattr(gateruns, "_gate_runs", lambda *a, **k: (ok, ()))
+    record, _ = gateruns._run_in_worktree(world, handle, "L1", "full", 0, "base", "base", None, (), None)
+    assert record.reason == "proof area cleanup failed"
+
+
+# --- a completed self-test keeps the first grant-release failure (Requirement 23.7) ---------------------
+
+class _FlakyLayer(_GateLayer):
+    """Every revoke fails once, then works: the gate's first release leaves a grant, its retry removes it."""
+
+    def revoke(self, path, sid):
+        if ("failed", path) not in self.calls:
+            self.calls.append(("failed", path))
+            raise OSError("access denied")
+        super().revoke(path, sid)
+
+
+def test_completed_self_test_keeps_first_release_failure(area, tmp_path):
+    layer = _FlakyLayer()
+    run, _seen = _killed_launcher(layer, "no marker")  # the probe ends (it did not time out), nothing reported
+    iso, facts = _self_test(_gate_boundary(run, layer, tmp_path), area)
+    assert facts.result == "unavailable"
+    assert "the grants of the run could not all be removed" in facts.self_test, facts.self_test
+
+
+# --- the gate copies only fixed marker texts (Requirement 23.15) ------------------------------------------
+
+def _marker_runner(marker):
+    def run(cmd, cwd, env, limit):
+        Path(cmd[cmd.index("--marker") + 1]).write_text(json.dumps(marker), encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return run
+
+
+@pytest.mark.parametrize("marker, kept, gone", [
+    ({"ok": False, "error": "cannot grant the package SID on secretname: OSError"},
+     "failed: the sandbox was not applied: no detail", "secretname"),
+    ({"ok": False, "error": "cannot grant the package SID (2 of 9 granted)"},
+     "failed: the sandbox was not applied: cannot grant the package SID (2 of 9 granted)", "\\"),
+    ({"ok": True, "cleanup_errors": ["could not remove the grant on secretname: OSError"]},
+     "failed: cleanup: an error without a fixed text", "secretname"),
+    ({"ok": True, "cleanup_errors": ["2 grants could not be removed"]},
+     "failed: cleanup: 2 grants could not be removed", "\\"),
+])
+def test_a_windows_marker_text_reaches_the_reason_only_when_it_is_fixed(area, tmp_path, marker, kept, gone):
+    _iso, facts = _self_test(_gate_boundary(_marker_runner(marker), _NoLayer(), tmp_path), area)
+    assert facts.self_test == kept and gone not in facts.self_test, facts.self_test

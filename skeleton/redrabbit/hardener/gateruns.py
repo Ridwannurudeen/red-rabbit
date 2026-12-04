@@ -128,6 +128,21 @@ def _short(text: object) -> str:
     return str(text)[:_REASON_CHARS]
 
 
+# Requirement 23.15: the text of an exception can carry a path or an account name, so a failure of the isolation
+# stages, the tree export and the proof area cleanup is recorded only with these fixed words.
+_STAGE_FAILURES = {
+    "start": "the isolation could not be started",
+    "gate": "the gate raised an error",
+    "finish": "the isolation could not be finished",
+}
+_EXPORT_REFUSED = "tree export refused"
+_CLEANUP_FAILED = "proof area cleanup failed"
+
+
+def _stage_failure(stage: str) -> str:
+    return _STAGE_FAILURES.get(stage, _STAGE_FAILURES["gate"])
+
+
 def _plan(world: Any) -> Any:
     return getattr(world, "plan", None)
 
@@ -146,6 +161,18 @@ def _base_commit(world: Any) -> str:
         if isinstance(value, str) and value:
             return value
     raise ValueError("the world names no base commit")
+
+
+def _opaque_tree(area: Any = None) -> str:
+    """The worktree of a failed run in the form a successful run records: ``<label>/tree``, the opaque label of the
+    exported area (or a fresh opaque label when no area exists yet). Never a path of the host: no account name and
+    no TEMP folder can reach a record through it."""
+    from redrabbit.hardener import proofarea
+
+    label = getattr(area, "label", None)
+    if not isinstance(label, str) or not label or not label.isalnum():
+        label = proofarea.opaque_label()
+    return f"{label}/tree"
 
 
 def _failed_facts(role: str, path: str, result: str, reason: str, self_test: str = "not run"
@@ -308,14 +335,14 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
                      ) -> tuple[GateRunRecord, tuple[PerIdRun, ...]]:
     from redrabbit.hardener import forbidden, proofarea
 
-    path = str(handle.path)
+    path = _opaque_tree()
     prep = forbidden.prepare_worktree(handle, role, world.material)
     if prep.fault:
         return _dnr(label, arm, seed, prep.fault, _failed_facts(role, path, "unavailable", prep.fault)), ()
     try:
         area = proofarea.export_tree(world.run_root, handle.path, proofarea.opaque_label())
-    except Exception as exc:  # ProofAreaError and OSError: a tree that cannot be exported is not run
-        reason = _short(f"tree export refused: {type(exc).__name__}: {exc}")
+    except Exception:  # ProofAreaError and OSError: a tree that cannot be exported is not run
+        reason = _EXPORT_REFUSED
         facts = _failed_facts(role, path, "unavailable", reason)
         return _discard(label, arm, seed, facts), ()
     try:
@@ -324,12 +351,45 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
         cleanup_error = ""
         try:
             area.cleanup()
-        except Exception as exc:  # noqa: BLE001 - a folder that is not proved removed is reported
-            cleanup_error = _short(f"proof area cleanup failed: {type(exc).__name__}: {exc}")
+        except Exception:  # noqa: BLE001 - a folder that is not proved removed is reported
+            cleanup_error = _CLEANUP_FAILED
     if cleanup_error:
         record = dataclasses.replace(record, verdict="DID_NOT_RUN", reason=cleanup_error)
         runs = ()
     return record, runs
+
+
+def _close_after_error(iso: Any, answer: Any, prep: PrepFacts, arm: str, *, finish_tried: bool) -> None:
+    """After an exception between ``boundary.start`` and the end of ``finish`` (Requirement 23.13).
+
+    The isolation is still finished (with a ``DID_NOT_RUN`` answer when the gate itself raised), unless ``finish``
+    is what raised, and its grants are still released (``release_grants`` of the OS boundary; a test double has
+    none). What they return is not used: the run stays ``compromised``. Nothing to do when ``start`` raised.
+    """
+    if iso is None:
+        return
+    if not finish_tried:
+        from redrabbit.records import GateAnswer
+
+        stand_in = answer if answer is not None else GateAnswer(verdict="DID_NOT_RUN", gate=arm,
+                                                                reason="the gate raised")
+        try:
+            iso.finish(stand_in, prep)
+        except Exception:  # noqa: BLE001 - the run is compromised already
+            pass
+        finally:
+            _release_once(iso)  # an interrupt of ``finish`` still releases, then goes on up
+        return
+    _release_once(iso)
+
+
+def _release_once(iso: Any) -> None:
+    release = getattr(iso, "release_grants", None)
+    if callable(release):
+        try:
+            release()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, seed: int, role: str,
@@ -337,14 +397,22 @@ def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, see
                ) -> tuple[GateRunRecord, tuple[PerIdRun, ...]]:
     from redrabbit.gate import SeededPytestGate
 
-    path = str(area.tree)
+    path = _opaque_tree(area)
+    iso = answer = None
+    stage = "start"
     try:
         iso = world.boundary.start(proof, area, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(area.tree, arm, seed, GATE_TIMEOUT_SECONDS)
+        stage = "finish"
         facts = iso.finish(answer, prep)
-    except Exception as exc:  # noqa: BLE001 - a mechanism exception during the run is compromised
-        facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
+        stage = "done"
+    except Exception:  # noqa: BLE001 - a mechanism exception during the run is compromised
+        facts = _failed_facts(role, path, "compromised", _stage_failure(stage))
         return _discard(label, arm, seed, facts), ()
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return _discard(label, arm, seed, facts), ()
     record = _record_of(label, arm, seed, answer, facts, iso.judge)
@@ -373,7 +441,7 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
     from redrabbit.hardener.collection import per_id_answer, seal_fault
 
     run_label = proofarea.opaque_label()  # its own opaque label: three runs, three labels (is_per_id_catch)
-    path = str(area.tree)
+    path = _opaque_tree(area)
 
     def no_evidence(reason: str, facts: IsolationFacts | None, record: GateRunRecord | None = None) -> PerIdRun:
         run = record if record is not None else _dnr(run_label, arm, seed, reason, facts)
@@ -382,15 +450,23 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
     item = next((i for i in seal.items if i.node_id == node_id), None)
     if item is None:
         return no_evidence(f"{node_id} is not a sealed id", None)
+    iso = answer = None
+    stage = "start"
     try:
         sub = area.new_scratch()
         iso = world.boundary.start(proof, sub, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(sub.tree, arm, seed, GATE_TIMEOUT_SECONDS,
                                                      node_ids=(node_id,))
+        stage = "finish"
         facts = iso.finish(answer, prep)
-    except Exception as exc:  # noqa: BLE001
-        facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
-        return no_evidence(f"proof isolation compromised: {type(exc).__name__}: {exc}", facts)
+        stage = "done"
+    except Exception:  # noqa: BLE001
+        facts = _failed_facts(role, path, "compromised", _stage_failure(stage))
+        return no_evidence(f"proof isolation compromised: {_stage_failure(stage)}", facts)
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return no_evidence(f"proof isolation {facts.result}: {facts.reason}", facts,
                            _discard(run_label, arm, seed, facts))
@@ -477,15 +553,15 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
     from redrabbit.hardener import forbidden, proofarea
     from redrabbit.hardener.collection import compare_collection
 
-    path = str(handle.path)
+    path = _opaque_tree()
     prep = forbidden.prepare_worktree(handle, "base", world.material)
     if prep.fault:
         facts = _failed_facts("base", path, "unavailable", prep.fault)
         return CollectRunRecord("error", prep.fault, None, _dnr(label, "full", 0, prep.fault, facts), facts, prep)
     try:
         area = proofarea.export_tree(world.run_root, handle.path, proofarea.opaque_label())
-    except Exception as exc:  # noqa: BLE001
-        reason = _short(f"tree export refused: {type(exc).__name__}: {exc}")
+    except Exception:  # noqa: BLE001
+        reason = _EXPORT_REFUSED
         facts = _failed_facts("base", path, "unavailable", reason)
         return CollectRunRecord("isolation", f"proof isolation unavailable: {reason}", None,
                                 _discard(label, "full", 0, facts), facts, prep)
@@ -496,8 +572,8 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
         cleanup_error = ""
         try:
             area.cleanup()
-        except Exception as exc:  # noqa: BLE001
-            cleanup_error = _short(f"proof area cleanup failed: {type(exc).__name__}: {exc}")
+        except Exception:  # noqa: BLE001
+            cleanup_error = _CLEANUP_FAILED
     if cleanup_error:
         return dataclasses.replace(result, outcome="error", seal=None, reason=cleanup_error)
     return result
@@ -505,14 +581,22 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
 
 def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Sequence[object],
                   new_files: tuple[str, ...], hole: Any, gate_cls: Any, compare: Any) -> CollectRunRecord:
+    iso = answer = None
+    stage = "start"
     try:
         iso = world.boundary.start("base", area, hole if hole is not None else getattr(world, "hole", None))
+        stage = "gate"
         answer = gate_cls(isolation=iso).collect(area.tree, "full", 0, GATE_TIMEOUT_SECONDS)
+        stage = "finish"
         facts = iso.finish(answer, prep)
-    except Exception as exc:  # noqa: BLE001
-        facts = _failed_facts("base", str(area.tree), "compromised", f"{type(exc).__name__}: {exc}")
-        return CollectRunRecord("isolation", f"proof isolation compromised: {type(exc).__name__}: {exc}",
+        stage = "done"
+    except Exception:  # noqa: BLE001
+        facts = _failed_facts("base", _opaque_tree(area), "compromised", _stage_failure(stage))
+        return CollectRunRecord("isolation", f"proof isolation compromised: {_stage_failure(stage)}",
                                 None, _discard(label, "full", 0, facts), facts, prep)
+    finally:
+        if stage != "done":
+            _close_after_error(iso, answer, prep, "full", finish_tried=stage == "finish")
     if facts.result != "enforced":
         discarded = _discard(label, "full", 0, facts)
         return CollectRunRecord("isolation", discarded.reason, None, discarded, facts, prep)

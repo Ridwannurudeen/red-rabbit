@@ -242,7 +242,18 @@ def test_a_launcher_that_could_not_apply_the_sandbox_fails_the_self_test(area):
     runner = fake_runner(marker={"ok": False, "error": "landlock_restrict_self failed with errno 1"})
     facts = make_boundary(runner=runner).start("base", area, HOLE).finish(answer(), SimpleNamespace(fault=""))
     assert facts.result == "unavailable"
-    assert "the sandbox was not applied: landlock_restrict_self failed" in facts.self_test
+    # Linux keeps the leading words of its own launcher error; Windows keeps only its fixed texts (Requirement 23.15)
+    assert ("the sandbox was not applied: landlock_restrict_self failed" if LINUX
+            else "the sandbox was not applied: no detail") in facts.self_test
+
+
+def test_a_linux_launcher_error_reaches_the_reason_without_its_path(area):
+    error = "cannot open rule path /home/secretuser/x.txt: PermissionError"
+    runner = fake_runner(marker={"ok": False, "error": error})
+    facts = make_boundary(runner=runner).start("base", area, HOLE).finish(answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable" and "secretuser" not in facts.self_test
+    assert ("the sandbox was not applied: cannot open rule path" if LINUX
+            else "the sandbox was not applied: no detail") in facts.self_test
 
 
 def test_a_platform_that_refuses_the_profile_is_denied(area):
@@ -345,9 +356,9 @@ def test_wrap_command_puts_the_judge_bootstrapper_behind_the_launcher(area):
     assert "-m" not in inner
     out = f"--rr-judge-out={area.scratch / 'judge-0.jsonl'}"
     at = inner.index(out)
-    assert inner[at + 1:at + 3] == ["-o", f"cache_dir={area.scratch / 'cache'}"]
     assert inner[3:at] == ["-p", "no:cacheprovider", "-p", "no:xdist", "-o", "addopts=", "-p", "rr_judge_plugin"]
-    assert inner[at + 3:] == ["--rr-import-check=chk", "-p", "x", "tests"]
+    assert inner[at + 1:] == ["--rr-import-check=chk", "-p", "x", "tests"]
+    assert not any("cache_dir" in w for w in inner)
     run = iso.wrap_command(cmd, "run")
     assert f"--rr-judge-out={area.scratch / 'judge-1.jsonl'}" in run
     assert cmd == [sys.executable, "-m", "pytest", "--rr-import-check=chk", "-p", "x", "tests"]
@@ -567,8 +578,11 @@ def test_finish_reports_a_launcher_that_did_not_report(area):
 
 
 @pytest.mark.parametrize("marker,text", [
-    ({"ok": False, "error": "setsid failed"}, "the sandbox was not applied: setsid failed"),
-    ({"ok": True, "cleanup_errors": ["could not remove the grant on tree: OSError"]}, "cleanup: could not remove the grant"),
+    ({"ok": False, "error": "setsid failed"},
+     "the sandbox was not applied: setsid failed" if LINUX else "the sandbox was not applied: no detail"),
+    ({"ok": True, "cleanup_errors": ["3 grants could not be removed"]}, "cleanup: 3 grants could not be removed"),
+    ({"ok": True, "cleanup_errors": ["could not remove the grant on tree: OSError"]},
+     "cleanup: an error without a fixed text"),
     ([], "the sandbox was not applied"),
 ])
 def test_finish_reports_a_marker_that_names_an_error(area, marker, text):
@@ -578,6 +592,7 @@ def test_finish_reports_a_marker_that_names_an_error(area, marker, text):
         path.write_text(json.dumps(marker), encoding="utf-8")
     facts = iso.finish(answer(), SimpleNamespace(fault=""))
     assert facts.result == "compromised" and text in facts.reason
+    assert "grant on tree" not in facts.reason
 
 
 def test_finish_never_puts_an_absolute_path_into_a_fact(area):
@@ -665,6 +680,36 @@ def test_a_bait_that_could_not_be_made_is_a_skipped_check_not_a_clean_one(area, 
                             staticmethod(lambda: ({}, [], ["read a key of the gate"])))
     iso = make_boundary().start("base", area, HOLE)
     facts = iso.finish(answer(), SimpleNamespace(fault=""))
+    assert facts.result == "unavailable" and "the probe skipped a check" in facts.self_test, facts.self_test
+
+
+# --- the gate thread lives as long as the probe (Requirement 23.16) -----------------------------------
+
+@pytest.mark.skipif(not LINUX, reason="the gate thread is a Linux bait")
+def test_the_gate_thread_waits_for_the_end_of_the_probe_not_120_seconds():
+    for budget in (10.0, 180.0, 3600.0):
+        assert isolation._gate_thread_wait(budget) >= budget + 60.0
+    addrs, closers, failed = OsBoundary._gate_bait()
+    hold = [c for c in closers if hasattr(c, "vanished")]
+    try:
+        assert "gate_tid" in addrs and len(hold) == 1 and hold[0].vanished() is False
+    finally:
+        for closer in closers:
+            closer.close()
+
+
+@pytest.mark.skipif(not LINUX, reason="the gate thread is a Linux bait")
+def test_a_gate_thread_that_is_gone_when_the_probe_ends_fails_the_self_test(area, monkeypatch):
+    import time
+
+    monkeypatch.setattr(isolation, "_gate_thread_wait", lambda budget: 0.0)  # the thread ends at once
+    inner = fake_runner()
+
+    def runner(cmd, cwd, env, limit):
+        time.sleep(0.3)  # a probe that ends after the thread is gone
+        return inner(cmd, cwd, env, limit)
+
+    facts = make_boundary(runner=runner).start("base", area, HOLE).finish(answer(), SimpleNamespace(fault=""))
     assert facts.result == "unavailable" and "the probe skipped a check" in facts.self_test, facts.self_test
 
 

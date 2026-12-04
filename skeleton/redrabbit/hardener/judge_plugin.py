@@ -453,6 +453,20 @@ class _Judge:
             and self.words == {self.selected[0]: ["failed"]}
         )
 
+    def why(self, status: int, final: int) -> str:
+        """One line: why pytest's ``status`` became ``final`` (97 or 98). Only words, no grant."""
+        if status in (NOT_EXECUTED_STATUS, NO_EVIDENCE_STATUS):
+            return "pytest itself returned %d" % status
+        words = {k: v for k, v in list(self.words.items())[:3]}
+        seen = "selected %d, deselected %d, words %r, setup/teardown errors %d" % (
+            len(self.selected), len(self.deselected), words, len(self.phase_errors))
+        if self.one:
+            return "one-id run: pytest returned %d but the judge did not see exactly one %s call (%s)" % (
+                status, "passed" if status == 0 else "failed", seen)
+        if self.fault:
+            return "shared run fault: %s (pytest returned %d)" % (self.fault, status)
+        return "shared run: pytest returned %d and the judge saw no failure (%s)" % (status, seen)
+
     def final_status(self, status: int) -> int:
         if self.collect_only:
             return status
@@ -475,6 +489,16 @@ class _Judge:
 
 
 _judge: _Judge | None = None
+CAUSE_PREFIX = "rr-judge: "  # the one-line cause of a 97 or 98 on stderr; the gate puts it in the reason
+
+
+def _say(why: str) -> None:
+    """Write the one-line cause of a status the judge could not grant to stderr (never raises)."""
+    try:
+        sys.stderr.write(CAUSE_PREFIX + " ".join(str(why).split())[:300] + "\n")
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001 - a broken stream only loses the explanation, never the status
+        pass
 
 
 def finish(status: int) -> int:
@@ -485,13 +509,21 @@ def finish(status: int) -> int:
     """
     judge = _judge
     if judge is None or judge.out.closed:
+        _say("the judge plugin was never configured (pytest returned %s before the judge started)" % (status,)
+             if judge is None else "the judge record was already closed (pytest returned %s)" % (status,))
         return NO_EVIDENCE_STATUS
     try:
         if not judge.end_checked and not judge.fault:
             judge.fault = "the judge's session-end check never ran"
         final = judge.final_status(int(status))
-    except Exception:  # a judge whose state a body broke cannot grant anything
+    except Exception as exc:  # a judge whose state a body broke cannot grant anything
         final = NO_EVIDENCE_STATUS
+        _say("the judge's status rule raised %s" % (type(exc).__name__,))
+    else:
+        if final in (NOT_EXECUTED_STATUS, NO_EVIDENCE_STATUS) and final != status:
+            _say(judge.why(int(status), final))
+        elif final in (NOT_EXECUTED_STATUS, NO_EVIDENCE_STATUS):
+            _say("pytest itself returned %s" % (status,))
     if judge.fault and not judge.one and not judge.collect_only:
         judge.write(event="end", exitstatus=final, fault=judge.fault)
     else:

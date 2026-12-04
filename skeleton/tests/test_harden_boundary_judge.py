@@ -118,15 +118,14 @@ def test_the_plan_reads_the_judge_folder_and_writes_only_the_scratch(area):
     assert set(plan["read_roots"]) & {plan["scratch"], str(area.private)} == set()
 
 
-def test_wrap_command_is_judge_command_plus_the_cache_dir_behind_the_launcher(area):
+def test_wrap_command_is_judge_command_behind_the_launcher_with_no_cache_dir_override(area):
     iso = boundary().start("base", area, HOLE)
     cmd = [sys.executable, "-B", "-m", "pytest", "--collect-only", "-q", "tests"]
     inner = iso.wrap_command(cmd, "collect")
     inner = inner[inner.index("--") + 1:]
     want = isolation.judge_command(cmd, "collect", area.scratch, area.judge)
-    at = next(i for i, w in enumerate(want) if w.startswith("--rr-judge-out="))
-    want[at + 1:at + 1] = ["-o", f"cache_dir={area.scratch / 'cache'}"]
     assert inner == want
+    assert not any("cache_dir" in w for w in inner)  # dead under -p no:cacheprovider, an error under strict_config
     assert inner[:4] == [sys.executable, "-B", "-I", str(area.judge / "rr_judge_boot.py")]
 
 

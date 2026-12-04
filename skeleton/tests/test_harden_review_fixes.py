@@ -633,7 +633,9 @@ def test_minor_3_the_reason_of_a_one_id_run_that_exits_97_names_the_status(tmp_p
     word, detail, answer = gate_one(
         tmp_path, {NEW: "import pytest\n\n\ndef test_never_runs():\n    pytest.skip('x')\n"}
     )
-    assert answer.exit_code == 97 and answer.reason == "pytest exited with code 97", answer.reason
+    assert answer.exit_code == 97 and answer.reason.startswith("pytest exited with code 97 ("), answer.reason
+    # round 14: the contained run says why it could not be granted
+    assert "rr-judge: one-id run: pytest returned 0" in answer.reason, answer.reason
 
 
 # --- "What Held Up" rows of the review, re-checked after the changes -----------------------------

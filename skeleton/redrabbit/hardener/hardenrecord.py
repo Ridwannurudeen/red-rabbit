@@ -442,6 +442,17 @@ _RECORD = _obj(
 # Cross-field rules
 # ---------------------------------------------------------------------------------------------
 
+# The only reasons an ``enforced`` worktree carries (``isolation._facts``): "" (Linux), and off Linux
+# ``isolation.NO_OUTSIDE_COPY`` or ``isolation.OUTSIDE_COPY_NOT_ENFORCED`` (Requirement 22.13 (f)). Kept equal
+# to those constants by a test; not imported, so this module stays free of the boundary code.
+ENFORCED_REASONS = (
+    "",
+    "no-outside-copy",
+    "the outside-copy guarantee is not enforced on this platform (no mask and no proved "
+    "absence); the import check is a best-effort veto",
+)
+
+
 
 def _check_worktree(w: dict[str, Any], path: str) -> None:
     iso = w["proof_isolation"]
@@ -455,8 +466,10 @@ def _check_worktree(w: dict[str, Any], path: str) -> None:
         _fail(_join(ipath, "result"), "a worktree with required false must have the result not required")
     if w["required"] and iso["result"] == "not required":
         _fail(_join(ipath, "result"), "a worktree with required true cannot have the result not required")
-    if iso["result"] in ("enforced", "not required") and iso["reason"] != "":
+    if iso["result"] == "not required" and iso["reason"] != "":
         _fail(_join(ipath, "reason"), "must be empty for this result")
+    if iso["result"] == "enforced" and iso["reason"] not in ENFORCED_REASONS:
+        _fail(_join(ipath, "reason"), "must be empty, no-outside-copy or the outside-copy note for this result")
     if iso["result"] == "enforced":
         if iso["readable_forbidden_paths"]:
             _fail(_join(ipath, "readable_forbidden_paths"), "must be empty when the result is enforced")

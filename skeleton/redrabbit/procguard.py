@@ -131,7 +131,7 @@ from redrabbit import live as live_list
 from redrabbit import pidns_init
 
 __all__ = ["ContainError", "ContainedProcess", "escapes_pending", "exclusive_run", "not_started_message",
-           "require_started", "run_contained", "take_escapes"]
+           "require_started", "reset_tree_state", "run_contained", "take_escapes", "tree_confirmed"]
 
 JOB_KILL_WAIT_SECONDS = 10.0
 # How long a run waits for another contained run on the machine to finish (Windows).
@@ -183,6 +183,39 @@ def not_started_message(cmd, done) -> str:
 
 class ContainError(OSError):
     """The command could not be contained: it was not run, or something escaped the container."""
+
+
+# What this thread knows of the process trees of its contained runs. A run that returns or raises says whether
+# its job was *confirmed* empty (a positive count of zero, never a failed query). A caller that must not undo
+# the access it gave the tree (the Windows boundary revokes its grants) asks ``tree_confirmed`` first: with no
+# run recorded since ``reset_tree_state``, or one run that was not confirmed, the answer is False.
+_tree_state = threading.local()
+
+
+def reset_tree_state() -> None:
+    """Forget the tree state of this thread: no contained run is recorded."""
+    _tree_state.seen = False
+    _tree_state.all_drained = True
+    _tree_state.prior = True
+
+
+def _begin_launch() -> None:
+    """A launch is pending from before its process starts: until its own end is seen (``_kill_noting``), nothing is
+    confirmed, so an interrupt anywhere after the start can never leave an earlier phase's confirmation standing."""
+    _tree_state.prior = bool(getattr(_tree_state, "all_drained", True))
+    _tree_state.seen = True
+    _tree_state.all_drained = False
+
+
+def _note_tree(drained: bool) -> None:
+    _tree_state.seen = True
+    _tree_state.all_drained = bool(getattr(_tree_state, "all_drained", True)) and bool(drained)
+
+
+def tree_confirmed() -> bool:
+    """True when this thread ran at least one contained command since ``reset_tree_state`` and every one of
+    them ended with a job that was confirmed to hold no process."""
+    return bool(getattr(_tree_state, "seen", False)) and bool(getattr(_tree_state, "all_drained", False))
 
 
 _ESCAPES: list[str] = []
@@ -363,6 +396,16 @@ def run_contained(
             cmd, cwd, run_env, timeout, stdin_bytes, command_string, attribution_paths)
 
 
+def _kill_noting(container) -> None:
+    """Kill the container and record whether its job was confirmed empty (an exception of the kill counts as
+    not confirmed). A POSIX container ends in a namespace or a process group and has no job to confirm."""
+    prior = bool(getattr(_tree_state, "prior", True))
+    _tree_state.seen = True
+    _tree_state.all_drained = False  # stays False when the kill raises
+    container.kill()
+    _tree_state.all_drained = prior and bool(getattr(container, "drained", True))
+
+
 def _run_contained(
     cmd: Sequence[str] | str,
     cwd: Path | str,
@@ -409,6 +452,7 @@ def _run_contained(
         watch = _start_watch([cwd, *attribution_paths])
         container = None
         try:
+            _begin_launch()
             live_list.process_launching()
             container = _start(popen_cmd, str(cwd), dict(env), out, err, stdin)
             if sys.platform != "win32":
@@ -417,25 +461,27 @@ def _run_contained(
         except BaseException as exc:
             watch.abandon()
             if container is not None:
-                container.kill()
+                _kill_noting(container)
                 container.escape_messages()  # closes the report descriptor
+            else:
+                _note_tree(False)  # the start failed half way: no job was confirmed empty
             if isinstance(exc, live_list.LiveListError):
                 raise ContainError(f"the run cannot be recorded in the live list: {exc}") from exc
             raise
-        watch.bind(container)
         timed_out = False
         try:
             try:
+                watch.bind(container)  # covered by the teardown below: an interrupt here still kills the tree
                 container.proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
         except BaseException:
             watch.abandon()  # stop the poll thread; the container is killed below
-            container.kill()
+            _kill_noting(container)
             container.escape_messages()  # closes the report descriptor
             raise
         finally:
-            container.kill()
+            _kill_noting(container)
         escaped, unattributed = watch.finish(container)
         escaped = escaped + container.escape_messages()
         if escaped:
@@ -1075,22 +1121,25 @@ if sys.platform == "win32":
             ok = _k32.QueryInformationJobObject(
                 self.job, _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION_CLASS,
                 ctypes.byref(info), ctypes.sizeof(info), None)
-            return int(info.ActiveProcesses) if ok else 0
+            return int(info.ActiveProcesses) if ok else -1  # a failed query is not "no process" (-1: unknown)
 
         def kill(self) -> None:
             job = self.job
             if job is None:
                 return
+            deadline = time.monotonic() + JOB_KILL_WAIT_SECONDS
             try:
                 _k32.TerminateJobObject(job, 1)
-                deadline = time.monotonic() + JOB_KILL_WAIT_SECONDS
                 while self._active() and time.monotonic() < deadline:
                     time.sleep(0.01)
-                self.drained = not self._active()
+                self.drained = self._active() == 0
             finally:
                 self.job = None
                 _k32.CloseHandle(job)  # KILL_ON_JOB_CLOSE is the backstop
-            self.proc.wait()
+            try:
+                self.proc.wait(max(0.0, deadline - time.monotonic()))  # inside the drain deadline, never unbounded
+            except subprocess.TimeoutExpired:
+                self.drained = False  # a process that cannot be seen to exit is not a confirmed empty tree
     def _start_windows(cmd, cwd, env, out, err, stdin) -> _WindowsContainer:
         job_name = "Local\\RedRabbit-" + uuid.uuid4().hex
         descriptor = wintypes.LPVOID()

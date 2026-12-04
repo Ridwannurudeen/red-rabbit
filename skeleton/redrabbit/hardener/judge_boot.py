@@ -144,8 +144,72 @@ def _clean_roots(trusted: list[str]) -> list[str]:
             if e in std or e in homes or os.path.normcase(os.path.basename(entry)) == zipname]
 
 
+def _ancestor_forgiving(original, start_cwd: str):  # type: ignore[no-untyped-def]
+    """A stand-in for ``_pytest.config._get_directory``: ``original``, except that a ``PermissionError`` on a
+    strict ancestor of ``start_cwd`` counts as "a directory" (the path itself is returned).
+
+    pytest stats the parent of the folder it collects (``gethookproxy``), and the contained run may not read
+    the label folder above the exported tree. Nothing is granted for it (Requirement 22 forbids a grant on any
+    parent of a root). A ``PermissionError`` on any other path, the tree and everything inside it included,
+    still raises. The comparison is lexical (no stat, no ``realpath`` of a denied folder).
+    """
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.abspath(p))
+
+    ancestors: set[str] = set()
+    here = norm(start_cwd)
+    while True:
+        up = os.path.dirname(here)
+        if up == here:
+            break
+        ancestors.add(up)
+        here = up
+
+    def _get_directory(path):  # type: ignore[no-untyped-def]
+        try:
+            return original(path)
+        except PermissionError:
+            if norm(os.fspath(path)) in ancestors:
+                return path
+            raise
+
+    return _get_directory
+
+
+class _JunitOs:
+    """The ``os`` that ``_pytest.junitxml`` sees (round 14): ``os`` itself, except ``makedirs``.
+
+    ``LogXML.pytest_sessionfinish`` calls ``os.makedirs(<scratch>, exist_ok=True)`` before it writes the junit
+    file. ``os.makedirs`` stats each parent first, and in the contained run a parent of the scratch (the run
+    folder above it) may not be readable, so ``exists`` reads False, the climb tries ``mkdir`` on a folder that
+    exists, and the ``PermissionError`` that comes back is raised out of ``pytest.main`` (a 98 in every run
+    phase, while the collect phase, which writes no junit file, passes). A folder that is already a directory
+    needs no ``makedirs``; everything else is ``os.makedirs`` unchanged.
+    """
+
+    def __getattr__(self, name):  # type: ignore[no-untyped-def]
+        return getattr(os, name)
+
+    @staticmethod
+    def makedirs(name, mode=0o777, exist_ok=False):  # type: ignore[no-untyped-def]
+        if exist_ok and os.path.isdir(name):
+            return
+        os.makedirs(name, mode, exist_ok)
+
+
+def _install_junit_shim(junitxml) -> None:  # type: ignore[no-untyped-def]
+    """Point ``junitxml``'s module global ``os`` at ``_JunitOs`` (only that module sees it)."""
+    if getattr(junitxml, "os", None) is os:
+        junitxml.os = _JunitOs()
+
+
 def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _brief(exc: BaseException) -> str:
+    """``Type: message`` on one line, at most 200 characters (the gate bounds and redacts it again)."""
+    return " ".join(f"{type(exc).__name__}: {exc}".split())[:200]
 
 
 def _refuse(why: str) -> None:
@@ -161,12 +225,16 @@ def _load(here: str, name: str, what: str):  # type: ignore[no-untyped-def]
         _refuse(f"{what} not found beside the bootstrapper")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    try:
+        spec.loader.exec_module(module)  # type: ignore[union-attr]
+    except Exception as exc:  # an unreadable copy (a container that cannot read the judge folder) is a refusal
+        _refuse(f"{what} could not be loaded: {_brief(exc)}")
     return module
 
 
 def main(argv: list[str]) -> None:
     state = start_state()  # first: what the interpreter started with (Requirement 22.13 (e))
+    start_cwd = os.getcwd()  # before the tree is on sys.path; the anchor of the ancestor shim below
     started_with = list(sys.meta_path)
     if not (sys.flags.isolated and sys.flags.safe_path and sys.flags.no_user_site):
         _refuse("not started with -I")
@@ -211,6 +279,15 @@ def main(argv: list[str]) -> None:
             if required:
                 _refuse(f"{name} cannot be imported before the tree is on sys.path")
             sys.modules[name] = None  # type: ignore[assignment]
+    import _pytest.config
+
+    original = getattr(_pytest.config, "_get_directory", None)
+    if not callable(original):
+        _refuse("_pytest.config._get_directory is missing, so a denied parent of the tree cannot be handled")
+    _pytest.config._get_directory = _ancestor_forgiving(original, start_cwd)
+    import _pytest.junitxml
+
+    _install_junit_shim(_pytest.junitxml)
     checks = [w[len(_IMPORT_CHECK):] for w in argv if w.startswith(_IMPORT_CHECK)]
     argv = [w for w in argv if not w.startswith(_IMPORT_CHECK)]
     if len(checks) > 1:
@@ -234,7 +311,7 @@ def main(argv: list[str]) -> None:
     try:
         status = int(pytest.main(argv, plugins=pinned))
     except BaseException as exc:  # pytest.main returns a status; anything else is no evidence
-        sys.stderr.write(f"rr-judge-boot: pytest.main raised {type(exc).__name__}\n")
+        sys.stderr.write(f"rr-judge-boot: pytest.main raised {_brief(exc)}\n")
         status = NO_EVIDENCE_STATUS
     for name, module in loaded.items():
         if sys.modules.get(name) is not module:
