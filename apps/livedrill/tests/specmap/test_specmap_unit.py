@@ -1,0 +1,185 @@
+"""Unit tests of ``livedrill.specmap`` and the ``mapview`` criteria projection (spec live-spec-map)."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+
+import pytest
+
+from livedrill import specmap
+from redrabbit.mapview import criteria_payload, criteria_view
+from redrabbit.parser import parse_requirements
+
+WALL = 30.0  # a loaded machine may start a Python process slowly; the timeout test sets its own
+
+NATIVE = (
+    "### Requirement 1\n\n#### Acceptance Criteria\n\n"
+    "1. first\n   continued\n\n   after a blank\n2. [X-9] labelled\n"
+    "\n### Requirement 2\n\n#### Acceptance Criteria\n\n1. second req\n"
+)
+LEGACY = "# T\n\n## Acceptance Criteria\n\n1. **[AC-1] one**\n2. two\n   more\n\n## Other\n"
+
+
+def body(text) -> bytes:
+    return json.dumps({"requirements": text}).encode("utf-8")
+
+
+def call(text, **kw):
+    reply = specmap.handle(body(text), wall=kw.pop("wall", WALL), **kw)
+    return reply.status, json.loads(reply.body)
+
+
+def triples(payload):
+    return [(p["id"], p["source_line"], p["end_line"]) for p in payload["promises"]]
+
+
+# ---------------------------------------------------------------- projection (in process)
+
+
+def test_projection_native_and_legacy_layouts():
+    native = criteria_payload(criteria_view(parse_requirements(NATIVE)))
+    assert triples(native) == [("1.1", 5, 8), ("X-9", 9, 9), ("2.1", 15, 15)]
+    assert [p["ordinal"] for p in native["promises"]] == [1, 2, 3]
+    legacy = criteria_payload(criteria_view(parse_requirements(LEGACY)))
+    assert triples(legacy) == [("AC-1", 5, 5), ("2", 6, 7)]
+    assert legacy["gates"] == [] and legacy["ok"] is True
+
+
+def test_projection_end_line_counts_cr_crlf_lf():
+    text = "## Acceptance Criteria\r\n1. a\r  b\n  c\r\n  d\n## X"
+    (promise,) = criteria_payload(criteria_view(parse_requirements(text)))["promises"]
+    assert (promise["source_line"], promise["end_line"]) == (2, 5)
+
+
+def test_projection_has_no_gate_or_text_fields():
+    payload = criteria_payload(criteria_view(parse_requirements(NATIVE)))
+    assert set(payload) == {"ok", "promises", "warnings", "gates"}
+    assert all(set(p) == {"ordinal", "id", "source_line", "end_line"} for p in payload["promises"])
+
+
+def test_projection_repeated_ids_and_warnings():
+    legacy = "## Acceptance Criteria\n1. **[A] x**\n2. **[A] y**\nstray\n  \n"
+    p = criteria_payload(criteria_view(parse_requirements(legacy)))
+    assert [x["id"] for x in p["promises"]] == ["A", "A"]  # the legacy branch keeps repeats
+    assert p["warnings"] and p["warnings"][0]["lines"] == [4]
+    native = "### Requirement 1\n#### Acceptance Criteria\n1. a\n1. b\n"
+    q = criteria_payload(criteria_view(parse_requirements(native)))
+    assert [x["id"] for x in q["promises"]] == ["1.1", "1.1-2"]
+    assert any("Duplicate" in w["message"] for w in q["warnings"])
+
+
+def test_projection_heading_outside_requirement_and_indent_outside_criterion():
+    text = "#### Acceptance Criteria\n  indented\n1. a\n"
+    p = criteria_payload(criteria_view(parse_requirements(text)))
+    assert [x["id"] for x in p["promises"]] == ["1"]
+    assert len(p["warnings"]) == 2
+
+
+# ---------------------------------------------------------------- validation (no process)
+
+
+@pytest.mark.parametrize("raw", [
+    b"", b"[]", b"{}", b'{"requirements":1}', b'{"requirements":"a","x":"b"}',
+    b'{"requirements":"a","requirements":"b"}', b'{"x":"a"}', b"\xff\xfe", b'{"requirements":"\\ud800"}',
+    b"[" * 5000, b'{"requirements":NaN}', b'{"requirements":"a"} x',
+])
+def test_malformed_bodies_are_400(raw):
+    with pytest.raises(specmap.SpecMapError) as exc:
+        specmap.validate_body(raw)
+    assert exc.value.status == 400
+
+
+def test_budgets():
+    ok = specmap.validate_body
+    with pytest.raises(specmap.SpecMapError) as e:
+        ok(b" " * (specmap.MAX_BODY_BYTES + 1))
+    assert e.value.status == 413
+    for text in ("x" * (specmap.MAX_TEXT_BYTES + 1), "\n" * specmap.MAX_LINES, "y" * (specmap.MAX_LINE_BYTES + 1),
+                 "\u00e9" * (specmap.MAX_LINE_BYTES // 2 + 1)):
+        with pytest.raises(specmap.SpecMapError) as e:
+            ok(body(text))
+        assert e.value.status == 422, text[:5]
+    assert ok(body("\n" * (specmap.MAX_LINES - 1))) == "\n" * (specmap.MAX_LINES - 1)
+    assert ok(body("y" * specmap.MAX_LINE_BYTES)) == "y" * specmap.MAX_LINE_BYTES
+    assert ok(body("\r\n" * (specmap.MAX_LINES - 1)))  # CRLF is one break
+
+
+def test_reply_headers_and_fixed_errors_in_process():
+    reply = specmap.handle(b"nope")
+    assert reply.status == 400
+    assert dict(reply.headers)["Cache-Control"] == "no-store"
+    assert dict(reply.headers)["X-Content-Type-Options"] == "nosniff"
+    assert json.loads(reply.body) == {"ok": False, "error": "bad_request", "message": specmap.ERRORS[400][1]}
+
+
+def test_busy_is_503_with_retry_after_and_releases():
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    reply = specmap.handle(body("x"), slots=slots)
+    assert reply.status == 503 and dict(reply.headers)["Retry-After"] == "2"
+    slots.release()
+    assert specmap.handle(b"{", slots=slots).status == 400
+    assert slots.acquire(blocking=False)  # a refused request did not keep the slot
+
+
+# ---------------------------------------------------------------- the worker (real subprocess)
+
+
+def test_worker_equals_in_process_projection_for_both_layouts():
+    for text in (NATIVE, LEGACY):
+        status, payload = call(text)
+        assert status == 200
+        assert payload == criteria_payload(criteria_view(parse_requirements(text)))
+
+
+def test_empty_map_is_200_with_the_engine_warning():
+    status, payload = call("")
+    assert status == 200 and payload["promises"] == []
+    assert payload["warnings"][0]["message"] == parse_requirements("").warnings[0].message
+
+
+def test_promise_and_warning_budgets_are_422_for_the_whole_result():
+    def criteria(n):
+        return "## Acceptance Criteria\n" + "".join(f"{i}. c\n" for i in range(1, n + 1))
+
+    status, payload = call(criteria(specmap.MAX_PROMISES))
+    assert status == 200 and len(payload["promises"]) == specmap.MAX_PROMISES
+    status, payload = call(criteria(specmap.MAX_PROMISES + 1))
+    assert status == 422 and "promises" not in payload and payload["error"] == "over_limit"
+    status, payload = call("## Acceptance Criteria\n" + "x\n" * (specmap.MAX_WARNINGS + 1))
+    assert status == 422
+
+
+def test_timeout_is_504_and_the_next_request_recovers():
+    status, payload = call(NATIVE, worker="while True: pass", wall=0.5)
+    assert status == 504 and payload["error"] == "timeout"
+    status, payload = call(NATIVE)
+    assert status == 200 and len(payload["promises"]) == 3
+
+
+@pytest.mark.parametrize("code", [
+    "print('not json')", "import sys; sys.exit(3)", "print('{\"ok\":true}')", "print('[]')",
+    "print('{\"ok\":true,\"promises\":[{\"ordinal\":2,\"id\":\"a\",\"source_line\":1,\"end_line\":1}],"
+    "\"warnings\":[],\"gates\":[]}')",
+    "print('{\"ok\":true,\"promises\":[],\"warnings\":[],\"gates\":[1]}')",
+    "print('x' * 200000)", "raise SystemExit",
+])
+def test_invalid_worker_replies_are_502(code):
+    status, payload = call("x", worker=code)
+    assert status == 502 and payload["error"] == "bad_worker_reply"
+
+
+def test_submitted_text_is_never_returned_or_left_in_error_bodies():
+    canary = "CANARY-7f3a91"
+    # Engine warnings and ids quote visitor text by design (the page renders them as text nodes); a
+    # criterion body and every error body never carry it.
+    texts = [f"## Acceptance Criteria\n1. {canary}\n   more {canary}\n", canary * 3000]
+    for text in texts:
+        status, payload = call(text)
+        assert status in (200, 422)
+        assert canary not in json.dumps(payload)
+    status, payload = call(f"1. {canary}", worker="raise RuntimeError(%r)" % canary)
+    assert status == 502 and canary not in json.dumps(payload)
+    assert re.fullmatch(r"[\x20-\x7e]*", json.dumps(payload))
