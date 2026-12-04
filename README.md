@@ -24,7 +24,7 @@ Judges: [`TESTING.md`](TESTING.md) has one button, one command and the platform 
 | Guard hook | A `PreToolUse` hook that allows every valid tool call with no rabbit live, and while a drill is live allows only `read_file` of an existing path inside the workspace, so an agent cannot write files or run commands through Kiro tools while a rabbit is live. | `skeleton/redrabbit/kirohook.py`, `skeleton/tests/test_kirohook_portable.py` |
 | Custom agent | Runs the headless reviewer that the reviewer gate asks, so the reviewer gets its own verdict beside the two test gates. | `.kiro/agents/red-rabbit-reviewer.json` |
 | Powers | Package each application's server, skills and wake words into a power, which starts nothing until a tool is called. Each power requires its Python server installed on PATH. | `apps/line/power/`, `apps/guarddrill/power/` |
-| MCP | Lets an agent start a drill and read its map without a shell, so the server, not the agent, asks for credit consent before starting Kiro. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
+| MCP | Lets an agent start a drill and read its map without a shell, so the server, not the agent, asks before it spends Kiro credits. | `skeleton/redrabbit/mcpserver/`, `apps/guarddrill/guarddrill/mcpserver.py` |
 | Property-based tests | Check, over many generated inputs, that the parser and the servers hold and never start `kiro-cli` unasked, so the no-start rule is checked beyond hand-written examples. | `skeleton/tests/test_properties.py`, `skeleton/tests/test_mcp_properties.py` |
 | Kiro CLI headless | The reviewer gate starts `kiro-cli chat --v3 --no-interactive`, and the server trials ran on headless CLI V3, which lets a drill run the reviewer without an open Kiro session. | `skeleton/redrabbit/agents.py` |
 | Kiro IDE | Not run in a live session. Disclosed under Honest limits. | pending |
@@ -121,7 +121,7 @@ Kiro wrote the specs, steering files and development hooks. The current root `.k
 
 Four development hooks run focused tests, check spec links, scan new text for private paths or remind the builder to verify a finished task. Three call the same helper. One custom reviewer agent reads a planted change and gives a verdict. The reviewer runs through headless `kiro-cli` V3. [Hook files][hooks] · [Hook helper][hook-helper] · [Reviewer definition][reviewer] · [CLI launch][cli-launch]
 
-Line and Guard Drill each ship a Kiro power with an MCP server. Hypothesis generates parser inputs and checks that the server asks for credit consent before starting Kiro. [Line power][line-power] · [Guard Drill power][guard-power] · [Parser properties][parser-properties] · [Server consent property][consent-property]
+Line and Guard Drill each ship a Kiro power with an MCP server. Hypothesis generates parser inputs and checks that the server asks before it spends Kiro credits. [Line power][line-power] · [Guard Drill power][guard-power] · [Parser properties][parser-properties] · [Server consent property][consent-property]
 
 The power trials found a permission boundary worth checking. On `kiro-cli` 3.8.1, approving `kiro_powers` to read a map also admitted tools outside the requested list. Line’s `task_promises` reached its server and returned a task lookup error. Guard Drill’s `guard_drill` ran. In a separate trial, each shipped power served one map read with its manifest installed unchanged. [Line trials][line-trials] · [Guard Drill trials][guard-trials]
 
