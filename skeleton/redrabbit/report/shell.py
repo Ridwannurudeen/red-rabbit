@@ -130,12 +130,19 @@ def footer_v2(colophon: str) -> str:
     return '<p class="rr-colophon">' + colophon + '</p><p class="rr-foot-links">' + links + "</p>"
 
 
-def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: str | None = None) -> str:
+def status_pill(text: str) -> str:
+    """The status pill beside the wordmark (Requirement 28.2): a red dot and ``text``, markup the caller made."""
+    return '<span class="rr-status"><span class="rr-status-dot" aria-hidden="true"></span>' + text + "</span>"
+
+
+def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: str | None = None,
+              status: str | None = None) -> str:
     """The whole HTML document of ``page`` in the frame of a v2 site (links are bare file names).
 
     The header holds the brand, one link for each ``NavItem`` and, last, the one absolute anchor
     of the Site: ``Repo``, whose only attribute is the ``href`` that equals ``repo_url``. A skip
-    link leads to ``<main id="main">``; ``footer`` is the colophon markup of ``footer_v2``.
+    link leads to ``<main id="main">``; ``footer`` is the colophon markup of ``footer_v2``;
+    ``status`` is the markup of ``status_pill``, written beside the brand when given.
     """
     check_name(page.name)
     if page.script is not None:
@@ -172,6 +179,7 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: 
         '<header class="rr-top"><div class="rr-wrap rr-top-in">',
         '<a class="rr-brand" href="' + link("", INDEX_NAME) + '"><span class="rr-mark" aria-hidden="true"></span>'
         '<span class="rr-brand-text">' + h("Red Rabbit") + "</span></a>",
+        *([status] if status is not None else []),
         '<nav class="rr-nav" aria-label="Site">',
         *items,
         "</nav>",

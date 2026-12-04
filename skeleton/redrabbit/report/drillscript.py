@@ -116,9 +116,20 @@ card.appendChild(make("p","rr-gate-reason","Each reviewer run spends one-time Ki
 return card}
 
 function diffBlock(p,sent){
-var pre=make("pre","rr-diffprev rr-diff-ran"),a=lines(text("rr-src-"+p)),b=lines(sent);
+var pre=make("pre","rr-diffprev rr-diff-ran"),last=function(x,k,arr){return k<arr.length-1||x!==""},a=lines(text("rr-src-"+p)).filter(last),b=lines(sent).filter(last);
 if(a.length>400||b.length>400){pre.appendChild(make("span","rr-dg-note","The diff is limited to 400 lines."));return pre}
-diff(a,b).forEach(function(o){var r=row(o[0],o[1]);r.classList.add("rr-dg-flat");pre.appendChild(r)});
+var ops=diff(a,b),n=ops.length,ai=[],bi=[],ch=[],x=0,y=0,k,C=3,s,e;
+for(k=0;k<n;k++){ai.push(x);bi.push(y);if(ops[k][0]!=="+"){x++}if(ops[k][0]!=="-"){y++}if(ops[k][0]!==" "){ch.push(k)}}
+if(!ch.length){pre.appendChild(make("span","rr-dg-note","No change: the text that ran is the pinned function."));return pre}
+pre.appendChild(make("span","rr-dg rr-dg-flat rr-dg-meta","--- the pinned function"));
+pre.appendChild(make("span","rr-dg rr-dg-flat rr-dg-meta","+++ the text that ran"));
+function hunk(s,e){var j,oc=0,nc=0;
+for(j=s;j<=e;j++){if(ops[j][0]!=="+"){oc++}if(ops[j][0]!=="-"){nc++}}
+pre.appendChild(make("span","rr-dg rr-dg-flat rr-dg-hunk","@@ -"+(ai[s]+(oc?1:0))+","+oc+" +"+(bi[s]+(nc?1:0))+","+nc+" @@"));
+for(j=s;j<=e;j++){var r=row(ops[j][0],ops[j][1]);r.classList.add("rr-dg-flat");pre.appendChild(r)}}
+s=Math.max(0,ch[0]-C);e=Math.min(n-1,ch[0]+C);
+for(k=1;k<ch.length;k++){if(ch[k]-C<=e+1){e=Math.min(n-1,ch[k]+C)}else{hunk(s,e);s=ch[k]-C;e=Math.min(n-1,ch[k]+C)}}
+hunk(s,e);
 return pre}
 
 function show(o,p,sent){

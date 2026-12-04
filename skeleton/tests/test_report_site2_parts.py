@@ -44,7 +44,7 @@ def test_every_token_pair_meets_its_contrast():
 def test_the_palette_is_the_decided_one():
     # Requirement 25.1 amends the palette of Requirements 23.6 and 24.2: dark.
     assert tokens2.COLOURS["--rr-canvas"] == "#0A0A0B"
-    assert tokens2.COLOURS["--rr-paper"] == "#111316"
+    assert tokens2.COLOURS["--rr-paper"] == "#111214"  # Requirement 28.1 (site v6)
     assert tokens2.COLOURS["--rr-bad"] == "#FF5A5F"
     assert tokens2.COLOURS["--rr-good"] == "#3DD68C"
     assert tokens2.COLOURS["--rr-wait"] == "#F5B544"

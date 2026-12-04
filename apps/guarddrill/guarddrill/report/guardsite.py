@@ -537,10 +537,11 @@ class GuardPairProvider:
         with allow.using(self._privacy()):
             page = self._page(ctx.ledger)
             footer = getattr(ctx, "footer", None)
-            pages = {PAGE_NAME: shell.render_v2(page, ctx.nav, ctx.repo_url, footer)}
+            status = getattr(ctx, "status", None)
+            pages = {PAGE_NAME: shell.render_v2(page, ctx.nav, ctx.repo_url, footer, status)}
             if self._live:
                 live = build_live_page(self._live_cards(), ctx.ledger)
-                pages[LIVE_NAME] = shell.render_v2(live, ctx.nav, ctx.repo_url, footer)
+                pages[LIVE_NAME] = shell.render_v2(live, ctx.nav, ctx.repo_url, footer, status)
             return pages
 
     def _ide(self, word: str | None) -> str:

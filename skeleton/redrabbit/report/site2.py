@@ -39,6 +39,7 @@ from redrabbit.report.shell import (
     NavItem,
     footer_v2,
     render_v2,
+    status_pill,
 )
 from redrabbit.report.text import NumberLedger, h
 from redrabbit.report.ui import DOT
@@ -54,6 +55,9 @@ NAV_LABELS = (
 PAGES = frozenset(name for name, _ in NAV_LABELS)
 FOOTER_1 = "Built from"
 FOOTER_2 = "committed records"
+STATUS_1 = "Reviewer"
+STATUS_2 = "of"
+STATUS_3 = "caught"
 
 
 def site_scripts(plan: SitePlan) -> Mapping[str, str]:
@@ -106,15 +110,17 @@ def _build(plan: SitePlan) -> SiteFiles:
     repo_url = plan.repo_url
     footer = footer_v2(h(FOOTER_1) + " " + ledger.count(len(infos), "committed records of the footer") + " " + h(FOOTER_2)
                        + DOT + h("Seed") + " " + ledger.count(SEED, "seed of the footer"))
+    status = status_pill(h(STATUS_1) + " " + ledger.count(facts.reviewer_caught, "promises the reviewer caught, status pill")
+                         + " " + h(STATUS_2) + " " + ledger.count(facts.promises, "promises drilled, status pill") + " " + h(STATUS_3))
     after_line = (GUARD_NAME, "Next dossier: Guard Drill \u2192") if guard_provider is not None else (
         CACHETOOLS_NAME, "Next dossier: cachetools \u2192")
-    rendered[INDEX_NAME] = render_v2(play.build(exhibit, facts, v2.rounds, ledger, proofs, records=len(infos)), nav, repo_url, footer)
-    rendered[LINE_NAME] = render_v2(linepage.build(exhibit, facts, ledger, after_line), nav, repo_url, footer)
+    rendered[INDEX_NAME] = render_v2(play.build(exhibit, facts, v2.rounds, ledger, proofs, records=len(infos)), nav, repo_url, footer, status)
+    rendered[LINE_NAME] = render_v2(linepage.build(exhibit, facts, ledger, after_line), nav, repo_url, footer, status)
     if v2.live is not None:
-        rendered[DRILL_NAME] = render_v2(livepage.build(exhibit, v2.live, ledger), nav, repo_url, footer)
-    rendered[CACHETOOLS_NAME] = render_v2(ctpage.build(exhibit, ledger, (HOW_NAME, "Next: how it's made \u2192")), nav, repo_url, footer)
+        rendered[DRILL_NAME] = render_v2(livepage.build(exhibit, v2.live, ledger), nav, repo_url, footer, status)
+    rendered[CACHETOOLS_NAME] = render_v2(ctpage.build(exhibit, ledger, (HOW_NAME, "Next: how it's made \u2192")), nav, repo_url, footer, status)
     if guard_provider is not None:
-        ctx = BuildContext(plan.title, "", repo_url, nav, ledger, v2=True, footer=footer)
+        ctx = BuildContext(plan.title, "", repo_url, nav, ledger, v2=True, footer=footer, status=status)
         pages = guard_provider.pages(ctx)
         if set(pages) != {GUARD_NAME}:
             raise ValueError(f"the guard provider must emit exactly {GUARD_NAME}")
@@ -131,6 +137,6 @@ def _build(plan: SitePlan) -> SiteFiles:
             getattr(guard_provider, "commits", None)) else ()
         how = howpage2.build(exhibit, v2.trail, infos, hashes, repo_url, ledger, title=plan.title,
                              paths=v2.paths, spot_ref=v2.spot_ref, guard_commits=guard_commits)
-        files[HOW_NAME] = render_v2(how, nav, repo_url, footer).encode("utf-8")
+        files[HOW_NAME] = render_v2(how, nav, repo_url, footer, status).encode("utf-8")
     files[MANIFEST_NAME] = _manifest(files, infos)
     return SiteFiles(files)
