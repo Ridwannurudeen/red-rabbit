@@ -137,3 +137,5 @@ Rules for every task:
 - [x] 9.5 Prove the two nginx limits independently (R2 item 5)
 
 - [x] 9.6 Keep the forgery test inside pytest scratch (R2 note)
+
+- [x] 10.1 Bound relay shutdown after a reap timeout and hold the slot (R3 item 1)

@@ -177,6 +177,7 @@ class DockerRunner:
         self._slots_lock = threading.Lock()
         self.timeout, self.gate_timeout, self.max_output = timeout, gate_timeout, max_output
         self.max_wire = max_wire
+        self.join_timeout = 2.0  # one shared deadline for stopping the relay threads
 
     def _remove(self, name: str) -> None:
         try:
@@ -310,7 +311,14 @@ class DockerRunner:
             return self._dnr(gid, name, config.REASONS["noreport"]), confirmed
 
     def _reap(self, procs: list, threads: list) -> bool:
-        """Kill and reap every started child, close owned pipe ends, stop every started thread."""
+        """Kill and reap every started child, stop every started thread within one deadline, then
+        close the owned pipe ends. False when a child or a thread is not confirmed stopped.
+
+        The threads are joined first so that the verdict is drained before its stream is closed.
+        A pipe is closed through its raw descriptor (no flush, no buffer lock). When everything is
+        confirmed stopped nothing else uses the pipes, so they are closed here. Otherwise a survivor
+        may keep a read open, which a close can wait on (Windows), so the closes run in helper
+        threads joined within a second deadline of the same length; the slot is held either way."""
         for proc in procs:
             self._kill(proc)
         ok = True
@@ -319,17 +327,40 @@ class DockerRunner:
                 proc.wait(timeout=config.RM_TIMEOUT_SECONDS)
             except (subprocess.TimeoutExpired, OSError):
                 ok = False
-            for pipe in (getattr(proc, "stdin", None), getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
-                try:
-                    if pipe is not None and hasattr(pipe, "close"):
-                        pipe.close()
-                except (OSError, ValueError):
-                    pass
+        end = time.monotonic() + self.join_timeout
         for thread in threads:
-            thread.join(timeout=2.0)
+            thread.join(timeout=max(0.0, end - time.monotonic()))
             if thread.is_alive():
                 ok = False
-        return ok
+        pipes = [p for proc in procs for p in (getattr(proc, "stdin", None), getattr(proc, "stdout", None),
+                                               getattr(proc, "stderr", None)) if p is not None]
+        if ok:
+            for pipe in pipes:
+                self._close_raw(pipe)
+            return True
+        closers = []
+        for pipe in pipes:
+            closer = threading.Thread(target=self._close_raw, args=(pipe,), daemon=True)
+            try:
+                closer.start()
+            except RuntimeError:
+                continue  # left open rather than risk blocking; the slot is held
+            closers.append(closer)
+        end = time.monotonic() + self.join_timeout  # a second, equal deadline: at most two in total
+        for closer in closers:
+            closer.join(timeout=max(0.0, end - time.monotonic()))
+        return False
+
+    @staticmethod
+    def _close_raw(pipe) -> None:
+        """Close the descriptor under a buffered pipe without flushing and without its lock."""
+        target = getattr(pipe, "raw", None) or pipe
+        try:
+            if target is not None and hasattr(target, "close"):
+                target.close()
+        except (OSError, ValueError):
+            pass
+
     @staticmethod
     def _kill(proc: subprocess.Popen) -> None:
         try:

@@ -580,3 +580,60 @@ def test_the_source_frame_and_both_directions_share_one_budget(extra: int, verdi
     rec = Talking(up + b"u" * extra, down)
     data = json.loads(runner(rec, max_wire=limit).run(b"x").data)
     assert [g["verdict"] for g in data["gates"]] == [verdict] * 2
+
+# --- relay shutdown on real pipes (fix round R3, item 1) ---------------------------------------
+
+class PipeProc(FakeProc):
+    """A child whose stdout and stderr are real OS pipes. The write ends stay open here, as if a
+    surviving child still held them, so a relay thread is truly blocked in a read."""
+
+    def __init__(self, survives: bool) -> None:
+        super().__init__()
+        self.survives = survives
+        self.writers: list[int] = []
+        ends = []
+        for _ in range(2):
+            r, w = os.pipe()
+            self.writers.append(w)
+            ends.append(open(r, "rb"))  # a BufferedReader, as subprocess.PIPE gives
+        self.stdout, self.stderr = ends
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.survives:
+            raise subprocess.TimeoutExpired("x", timeout or 0)
+        return 0
+
+    def free(self) -> None:
+        for w in self.writers:
+            try:
+                os.close(w)
+            except OSError:
+                pass
+
+
+@pytest.mark.parametrize("survives", [True, False])
+def test_cleanup_returns_within_the_deadline_when_a_relay_is_blocked_on_a_real_pipe(survives: bool) -> None:
+    rec = Recorder(lambda gate: PipeProc(survives))
+    run, rec = slot_runner(Docker(), rec)
+    run.join_timeout = 0.3
+    result: list = []
+
+    def go() -> None:
+        try:
+            run.run(b"x")
+        except CleanupUncertain as exc:
+            result.append(exc)
+
+    started = time.monotonic()
+    worker = threading.Thread(target=go, daemon=True)
+    worker.start()
+    worker.join(8.0)
+    try:
+        assert not worker.is_alive(), "cleanup blocked on a pipe that something still holds"
+        assert time.monotonic() - started < 6.0
+        assert len(result) == 1  # the slot is held: fatal recovery, no free use
+        assert run._free == [SLOTS[1]]  # noqa: SLF001
+    finally:
+        for proc in rec.procs:
+            if isinstance(proc, PipeProc):
+                proc.free()
