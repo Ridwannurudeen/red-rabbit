@@ -262,3 +262,11 @@ Rules for every task:
 
 - [x] 11.3 Landlock: type check before set membership, rewrite the runs that equal the old module; regenerate `digests.json`
   - _Requirements: 18.10, 18.11_
+
+### 12. Fix round 2 of the rewrite (Requirement 19)
+
+- [x] 12.1 Supervisor, guest and Landlock: rewrite every executable run that the normalised comparison matches; regenerate digests.json
+  - _Requirements: 19.1, 19.3_
+
+- [x] 12.2 Guest: own the stream before popping its descriptor in _OutputPump._adopt; add a test
+  - _Requirements: 19.2_

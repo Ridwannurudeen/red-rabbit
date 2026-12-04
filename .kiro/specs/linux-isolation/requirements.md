@@ -356,3 +356,13 @@ Out of scope: the Windows backend; any change to the Kiro hooks, agent configs o
 9. A `--bridge-fd` value that is not ASCII decimal digits, or that `int` cannot convert or is above 2,147,483,647, SHALL end the shim with exit 125 and no record. THE command line defaults are `--mode required`, `--cwd /` and the four file defaults of Requirement 16.2.
 10. `landlock.build_rules` SHALL check that every path is a string before it tests the path for membership in a set, so that a list, a dict or any unhashable value is a `LandlockError` (Requirement 17.6) and never a `TypeError`.
 11. NO run of five or more consecutive non-trivial lines of `supervisor.py`, `guest.py` or `landlock.py` SHALL equal a run of the pre-rewrite modules, except pinned text (reason texts, the policy text), kernel and ABI constants, and the imports that the module must have. Test: none (a review by `diff`).
+
+### Requirement 19: Fix round 2 of the Linux isolation rewrite
+
+**User Story:** As a reviewer of the rewrite, I want the three modules to hold no executable code of the pre-rewrite modules and the output pump to own each descriptor before it lets go of the previous owner, so that the shipped code is a new implementation and an allocation failure cannot leak a descriptor.
+
+#### Acceptance Criteria
+
+1. A normalised comparison of the syntax trees (local and argument names by binding, docstrings dropped, one-expression helpers and single-use locals inlined, runs of four or more statements compared after flattening `try`, `with`, `if` and `for` bodies in order, nested functions included) of supervisor.py, guest.py and landlock.py against the pre-rewrite modules SHALL report no match beyond imports, pinned text, kernel and ABI constants, syscall prototypes and public dataclass field lists. This replaces the five-line diff review of 18.11. Behaviour, syscalls and the order of every security check stay as they were.
+2. _OutputPump._adopt SHALL take each descriptor out of ctx.pipes only after the pump owns it (the stream is registered in open), so that a failure to allocate the stream or to register it leaves the descriptor in ctx.pipes, where _drop_pipes closes it, and never leaves it in neither place. Test: 	est_census_linuxiso_fix2_guest.py.
+3. digests.json SHALL be regenerated with python -m guarddrill.linuxiso.supervisor --digests after the edit of guest.py and landlock.py.

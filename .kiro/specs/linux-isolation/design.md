@@ -476,3 +476,7 @@ Requirement 17 lists the contract. The rewrite keeps the syscall wrapper behind 
 ## Fix round 1 (Requirement 18)
 
 The supervisor keeps one ledger of owned descriptors and now fills it at the moment each descriptor opens. After the `bwrap` start, one `try` around the pump and the reaper kills and reaps on any exception, so the failure paths of the selector, of `register` and of an interrupt all end with no running child. A read error on an evidence stream is a refusal. `judge` is a list of small checks in the order of Requirement 15.8, and the architecture is asked only by the last of them. The shim builds the poll set in `_arm`, and `main` closes what is left in `ctx.pipes` in a `finally`. The Landlock builder checks the type of a path first.
+
+## Fix round 2 (Requirement 19)
+
+The three modules are written again in a different structure: smaller named helpers (`_slurp`, `_checked_module`, `_documents`, `_launch`, `_tolerating_io`, `_put_frame`, `_tell_bridge`, `_attempt_quietly`, `_c_argument`), a generator for the status documents, a queue for the option list and a `translate` table for the reason text. The order of every check that guards security is unchanged. The output pump leaves a descriptor in `ctx.pipes` until its stream holds it.
