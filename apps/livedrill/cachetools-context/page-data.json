@@ -1,0 +1,2898 @@
+{
+ "endpoint": "api/drill/cachetools",
+ "format": "rr-ctdrill-page/1",
+ "promises": [
+  {
+   "body_line": 636,
+   "end_line": 651,
+   "file": "src/cachetools/__init__.py",
+   "function": "TLRUCache.__setitem__",
+   "id": "1.1",
+   "lines": [
+    {
+     "n": 635,
+     "text": "    def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):"
+    },
+    {
+     "n": 636,
+     "text": "        with self.timer as time:"
+    },
+    {
+     "n": 637,
+     "text": "            self.expire(time)"
+    },
+    {
+     "n": 638,
+     "text": "            expires = self.__ttu(key, value, time)"
+    },
+    {
+     "n": 639,
+     "text": "            if not (time < expires):"
+    },
+    {
+     "n": 640,
+     "text": "                # updating an existing item with an already expired"
+    },
+    {
+     "n": 641,
+     "text": "                # one should remove the existing item"
+    },
+    {
+     "n": 642,
+     "text": "                return self.__delitem(key)"
+    },
+    {
+     "n": 643,
+     "text": "            cache_setitem(self, key, value)"
+    },
+    {
+     "n": 644,
+     "text": "        # removing an existing item would break the heap structure, so"
+    },
+    {
+     "n": 645,
+     "text": "        # only mark it as removed for now"
+    },
+    {
+     "n": 646,
+     "text": "        try:"
+    },
+    {
+     "n": 647,
+     "text": "            self.__getitem(key).removed = True"
+    },
+    {
+     "n": 648,
+     "text": "        except KeyError:"
+    },
+    {
+     "n": 649,
+     "text": "            pass"
+    },
+    {
+     "n": 650,
+     "text": "        self.__items[key] = item = TLRUCache._Item(key, expires)"
+    },
+    {
+     "n": 651,
+     "text": "        heapq.heappush(self.__order, item)"
+    }
+   ],
+   "proposals": [
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -633,7 +633,7 @@\n             return cache_getitem(self, key)\n \n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n-        with self.timer as time:\n+        with (self.timer + 1) as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n",
+     "index": 0,
+     "line": 636,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -634,7 +634,7 @@\n \n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n-            self.expire(time)\n+            (self.expire(time) + 1)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n                 # updating an existing item with an already expired\n",
+     "index": 0,
+     "line": 637,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -634,7 +634,7 @@\n \n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n-            self.expire(time)\n+            self.expire((time + 1))\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n                 # updating an existing item with an already expired\n",
+     "index": 1,
+     "line": 637,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -635,7 +635,7 @@\n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n             self.expire(time)\n-            expires = self.__ttu(key, value, time)\n+            expires = (self.__ttu(key, value, time) + 1)\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n",
+     "index": 0,
+     "line": 638,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -635,7 +635,7 @@\n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n             self.expire(time)\n-            expires = self.__ttu(key, value, time)\n+            expires = self.__ttu((key + 1), value, time)\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n",
+     "index": 1,
+     "line": 638,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -635,7 +635,7 @@\n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n             self.expire(time)\n-            expires = self.__ttu(key, value, time)\n+            expires = self.__ttu(key, (value + 1), time)\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n",
+     "index": 2,
+     "line": 638,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -635,7 +635,7 @@\n     def __setitem__(self, key, value, cache_setitem=Cache.__setitem__):\n         with self.timer as time:\n             self.expire(time)\n-            expires = self.__ttu(key, value, time)\n+            expires = self.__ttu(key, value, (time + 1))\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n",
+     "index": 3,
+     "line": 638,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "<",
+      "default": "<=",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -636,7 +636,7 @@\n         with self.timer as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n-            if not (time < expires):\n+            if not (time <= expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n",
+     "index": 0,
+     "line": 639,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -636,7 +636,7 @@\n         with self.timer as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n-            if not (time < expires):\n+            if (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n",
+     "index": 0,
+     "line": 639,
+     "rule": "drop_negation"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -636,7 +636,7 @@\n         with self.timer as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n-            if not (time < expires):\n+            if not ((time + 1) < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n",
+     "index": 0,
+     "line": 639,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -636,7 +636,7 @@\n         with self.timer as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n-            if not (time < expires):\n+            if not (time < (expires + 1)):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n",
+     "index": 1,
+     "line": 639,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -636,7 +636,7 @@\n         with self.timer as time:\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n-            if not (time < expires):\n+            if not (not (time < expires)):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n",
+     "index": 0,
+     "line": 639,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -639,7 +639,7 @@\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n-                return self.__delitem(key)\n+                return (self.__delitem(key) + 1)\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n",
+     "index": 0,
+     "line": 642,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -639,7 +639,7 @@\n             if not (time < expires):\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n-                return self.__delitem(key)\n+                return self.__delitem((key + 1))\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n",
+     "index": 1,
+     "line": 642,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -640,7 +640,7 @@\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n-            cache_setitem(self, key, value)\n+            (cache_setitem(self, key, value) + 1)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n",
+     "index": 0,
+     "line": 643,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -640,7 +640,7 @@\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n-            cache_setitem(self, key, value)\n+            cache_setitem((self + 1), key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n",
+     "index": 1,
+     "line": 643,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -640,7 +640,7 @@\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n-            cache_setitem(self, key, value)\n+            cache_setitem(self, (key + 1), value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n",
+     "index": 2,
+     "line": 643,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -640,7 +640,7 @@\n                 # updating an existing item with an already expired\n                 # one should remove the existing item\n                 return self.__delitem(key)\n-            cache_setitem(self, key, value)\n+            cache_setitem(self, key, (value + 1))\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n",
+     "index": 3,
+     "line": 643,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -644,7 +644,7 @@\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n-            self.__getitem(key).removed = True\n+            self.__getitem(key).removed = False\n         except KeyError:\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n",
+     "index": 0,
+     "line": 647,
+     "rule": "flip_boolean_literal"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -644,7 +644,7 @@\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n         try:\n-            self.__getitem(key).removed = True\n+            self.__getitem((key + 1)).removed = True\n         except KeyError:\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n",
+     "index": 0,
+     "line": 647,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -645,7 +645,7 @@\n         # only mark it as removed for now\n         try:\n             self.__getitem(key).removed = True\n-        except KeyError:\n+        except (KeyError + 1):\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n         heapq.heappush(self.__order, item)\n",
+     "index": 0,
+     "line": 648,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -647,7 +647,7 @@\n             self.__getitem(key).removed = True\n         except KeyError:\n             pass\n-        self.__items[key] = item = TLRUCache._Item(key, expires)\n+        self.__items[(key + 1)] = item = TLRUCache._Item(key, expires)\n         heapq.heappush(self.__order, item)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n",
+     "index": 0,
+     "line": 650,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -647,7 +647,7 @@\n             self.__getitem(key).removed = True\n         except KeyError:\n             pass\n-        self.__items[key] = item = TLRUCache._Item(key, expires)\n+        self.__items[key] = item = (TLRUCache._Item(key, expires) + 1)\n         heapq.heappush(self.__order, item)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n",
+     "index": 1,
+     "line": 650,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -647,7 +647,7 @@\n             self.__getitem(key).removed = True\n         except KeyError:\n             pass\n-        self.__items[key] = item = TLRUCache._Item(key, expires)\n+        self.__items[key] = item = TLRUCache._Item((key + 1), expires)\n         heapq.heappush(self.__order, item)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n",
+     "index": 2,
+     "line": 650,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -647,7 +647,7 @@\n             self.__getitem(key).removed = True\n         except KeyError:\n             pass\n-        self.__items[key] = item = TLRUCache._Item(key, expires)\n+        self.__items[key] = item = TLRUCache._Item(key, (expires + 1))\n         heapq.heappush(self.__order, item)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n",
+     "index": 3,
+     "line": 650,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -648,7 +648,7 @@\n         except KeyError:\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n-        heapq.heappush(self.__order, item)\n+        (heapq.heappush(self.__order, item) + 1)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n         with self.timer as time:\n",
+     "index": 0,
+     "line": 651,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -648,7 +648,7 @@\n         except KeyError:\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n-        heapq.heappush(self.__order, item)\n+        heapq.heappush((self.__order + 1), item)\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n         with self.timer as time:\n",
+     "index": 1,
+     "line": 651,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -648,7 +648,7 @@\n         except KeyError:\n             pass\n         self.__items[key] = item = TLRUCache._Item(key, expires)\n-        heapq.heappush(self.__order, item)\n+        heapq.heappush(self.__order, (item + 1))\n \n     def __delitem__(self, key, cache_delitem=Cache.__delitem__):\n         with self.timer as time:\n",
+     "index": 2,
+     "line": 651,
+     "rule": "offset_operand"
+    }
+   ],
+   "recorded": {
+    "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5e6f6a1 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -637,9 +637,7 @@ class TLRUCache(_TimedCache):\n             self.expire(time)\n             expires = self.__ttu(key, value, time)\n             if not (time < expires):\n-                # updating an existing item with an already expired\n-                # one should remove the existing item\n-                return self.__delitem(key)\n+                return  # skip expired items\n             cache_setitem(self, key, value)\n         # removing an existing item would break the heap structure, so\n         # only mark it as removed for now\n",
+    "failing": {
+     "examples": [
+      "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+     ],
+     "full": [
+      "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+     ]
+    },
+    "optional": [],
+    "rabbit": "ct-rabbit-1"
+   }
+  },
+  {
+   "body_line": 78,
+   "end_line": 96,
+   "file": "src/cachetools/__init__.py",
+   "function": "Cache.__setitem__",
+   "id": "2.1",
+   "lines": [
+    {
+     "n": 77,
+     "text": "    def __setitem__(self, key, value):"
+    },
+    {
+     "n": 78,
+     "text": "        maxsize = self.__maxsize"
+    },
+    {
+     "n": 79,
+     "text": "        size = self.getsizeof(value)"
+    },
+    {
+     "n": 80,
+     "text": "        if size < 0:"
+    },
+    {
+     "n": 81,
+     "text": "            raise ValueError(\"value size must be non-negative\")"
+    },
+    {
+     "n": 82,
+     "text": "        if size > maxsize:"
+    },
+    {
+     "n": 83,
+     "text": "            raise ValueError(\"value too large\")"
+    },
+    {
+     "n": 84,
+     "text": "        if key not in self.__data:"
+    },
+    {
+     "n": 85,
+     "text": "            diffsize = size"
+    },
+    {
+     "n": 86,
+     "text": "            while self.__currsize + diffsize > maxsize:"
+    },
+    {
+     "n": 87,
+     "text": "                self.popitem()"
+    },
+    {
+     "n": 88,
+     "text": "        else:"
+    },
+    {
+     "n": 89,
+     "text": "            diffsize = size - self.__size[key]"
+    },
+    {
+     "n": 90,
+     "text": "            while self.__currsize + diffsize > maxsize:"
+    },
+    {
+     "n": 91,
+     "text": "                self.popitem()"
+    },
+    {
+     "n": 92,
+     "text": "                if key not in self.__data:"
+    },
+    {
+     "n": 93,
+     "text": "                    diffsize = size"
+    },
+    {
+     "n": 94,
+     "text": "        self.__data[key] = value"
+    },
+    {
+     "n": 95,
+     "text": "        self.__size[key] = size"
+    },
+    {
+     "n": 96,
+     "text": "        self.__currsize += diffsize"
+    }
+   ],
+   "proposals": [
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -75,7 +75,7 @@\n             return self.__missing__(key)\n \n     def __setitem__(self, key, value):\n-        maxsize = self.__maxsize\n+        maxsize = (self.__maxsize + 1)\n         size = self.getsizeof(value)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n",
+     "index": 0,
+     "line": 78,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -76,7 +76,7 @@\n \n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n-        size = self.getsizeof(value)\n+        size = (self.getsizeof(value) + 1)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n",
+     "index": 0,
+     "line": 79,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -76,7 +76,7 @@\n \n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n-        size = self.getsizeof(value)\n+        size = self.getsizeof((value + 1))\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n",
+     "index": 1,
+     "line": 79,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": 0,
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 0
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -77,7 +77,7 @@\n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n-        if size < 0:\n+        if size < 1:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n",
+     "index": 0,
+     "line": 80,
+     "rule": "change_numeric_literal"
+    },
+    {
+     "arg": {
+      "current": "<",
+      "default": "<=",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -77,7 +77,7 @@\n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n-        if size < 0:\n+        if size <= 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n",
+     "index": 0,
+     "line": 80,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -77,7 +77,7 @@\n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n-        if size < 0:\n+        if (size + 1) < 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n",
+     "index": 0,
+     "line": 80,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -77,7 +77,7 @@\n     def __setitem__(self, key, value):\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n-        if size < 0:\n+        if not (size < 0):\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n",
+     "index": 0,
+     "line": 80,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -78,7 +78,7 @@\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n         if size < 0:\n-            raise ValueError(\"value size must be non-negative\")\n+            raise (ValueError(\"value size must be non-negative\") + 1)\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n",
+     "index": 0,
+     "line": 81,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -78,7 +78,7 @@\n         maxsize = self.__maxsize\n         size = self.getsizeof(value)\n         if size < 0:\n-            raise ValueError(\"value size must be non-negative\")\n+            pass\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n",
+     "index": 0,
+     "line": 81,
+     "rule": "delete_raise"
+    },
+    {
+     "arg": {
+      "current": ">",
+      "default": ">=",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">=",
+       "is",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -79,7 +79,7 @@\n         size = self.getsizeof(value)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n-        if size > maxsize:\n+        if size >= maxsize:\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n",
+     "index": 0,
+     "line": 82,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -79,7 +79,7 @@\n         size = self.getsizeof(value)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n-        if size > maxsize:\n+        if (size + 1) > maxsize:\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n",
+     "index": 0,
+     "line": 82,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -79,7 +79,7 @@\n         size = self.getsizeof(value)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n-        if size > maxsize:\n+        if size > (maxsize + 1):\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n",
+     "index": 1,
+     "line": 82,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -79,7 +79,7 @@\n         size = self.getsizeof(value)\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n-        if size > maxsize:\n+        if not (size > maxsize):\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n",
+     "index": 0,
+     "line": 82,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -80,7 +80,7 @@\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n-            raise ValueError(\"value too large\")\n+            raise (ValueError(\"value too large\") + 1)\n         if key not in self.__data:\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n",
+     "index": 0,
+     "line": 83,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -80,7 +80,7 @@\n         if size < 0:\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n-            raise ValueError(\"value too large\")\n+            pass\n         if key not in self.__data:\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n",
+     "index": 0,
+     "line": 83,
+     "rule": "delete_raise"
+    },
+    {
+     "arg": {
+      "current": "not in",
+      "default": "in",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "is not",
+       "in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -81,7 +81,7 @@\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n-        if key not in self.__data:\n+        if key in self.__data:\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n",
+     "index": 0,
+     "line": 84,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -81,7 +81,7 @@\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n-        if key not in self.__data:\n+        if (key + 1) not in self.__data:\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n",
+     "index": 0,
+     "line": 84,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -81,7 +81,7 @@\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n-        if key not in self.__data:\n+        if key not in (self.__data + 1):\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n",
+     "index": 1,
+     "line": 84,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -81,7 +81,7 @@\n             raise ValueError(\"value size must be non-negative\")\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n-        if key not in self.__data:\n+        if not (key not in self.__data):\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n",
+     "index": 0,
+     "line": 84,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -82,7 +82,7 @@\n         if size > maxsize:\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n-            diffsize = size\n+            diffsize = (size + 1)\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n",
+     "index": 0,
+     "line": 85,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": ">",
+      "default": ">=",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">=",
+       "is",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + diffsize >= maxsize:\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 0,
+     "line": 86,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "+",
+      "default": "-",
+      "kind": "operator",
+      "options": [
+       "-",
+       "*",
+       "/",
+       "//",
+       "%",
+       "<<",
+       ">>",
+       "&",
+       "|"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize - diffsize > maxsize:\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 0,
+     "line": 86,
+     "rule": "change_binary_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while (self.__currsize + 1) + diffsize > maxsize:\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 1,
+     "line": 86,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + (diffsize + 1) > maxsize:\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 2,
+     "line": 86,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + diffsize > (maxsize + 1):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 3,
+     "line": 86,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -83,7 +83,7 @@\n             raise ValueError(\"value too large\")\n         if key not in self.__data:\n             diffsize = size\n-            while self.__currsize + diffsize > maxsize:\n+            while not (self.__currsize + diffsize > maxsize):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n",
+     "index": 0,
+     "line": 86,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -84,7 +84,7 @@\n         if key not in self.__data:\n             diffsize = size\n             while self.__currsize + diffsize > maxsize:\n-                self.popitem()\n+                (self.popitem() + 1)\n         else:\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n",
+     "index": 0,
+     "line": 87,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "-",
+      "default": "+",
+      "kind": "operator",
+      "options": [
+       "+",
+       "*",
+       "/",
+       "//",
+       "%",
+       "<<",
+       ">>",
+       "&",
+       "|"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -86,7 +86,7 @@\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n-            diffsize = size - self.__size[key]\n+            diffsize = size + self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n",
+     "index": 0,
+     "line": 89,
+     "rule": "change_binary_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -86,7 +86,7 @@\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n-            diffsize = size - self.__size[key]\n+            diffsize = (size + 1) - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n",
+     "index": 1,
+     "line": 89,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -86,7 +86,7 @@\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n-            diffsize = size - self.__size[key]\n+            diffsize = size - (self.__size[key] + 1)\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n",
+     "index": 2,
+     "line": 89,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -86,7 +86,7 @@\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n         else:\n-            diffsize = size - self.__size[key]\n+            diffsize = size - self.__size[(key + 1)]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n",
+     "index": 3,
+     "line": 89,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": ">",
+      "default": ">=",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">=",
+       "is",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + diffsize >= maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 0,
+     "line": 90,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "+",
+      "default": "-",
+      "kind": "operator",
+      "options": [
+       "-",
+       "*",
+       "/",
+       "//",
+       "%",
+       "<<",
+       ">>",
+       "&",
+       "|"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize - diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 0,
+     "line": 90,
+     "rule": "change_binary_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while (self.__currsize + 1) + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 1,
+     "line": 90,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + (diffsize + 1) > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 2,
+     "line": 90,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while self.__currsize + diffsize > (maxsize + 1):\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 3,
+     "line": 90,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while not (self.__currsize + diffsize > maxsize):\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+     "index": 0,
+     "line": 90,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -88,7 +88,7 @@\n         else:\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n-                self.popitem()\n+                (self.popitem() + 1)\n                 if key not in self.__data:\n                     diffsize = size\n         self.__data[key] = value\n",
+     "index": 0,
+     "line": 91,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "not in",
+      "default": "in",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "is not",
+       "in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -89,7 +89,7 @@\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n-                if key not in self.__data:\n+                if key in self.__data:\n                     diffsize = size\n         self.__data[key] = value\n         self.__size[key] = size\n",
+     "index": 0,
+     "line": 92,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -89,7 +89,7 @@\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n-                if key not in self.__data:\n+                if (key + 1) not in self.__data:\n                     diffsize = size\n         self.__data[key] = value\n         self.__size[key] = size\n",
+     "index": 0,
+     "line": 92,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -89,7 +89,7 @@\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n-                if key not in self.__data:\n+                if key not in (self.__data + 1):\n                     diffsize = size\n         self.__data[key] = value\n         self.__size[key] = size\n",
+     "index": 1,
+     "line": 92,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -89,7 +89,7 @@\n             diffsize = size - self.__size[key]\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n-                if key not in self.__data:\n+                if not (key not in self.__data):\n                     diffsize = size\n         self.__data[key] = value\n         self.__size[key] = size\n",
+     "index": 0,
+     "line": 92,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -90,7 +90,7 @@\n             while self.__currsize + diffsize > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n-                    diffsize = size\n+                    diffsize = (size + 1)\n         self.__data[key] = value\n         self.__size[key] = size\n         self.__currsize += diffsize\n",
+     "index": 0,
+     "line": 93,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -91,7 +91,7 @@\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n-        self.__data[key] = value\n+        self.__data[(key + 1)] = value\n         self.__size[key] = size\n         self.__currsize += diffsize\n \n",
+     "index": 0,
+     "line": 94,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -91,7 +91,7 @@\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n-        self.__data[key] = value\n+        self.__data[key] = (value + 1)\n         self.__size[key] = size\n         self.__currsize += diffsize\n \n",
+     "index": 1,
+     "line": 94,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -92,7 +92,7 @@\n                 if key not in self.__data:\n                     diffsize = size\n         self.__data[key] = value\n-        self.__size[key] = size\n+        self.__size[(key + 1)] = size\n         self.__currsize += diffsize\n \n     def __delitem__(self, key):\n",
+     "index": 0,
+     "line": 95,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -92,7 +92,7 @@\n                 if key not in self.__data:\n                     diffsize = size\n         self.__data[key] = value\n-        self.__size[key] = size\n+        self.__size[key] = (size + 1)\n         self.__currsize += diffsize\n \n     def __delitem__(self, key):\n",
+     "index": 1,
+     "line": 95,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -93,7 +93,7 @@\n                     diffsize = size\n         self.__data[key] = value\n         self.__size[key] = size\n-        self.__currsize += diffsize\n+        self.__currsize += (diffsize + 1)\n \n     def __delitem__(self, key):\n         size = self.__size.pop(key)\n",
+     "index": 0,
+     "line": 96,
+     "rule": "offset_operand"
+    }
+   ],
+   "recorded": {
+    "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..f3dd524 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -87,7 +87,7 @@ class Cache(collections.abc.MutableMapping):\n                 self.popitem()\n         else:\n             diffsize = size - self.__size[key]\n-            while self.__currsize + diffsize > maxsize:\n+            while diffsize > 0 and self.__currsize + size > maxsize:\n                 self.popitem()\n                 if key not in self.__data:\n                     diffsize = size\n",
+    "failing": {
+     "examples": [
+      "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+      "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+      "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow",
+      "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+     ],
+     "full": [
+      "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+      "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+      "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+      "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+     ]
+    },
+    "optional": [
+     "tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow"
+    ],
+    "rabbit": "ct-rabbit-2"
+   }
+  },
+  {
+   "body_line": 359,
+   "end_line": 364,
+   "file": "src/cachetools/__init__.py",
+   "function": "RRCache.popitem",
+   "id": "3.1",
+   "lines": [
+    {
+     "n": 358,
+     "text": "    def popitem(self):"
+    },
+    {
+     "n": 359,
+     "text": "        \"\"\"Remove and return a random `(key, value)` pair.\"\"\""
+    },
+    {
+     "n": 360,
+     "text": "        keys = self.__keys"
+    },
+    {
+     "n": 361,
+     "text": "        if not keys:"
+    },
+    {
+     "n": 362,
+     "text": "            raise KeyError(\"%s is empty\" % type(self).__name__) from None"
+    },
+    {
+     "n": 363,
+     "text": "        key = self.__choice(keys)"
+    },
+    {
+     "n": 364,
+     "text": "        return (key, self.pop(key))"
+    }
+   ],
+   "proposals": [
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -357,7 +357,7 @@\n \n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n-        keys = self.__keys\n+        keys = (self.__keys + 1)\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n",
+     "index": 0,
+     "line": 360,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -358,7 +358,7 @@\n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n-        if not keys:\n+        if keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n",
+     "index": 0,
+     "line": 361,
+     "rule": "drop_negation"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -358,7 +358,7 @@\n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n-        if not keys:\n+        if not (keys + 1):\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n",
+     "index": 0,
+     "line": 361,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -358,7 +358,7 @@\n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n-        if not keys:\n+        if not (not keys):\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n",
+     "index": 0,
+     "line": 361,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "current": "%",
+      "default": "*",
+      "kind": "operator",
+      "options": [
+       "+",
+       "-",
+       "*",
+       "/",
+       "//",
+       "<<",
+       ">>",
+       "&",
+       "|"
+      ]
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -359,7 +359,7 @@\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n         if not keys:\n-            raise KeyError(\"%s is empty\" % type(self).__name__) from None\n+            raise KeyError(\"%s is empty\" * type(self).__name__) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n \n",
+     "index": 0,
+     "line": 362,
+     "rule": "change_binary_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -359,7 +359,7 @@\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n         if not keys:\n-            raise KeyError(\"%s is empty\" % type(self).__name__) from None\n+            raise (KeyError(\"%s is empty\" % type(self).__name__) + 1) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n \n",
+     "index": 0,
+     "line": 362,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -359,7 +359,7 @@\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n         if not keys:\n-            raise KeyError(\"%s is empty\" % type(self).__name__) from None\n+            raise KeyError(\"%s is empty\" % (type(self).__name__ + 1)) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n \n",
+     "index": 2,
+     "line": 362,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -359,7 +359,7 @@\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n         if not keys:\n-            raise KeyError(\"%s is empty\" % type(self).__name__) from None\n+            raise KeyError(\"%s is empty\" % type((self + 1)).__name__) from None\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n \n",
+     "index": 3,
+     "line": 362,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -359,7 +359,7 @@\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n         keys = self.__keys\n         if not keys:\n-            raise KeyError(\"%s is empty\" % type(self).__name__) from None\n+            pass\n         key = self.__choice(keys)\n         return (key, self.pop(key))\n \n",
+     "index": 0,
+     "line": 362,
+     "rule": "delete_raise"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -360,7 +360,7 @@\n         keys = self.__keys\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n+        key = (self.__choice(keys) + 1)\n         return (key, self.pop(key))\n \n     def clear(self):\n",
+     "index": 0,
+     "line": 363,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -360,7 +360,7 @@\n         keys = self.__keys\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n+        key = self.__choice((keys + 1))\n         return (key, self.pop(key))\n \n     def clear(self):\n",
+     "index": 1,
+     "line": 363,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -361,7 +361,7 @@\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        return ((key + 1), self.pop(key))\n \n     def clear(self):\n         Cache.clear(self)\n",
+     "index": 0,
+     "line": 364,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -361,7 +361,7 @@\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        return (key, (self.pop(key) + 1))\n \n     def clear(self):\n         Cache.clear(self)\n",
+     "index": 1,
+     "line": 364,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -361,7 +361,7 @@\n         if not keys:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n         key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        return (key, self.pop((key + 1)))\n \n     def clear(self):\n         Cache.clear(self)\n",
+     "index": 2,
+     "line": 364,
+     "rule": "offset_operand"
+    }
+   ],
+   "recorded": {
+    "diff": "diff --git a/src/cachetools/__init__.py b/src/cachetools/__init__.py\nindex e82200a..5a50fb6 100644\n--- a/src/cachetools/__init__.py\n+++ b/src/cachetools/__init__.py\n@@ -357,11 +357,12 @@ class RRCache(Cache):\n \n     def popitem(self):\n         \"\"\"Remove and return a random `(key, value)` pair.\"\"\"\n-        keys = self.__keys\n-        if not keys:\n+        try:\n+            key = self.__choice(self.__keys)\n+        except IndexError:\n             raise KeyError(\"%s is empty\" % type(self).__name__) from None\n-        key = self.__choice(keys)\n-        return (key, self.pop(key))\n+        else:\n+            return (key, self.pop(key))\n \n     def clear(self):\n         Cache.clear(self)\n",
+    "failing": {
+     "examples": [
+      "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+     ],
+     "full": [
+      "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+     ]
+    },
+    "optional": [],
+    "rabbit": "ct-rabbit-3"
+   }
+  },
+  {
+   "body_line": 245,
+   "end_line": 280,
+   "file": "src/cachetools/_cached.py",
+   "function": "_wrapper",
+   "id": "4.1",
+   "lines": [
+    {
+     "n": 244,
+     "text": "def _wrapper(func, cache, key, lock=None, cond=None, info=None):"
+    },
+    {
+     "n": 245,
+     "text": "    if cache is None:"
+    },
+    {
+     "n": 246,
+     "text": "        warnings.warn("
+    },
+    {
+     "n": 247,
+     "text": "            \"@cachetools.cached(cache=None) is deprecated\","
+    },
+    {
+     "n": 248,
+     "text": "            DeprecationWarning,"
+    },
+    {
+     "n": 249,
+     "text": "            stacklevel=3,"
+    },
+    {
+     "n": 250,
+     "text": "        )"
+    },
+    {
+     "n": 251,
+     "text": ""
+    },
+    {
+     "n": 252,
+     "text": "    if info is not None:"
+    },
+    {
+     "n": 253,
+     "text": "        if cache is None:"
+    },
+    {
+     "n": 254,
+     "text": "            wrapper = _uncached_info(func, info)"
+    },
+    {
+     "n": 255,
+     "text": "        elif cond is not None and lock is not None:"
+    },
+    {
+     "n": 256,
+     "text": "            wrapper = _condition_info(func, cache, key, lock, cond, info)"
+    },
+    {
+     "n": 257,
+     "text": "        elif cond is not None:"
+    },
+    {
+     "n": 258,
+     "text": "            wrapper = _condition_info(func, cache, key, cond, cond, info)"
+    },
+    {
+     "n": 259,
+     "text": "        elif lock is not None:"
+    },
+    {
+     "n": 260,
+     "text": "            wrapper = _locked_info(func, cache, key, lock, info)"
+    },
+    {
+     "n": 261,
+     "text": "        else:"
+    },
+    {
+     "n": 262,
+     "text": "            wrapper = _unlocked_info(func, cache, key, info)"
+    },
+    {
+     "n": 263,
+     "text": "    else:"
+    },
+    {
+     "n": 264,
+     "text": "        if cache is None:"
+    },
+    {
+     "n": 265,
+     "text": "            wrapper = _uncached(func)"
+    },
+    {
+     "n": 266,
+     "text": "        elif cond is not None and lock is not None:"
+    },
+    {
+     "n": 267,
+     "text": "            wrapper = _condition(func, cache, key, lock, cond)"
+    },
+    {
+     "n": 268,
+     "text": "        elif cond is not None:"
+    },
+    {
+     "n": 269,
+     "text": "            wrapper = _condition(func, cache, key, cond, cond)"
+    },
+    {
+     "n": 270,
+     "text": "        elif lock is not None:"
+    },
+    {
+     "n": 271,
+     "text": "            wrapper = _locked(func, cache, key, lock)"
+    },
+    {
+     "n": 272,
+     "text": "        else:"
+    },
+    {
+     "n": 273,
+     "text": "            wrapper = _unlocked(func, cache, key)"
+    },
+    {
+     "n": 274,
+     "text": "        wrapper.cache_info = None"
+    },
+    {
+     "n": 275,
+     "text": ""
+    },
+    {
+     "n": 276,
+     "text": "    wrapper.cache = cache"
+    },
+    {
+     "n": 277,
+     "text": "    wrapper.cache_key = key"
+    },
+    {
+     "n": 278,
+     "text": "    wrapper.cache_lock = lock if lock is not None else cond"
+    },
+    {
+     "n": 279,
+     "text": "    wrapper.cache_condition = cond"
+    },
+    {
+     "n": 280,
+     "text": "    return wrapper"
+    }
+   ],
+   "proposals": [
+    {
+     "arg": {
+      "current": "is",
+      "default": "is not",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -242,7 +242,7 @@\n \n \n def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n-    if cache is None:\n+    if cache is not None:\n         warnings.warn(\n             \"@cachetools.cached(cache=None) is deprecated\",\n             DeprecationWarning,\n",
+     "index": 0,
+     "line": 245,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -242,7 +242,7 @@\n \n \n def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n-    if cache is None:\n+    if (cache + 1) is None:\n         warnings.warn(\n             \"@cachetools.cached(cache=None) is deprecated\",\n             DeprecationWarning,\n",
+     "index": 0,
+     "line": 245,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -242,7 +242,7 @@\n \n \n def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n-    if cache is None:\n+    if not (cache is None):\n         warnings.warn(\n             \"@cachetools.cached(cache=None) is deprecated\",\n             DeprecationWarning,\n",
+     "index": 0,
+     "line": 245,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -245,7 +245,7 @@\n     if cache is None:\n         warnings.warn(\n             \"@cachetools.cached(cache=None) is deprecated\",\n-            DeprecationWarning,\n+            (DeprecationWarning + 1),\n             stacklevel=3,\n         )\n \n",
+     "index": 0,
+     "line": 248,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": 3,
+      "default": 4,
+      "kind": "int",
+      "max": 1000000,
+      "min": 0
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -246,7 +246,7 @@\n         warnings.warn(\n             \"@cachetools.cached(cache=None) is deprecated\",\n             DeprecationWarning,\n-            stacklevel=3,\n+            stacklevel=4,\n         )\n \n     if info is not None:\n",
+     "index": 0,
+     "line": 249,
+     "rule": "change_numeric_literal"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -249,7 +249,7 @@\n             stacklevel=3,\n         )\n \n-    if info is not None:\n+    if info is None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n",
+     "index": 0,
+     "line": 252,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -249,7 +249,7 @@\n             stacklevel=3,\n         )\n \n-    if info is not None:\n+    if (info + 1) is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n",
+     "index": 0,
+     "line": 252,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -249,7 +249,7 @@\n             stacklevel=3,\n         )\n \n-    if info is not None:\n+    if not (info is not None):\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n",
+     "index": 0,
+     "line": 252,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "current": "is",
+      "default": "is not",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -250,7 +250,7 @@\n         )\n \n     if info is not None:\n-        if cache is None:\n+        if cache is not None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n",
+     "index": 0,
+     "line": 253,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -250,7 +250,7 @@\n         )\n \n     if info is not None:\n-        if cache is None:\n+        if (cache + 1) is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n",
+     "index": 0,
+     "line": 253,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -250,7 +250,7 @@\n         )\n \n     if info is not None:\n-        if cache is None:\n+        if not (cache is None):\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n",
+     "index": 0,
+     "line": 253,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -251,7 +251,7 @@\n \n     if info is not None:\n         if cache is None:\n-            wrapper = _uncached_info(func, info)\n+            wrapper = (_uncached_info(func, info) + 1)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n",
+     "index": 0,
+     "line": 254,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -251,7 +251,7 @@\n \n     if info is not None:\n         if cache is None:\n-            wrapper = _uncached_info(func, info)\n+            wrapper = _uncached_info((func + 1), info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n",
+     "index": 1,
+     "line": 254,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -251,7 +251,7 @@\n \n     if info is not None:\n         if cache is None:\n-            wrapper = _uncached_info(func, info)\n+            wrapper = _uncached_info(func, (info + 1))\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n",
+     "index": 2,
+     "line": 254,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif cond is None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 0,
+     "line": 255,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None and lock is None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 1,
+     "line": 255,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "and",
+      "default": "or",
+      "kind": "operator",
+      "options": [
+       "or"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None or lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 0,
+     "line": 255,
+     "rule": "change_boolean_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif (cond + 1) is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 0,
+     "line": 255,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None and (lock + 1) is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 1,
+     "line": 255,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -252,7 +252,7 @@\n     if info is not None:\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n-        elif cond is not None and lock is not None:\n+        elif not (cond is not None and lock is not None):\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n",
+     "index": 0,
+     "line": 255,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = (_condition_info(func, cache, key, lock, cond, info) + 1)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 0,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info((func + 1), cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 1,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info(func, (cache + 1), key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 2,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info(func, cache, (key + 1), lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 3,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info(func, cache, key, (lock + 1), cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 4,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info(func, cache, key, lock, (cond + 1), info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 5,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -253,7 +253,7 @@\n         if cache is None:\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition_info(func, cache, key, lock, cond, info)\n+            wrapper = _condition_info(func, cache, key, lock, cond, (info + 1))\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n",
+     "index": 6,
+     "line": 256,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -254,7 +254,7 @@\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n-        elif cond is not None:\n+        elif cond is None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n",
+     "index": 0,
+     "line": 257,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -254,7 +254,7 @@\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n-        elif cond is not None:\n+        elif (cond + 1) is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n",
+     "index": 0,
+     "line": 257,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -254,7 +254,7 @@\n             wrapper = _uncached_info(func, info)\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n-        elif cond is not None:\n+        elif not (cond is not None):\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n",
+     "index": 0,
+     "line": 257,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = (_condition_info(func, cache, key, cond, cond, info) + 1)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 0,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info((func + 1), cache, key, cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 1,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info(func, (cache + 1), key, cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 2,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info(func, cache, (key + 1), cond, cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 3,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info(func, cache, key, (cond + 1), cond, info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 4,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info(func, cache, key, cond, (cond + 1), info)\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 5,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -255,7 +255,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n-            wrapper = _condition_info(func, cache, key, cond, cond, info)\n+            wrapper = _condition_info(func, cache, key, cond, cond, (info + 1))\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n",
+     "index": 6,
+     "line": 258,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -256,7 +256,7 @@\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n-        elif lock is not None:\n+        elif lock is None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n",
+     "index": 0,
+     "line": 259,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -256,7 +256,7 @@\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n-        elif lock is not None:\n+        elif (lock + 1) is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n",
+     "index": 0,
+     "line": 259,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -256,7 +256,7 @@\n             wrapper = _condition_info(func, cache, key, lock, cond, info)\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n-        elif lock is not None:\n+        elif not (lock is not None):\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n",
+     "index": 0,
+     "line": 259,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = (_locked_info(func, cache, key, lock, info) + 1)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 0,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = _locked_info((func + 1), cache, key, lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 1,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = _locked_info(func, (cache + 1), key, lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 2,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = _locked_info(func, cache, (key + 1), lock, info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 3,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = _locked_info(func, cache, key, (lock + 1), info)\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 4,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -257,7 +257,7 @@\n         elif cond is not None:\n             wrapper = _condition_info(func, cache, key, cond, cond, info)\n         elif lock is not None:\n-            wrapper = _locked_info(func, cache, key, lock, info)\n+            wrapper = _locked_info(func, cache, key, lock, (info + 1))\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n",
+     "index": 5,
+     "line": 260,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -259,7 +259,7 @@\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n-            wrapper = _unlocked_info(func, cache, key, info)\n+            wrapper = (_unlocked_info(func, cache, key, info) + 1)\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n",
+     "index": 0,
+     "line": 262,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -259,7 +259,7 @@\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n-            wrapper = _unlocked_info(func, cache, key, info)\n+            wrapper = _unlocked_info((func + 1), cache, key, info)\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n",
+     "index": 1,
+     "line": 262,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -259,7 +259,7 @@\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n-            wrapper = _unlocked_info(func, cache, key, info)\n+            wrapper = _unlocked_info(func, (cache + 1), key, info)\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n",
+     "index": 2,
+     "line": 262,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -259,7 +259,7 @@\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n-            wrapper = _unlocked_info(func, cache, key, info)\n+            wrapper = _unlocked_info(func, cache, (key + 1), info)\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n",
+     "index": 3,
+     "line": 262,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -259,7 +259,7 @@\n         elif lock is not None:\n             wrapper = _locked_info(func, cache, key, lock, info)\n         else:\n-            wrapper = _unlocked_info(func, cache, key, info)\n+            wrapper = _unlocked_info(func, cache, key, (info + 1))\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n",
+     "index": 4,
+     "line": 262,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is",
+      "default": "is not",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is not",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -261,7 +261,7 @@\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n-        if cache is None:\n+        if cache is not None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n",
+     "index": 0,
+     "line": 264,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -261,7 +261,7 @@\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n-        if cache is None:\n+        if (cache + 1) is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n",
+     "index": 0,
+     "line": 264,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -261,7 +261,7 @@\n         else:\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n-        if cache is None:\n+        if not (cache is None):\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n",
+     "index": 0,
+     "line": 264,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -262,7 +262,7 @@\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n         if cache is None:\n-            wrapper = _uncached(func)\n+            wrapper = (_uncached(func) + 1)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n",
+     "index": 0,
+     "line": 265,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -262,7 +262,7 @@\n             wrapper = _unlocked_info(func, cache, key, info)\n     else:\n         if cache is None:\n-            wrapper = _uncached(func)\n+            wrapper = _uncached((func + 1))\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n",
+     "index": 1,
+     "line": 265,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif cond is None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 0,
+     "line": 266,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None and lock is None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 1,
+     "line": 266,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "current": "and",
+      "default": "or",
+      "kind": "operator",
+      "options": [
+       "or"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None or lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 0,
+     "line": 266,
+     "rule": "change_boolean_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif (cond + 1) is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 0,
+     "line": 266,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif cond is not None and (lock + 1) is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 1,
+     "line": 266,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -263,7 +263,7 @@\n     else:\n         if cache is None:\n             wrapper = _uncached(func)\n-        elif cond is not None and lock is not None:\n+        elif not (cond is not None and lock is not None):\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n",
+     "index": 0,
+     "line": 266,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = (_condition(func, cache, key, lock, cond) + 1)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 0,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = _condition((func + 1), cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 1,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = _condition(func, (cache + 1), key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 2,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = _condition(func, cache, (key + 1), lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 3,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = _condition(func, cache, key, (lock + 1), cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 4,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -264,7 +264,7 @@\n         if cache is None:\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n-            wrapper = _condition(func, cache, key, lock, cond)\n+            wrapper = _condition(func, cache, key, lock, (cond + 1))\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n",
+     "index": 5,
+     "line": 267,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -265,7 +265,7 @@\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n-        elif cond is not None:\n+        elif cond is None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n",
+     "index": 0,
+     "line": 268,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -265,7 +265,7 @@\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n-        elif cond is not None:\n+        elif (cond + 1) is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n",
+     "index": 0,
+     "line": 268,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -265,7 +265,7 @@\n             wrapper = _uncached(func)\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n-        elif cond is not None:\n+        elif not (cond is not None):\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n",
+     "index": 0,
+     "line": 268,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = (_condition(func, cache, key, cond, cond) + 1)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 0,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = _condition((func + 1), cache, key, cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 1,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = _condition(func, (cache + 1), key, cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 2,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = _condition(func, cache, (key + 1), cond, cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 3,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = _condition(func, cache, key, (cond + 1), cond)\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 4,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -266,7 +266,7 @@\n         elif cond is not None and lock is not None:\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n-            wrapper = _condition(func, cache, key, cond, cond)\n+            wrapper = _condition(func, cache, key, cond, (cond + 1))\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n",
+     "index": 5,
+     "line": 269,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -267,7 +267,7 @@\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n-        elif lock is not None:\n+        elif lock is None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n",
+     "index": 0,
+     "line": 270,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -267,7 +267,7 @@\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n-        elif lock is not None:\n+        elif (lock + 1) is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n",
+     "index": 0,
+     "line": 270,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -267,7 +267,7 @@\n             wrapper = _condition(func, cache, key, lock, cond)\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n-        elif lock is not None:\n+        elif not (lock is not None):\n             wrapper = _locked(func, cache, key, lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n",
+     "index": 0,
+     "line": 270,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -268,7 +268,7 @@\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n-            wrapper = _locked(func, cache, key, lock)\n+            wrapper = (_locked(func, cache, key, lock) + 1)\n         else:\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n",
+     "index": 0,
+     "line": 271,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -268,7 +268,7 @@\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n-            wrapper = _locked(func, cache, key, lock)\n+            wrapper = _locked((func + 1), cache, key, lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n",
+     "index": 1,
+     "line": 271,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -268,7 +268,7 @@\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n-            wrapper = _locked(func, cache, key, lock)\n+            wrapper = _locked(func, (cache + 1), key, lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n",
+     "index": 2,
+     "line": 271,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -268,7 +268,7 @@\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n-            wrapper = _locked(func, cache, key, lock)\n+            wrapper = _locked(func, cache, (key + 1), lock)\n         else:\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n",
+     "index": 3,
+     "line": 271,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -268,7 +268,7 @@\n         elif cond is not None:\n             wrapper = _condition(func, cache, key, cond, cond)\n         elif lock is not None:\n-            wrapper = _locked(func, cache, key, lock)\n+            wrapper = _locked(func, cache, key, (lock + 1))\n         else:\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n",
+     "index": 4,
+     "line": 271,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -270,7 +270,7 @@\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n-            wrapper = _unlocked(func, cache, key)\n+            wrapper = (_unlocked(func, cache, key) + 1)\n         wrapper.cache_info = None\n \n     wrapper.cache = cache\n",
+     "index": 0,
+     "line": 273,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -270,7 +270,7 @@\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n-            wrapper = _unlocked(func, cache, key)\n+            wrapper = _unlocked((func + 1), cache, key)\n         wrapper.cache_info = None\n \n     wrapper.cache = cache\n",
+     "index": 1,
+     "line": 273,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -270,7 +270,7 @@\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n-            wrapper = _unlocked(func, cache, key)\n+            wrapper = _unlocked(func, (cache + 1), key)\n         wrapper.cache_info = None\n \n     wrapper.cache = cache\n",
+     "index": 2,
+     "line": 273,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -270,7 +270,7 @@\n         elif lock is not None:\n             wrapper = _locked(func, cache, key, lock)\n         else:\n-            wrapper = _unlocked(func, cache, key)\n+            wrapper = _unlocked(func, cache, (key + 1))\n         wrapper.cache_info = None\n \n     wrapper.cache = cache\n",
+     "index": 3,
+     "line": 273,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -273,7 +273,7 @@\n             wrapper = _unlocked(func, cache, key)\n         wrapper.cache_info = None\n \n-    wrapper.cache = cache\n+    wrapper.cache = (cache + 1)\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n",
+     "index": 0,
+     "line": 276,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -274,7 +274,7 @@\n         wrapper.cache_info = None\n \n     wrapper.cache = cache\n-    wrapper.cache_key = key\n+    wrapper.cache_key = (key + 1)\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 0,
+     "line": 277,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "current": "is not",
+      "default": "is",
+      "kind": "operator",
+      "options": [
+       "==",
+       "!=",
+       "<",
+       "<=",
+       ">",
+       ">=",
+       "is",
+       "in",
+       "not in"
+      ]
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -275,6 +275,6 @@\n \n     wrapper.cache = cache\n     wrapper.cache_key = key\n-    wrapper.cache_lock = lock if lock is not None else cond\n+    wrapper.cache_lock = lock if lock is None else cond\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 0,
+     "line": 278,
+     "rule": "change_comparison_operator"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -275,6 +275,6 @@\n \n     wrapper.cache = cache\n     wrapper.cache_key = key\n-    wrapper.cache_lock = lock if lock is not None else cond\n+    wrapper.cache_lock = (lock + 1) if lock is not None else cond\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 0,
+     "line": 278,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -275,6 +275,6 @@\n \n     wrapper.cache = cache\n     wrapper.cache_key = key\n-    wrapper.cache_lock = lock if lock is not None else cond\n+    wrapper.cache_lock = lock if (lock + 1) is not None else cond\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 1,
+     "line": 278,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -275,6 +275,6 @@\n \n     wrapper.cache = cache\n     wrapper.cache_key = key\n-    wrapper.cache_lock = lock if lock is not None else cond\n+    wrapper.cache_lock = lock if lock is not None else (cond + 1)\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 2,
+     "line": 278,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "kind": "none"
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -275,6 +275,6 @@\n \n     wrapper.cache = cache\n     wrapper.cache_key = key\n-    wrapper.cache_lock = lock if lock is not None else cond\n+    wrapper.cache_lock = lock if not (lock is not None) else cond\n     wrapper.cache_condition = cond\n     return wrapper\n",
+     "index": 0,
+     "line": 278,
+     "rule": "negate_condition"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -276,5 +276,5 @@\n     wrapper.cache = cache\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n-    wrapper.cache_condition = cond\n-    return wrapper\n+    wrapper.cache_condition = (cond + 1)\n+    return wrapper\n",
+     "index": 0,
+     "line": 279,
+     "rule": "offset_operand"
+    },
+    {
+     "arg": {
+      "default": 1,
+      "kind": "int",
+      "max": 1000000,
+      "min": 1
+     },
+     "diff": "--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -277,4 +277,4 @@\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n-    return wrapper\n+    return (wrapper + 1)\n",
+     "index": 0,
+     "line": 280,
+     "rule": "offset_operand"
+    }
+   ],
+   "recorded": {
+    "diff": "diff --git a/src/cachetools/_cached.py b/src/cachetools/_cached.py\nindex 00c57fc..a8044ea 100644\n--- a/src/cachetools/_cached.py\n+++ b/src/cachetools/_cached.py\n@@ -277,4 +277,4 @@ def _wrapper(func, cache, key, lock=None, cond=None, info=None):\n     wrapper.cache_key = key\n     wrapper.cache_lock = lock if lock is not None else cond\n     wrapper.cache_condition = cond\n-    return wrapper\n+    return functools.update_wrapper(wrapper, func)\n",
+    "failing": {
+     "examples": [
+      "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+      "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+     ],
+     "full": [
+      "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+      "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+      "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+     ]
+    },
+    "optional": [],
+    "rabbit": "ct-rabbit-4"
+   }
+  }
+ ],
+ "roster": {
+  "count": 360,
+  "fingerprint": "f33c0a473981de4aa7f73718643346d2762ff6d5d7a0327a870cbbd34af08f24"
+ },
+ "rules": [
+  "change_binary_operator",
+  "change_boolean_operator",
+  "change_comparison_operator",
+  "change_numeric_literal",
+  "delete_raise",
+  "drop_negation",
+  "flip_boolean_literal",
+  "negate_condition",
+  "offset_operand"
+ ],
+ "upstream": {
+  "commit": "eba200635273fe45b67e669b84cb45f995b27c24",
+  "copyright": "Copyright (c) 2014-2026 Thomas Kemmer",
+  "licence": "MIT",
+  "name": "cachetools",
+  "url": "https://github.com/tkem/cachetools"
+ }
+}

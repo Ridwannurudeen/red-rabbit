@@ -15,7 +15,9 @@ checked to stay inside its function.
 from __future__ import annotations
 
 import ast
+import copy
 import difflib
+import threading
 from dataclasses import dataclass
 
 from redrabbit import livespan
@@ -137,11 +139,27 @@ def _arg_of(rule: str, node: ast.AST, pos: int) -> dict:
     return {"kind": "none"}
 
 
+_LISTED: dict[tuple[int, str], tuple[CtPin, list[dict]]] = {}
+_LISTED_LOCK = threading.Lock()
+
+
 def legal_proposals(pin: CtPin, promise: str) -> list[dict]:
     """Every proposal of the grammar that builds inside the body of the promise's function: line,
-    rule, index (the place on the line) and the argument that fits. Each default is built here."""
+    rule, index (the place on the line) and the argument that fits. Each default is built here.
+    The listing of a loaded pin is computed once (a copy is returned)."""
     if promise not in pin.promises:
         raise Refused("bad_promise")
+    key = (id(pin), promise)
+    with _LISTED_LOCK:
+        hit = _LISTED.get(key)
+    if hit is None or hit[0] is not pin:
+        hit = (pin, _list(pin, promise))
+        with _LISTED_LOCK:
+            _LISTED[key] = hit
+    return copy.deepcopy(hit[1])
+
+
+def _list(pin: CtPin, promise: str) -> list[dict]:
     p = pin.promises[promise]
     base = pin.files[p.file]
     prepared = mutations._prepared(base)

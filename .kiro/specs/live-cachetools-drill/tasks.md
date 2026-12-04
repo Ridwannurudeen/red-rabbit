@@ -13,9 +13,9 @@ Python 3.12, standard library, `pytest` and `hypothesis==6.150.0` only. No route
 
 ### 2. Mutation API
 
-- [ ] 2.1 `ctmutate.py`: legal proposals, the build, the single-node check
+- [x] 2.1 `ctmutate.py`: legal proposals, the build, the single-node check
   - _Requirements: 2.1, 2.2, 2.3_
-- [ ] 2.2 `runner.SlotAllocator`, `ctrunner.py` and `ctdrill.py` (`CtService.drill`)
+- [x] 2.2 `runner.SlotAllocator`, `ctrunner.py` and `ctdrill.py` (`CtService.drill`)
   - _Requirements: 2.4, 2.5, 2.6_
 
 ### 3. The page

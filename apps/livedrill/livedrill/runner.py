@@ -108,6 +108,35 @@ def load_slots(path: str | Path, token: Callable[[int], str] = secrets.token_hex
     return tuple(names)  # type: ignore[return-value]
 
 
+class SlotAllocator:
+    """The two installation-owned container names, shared by every runner of the service.
+
+    A run takes one name for its whole length and gives it back only after the removal of its
+    container was confirmed; a name whose cleanup is uncertain is never given back, so the slot stays
+    held until the start-up recovery. The parser drill and the cachetools drill hold the same
+    allocator, so together they never run more than two containers."""
+
+    def __init__(self, names: tuple[str, ...] | list[str]) -> None:
+        names = tuple(names)
+        if not names or len(set(names)) != len(names) or not all(isinstance(n, str) and config.NAME_RE.fullmatch(n) for n in names):
+            raise ValueError("the slots are not distinct rrdrill- names")
+        self.names = names
+        self.free = list(names)
+        self.lock = threading.Lock()
+
+    def take(self) -> str:
+        with self.lock:
+            if not self.free:
+                raise CleanupUncertain("no free slot")
+            return self.free.pop(0)
+
+    def give(self, name: str) -> None:
+        with self.lock:
+            if name not in self.names or name in self.free:
+                raise ValueError("the name is not a taken slot")
+            self.free.append(name)
+
+
 @dataclass(frozen=True)
 class Outcome:
     """What one run gave back: the container's output (one line, to be parsed by the caller) or a
@@ -163,21 +192,34 @@ class DockerRunner:
                  token: Callable[[int], str] = secrets.token_hex,
                  timeout: float = config.RUN_TIMEOUT_SECONDS,
                  gate_timeout: float = config.GATE_TIMEOUT_SECONDS,
-                 max_output: int = config.MAX_OUTPUT_BYTES, max_wire: int = wire.MAX_TOTAL) -> None:
+                 max_output: int = config.MAX_OUTPUT_BYTES, max_wire: int = wire.MAX_TOTAL,
+                 allocator: SlotAllocator | None = None) -> None:
         docker_argv(container_name(token), image, docker)  # refuse a bad image at start-up
         self.image, self.docker = image, docker
         self.context = str(context) if context is not None else ""
         self.grader_python = grader_python or sys.executable
         self.scratch = scratch
         self._popen, self._run, self._token = popen, run, token
-        names = tuple(slots) if slots is not None else tuple(container_name(token) for _ in range(config.MAX_RUNNING))
-        for name in names:
+        if allocator is not None and slots is not None and tuple(slots) != allocator.names:
+            raise ValueError("give either the slots or the shared allocator")
+        if allocator is None:
+            names = tuple(slots) if slots is not None else tuple(container_name(token) for _ in range(config.MAX_RUNNING))
+            allocator = SlotAllocator(names)
+        for name in allocator.names:
             docker_argv(name, image, docker)
-        self._free = list(names)
-        self._slots_lock = threading.Lock()
+        self.allocator = allocator
         self.timeout, self.gate_timeout, self.max_output = timeout, gate_timeout, max_output
         self.max_wire = max_wire
         self.join_timeout = 2.0  # one shared deadline for stopping the relay threads
+
+    @property
+    def _free(self) -> list[str]:
+        """The free names of the shared allocator (the same list object)."""
+        return self.allocator.free
+
+    @property
+    def _slots_lock(self) -> threading.Lock:
+        return self.allocator.lock
 
     def _remove(self, name: str) -> None:
         try:
@@ -374,10 +416,7 @@ class DockerRunner:
             source = parser_bytes.decode("utf-8")
         except UnicodeDecodeError:
             return Outcome(reason=config.REASONS["failed"])
-        with self._slots_lock:
-            if not self._free:
-                raise CleanupUncertain("no free slot")
-            slot = self._free.pop(0)
+        slot = self.allocator.take()
         deadline = time.monotonic() + self.timeout
         gates = []
         for gid, name in config.GATES:
@@ -390,8 +429,7 @@ class DockerRunner:
             gone = self.release(slot)  # attempted even if the reap was not confirmed
             if not (reaped and gone):  # the slot is held; neither the next gate nor another run may use it
                 raise CleanupUncertain("the container of a slot may still exist")
-        with self._slots_lock:
-            self._free.append(slot)
+        self.allocator.give(slot)
         if time.monotonic() > deadline:  # cleanup is confirmed, but the run overran: no verdict is shown
             return Outcome(data=self._line([self._dnr(g, n, config.REASONS["timeout"]) for g, n in config.GATES]))
         if all(g["reason"] == config.REASONS["failed"] for g in gates):
@@ -429,7 +467,7 @@ class DockerRunner:
             entries = list(os.scandir(self.scratch))
         except OSError:
             return False
-        mine = set(self._free)
+        mine = set(self.allocator.names)
         for entry in entries:
             if entry.name in mine or entry.name.startswith("rrg"):
                 if not self._drop(entry.path):
