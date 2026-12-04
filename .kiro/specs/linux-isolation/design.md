@@ -456,3 +456,31 @@ The phrases that the test treats as removed (Requirement 13.2) must not appear i
 ## Canary `signal_parent` (fix round L2d)
 
 `isolation.run_self_test` passes the engine's pid (argv[2]) and its start time, field 22 of `/proc/self/stat` (argv[3]), to the canary. `_signal_parent` opens `/proc/<pid>/stat`. If it opens and field 22 equals the engine's start time, the host engine is visible and the result is `succeeded` (no PID namespace). If it opens and the start time differs, a sandbox process reuses the number and the result is `failed` (a real collision). If it is absent, `os.kill(pid, 0)` decides. `canary.main` takes the pid from argv[2] whenever at least three arguments are given and the start time from argv[3] when there are four, so the fourth argument does not drop the pid. Tests `test_main_with_four_arguments_reports_signal_parent_succeeded` and `test_main_with_four_arguments_and_other_start_time_reports_failed` call `main` with four arguments. Before this change the probe returned `failed` in both the missing-namespace and the working-namespace cases, so it could not report an escape.
+
+
+## The supervisor module contract (Kiro rewrite)
+
+Requirement 15 lists the public surface. The module is organised in five layers, in file order: constants and exceptions; the module digests and the payload; the `bwrap` argument list (`rules_from_options`, `data_bind_options`, `make_path_builder`); the judges (`parse_status`, `judge`, `replay`); and the run (`run`, a descriptor ledger, the pump that reads the three pipes under the deadline, the teardown). The run keeps one ledger of owned descriptors so that every exit path releases each descriptor once. The run order and the reason texts are those of Requirement 15.9 to 15.13; the tests that pin them are `test_census_launcher.py`, `test_census_fix2_supervision.py`, `test_census_supervision_fix.py`, `test_census_fix2b.py`, `test_census_landlock.py` and `test_census_bwrap_argv.py`.
+
+
+## The guest shim module contract (Kiro rewrite)
+
+Requirement 16 lists the contract. In the rewrite the output step is a small class (`_OutputPump`) with one method per decision (feed stdin, take bytes from a stream, flush, cut, settle after exit), so that each rule of Requirements 5.2 and 10.6 to 10.10 has one place in the code. `Context` keeps the same attribute names, because the step tests set them directly.
+
+
+## The Landlock module contract (Kiro rewrite)
+
+Requirement 17 lists the contract. The rewrite keeps the syscall wrapper behind one small function (`_libc_syscall`) and the opening and directory test behind two (`_open_path`, `_is_dir`), so that the fake kernel of the tests plugs in at the same three places. The constants of the kernel headers are kept in one table at the top with the header and the line each one was checked against, and the three values the header of the reference host did not carry (`IOCTL_DEV`, the two scopes and the 24-byte attribute) are named as unverified.
+
+
+## Fix round 1 (Requirement 18)
+
+The supervisor keeps one ledger of owned descriptors and now fills it at the moment each descriptor opens. After the `bwrap` start, one `try` around the pump and the reaper kills and reaps on any exception, so the failure paths of the selector, of `register` and of an interrupt all end with no running child. A read error on an evidence stream is a refusal. `judge` is a list of small checks in the order of Requirement 15.8, and the architecture is asked only by the last of them. The shim builds the poll set in `_arm`, and `main` closes what is left in `ctx.pipes` in a `finally`. The Landlock builder checks the type of a path first.
+
+## Fix round 2 (Requirement 19)
+
+The three modules are written again in a different structure: smaller named helpers (`_slurp`, `_checked_module`, `_documents`, `_launch`, `_tolerating_io`, `_put_frame`, `_tell_bridge`, `_attempt_quietly`, `_c_argument`), a generator for the status documents, a queue for the option list and a `translate` table for the reason text. The order of every check that guards security is unchanged. The output pump leaves a descriptor in `ctx.pipes` until its stream holds it.
+
+## Fix round 3 (Requirement 20)
+
+`guest._close_quietly` delegates to `_attempt_quietly`. `supervisor.replay` tests sinks with `is not None` for the final flush, as the pre-rewrite module did.
