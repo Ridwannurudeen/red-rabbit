@@ -137,12 +137,31 @@ def test_the_names_that_trunk_imported_stay_importable():
         "<![1[x]]>",
         "<![ foo [x]]>",
         "<![CDATA[x]]>",
+        "<![x>",
+        "<![ x >",
         "<p>ordinary</p><!x",
     ],
 )
 def test_a_bogus_declaration_or_marked_section_is_a_declaration(snippet):
     page = {PAGE: ("<!doctype html><p>ordinary</p>" + snippet).encode("utf-8")}
     assert "declaration" in _found(page)
+
+
+@pytest.mark.parametrize(
+    "pieces, declaration",
+    [
+        (("<p>ordinary</p><!", "-- ordinary --><p>ordinary</p>"), False),
+        (("<!d", "octype html><p>ordinary</p>"), False),
+        (("<!", "x><p>ordinary</p>"), True),
+        (("<p>ordinary</p><![", "x>"), True),
+    ],
+)
+def test_a_declaration_split_across_feeds_is_judged_once_it_is_whole(pieces, declaration):
+    scanner = scan._PageScan(None, frozenset(), None, STRICT)
+    for piece in pieces:
+        scanner.feed(piece)
+    scanner.close()
+    assert ("declaration" in scanner.found) is declaration
 
 
 @pytest.mark.parametrize("snippet", ["<![foo[ x ]]>", "<![1[x]]>", "<!ELEMENT x>"])

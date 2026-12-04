@@ -97,6 +97,8 @@ _CSS_CALLS = ("attr(", "@import", "@font-face", "url(")
 _URL_DELETED = dict.fromkeys(map(ord, "\t\n\r\x00"))
 _URL_TRIMMED = "\x00 \t\n\r\x0c"
 _CSP_ELEMENT = ("http-equiv", "Content-Security-Policy")
+# The two ``<!`` openings that are not a markup declaration finding (``doctype`` is judged by handle_decl).
+_COMMENT_OR_DOCTYPE = ("<!--", "<!doctype")
 
 # Colours (Requirement 27.12).
 _HEX_DIGITS = "0123456789abcdefABCDEF"
@@ -358,36 +360,42 @@ def _link_prefix(attrs: Attrs) -> str | None:
 
 
 class _Tokenizer(HTMLParser):
-    """``HTMLParser`` with character references decoded, and with the two kinds of markup declaration
-    it would otherwise pass as a comment or fail on handed to ``declaration_seen``."""
+    """``HTMLParser`` with character references decoded, and with every markup declaration that is not
+    a comment or a doctype handed to ``declaration_seen`` before the base class reads it."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
+        self._closing = False
 
     def take(self, text: str) -> _Tokenizer:
         self.feed(text)
         self.close()
         return self
 
+    def close(self) -> None:
+        self._closing = True
+        super().close()
+
     def declaration_seen(self) -> None:
         """A declaration that is not the doctype; the outline has no use for it."""
 
-    def parse_bogus_comment(self, i: int, report: int = 1) -> int:
-        # ``<!`` + anything but ``--``, ``[`` or ``doctype`` is read by a browser as a hidden comment.
-        if self.rawdata.startswith("<!", i):
+    def parse_html_declaration(self, i: int) -> int:
+        # Every ``<!`` that does not open a comment or a doctype is a bogus declaration or a marked
+        # section. A buffer that stops inside ``<!--`` or ``<!doctype`` is decided when more text
+        # comes, or at ``close``. Python versions differ below this point: 3.12.10 sends ``<![`` to
+        # ``parse_marked_section``, which raises AssertionError on a keyword it does not know, and
+        # later versions read it as a comment. A raise is read the way a browser reads it.
+        opening = self.rawdata[i:i + 9].lower()
+        known = opening.startswith(_COMMENT_OR_DOCTYPE)
+        waiting = not self._closing and any(word.startswith(opening) for word in _COMMENT_OR_DOCTYPE)
+        if not (known or waiting):
             self.declaration_seen()
-        return super().parse_bogus_comment(i, report)
-
-    def parse_marked_section(self, i: int, report: int = 1) -> int:
-        # Every ``<![`` is a declaration. One with a keyword the base class does not know raises
-        # AssertionError there; it is read the way a browser reads it, as a comment up to ``>``.
-        self.declaration_seen()
         try:
-            return super().parse_marked_section(i, report)
+            return super().parse_html_declaration(i)
         except AssertionError:
-            close = self.rawdata.find(">", i + 3)
-            if close >= 0 and report:
-                self.handle_comment(self.rawdata[i + 3:close])
+            close = self.rawdata.find(">", i + 2)
+            if close >= 0:
+                self.handle_comment(self.rawdata[i + 2:close])
             return close if close < 0 else close + 1
 
 
