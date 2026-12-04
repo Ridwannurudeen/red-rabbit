@@ -460,7 +460,7 @@ Group 12 implements Requirement 27 and Design "Output_Scan rewrite". The tasks r
   - Requirement 27, the design section and this group, committed before the rewrite.
   - _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15_
 
-- [ ] 12.2 Rewrite `scan.py` in place
+- [x] 12.2 Rewrite `scan.py` in place
   - The same public names and the same findings, written afresh from the clauses and the frozen tests. No test, fixture or record changes.
   - _Requirements: 27.1, 27.2, 27.3, 27.4, 27.5, 27.6, 27.7, 27.8, 27.9, 27.10, 27.11, 27.12, 27.13, 27.14, 27.15_
 
