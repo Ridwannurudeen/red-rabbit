@@ -461,3 +461,8 @@ The phrases that the test treats as removed (Requirement 13.2) must not appear i
 ## The supervisor module contract (Kiro rewrite)
 
 Requirement 15 lists the public surface. The module is organised in five layers, in file order: constants and exceptions; the module digests and the payload; the `bwrap` argument list (`rules_from_options`, `data_bind_options`, `make_path_builder`); the judges (`parse_status`, `judge`, `replay`); and the run (`run`, a descriptor ledger, the pump that reads the three pipes under the deadline, the teardown). The run keeps one ledger of owned descriptors so that every exit path releases each descriptor once. The run order and the reason texts are those of Requirement 15.9 to 15.13; the tests that pin them are `test_census_launcher.py`, `test_census_fix2_supervision.py`, `test_census_supervision_fix.py`, `test_census_fix2b.py`, `test_census_landlock.py` and `test_census_bwrap_argv.py`.
+
+
+## The guest shim module contract (Kiro rewrite)
+
+Requirement 16 lists the contract. In the rewrite the output step is a small class (`_OutputPump`) with one method per decision (feed stdin, take bytes from a stream, flush, cut, settle after exit), so that each rule of Requirements 5.2 and 10.6 to 10.10 has one place in the code. `Context` keeps the same attribute names, because the step tests set them directly.

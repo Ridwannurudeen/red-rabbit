@@ -242,3 +242,7 @@ Rules for every task:
 - [x] 10.1 Rewrite `supervisor.py` from Requirement 15
   - The public names, signatures, limits and reason texts stay; the body is new. No test is changed. `digests.json` does not list `supervisor.py`, so the digests stay.
   - _Requirements: 15.1 to 15.13_
+
+- [x] 10.2 Rewrite `guest.py` from Requirement 16
+  - The names, the command line, the limits and the reason texts stay; the body is new. `digests.json` lists `guest.py`, so the digest of that one file changes and is regenerated with `python -m guarddrill.linuxiso.supervisor --digests`.
+  - _Requirements: 16.1 to 16.10_
