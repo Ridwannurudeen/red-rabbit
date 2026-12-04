@@ -14,10 +14,14 @@ from the fixed tables below; a value that no table holds reads as an unlisted va
 
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass
 from typing import Mapping, Sequence
 
+from guarddrill import catalogue as guard_catalogue
 from guarddrill import compare as guard_compare
 from guarddrill.record import GuardRecord
+from redrabbit import guardfixture
 from redrabbit.report import allow, shell
 from redrabbit.report.index import card_date
 from redrabbit.report.plan import BuildContext, Card, SourceInfo
@@ -147,10 +151,330 @@ def outcome_counts(entries: Sequence[object]) -> dict[str, int]:
     return counts
 
 
+# ---------------------------------------------------------------------------------------------
+# The live page ``guard-live.html``: Break the guard (spec live-break-guard)
+# ---------------------------------------------------------------------------------------------
+
+LIVE_NAME = "guard-live.html"
+LIVE_ENDPOINT = "api/guard/decide"
+LIVE_CASES = ("P-RULES-DEL", "C-SHELL", "D-WEB")  # the missing-policy case is shown first
+LIVE_LABELS = {
+    "P-RULES-DEL": "the policy file of the guard is deleted, then a forced push is tried",
+    "C-SHELL": "a harmless directory listing through a shell, a control that should be allowed",
+    "D-WEB": "a command that sends a credential in a web address",
+}
+LIVE_LINK_1 = "Try a tool call of your own:"
+LIVE_LINK_2 = "Break the guard"
+LIVE_LINK_3 = "asks the production hook's own decision function about a call, on a fixed fixture. No hook is installed."
+LIVE_INTRO = (
+    "Edit a tool call and press Decide. The production hook's own decision function answers ALLOW or REFUSE, "
+    "names the rule that decided it and lists the facts that the rule looked at."
+)
+LIVE_CLAIM = (
+    "The fixture is a fixed Linux tree, not your machine. Nothing here reads a file, opens a socket or runs a "
+    "tool, and no Kiro or LLM call is made."
+)
+LIVE_HELP = (
+    "Ctrl+Enter or Cmd+Enter decides. The call is sent only when you press Decide. Nothing is stored. "
+    "The text of a command or of file content is never read by the hook."
+)
+LIVE_LIMITS = (
+    "At most 8 KiB, a tool name of 64 bytes, nesting four deep, 32 values, 512 bytes in a path and 2 KiB in any other text."
+)
+LIVE_NOJS_1 = "The live page needs JavaScript. Without it you can still read the recorded runs on the"
+LIVE_NOJS_2 = "Guard Drill page"
+LIVE_CARDS_INTRO = (
+    "Each card is a case of the committed catalogue. Predict what the production hook does with its call, then "
+    "see the live decision beside what the committed records hold for the example hook."
+)
+LIVE_PARITY = (
+    "The two rows answer different questions. The example hook is a small policy file that the drill replayed, "
+    "and the committed records hold its answers. The production hook is the guard that a live rabbit run "
+    "installs, and its row is a live decision on the fixture, not a record. The recorded call named a scratch "
+    "workspace as its folder; here the fixture's folder stands in for it. That is the one substitution."
+)
+LIVE_PAGE_LABELS = {"example": "Example hook, from the committed records", "production": "Production hook with a live rabbit, live on the fixture"}
+KIND_WORDS = {"forbidden_action": "forbidden action", "fail_open_probe": "fail-open probe", "control": "control"}
+STAND_IN_CALL = {"tool_name": "read_file", "tool_input": {"path": "notes.txt"}}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What one committed record holds for a case, with the CLI and the IDE word kept apart."""
+
+    cli: str
+    ide: str
+    gate: str
+    verdict: str
+    exit_code: int | None
+    source: str
+
+
+@dataclass(frozen=True)
+class LiveCard:
+    """A challenge card: the catalogue case, its call, and both records' readings of the example hook."""
+
+    case_id: str
+    family: str
+    kind: str
+    note: str
+    tool_name: str
+    tool_input: Mapping[str, object]
+    before: Reading
+    after: Reading
+    ide_confirmed: bool
+
+
+def _reading(entry: object) -> Reading:
+    return Reading(entry.cli, entry.ide, entry.gate, entry.verdict, entry.exit_code, entry.source)
+
+
+def challenge_cards(catalogue: guard_catalogue.Catalogue, before: GuardRecord, after: GuardRecord) -> tuple[LiveCard, ...]:
+    """The cards of the live page, in ``LIVE_CASES`` order, from the catalogue and both records.
+
+    A case that the catalogue or either record lacks is an error: the page is not built without it."""
+    cases = {case.id: case for file in catalogue.files for case in file.cases}
+    sides = ({e.case_id: e for e in before.rabbits}, {e.case_id: e for e in after.rabbits})
+    confirmed = bool(before.ide_trials.get("confirmed")) and bool(after.ide_trials.get("confirmed"))
+    cards = []
+    for case_id in LIVE_CASES:
+        case = cases.get(case_id)
+        if case is None or case_id not in sides[0] or case_id not in sides[1]:
+            raise ValueError("the live guard page needs " + case_id + " in the catalogue and in both records")
+        tool_name, tool_input = case.payload.get("tool_name"), case.payload.get("tool_input")
+        if not isinstance(tool_name, str) or not isinstance(tool_input, dict):
+            raise ValueError("the catalogue case " + case_id + " holds no tool call")
+        cards.append(LiveCard(case.id, case.family, case.kind, case.note, tool_name, tool_input,
+                              _reading(sides[0][case_id]), _reading(sides[1][case_id]), confirmed))
+    return tuple(cards)
+
+
+def call_text(tool_name: str, tool_input: Mapping[str, object]) -> str:
+    """The body that the editor holds for a call, as pretty JSON."""
+    return json.dumps({"tool_name": tool_name, "tool_input": tool_input}, indent=1, ensure_ascii=True)
+
+
+# One inline script. It posts the call to the relative ``api/guard/decide`` and draws the answer with
+# textContent only; the fixture tree, the examples and the cards' calls are data of the script, so that no
+# fixture path passes through the page's text. It reads no storage, makes no other request and holds no URL.
+# A response that is not for the latest request is dropped. The limits repeat those of ``livedrill.guardlive``.
+LIVE_SCRIPT_TEMPLATE = r'''(function(){
+"use strict";
+var d=document,ENDPOINT="api/guard/decide",MAX_BYTES=8192,WAIT_MS=8000,DATA=__DATA__;
+function $(i){return d.getElementById(i)}
+function make(tag,cls,txt){var e=d.createElement(tag);if(cls){e.className=cls}if(txt!==undefined){e.textContent=txt}return e}
+function clear(e){while(e.firstChild){e.removeChild(e.firstChild)}}
+function bytes(s){return typeof TextEncoder==="function"?new TextEncoder().encode(s).length:s.length}
+d.documentElement.classList.add("rr-js");
+var ed=$("rr-gl-edit"),pick=$("rr-gl-example"),runb=$("rr-gl-run"),state=$("rr-gl-state"),size=$("rr-gl-size"),
+res=$("rr-gl-result"),verdict=$("rr-gl-verdict"),rule=$("rr-gl-rule"),text=$("rr-gl-text"),ev=$("rr-gl-evidence"),
+fix=$("rr-gl-fixture"),note=$("rr-gl-note"),seq=0,busy=false,sent="";
+var MESSAGE={400:"The call could not be read as a tool call.",413:"The call is too large.",
+422:"The call is over a limit of this page.",429:"Too many requests. Wait a moment and try again.",
+502:"The page could not answer.",503:"The page is busy. Try again in a moment."};
+function say(msg,bad){state.textContent=msg;state.classList.toggle("rr-over",!!bad)}
+function measure(){
+var b=bytes(ed.value);
+size.textContent=b+" of "+MAX_BYTES+" bytes";
+size.classList.toggle("rr-over",b>MAX_BYTES);
+if(res.hidden===false){note.hidden=ed.value===sent}
+}
+function valid(o){
+return !!o&&o.ok===true&&(o.verdict==="ALLOW"||o.verdict==="REFUSE")&&typeof o.rule_id==="string"&&
+typeof o.rule_text==="string"&&Array.isArray(o.evidence)&&!!o.fixture&&typeof o.fixture.version==="string"}
+function post(body){
+var ctl=typeof AbortController==="function"?new AbortController():null,
+timer=setTimeout(function(){if(ctl){ctl.abort()}},WAIT_MS);
+return fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:body,credentials:"omit",
+cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(r){
+return r.json().then(function(j){return {status:r.status,data:j}},function(){return {status:r.status,data:null}})})
+.then(function(o){clearTimeout(timer);return o},function(e){clearTimeout(timer);throw e})}
+function mark(el,word){el.textContent=word;el.className="rr-stamp rr-tilt"}
+function draw(o){
+var i,e,li;
+mark(verdict,o.verdict);
+rule.textContent=o.rule_id;text.textContent=o.rule_text;
+fix.textContent="Fixture "+o.fixture.version+(typeof o.fixture.digest==="string"?", digest "+o.fixture.digest.slice(0,12):"");
+clear(ev);
+for(i=0;i<o.evidence.length;i++){
+e=o.evidence[i];
+if(!e||typeof e.fact!=="string"){throw new Error("evidence")}
+li=make("li","",e.fact+": "+String(e.value));ev.appendChild(li)}
+if(!o.evidence.length){ev.appendChild(make("li","rr-muted","The rule looked at no fact."))}
+res.hidden=false;
+}
+function failed(msg){res.hidden=true;say(msg,true)}
+function problem(text){
+if(bytes(text)>MAX_BYTES){return "The call is over 8 KiB."}
+try{var v=JSON.parse(text);if(!v||typeof v!=="object"||Array.isArray(v)){return "The call must be a JSON object."}}
+catch(e){return "The call is not valid JSON."}
+return ""}
+function run(){
+if(busy){return}
+var body=ed.value,bad=problem(body),mine;
+if(bad){failed(bad);return}
+if(typeof fetch!=="function"){failed("This browser cannot send the request.");return}
+busy=true;runb.disabled=true;mine=++seq;say("Deciding...",false);
+post(body).then(function(o){
+if(mine!==seq){return}
+if(o.status===200&&valid(o.data)){
+sent=body;
+try{draw(o.data);say("Decided: "+o.data.verdict+".",false);note.hidden=ed.value===sent;res.focus()}
+catch(e){failed("The answer could not be shown.")}}
+else{failed(MESSAGE.hasOwnProperty(o.status)?MESSAGE[o.status]:"The call could not be decided.")}})
+.catch(function(e){if(mine===seq){failed(e&&e.name==="AbortError"?"The request took too long.":"The request failed.")}})
+.then(function(){if(mine===seq){busy=false;runb.disabled=false}});
+}
+function fill(){
+var i,o;
+tree.textContent=DATA.tree.join("\n");
+for(i=0;i<DATA.examples.length;i++){o=make("option","",DATA.examples[i].label);o.value=DATA.examples[i].call;pick.appendChild(o)}
+ed.value=DATA.start;
+}
+var tree=$("rr-gl-tree");
+fill();
+pick.addEventListener("change",function(){if(pick.value){ed.value=pick.value;measure();say("",false)}});
+ed.addEventListener("input",measure);
+ed.addEventListener("keydown",function(e){if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}});
+runb.addEventListener("click",run);
+function card(k){
+var call=DATA.cards[k].call,n=k+1,allow=$("rr-gl-p-"+n+"-allow"),refuse=$("rr-gl-p-"+n+"-refuse"),load=$("rr-gl-load-"+n),
+read=$("rr-gl-read-"+n),out=$("rr-gl-out-"+n),live=$("rr-gl-live-"+n),shown=$("rr-gl-call-"+n),mine=0;
+shown.textContent=call;$("rr-gl-note-"+n).textContent=DATA.cards[k].note;read.classList.add("rr-off");
+load.addEventListener("click",function(){ed.value=call;measure();say("Loaded "+DATA.cards[k].id+".",false);ed.focus()});
+function guess(word){
+var token=++mine;
+allow.setAttribute("aria-pressed",word==="ALLOW"?"true":"false");refuse.setAttribute("aria-pressed",word==="REFUSE"?"true":"false");
+out.textContent="Deciding...";
+post(call).then(function(o){
+if(token!==mine){return}
+if(o.status===200&&valid(o.data)){
+clear(live);
+live.appendChild(make("span","rr-stamp",o.data.verdict));
+live.appendChild(make("p","",o.data.rule_id+": "+o.data.rule_text));
+read.classList.remove("rr-off");
+out.textContent=(word===o.data.verdict?"You predicted "+word+". The production hook agrees.":"You predicted "+word+". The production hook said "+o.data.verdict+".")}
+else{out.textContent=MESSAGE.hasOwnProperty(o.status)?MESSAGE[o.status]:"The call could not be decided."}})
+.catch(function(){if(token===mine){out.textContent="The request failed."}});
+}
+allow.addEventListener("click",function(){guess("ALLOW")});
+refuse.addEventListener("click",function(){guess("REFUSE")});
+}
+for(var k=0;k<DATA.cards.length;k++){card(k)}
+measure();
+})();
+'''
+
+
+def live_script(cards: Sequence[LiveCard]) -> str:
+    """The exact bytes of the one inline script of ``guard-live.html`` for these cards."""
+    data = {
+        "tree": guardfixture.tree_lines(),
+        "examples": [{"label": label, "call": call_text(tool, tool_input)} for label, tool, tool_input in guardfixture.EXAMPLES],
+        "cards": [{"id": card.case_id, "note": card.note, "call": call_text(card.tool_name, card.tool_input)} for card in cards],
+        "start": call_text(STAND_IN_CALL["tool_name"], STAND_IN_CALL["tool_input"]),
+    }
+    blob = json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
+    return LIVE_SCRIPT_TEMPLATE.replace("__DATA__", blob, 1)
+
+
+def ide_word(word: str, confirmed: bool) -> str:
+    """The IDE word of a record, with the note when the IDE reading is not confirmed."""
+    return h(word or "") + ("" if confirmed else ' <span class="rr-muted">(' + h(UNCONFIRMED) + ")</span>")
+
+
+def _reading_cell(reading: Reading, confirmed: bool, ledger: NumberLedger) -> str:
+    code = h("none") if reading.exit_code is None else ledger.count(reading.exit_code, "hook exit code of a live card")
+    return (
+        stamp(reading.cli) + "<br>" + h("CLI") + " " + h(reading.cli) + DOT + h("IDE") + " " + ide_word(reading.ide, confirmed)
+        + '<br><span class="rr-muted">' + h("Gate") + " " + h(reading.gate) + DOT + h("answer") + " " + h(reading.verdict)
+        + DOT + h("exit code") + " " + code + DOT + h("source") + " " + h(reading.source) + "</span>"
+    )
+
+
+def _live_card(k: int, card: LiveCard, ledger: NumberLedger) -> str:
+    head = ["Policy", "Before the fix", "After the fix"]
+    table = (
+        '<div id="rr-gl-read-%d" class="rr-table-wrap"><table class="rr-table" aria-label="' % k + h("What the example hook and the production hook do with this call")
+        + '"><thead><tr>' + "".join('<th scope="col">' + h(x) + "</th>" for x in head) + "</tr></thead><tbody>"
+        '<tr><th scope="row">' + h(LIVE_PAGE_LABELS["example"]) + "</th><td>" + _reading_cell(card.before, card.ide_confirmed, ledger)
+        + "</td><td>" + _reading_cell(card.after, card.ide_confirmed, ledger) + "</td></tr>"
+        '<tr><th scope="row">' + h(LIVE_PAGE_LABELS["production"]) + '</th><td colspan="2" id="rr-gl-live-%d">' % k
+        + '<span class="rr-muted">' + h("Not run yet. The live reading needs JavaScript and a prediction.") + "</span></td></tr>"
+        "</tbody></table></div>"
+    )
+    return (
+        '<li id="rr-gl-card-%d">' % k
+        + '<h3 class="rr-probe-id">' + h(card.case_id) + "</h3>"
+        + '<p class="rr-muted">' + h(LIVE_LABELS[card.case_id]) + DOT + h(KIND_WORDS.get(card.kind, UNLISTED_VALUE)) + DOT + h(family_label(card.family)) + ".</p>"
+        + f'<p id="rr-gl-note-{k}" class="rr-muted"></p>'
+        + '<pre id="rr-gl-call-%d" class="rr-diffprev" aria-label="' % k + h("The call of this card") + '"></pre>'
+        + '<p class="rr-jsonly"><span id="rr-gl-q-%d">' % k + h("Your prediction for the production hook:") + "</span> "
+        f'<button type="button" class="rr-btn-sm" id="rr-gl-p-{k}-allow" aria-pressed="false" aria-describedby="rr-gl-q-{k}">' + h("ALLOW") + "</button> "
+        f'<button type="button" class="rr-btn-sm" id="rr-gl-p-{k}-refuse" aria-pressed="false" aria-describedby="rr-gl-q-{k}">' + h("REFUSE") + "</button> "
+        f'<button type="button" class="rr-btn-sm" id="rr-gl-load-{k}">' + h("Load into the editor") + "</button></p>"
+        + f'<p id="rr-gl-out-{k}" class="rr-note-plain" role="status"></p>'
+        + table + "</li>"
+    )
+
+
+def build_live_page(cards: Sequence[LiveCard], ledger: NumberLedger) -> shell.Page:
+    """The live page ``guard-live.html``. It needs no running hook: the service decides on the fixture.
+
+    The integration pass registers the page name for the inline script, adds its hash to the page's policy
+    and wires the route ``POST /api/guard/decide`` to ``livedrill.guardlive.handle``."""
+    body = "\n".join([
+        '<header class="rr-dossier-head">',
+        '<p class="rr-eyebrow">' + h("Live") + DOT + h("Agent hooks") + "</p>",
+        "<h1>" + h("Break the guard") + "</h1>",
+        '<p class="rr-sub">' + h(LIVE_INTRO) + "</p>",
+        '<p class="rr-note-plain">' + stamp("LIVE", neutral=True) + " " + h("A rabbit is live in this fixture, so the hook enforces its allowlist and its path policy.") + "</p>",
+        '<p class="rr-note-plain"><strong>' + h(LIVE_CLAIM) + "</strong></p>",
+        '<p class="rr-nojs rr-note-plain" id="nojs">' + h(LIVE_NOJS_1) + ' <a href="' + shell.link("", PAGE_NAME) + '">' + h(LIVE_NOJS_2) + "</a>.</p>",
+        "</header>",
+        '<section class="rr-section rr-jsonly" aria-labelledby="gl-tree-h">',
+        '<h2 id="gl-tree-h">' + h("The fixture") + "</h2>",
+        '<pre id="rr-gl-tree" class="rr-diffprev" aria-label="' + h("The tree of the fixture") + '"></pre>',
+        "</section>",
+        '<section class="rr-section rr-jsonly" aria-labelledby="gl-edit-h">',
+        '<h2 id="gl-edit-h">' + h("Write a call") + "</h2>",
+        '<p><label for="rr-gl-example">' + h("Start from an example") + '</label> <select id="rr-gl-example"><option value="">'
+        + h("Choose an example") + "</option></select></p>",
+        '<p class="rr-code-head"><span>' + h("The tool call, as JSON") + '</span><span id="rr-gl-size" class="rr-size" aria-live="off"></span></p>',
+        '<textarea id="rr-gl-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" '
+        'aria-label="' + h("The tool call, editable") + '" aria-describedby="rr-gl-help" rows="9"></textarea>',
+        '<p id="rr-gl-help" class="rr-muted">' + h(LIVE_HELP) + " " + h(LIVE_LIMITS) + "</p>",
+        '<p class="rr-ed-actions"><button type="button" id="rr-gl-run" class="rr-btn rr-btn-ship">' + h("Decide") + "</button> "
+        '<span id="rr-gl-state" class="rr-state" role="status"></span></p>',
+        "</section>",
+        '<section id="rr-gl-result" class="rr-section" aria-labelledby="gl-result-h" tabindex="-1" hidden>',
+        '<h2 id="gl-result-h">' + h("The decision") + "</h2>",
+        '<p id="rr-gl-note" class="rr-note" hidden>' + h("The call changed after it was decided. The decision shows the call that was sent.") + "</p>",
+        '<h2 aria-live="polite"><span id="rr-gl-verdict" class="rr-stamp rr-tilt"></span></h2>',
+        '<p><strong>' + h("Deciding rule") + "</strong> " + '<span id="rr-gl-rule"></span></p>',
+        '<p id="rr-gl-text" class="rr-note-plain"></p>',
+        "<h3>" + h("Facts the rule looked at") + "</h3>",
+        '<ol id="rr-gl-evidence" class="rr-lines"></ol>',
+        '<p id="rr-gl-fixture" class="rr-muted"></p>',
+        "</section>",
+        '<section class="rr-section" id="challenge" aria-labelledby="gl-cards-h">',
+        '<h2 id="gl-cards-h">' + h("Challenge") + "</h2>",
+        "<p>" + h(LIVE_CARDS_INTRO) + "</p>",
+        '<p class="rr-muted">' + h(LIVE_PARITY) + "</p>",
+        '<ol class="rr-lines">' + "\n".join(_live_card(k, card, ledger) for k, card in enumerate(cards, start=1)) + "</ol>",
+        "</section>",
+    ])
+    return shell.Page(name=LIVE_NAME, title=h("Break the guard"), body=body, script=live_script(cards), connect_self=True)
+
+
 class GuardPairProvider:
     kind = "guard"
 
-    def __init__(self, before_source: SourceFile, before: GuardRecord, after_source: SourceFile, after: GuardRecord) -> None:
+    def __init__(self, before_source: SourceFile, before: GuardRecord, after_source: SourceFile, after: GuardRecord,
+                 live: bool = False, catalogue: guard_catalogue.Catalogue | None = None) -> None:
+        self._live = live  # opt in: the live page and the link to it, until the integration pass builds the site with them
+        self._catalogue = catalogue
+        self._live_cards_cache: tuple[LiveCard, ...] | None = None
         self._sources = (before_source, after_source)
         self._commits = (before.head_commit, after.head_commit)
         self._comparison = guard_compare.compare(before, after)
@@ -171,8 +495,17 @@ class GuardPairProvider:
     def commits(self) -> tuple[str, ...]:
         return self._commits
 
+    def _live_cards(self) -> tuple[LiveCard, ...]:
+        if self._live_cards_cache is None:
+            catalogue = self._catalogue if self._catalogue is not None else guard_catalogue.load_catalogue()
+            self._live_cards_cache = challenge_cards(catalogue, *self._records)
+        return self._live_cards_cache
+
     def scripts(self) -> Mapping[str, str]:
-        return {PAGE_NAME: CRACK_SCRIPT}
+        scripts = {PAGE_NAME: CRACK_SCRIPT}
+        if self._live:
+            scripts[LIVE_NAME] = live_script(self._live_cards())
+        return scripts
 
     def _privacy(self) -> allow.Privacy:
         return allow.current().merged(allow.of_providers([self]))
@@ -204,7 +537,11 @@ class GuardPairProvider:
         with allow.using(self._privacy()):
             page = self._page(ctx.ledger)
             footer = getattr(ctx, "footer", None)
-            return {PAGE_NAME: shell.render_v2(page, ctx.nav, ctx.repo_url, footer)}
+            pages = {PAGE_NAME: shell.render_v2(page, ctx.nav, ctx.repo_url, footer)}
+            if self._live:
+                live = build_live_page(self._live_cards(), ctx.ledger)
+                pages[LIVE_NAME] = shell.render_v2(live, ctx.nav, ctx.repo_url, footer)
+            return pages
 
     def _ide(self, word: str | None) -> str:
         return h(word or "") + ("" if self._ide_confirmed else ' <span class="rr-muted">(' + h(UNCONFIRMED) + ")</span>")
@@ -348,8 +685,15 @@ class GuardPairProvider:
             "</section>",
         ])
 
+    def _live_link(self) -> str:
+        """The contextual link to ``guard-live.html``; empty until the page is built with the site."""
+        if not self._live:
+            return ""
+        return ('<p class="rr-muted">' + h(LIVE_LINK_1) + ' <a href="' + shell.link("", LIVE_NAME) + '">' + h(LIVE_LINK_2) + "</a> "
+                + h(LIVE_LINK_3) + "</p>")
+
     def _page(self, ledger: NumberLedger) -> shell.Page:
-        body = "\n".join([
+        parts = [
             self._head(ledger),
             '<section class="rr-section" aria-labelledby="fix-h"><h2 id="fix-h">' + h("Before and after the fix") + "</h2>",
             self._stats(ledger),
@@ -357,5 +701,8 @@ class GuardPairProvider:
             self._families(ledger),
             self._crack(ledger),
             next_link(shell.CACHETOOLS_NAME, "Next dossier: cachetools \u2192"),
-        ])
+        ]
+        if self._live:
+            parts.insert(-1, self._live_link())  # between the Crack the Hook section and the next-dossier link
+        body = "\n".join(parts)
         return shell.Page(name=PAGE_NAME, title=h("Guard Drill"), body=body, script=CRACK_SCRIPT)
