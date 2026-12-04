@@ -507,6 +507,11 @@ Rules for every task:
   - `isolation_windows.py`: `DACL_LOCK_NAME = "Global\\RedRabbit-proof-dacl"`. The wait, the 30-second shared deadline, `WAIT_ABANDONED` handling, the lock scope and the fail-closed acquisition are unchanged: on failure or timeout no grant, and a cleanup keeps its journal entry.
   - _Requirements: 23.7, 23.12, 23.13_
 
+- [x] 7.23 The absence proof accepts a held root the probe cannot reach, when the gate's own scan is clean
+  - Test first in `skeleton/tests/test_harden_absence.py` (fakes and pure functions; no AppContainer, no `icacls`): `_absence_proof` counts an `unreachable` root with no held name as covered; an `unreachable` root with a held name in it, a root in neither list, a root in both lists, and a missing, `None`, non-list, non-string or empty `unreachable` field are a skipped check; the real probe source, run without a sandbox on a held root that does not exist, reports it in `absence["unreachable"]` and not in `roots`; a self-test whose report moves a clean extra root to `unreachable` passes, and one whose moved root holds a held name does not. Against `5d8e480` three of these fail on behaviour.
+  - `isolation.py`: the probe lists each held root it could not reach in `absence["unreachable"]` (`roots` unchanged); `_absence_proof` reads it and applies the rule of Requirement 23.17.
+  - _Requirements: 23.17_
+
 - [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_

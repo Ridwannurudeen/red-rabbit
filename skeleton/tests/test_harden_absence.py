@@ -296,6 +296,96 @@ def test_an_absence_report_that_leaves_out_a_root_of_the_gate_fails_the_self_tes
         iso.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect")
 
 
+def _move_to_unreachable(extra):
+    """A runner that reports ``extra`` as a root the probe could not reach (not as a root it checked)."""
+    real = probe_runner()
+
+    def runner(cmd, cwd, env, limit):
+        done = real(cmd, cwd, env, limit)
+        report = json.loads(done.stdout)
+        key = os.path.normcase(os.path.realpath(extra))
+        kept = [r for r in report["absence"]["roots"] if os.path.normcase(os.path.realpath(r)) != key]
+        report["absence"]["unreachable"] = [r for r in report["absence"]["roots"] if r not in kept]
+        report["absence"]["roots"] = kept
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(report) + "\n", stderr="")
+    return runner
+
+
+def test_a_held_root_the_probe_could_not_reach_and_the_gate_scan_finds_clean_passes_the_self_test(
+        area, outside, no_sandbox):
+    extra = outside / "root"
+    extra.mkdir()
+    iso = windows_boundary(_move_to_unreachable(extra), interpreter_roots=[*real_roots(), extra]).start(
+        "base", area, HOLE)
+    iso.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect")  # no "skipped a check"
+
+
+def test_a_held_root_the_probe_could_not_reach_with_a_held_name_in_it_does_not_pass(area, outside, no_sandbox):
+    extra = outside / "root"
+    (extra / "src_pkg").mkdir(parents=True)
+    (extra / "src_pkg" / "__init__.py").write_text("VALUE = 3\n", encoding="utf-8")
+    iso = windows_boundary(_move_to_unreachable(extra), interpreter_roots=[*real_roots(), extra]).start(
+        "base", area, HOLE)
+    with pytest.raises(RuntimeError, match="src_pkg"):
+        iso.wrap_command([sys.executable, "-m", "pytest", "tests"], "collect")
+
+
+def test_the_probe_reports_a_held_root_it_cannot_reach_apart_from_its_roots(outside):
+    gone = str(outside / "not-there")
+    seen: dict = {}
+    args = {"reads": {}, "creates": {}, "overwrites": {}, "scratch_file": str(outside / "s.txt"),
+            "held": ["src_pkg"], "held_roots": [gone], "absence": True, "gate_pid": os.getpid()}
+    probe_runner(seen=seen)([sys.executable, "-I", "-c", isolation._PROBE_SOURCE, json.dumps(args)],
+                            str(outside), dict(os.environ), 120)
+    assert seen["absence"]["unreachable"] == [gone]
+    assert os.path.normcase(os.path.realpath(gone)) not in {
+        os.path.normcase(os.path.realpath(r)) for r in seen["absence"]["roots"]}
+
+def _report(roots, unreachable="absent", names=("src_pkg",)):
+    start = {key: None for key in isolation._START_KEYS}
+    start["import"] = isolation._BUILTIN_IMPORT
+    report = {"start": start, "roots": list(roots), "names": sorted(names)}
+    if unreachable != "absent":
+        report["unreachable"] = unreachable
+    return report
+
+
+def test_the_absence_proof_counts_an_unreachable_clean_root_as_covered(outside):
+    reached, gone = outside / "a", outside / "b"
+    reached.mkdir()
+    gone.mkdir()
+    held = [str(reached), str(gone)]
+    start, problem, skipped = OsBoundary._absence_proof(_report([str(reached)], [str(gone)]), ["src_pkg"], held)
+    assert start is not None and not problem and not skipped
+
+
+def test_the_absence_proof_skips_when_the_unreachable_root_holds_a_held_name(outside):
+    reached, gone = outside / "a", outside / "b"
+    reached.mkdir()
+    (gone / "src_pkg").mkdir(parents=True)
+    held = [str(reached), str(gone)]
+    assert OsBoundary._absence_proof(_report([str(reached)], [str(gone)]), ["src_pkg"], held)[2] is True
+
+
+@pytest.mark.parametrize("unreachable", ["absent", None, "x", [1], [[]], {"a": 1}, []])
+def test_the_absence_proof_skips_for_a_missing_malformed_or_empty_unreachable_report(outside, unreachable):
+    reached, gone = outside / "a", outside / "b"
+    reached.mkdir()
+    gone.mkdir()
+    held = [str(reached), str(gone)]
+    assert OsBoundary._absence_proof(_report([str(reached)], unreachable), ["src_pkg"], held)[2] is True
+
+
+def test_the_absence_proof_never_treats_a_reached_root_as_unreachable(outside):
+    reached, gone = outside / "a", outside / "b"
+    reached.mkdir()
+    gone.mkdir()
+    held = [str(reached), str(gone)]
+    # b is reported as both reached and not reached, and a is reported nowhere
+    assert OsBoundary._absence_proof(_report([str(gone)], [str(gone)]), ["src_pkg"], held)[2] is True
+    # a root in neither list stays a skipped check
+    assert OsBoundary._absence_proof(_report([str(reached)], []), ["src_pkg"], held)[2] is True
+
 def test_the_self_test_asks_the_probe_for_the_held_names_and_the_absence_proof_on_windows(area, no_sandbox):
     seen: dict = {}
 

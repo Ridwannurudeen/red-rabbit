@@ -1309,11 +1309,19 @@ if args.get("absence"):
         return _re.search(r"(?<![A-Za-z0-9_])" + _re.escape(want) + r"(?![A-Za-z0-9_])", text, _re.IGNORECASE) is not None
 
     _queue = list(_START_PATH) + [p for p in args.get("held_roots", ()) if isinstance(p, str) and p]
-    _seen, _absence_roots = set(), []
+    _seen, _absence_roots, _unreachable = set(), [], []
     while _queue and len(_absence_roots) < 4096:
         _root = _queue.pop(0)
         _key = _real(_root)
-        if _key in _seen or not os.path.exists(_root):
+        if _key in _seen:
+            continue
+        try:
+            _there = os.path.exists(_root)
+        except (OSError, ValueError):
+            _there = False
+        if not _there:  # not reachable from here: reported apart, never as a root that was checked
+            if _root in args.get("held_roots", ()) and _root not in _unreachable:
+                _unreachable.append(_root)
             continue
         _seen.add(_key)
         _absence_roots.append(_root)
@@ -1355,7 +1363,7 @@ if args.get("absence"):
                         _hit = True
         if _hit:
             out["held"]["held name " + _name] = True
-    out["absence"] = {"start": _START, "roots": _absence_roots, "names": sorted(_names),
+    out["absence"] = {"start": _START, "roots": _absence_roots, "unreachable": _unreachable, "names": sorted(_names),
                       "finders": list(_START["meta_path"])}
 
 try:
@@ -1910,7 +1918,7 @@ class OsBoundary:
         """``(start state, problem, skipped)`` of the probe's ``absence`` report (Windows).
 
         No report at all proves nothing (the facts stay ``OUTSIDE_COPY_NOT_ENFORCED``). A report that does not
-        cover every held name and every root the gate listed is a skipped check; a replaced ``__import__`` at
+        cover every held name and every root the gate listed is a skipped check (a root the probe reports as not\n        reachable counts as covered when the gate's own scan of it finds no held name, and a missing or malformed\n        ``unreachable`` field is a skipped check); a replaced ``__import__`` at
         start is a problem. Otherwise the start state is returned for the binding.
         """
         if absence is None:
@@ -1922,10 +1930,19 @@ class OsBoundary:
                     or not all(isinstance(r, str) for r in roots) or absence["names"] != sorted(names)):  # type: ignore[index]
                 return None, "", True
             covered = {_norm_real(r) for r in roots}
+            unreachable = absence["unreachable"]  # type: ignore[index]
+            if not isinstance(unreachable, list) or not all(isinstance(r, str) for r in unreachable):
+                return None, "", True
+            gone = {_norm_real(r) for r in unreachable}
         except (KeyError, TypeError, ValueError, OSError):
             return None, "", True
-        if not {_norm_real(r) for r in held_roots} <= covered:
+        if gone & covered:  # a root that is both reached and not reached is a report that contradicts itself
             return None, "", True
+        for root in held_roots:
+            key = _norm_real(root)
+            # A root the probe could not reach holds nothing it could import; the gate's own scan must agree.
+            if key not in covered and not (key in gone and not _absence_hits([root], names)):
+                return None, "", True
         if start.get("import") != _BUILTIN_IMPORT:
             return None, "the import function is replaced at start", False
         return start, "", False
