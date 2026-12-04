@@ -7,3 +7,7 @@
 - [x] 2. Rewrite `.kiro/dev-hooks/devhooks.py` from this spec
   - Keep every public name and message the tests pin; no test file changes; `test_dev_hooks.py` passes on Windows and in WSL.
   - _Requirements: 3.1 to 3.6, 4.1 to 4.6, 5.1 to 5.4_
+
+- [ ] 3. Fix round 1 (Astra review HOOKS R1)
+  - Correct requirements 3.3, 4.6 and 5.2 to the frozen behaviour (`__init__.py` selects no test file, an unexpected Stop error goes to stdout, a range covers at most 201 ids), and rewrite the helper bodies the review found copied from `e8cdb50`; no test file changes.
+  - _Requirements: 3.3, 4.6, 5.2_

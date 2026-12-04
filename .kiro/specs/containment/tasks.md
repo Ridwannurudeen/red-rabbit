@@ -393,3 +393,9 @@ Acceptance criteria covered: AC-50, AC-35.
 Rewrite the module in place, keeping every public name, signature, return shape, message and refusal that callers and tests use. No test file changes. Every test file that imports the module or its callers passes on Windows and in WSL, and the docs `--check` result is unchanged.
 
 Acceptance criteria covered: AC-50, AC-7, AC-13, AC-14, AC-35, AC-36.
+
+### [ ] Task 13.3 - Fix round 1 of the githooks rewrite (Astra review HOOKS R1)
+
+Tests first, in a new file `skeleton/tests/test_githooks_round1.py`; each fails on `84d18c9`. Restore `VERIFIER` to the bytes of `e8cdb50` and check hooks installed by that release's module with this one. Make install all-or-nothing (stage, then move, then the live folder, then the record; undo on any failure; descriptors closed). Refuse links and name-surrogate reparse points at every mutation and check, compare file identity just before each move, refuse an orphaned `<name>.redrabbit-user`, and let uninstall delete only this repository's marked hooks. Derive the runtime paths check opens, read files bounded and regular-only, cap the record's size and nesting, report instead of raising, and refuse a drive-relative `core.hooksPath`. Rewrite the bodies the review found copied from `e8cdb50`.
+
+Acceptance criteria covered: AC-50, AC-35, AC-36, AC-14.
