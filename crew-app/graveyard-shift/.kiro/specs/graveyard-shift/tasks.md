@@ -33,7 +33,7 @@
   - [x] 12.1 Failing tests first, then the scrub and verifier: any line break, mark sentinels, look-alike and escaped cues, long mixed tokens, prefixed paths
   - [x] 12.2 Linear claim-line split, set-based deny lookup, timing tests at the report size limit
   - [x] 12.3 Runner: `_store` returns the stored report, a withheld report is status `withheld`, `report` command uses the allowlist
-- [ ] 13. Rewrite the runner from this spec and its frozen tests
+- [x] 13. Rewrite the runner from this spec and its frozen tests
   - [x] 13.1 Spec clauses R5.10 to R5.14 and the runner contract added
-  - [ ] 13.2 `graveyard_shift/runner.py` rewritten; every frozen test file passes on Windows and in WSL
-  - [ ] 13.3 `report --check` exits 0 and the golden replay is unchanged
+  - [x] 13.2 `graveyard_shift/runner.py` rewritten; every frozen test file passes on Windows and in WSL
+  - [x] 13.3 `report --check` exits 0 and the golden replay is unchanged
