@@ -157,7 +157,7 @@ Rules for every task:
   - Put it in `skeleton/tests/test_harden_importtime.py`. Non-optional. Pure property (100 examples) over a generator of allowed and refused constructs for each row of the design's allowlist table, at module level, in class bodies, decorators, defaults and annotations. Examples: each refused example of the table, a function body that holds refused constructs (accepted, because bodies are free), and a pin test that fails when the installed pytest or Hypothesis version differs from the reviewed one.
   - **Validates: Requirements 8.6, 8.8, 9.3**
 
-- [ ] 2.12a Rewrite `importtime.py` from this spec and its frozen tests
+- [x] 2.12a Rewrite `importtime.py` from this spec and its frozen tests
   - Rewrite `skeleton/redrabbit/hardener/importtime.py` in place, from the design table, the rules of design H14 "Rules that the table implies and the tests pin" and Requirement 8.12. The public names, signature and return shape are unchanged; every refusal text, the totality results and the evaluation order of the first refusal are unchanged; the review constants keep the wording that tests pin. `test_harden_importtime.py` and every test that imports the module or `attempt.py` stay frozen and pass on Windows and in a Linux clone.
   - _Requirements: 8.6, 8.8, 8.12, 9.3_
 

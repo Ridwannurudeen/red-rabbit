@@ -43,7 +43,9 @@ Limits of the review:
 from __future__ import annotations
 
 import ast
-from typing import Iterator
+import itertools
+from collections.abc import Iterator
+from typing import NamedTuple
 
 __all__ = [
     "ALLOWED_BASES", "ALLOWED_DECORATORS", "ALLOWED_STRATEGIES", "BUILTIN_TYPE_NAMES",
@@ -179,11 +181,14 @@ CALLEE_REVIEW: dict[str, tuple[str, str, str]] = {
         "draw."),
 }
 
-# --- vocabulary of the walk --------------------------------------------------------------------
+# --- words and kinds -----------------------------------------------------------------------------
 
-# value kinds a name can carry in a scope
-_IMPORT, _DATA, _OBJECT, _LIBOBJ, _STRATEGY, _DEF, _CLASS = (
-    "import", "data", "object", "libobj", "strategy", "def", "class")
+# The kind that a bound name carries. A value check returns one of data, object, libobj, strategy.
+_IMPORT, _DATA, _OBJECT, _LIBOBJ, _STRATEGY, _DEF, _CLASS, _BUILTIN = (
+    "import", "data", "object", "libobj", "strategy", "def", "class", "builtin")
+
+# What a name of each bound kind is worth when it is read as a value; def and class are refused.
+_AS_VALUE = {_IMPORT: _OBJECT, _DATA: _DATA, _OBJECT: _OBJECT, _LIBOBJ: _LIBOBJ, _STRATEGY: _STRATEGY}
 
 _STATEMENT_WORDS: dict[str, str] = {
     "If": "if statement", "For": "for statement", "AsyncFor": "for statement",
@@ -205,595 +210,680 @@ _TARGET_WORDS: dict[str, str] = {
     "Attribute": "attribute target", "Subscript": "subscript target", "Tuple": "unpacking target",
     "List": "unpacking target",
 }
+# Value forms refused outright, whatever they hold.
+_VALUE_REFUSALS: dict[type, str] = {
+    ast.Lambda: "lambda outside map, filter, flatmap or builds", ast.JoinedStr: "f-string",
+    ast.Starred: "starred element",
+}
+_EXPRESSION_STATEMENT_WORDS: dict[type, str] = {ast.Call: "call statement"}
+_UNION_REFUSAL = "union in an annotation with a class that is not a builtin type or a typing name"
+_BASE_REFUSAL = "base class that is not object, unittest.TestCase or unittest.IsolatedAsyncioTestCase"
+
 _IMPLICIT_BUILTINS = ("object", "staticmethod", "classmethod")
 _FIXTURE_KEYWORDS = ("scope", "params", "autouse", "ids", "name")
 _PARAMETRIZE_KEYWORDS = ("argnames", "argvalues", "ids", "indirect", "scope")
-_STRATEGY_PREFIX = "hypothesis.strategies."
+_MARK_PREFIX = "pytest.mark."
+_STRATEGY_MODULE = "hypothesis.strategies"
 _ANNOTATION_HOMES = ("typing.", "collections.abc.")
+_DISPLAYS = (ast.List, ast.Tuple, ast.Set, ast.Dict)
 
+
+# --- argument rules ------------------------------------------------------------------------------
+
+class _Rule(NamedTuple):
+    """How the arguments of one kind of call are checked, positional ones first, then keywords.
+
+    A check is ``(method,)`` or ``(method, refusal text)``; the method of ``_Walk`` is called with
+    the scope, the argument value and the text. ``positional`` holds one check per position, the
+    last one repeating. A keyword takes the check of its name in ``keywords``, else ``other``;
+    with neither, it is refused with ``unknown`` formatted with the keyword (``None`` for ``**``).
+    """
+
+    positional: tuple[tuple[str, ...], ...] = ()
+    starred: str | None = None          # refusal of ``*x`` before the positional check
+    most: int | None = None             # most positional arguments, else ``too_many`` at the call
+    too_many: str = ""
+    keywords: dict[str | None, tuple[str, ...]] = {}
+    other: tuple[str, ...] | None = None
+    unpacking: str | None = None        # refusal of ``**x`` before the keyword check
+    unknown: str = ""
+
+
+_MARK_TEXT = "mark argument that is not literal data"
+_EXAMPLE_TEXT = "hypothesis.example argument that is not literal data"
+
+_VALUES = _Rule(positional=(("value",),), starred="starred argument", other=("value",),
+                unpacking="keyword unpacking")
+_SETTINGS = _VALUES._replace(most=0, too_many="hypothesis.settings without keyword arguments only")
+_MARK = _Rule(positional=(("literal", _MARK_TEXT),), starred="starred argument",
+              other=("literal", _MARK_TEXT), unpacking="keyword unpacking")
+_FILTERWARNINGS = _MARK._replace(positional=(("warning_filter", _MARK_TEXT),))
+_EXAMPLE = _Rule(positional=(("literal", _EXAMPLE_TEXT),), other=("literal", _EXAMPLE_TEXT),
+                 unpacking=_EXAMPLE_TEXT)
+_FIXTURE = _Rule(most=0, too_many="pytest.fixture with positional arguments",
+                 keywords={word: ("literal", "pytest.fixture argument that is not literal data")
+                           for word in _FIXTURE_KEYWORDS},
+                 unknown="pytest.fixture keyword {}")
+_PARAM = _Rule(positional=(("param_value", "pytest.param value that is not literal data"),),
+               starred="starred argument",
+               keywords={"id": ("string", "pytest.param id that is not a string literal"),
+                         "marks": ("marks",)},
+               unknown="pytest.param keyword {}")
+_PARAMETRIZE = _Rule(
+    positional=(("literal", "parametrize argnames that are not literal data"), ("argvalues",)),
+    starred="starred argument", most=2,
+    too_many="parametrize with more than two positional arguments",
+    keywords={**{word: ("literal", f"parametrize {word} that is not literal data")
+                 for word in _PARAMETRIZE_KEYWORDS}, "argvalues": ("argvalues",)},
+    unknown="parametrize keyword {}")
+_MARK_RULES = {"parametrize": _PARAMETRIZE, "filterwarnings": _FILTERWARNINGS}
+
+
+class _Row(NamedTuple):
+    """One library decorator: ``called`` True (must be called), False (must be bare) or None."""
+
+    called: bool | None
+    refusal: str
+    rule: _Rule | None = None
+    class_only: bool = False
+
+
+_DECORATOR_ROWS: dict[str, _Row] = {
+    "hypothesis.given": _Row(True, "hypothesis.given without arguments", _VALUES),
+    "hypothesis.settings": _Row(True, "hypothesis.settings without keyword arguments only", _SETTINGS),
+    "hypothesis.example": _Row(True, "hypothesis.example without arguments", _EXAMPLE),
+    "hypothesis.strategies.composite": _Row(False, "hypothesis.strategies.composite called"),
+    "pytest.fixture": _Row(None, "", _FIXTURE),
+    "builtins.staticmethod": _Row(False, "decorator staticmethod outside a class body", None, True),
+    "builtins.classmethod": _Row(False, "decorator classmethod outside a class body", None, True),
+}
+
+# What a library call is, once its callee is known: (precheck, rule, first checked position, kind).
+_PARAM_FORM = (None, _PARAM, 0, _OBJECT)
+_CONSTRUCTOR_FORM = ("constructor_arguments", None, 0, _OBJECT)
+_STRATEGY_FORMS = {
+    "from_type": ("from_type_argument", None, 0, _STRATEGY),
+    "builds": ("builds_target", _VALUES, 1, _STRATEGY),
+}
+_PLAIN_STRATEGY_FORM = (None, _VALUES, 0, _STRATEGY)
+
+# Checks of a def or class before its decorators, in order: (refused?, refusal text).
+_DEF_CHECKS = (
+    (lambda walk, scope, node: node.type_params, "function with type parameters"),
+    (lambda walk, scope, node: scope.in_class and _dunder(node.name), "def of dunder name {name}"),
+)
+_CLASS_CHECKS = (
+    (lambda walk, scope, node: node.keywords, "class keyword (metaclass or class argument)"),
+    (lambda walk, scope, node: node.type_params, "class with type parameters"),
+    (lambda walk, scope, node: len(node.bases) > 1, "class with more than one base"),
+    (lambda walk, scope, node: node.bases and walk.origin(scope, node.bases[0]) not in ALLOWED_BASES,
+     _BASE_REFUSAL),
+)
+
+_STATEMENT_HANDLERS: dict[type, str] = {
+    ast.Expr: "expression_stmt", ast.Import: "import_stmt", ast.ImportFrom: "import_stmt",
+    ast.Assign: "binding_stmt", ast.AnnAssign: "binding_stmt", ast.FunctionDef: "definition",
+    ast.AsyncFunctionDef: "definition", ast.ClassDef: "definition",
+}
+_VALUE_READERS: dict[type, str] = {
+    ast.Constant: "constant_value", ast.UnaryOp: "arithmetic_value", ast.BinOp: "arithmetic_value",
+    ast.Attribute: "attribute_value",
+}
+
+
+# --- small pure helpers --------------------------------------------------------------------------
 
 class _Refusal(Exception):
-    """Raised at the first construct that the allowlist does not name."""
+    """The first construct that the allowlist does not name: its line and its text."""
 
-    def __init__(self, node: ast.AST, text: str):
+    def __init__(self, node: object, text: str):
         super().__init__(text)
-        self.line = int(getattr(node, "lineno", 1) or 1)
+        line = getattr(node, "lineno", None)
+        self.line = int(line) if line else 1
         self.text = text
 
 
-def _data(node: ast.AST) -> bool:
-    """Literal data: accepted by ``ast.literal_eval`` and free of ``...``."""
+def _verdict(failure: Exception) -> tuple[int, str]:
+    """The result pair for an exception that stopped the walk."""
+    if isinstance(failure, _Refusal):
+        return failure.line, failure.text
+    if isinstance(failure, (RecursionError, MemoryError)):
+        return 1, "nesting that is too deep to check"
+    return 1, f"check failed: {type(failure).__name__}"
+
+
+def _constant_values(node: ast.AST) -> Iterator[object]:
+    return (part.value for part in ast.walk(node) if isinstance(part, ast.Constant))
+
+
+def _data(node: object) -> bool:
+    """Literal data: what ``ast.literal_eval`` accepts, with no ``...`` anywhere inside."""
     try:
         ast.literal_eval(node)
     except Exception:
         return False
-    return all(not (isinstance(part, ast.Constant) and part.value is Ellipsis)
-               for part in ast.walk(node))
+    return Ellipsis not in _constant_values(node)
 
 
-def _dunder(name: str) -> bool:
-    return len(name) > 4 and name[:2] == "__" and name[-2:] == "__"
-
-
-def _string_constant(node: ast.AST) -> bool:
+def _is_text(node: object) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
-def _kind_word(node: ast.AST) -> str:
-    name = type(node).__name__
-    return _EXPRESSION_WORDS.get(name, name)
+def _dunder(name: str) -> bool:
+    return len(name) > 4 and name[:2] == name[-2:] == "__"
+
+
+def _word(node: object) -> str:
+    kind = type(node).__name__
+    return _EXPRESSION_WORDS.get(kind, kind)
+
+
+def _unchain(node: ast.AST) -> tuple[ast.AST, list[ast.Attribute]]:
+    """``a.b.c`` as its root ``a`` and its attribute nodes, outermost (``.c``) first."""
+    chain: list[ast.Attribute] = []
+    while isinstance(node, ast.Attribute):
+        chain.append(node)
+        node = node.value
+    return node, chain
 
 
 def _spelling(node: ast.AST) -> str:
-    """The dotted spelling of a name or attribute chain, for messages."""
-    links = []
-    while isinstance(node, ast.Attribute):
-        links.append(node.attr)
-        node = node.value
-    links.append(node.id if isinstance(node, ast.Name) else _kind_word(node))
-    return ".".join(links[::-1])
+    """A name or attribute chain as written, for messages; any other root by its word."""
+    root, chain = _unchain(node)
+    first = root.id if isinstance(root, ast.Name) else _word(root)
+    return ".".join([first, *(link.attr for link in reversed(chain))])
 
 
-def _pairs(call: ast.Call, skip: int = 0) -> Iterator[ast.expr]:
-    """Argument values of a call in order, refusing starred arguments and ``**`` keywords."""
-    for position in call.args[skip:]:
-        if isinstance(position, ast.Starred):
-            raise _Refusal(position, "starred argument")
-        yield position
-    for named in call.keywords:
-        if named.arg is None:
-            raise _Refusal(named.value, "keyword unpacking")
-        yield named.value
+def _chain_root(node: ast.AST, where: str) -> ast.AST:
+    """The root of an attribute chain, refusing the outermost link that starts with ``_``."""
+    root, chain = _unchain(node)
+    hidden = next(filter(lambda link: link.attr.startswith("_"), chain), None)
+    if hidden is not None:
+        raise _Refusal(hidden, f"private attribute {hidden.attr}{where}")
+    return root
 
 
-def _attribute_links(node: ast.expr) -> tuple[list[ast.Attribute], ast.expr]:
-    """Split ``a.b.c`` into its attribute nodes, outermost first, and the expression under them."""
-    links: list[ast.Attribute] = []
-    while isinstance(node, ast.Attribute):
-        links.append(node)
-        node = node.value
-    return links, node
+def _mark_suffix(origin: str | None) -> str | None:
+    """``name`` of an allowed ``pytest.mark.<name>`` origin, else None."""
+    if origin is None or not origin.startswith(_MARK_PREFIX):
+        return None
+    name = origin[len(_MARK_PREFIX):]
+    return None if "." in name or name in FORBIDDEN_MARKS else name
 
 
-def _callee_and_called(node: ast.expr) -> tuple[ast.expr, bool]:
-    if isinstance(node, ast.Call):
-        return node.func, True
-    return node, False
+def _typing_name(origin: str | None) -> bool:
+    return origin is not None and origin.startswith(_ANNOTATION_HOMES)
+
+
+def _call_form(callee: str) -> tuple | None:
+    if callee == "pytest.param":
+        return _PARAM_FORM
+    if callee in DATA_CONSTRUCTORS:
+        return _CONSTRUCTOR_FORM
+    module, _, short = callee.rpartition(".")
+    if module == _STRATEGY_MODULE and short in ALLOWED_STRATEGIES:
+        return _STRATEGY_FORMS.get(short, _PLAIN_STRATEGY_FORM)
+    return None
+
+
+def _literal_arguments(call: ast.Call) -> bool:
+    """Every argument is literal data, with no ``*`` and no ``**``."""
+    if any(isinstance(given, ast.Starred) for given in call.args):
+        return False
+    if any(named.arg is None for named in call.keywords):
+        return False
+    return all(map(_data, [*call.args, *(named.value for named in call.keywords)]))
+
+
+def _display_members(node: ast.expr) -> Iterator[ast.expr]:
+    """The parts of a display in order, refusing ``*x`` and ``**x`` where they stand."""
+    if not isinstance(node, ast.Dict):
+        for element in node.elts:
+            if isinstance(element, ast.Starred):
+                raise _Refusal(element, "starred element")
+            yield element
+        return
+    for key, item in zip(node.keys, node.values):
+        if key is None:
+            raise _Refusal(item, "dictionary unpacking")
+        yield from (key, item)
+
+
+def _from_pair(stmt: ast.ImportFrom, alias: ast.alias) -> tuple[str, str]:
+    if alias.name == "*":
+        raise _Refusal(stmt, "star import")
+    return "." * stmt.level + (stmt.module + "." if stmt.module else "") + alias.name, alias.asname or alias.name
+
+
+def _import_bindings(stmt: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str]]:
+    """(origin, bound name) of each alias of an import, in source order."""
+    if isinstance(stmt, ast.ImportFrom):
+        for alias in stmt.names:
+            yield _from_pair(stmt, alias)
+        return
+    for alias in stmt.names:
+        yield (alias.name, alias.asname) if alias.asname else (alias.name.split(".")[0],) * 2
+
+
+# --- the walk ------------------------------------------------------------------------------------
+
+class _Scope:
+    """Names bound in the module or in one class body. A class body sees the module, nothing else."""
+
+    __slots__ = ("names", "layers", "in_class")
+
+    def __init__(self, module: _Scope | None):
+        self.names: dict[str, tuple[str, str]] = {}
+        self.layers = (self.names,) if module is None else (self.names, module.names)
+        self.in_class = module is not None
+
+    def find(self, name: str) -> tuple[str, str] | None:
+        """``(kind, origin)`` of ``name`` in the first layer that binds it, else None."""
+        return next((layer[name] for layer in self.layers if name in layer), None)
 
 
 class _Walk:
-    """One pass over a module. ``frames[0]`` is the module scope, a second frame a class body."""
+    """One pass over the statements that run at import. Every check gets the scope it runs in."""
 
     def __init__(self) -> None:
-        self.frames: list[dict[str, tuple[str, str]]] = [{}]
-        self.lazy_annotations = False
+        self.module = _Scope(None)
+        self.lazy = False  # ``from __future__ import annotations`` was seen
 
-    # -- scopes and names -------------------------------------------------------------------
-
-    def lookup(self, name: str) -> tuple[str, str] | None:
-        entry = self.frames[-1].get(name)
-        if entry is None and len(self.frames) > 1:
-            entry = self.frames[0].get(name)
-        return entry
+    # names ---------------------------------------------------------------------------------------
 
     def vet_name(self, node: ast.AST, name: str, how: str, origin: str = "") -> None:
-        if _dunder(name):
-            raise _Refusal(node, f"dunder name {name}")
-        if name.startswith("pytest_"):
-            raise _Refusal(node, f"name {name} starts with pytest_")
-        looks_like_test = name.startswith(("test", "Test"))
-        exempt = how == "import" and origin in TEST_BASE_IMPORTS
-        if how in ("import", "assignment") and looks_like_test and not exempt:
-            raise _Refusal(node, f"test name {name} bound by an {how}")
+        """The dunder, ``pytest_`` and collected-test rules; the first that breaks is refused."""
+        rules = (
+            (_dunder(name), "dunder name {}"),
+            (name.startswith("pytest_"), "name {} starts with pytest_"),
+            (how in ("import", "assignment") and name.startswith(("test", "Test"))
+             and not (how == "import" and origin in TEST_BASE_IMPORTS), "test name {} bound by an " + how),
+        )
+        for broken, text in rules:
+            if broken:
+                raise _Refusal(node, text.format(name))
 
-    def bind(self, node: ast.AST, name: str, kind: str, how: str, origin: str = "") -> None:
+    def bind(self, scope: _Scope, node: ast.AST, name: str, kind: str, how: str,
+             origin: str = "") -> None:
         self.vet_name(node, name, how, origin)
-        frame = self.frames[-1]
-        if name in frame:
+        entry = (kind, origin)
+        if scope.names.setdefault(name, entry) is not entry:
             raise _Refusal(node, f"second binding of {name}")
-        frame[name] = (kind, origin)
 
-    def origin(self, node: ast.AST) -> str | None:
-        """Dotted library origin of a name or attribute chain, or None."""
+    def origin(self, scope: _Scope, node: ast.AST) -> str | None:
+        """The dotted library origin of a name or attribute chain, through the file's imports."""
         if isinstance(node, ast.Attribute):
             if node.attr.startswith("_"):
                 return None
-            head = self.origin(node.value)
-            return head and f"{head}.{node.attr}"
+            base = self.origin(scope, node.value)
+            return None if base is None else base + "." + node.attr
         if not isinstance(node, ast.Name):
             return None
-        entry = self.lookup(node.id)
-        if entry is None:
-            return f"builtins.{node.id}" if node.id in _IMPLICIT_BUILTINS else None
-        kind, source = entry
-        return source if (kind == _IMPORT and source and source[0] != ".") else None
+        found = scope.find(node.id)
+        if found is None:
+            return "builtins." + node.id if node.id in _IMPLICIT_BUILTINS else None
+        kind, home = found
+        return home if kind == _IMPORT and home and not home.startswith(".") else None
 
-    def builtin_type(self, node: ast.AST) -> bool:
-        """True for a bare builtin type name that the file has not rebound."""
-        if not isinstance(node, ast.Name):
-            return False
-        return self.lookup(node.id) is None and node.id in BUILTIN_TYPE_NAMES
+    def builtin_type(self, scope: _Scope, node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id in BUILTIN_TYPE_NAMES and scope.find(node.id) is None
 
-    # -- value expressions ------------------------------------------------------------------
+    # values --------------------------------------------------------------------------------------
 
-    def value(self, node: ast.expr) -> str:
-        """Check ``node`` as a value and return its kind."""
-        handler = getattr(self, "value_" + type(node).__name__, None)
-        if handler is None:
-            raise _Refusal(node, _kind_word(node))
-        return handler(node)
+    def value(self, scope: _Scope, node: ast.AST) -> str:
+        """Check ``node`` as a value; the result is its kind (data, object, libobj, strategy)."""
+        if isinstance(node, _DISPLAYS):
+            for member in _display_members(node):
+                self.value(scope, member)
+            return _OBJECT
+        if isinstance(node, ast.Call):
+            func = node.func
+            on_strategy = isinstance(func, ast.Attribute) and func.attr in STRATEGY_METHODS
+            return (self.strategy_method if on_strategy else self.library_call)(scope, node)
+        if isinstance(node, ast.Name):
+            found = scope.find(node.id)
+            if found is not None:
+                kind = found[0]
+            elif node.id in BUILTIN_TYPE_NAMES:
+                kind = _OBJECT
+            else:
+                raise _Refusal(node, f"name {node.id} that the file does not bind")
+            worth = _AS_VALUE.get(kind)
+            if worth is None:
+                raise _Refusal(node, f"name {node.id} of a {kind} used as a value")
+            return worth
+        reader = _VALUE_READERS.get(type(node))
+        if reader is None:
+            raise _Refusal(node, _VALUE_REFUSALS.get(type(node)) or _word(node))
+        return getattr(self, reader)(scope, node)
 
-    def value_Constant(self, node: ast.Constant) -> str:
+    def constant_value(self, scope: _Scope, node: ast.Constant) -> str:
         if node.value is Ellipsis:
             raise _Refusal(node, "ellipsis")
         return _DATA
 
-    def value_UnaryOp(self, node: ast.expr) -> str:
-        if not _data(node):
-            raise _Refusal(node, "arithmetic expression")
-        return _DATA
+    def arithmetic_value(self, scope: _Scope, node: ast.expr) -> str:
+        if _data(node):
+            return _DATA
+        raise _Refusal(node, "arithmetic expression")
 
-    value_BinOp = value_UnaryOp
-
-    def value_List(self, node: ast.List | ast.Tuple | ast.Set) -> str:
-        for element in node.elts:
-            if isinstance(element, ast.Starred):
-                raise _Refusal(element, "starred element")
-            self.value(element)
-        return _OBJECT
-
-    value_Tuple = value_Set = value_List
-
-    def value_Dict(self, node: ast.Dict) -> str:
-        for key, item in zip(node.keys, node.values):
-            if key is None:
-                raise _Refusal(item, "dictionary unpacking")
-            self.value(key)
-            self.value(item)
-        return _OBJECT
-
-    def value_Name(self, node: ast.Name) -> str:
-        entry = self.lookup(node.id)
-        if entry is None:
-            if node.id not in BUILTIN_TYPE_NAMES:
-                raise _Refusal(node, f"name {node.id} that the file does not bind")
-            return _OBJECT
-        kind = entry[0]
-        if kind in (_DEF, _CLASS):
-            raise _Refusal(node, f"name {node.id} of a {kind} used as a value")
-        return _OBJECT if kind == _IMPORT else kind
-
-    def value_Attribute(self, node: ast.Attribute) -> str:
-        links, inner = _attribute_links(node)
-        for link in links:
-            if link.attr.startswith("_"):
-                raise _Refusal(link, f"private attribute {link.attr}")
-        if not isinstance(inner, ast.Name):
+    def attribute_value(self, scope: _Scope, node: ast.Attribute) -> str:
+        root = _chain_root(node, "")
+        if not isinstance(root, ast.Name):
             raise _Refusal(node, "attribute of an expression")
-        entry = self.lookup(inner.id)
-        if entry is None:
-            raise _Refusal(node, f"attribute of {inner.id}, which the file does not bind")
-        if entry[0] == _LIBOBJ or (entry[0] == _IMPORT and entry[1][:1] != "."):
-            return _LIBOBJ
-        raise _Refusal(node, f"attribute of {inner.id}, which is not an imported library name")
+        found = scope.find(root.id)
+        if found is None:
+            raise _Refusal(node, f"attribute of {root.id}, which the file does not bind")
+        kind, home = found
+        library = kind == _LIBOBJ or (kind == _IMPORT and not home.startswith("."))
+        if not library:
+            raise _Refusal(node, f"attribute of {root.id}, which is not an imported library name")
+        return _LIBOBJ
 
-    def value_Lambda(self, node: ast.Lambda) -> str:
-        raise _Refusal(node, "lambda outside map, filter, flatmap or builds")
-
-    def value_JoinedStr(self, node: ast.expr) -> str:
-        raise _Refusal(node, "f-string")
-
-    def value_Starred(self, node: ast.expr) -> str:
-        raise _Refusal(node, "starred element")
-
-    def value_Call(self, node: ast.Call) -> str:
-        target = node.func
-        if isinstance(target, ast.Attribute) and target.attr in STRATEGY_METHODS:
-            if self.value(target.value) != _STRATEGY:
-                raise _Refusal(node, f".{target.attr} on a value that is not a strategy")
-            lone = node.args[0] if len(node.args) == 1 else None
-            if lone is None or node.keywords or isinstance(lone, ast.Starred):
-                raise _Refusal(node, f".{target.attr} needs exactly one positional callable")
-            self.callable_value(lone)
-            return _STRATEGY
-        name = self.origin(target)
-        if name is None:
-            raise _Refusal(node, f"call of {_spelling(target)}")
-        if name in STRING_CODE_CALLEES or name.split(".", 1)[0] in _CODE_RUNNING_MODULES:
-            raise _Refusal(node, f"call of {name}, which runs code given as a string")
-        if name == "pytest.param":
-            self.param_call(node)
-            return _OBJECT
-        if name in DATA_CONSTRUCTORS:
-            if not self.data_call(node):
-                raise _Refusal(node, f"call of {name} with arguments that are not literal data")
-            return _OBJECT
-        if name.startswith(_STRATEGY_PREFIX) and name[len(_STRATEGY_PREFIX):] in ALLOWED_STRATEGIES:
-            return self.strategy_call(node, name[len(_STRATEGY_PREFIX):])
-        raise _Refusal(node, f"call of {name}")
-
-
-    def strategy_call(self, node: ast.Call, name: str) -> str:
-        if name == "from_type":
-            if not (len(node.args) == 1 and not node.keywords and self.builtin_type(node.args[0])):
-                raise _Refusal(node, "from_type with an argument that is not a builtin type name")
-        elif name == "builds":
-            first = node.args[0] if node.args else None
-            if first is None or isinstance(first, ast.Starred):
-                raise _Refusal(node, "builds without a positional target")
-            self.callable_value(first)
-            for item in _pairs(node, 1):
-                self.value(item)
-        else:
-            for item in _pairs(node):
-                self.value(item)
+    def strategy_method(self, scope: _Scope, node: ast.Call) -> str:
+        """``<strategy>.map/.filter/.flatmap(<one callable>)``."""
+        method = node.func.attr
+        if self.value(scope, node.func.value) != _STRATEGY:
+            raise _Refusal(node, f".{method} on a value that is not a strategy")
+        given = node.args
+        if node.keywords or len(given) != 1 or isinstance(given[0], ast.Starred):
+            raise _Refusal(node, f".{method} needs exactly one positional callable")
+        self.callable_arg(scope, given[0])
         return _STRATEGY
 
-    def callable_value(self, node: ast.expr) -> None:
-        """A callable argument of ``map``, ``filter``, ``flatmap`` or ``builds``."""
+    def library_call(self, scope: _Scope, node: ast.Call) -> str:
+        """A call of a library name: refused by name, or checked by the form of its callee."""
+        callee = self.origin(scope, node.func)
+        if callee is None:
+            raise _Refusal(node, f"call of {_spelling(node.func)}")
+        if callee in STRING_CODE_CALLEES or callee.partition(".")[0] in _CODE_RUNNING_MODULES:
+            raise _Refusal(node, f"call of {callee}, which runs code given as a string")
+        form = _call_form(callee)
+        if form is None:
+            raise _Refusal(node, f"call of {callee}")
+        precheck, rule, start, kind = form
+        if precheck is not None:
+            getattr(self, precheck)(scope, node, callee)
+        if rule is not None:
+            self.apply(scope, rule, node, start)
+        return kind
+
+    def constructor_arguments(self, scope: _Scope, node: ast.Call, callee: str) -> None:
+        if not _literal_arguments(node):
+            raise _Refusal(node, f"call of {callee} with arguments that are not literal data")
+
+    def from_type_argument(self, scope: _Scope, node: ast.Call, callee: str) -> None:
+        lone = len(node.args) == 1 and not node.keywords
+        if not (lone and self.builtin_type(scope, node.args[0])):
+            raise _Refusal(node, "from_type with an argument that is not a builtin type name")
+
+    def builds_target(self, scope: _Scope, node: ast.Call, callee: str) -> None:
+        target = next(iter(node.args), None)
+        if target is None or isinstance(target, ast.Starred):
+            raise _Refusal(node, "builds without a positional target")
+        self.callable_arg(scope, target)
+
+    def callable_arg(self, scope: _Scope, node: ast.AST) -> None:
+        """The callable of ``map``, ``filter``, ``flatmap`` or ``builds``."""
         if isinstance(node, ast.Lambda):
-            spec = node.args
-            for default in (*spec.defaults, *filter(None, spec.kw_defaults)):
-                if not _data(default):
-                    raise _Refusal(default, "default value that is not literal data")
+            self.literal_defaults(node.args)
             return
         if isinstance(node, ast.Name):
-            entry = self.lookup(node.id)
-            if (entry or ("",))[0] == _DEF or (entry is None and node.id in BUILTIN_TYPE_NAMES):
+            found = scope.find(node.id)
+            if found is None:
+                kind = _BUILTIN if node.id in BUILTIN_TYPE_NAMES else None
+            else:
+                kind = found[0]
+            if kind in (_DEF, _BUILTIN):
                 return
         raise _Refusal(node, "callable argument that is not a lambda, a def of the file or a builtin type")
 
-    def data_call(self, node: ast.AST) -> bool:
-        """A call of a ``DATA_CONSTRUCTORS`` name whose arguments are all literal data."""
-        if not isinstance(node, ast.Call) or self.origin(node.func) not in DATA_CONSTRUCTORS:
-            return False
-        keyword_ok = all(named.arg is not None and _data(named.value) for named in node.keywords)
-        return keyword_ok and not any(isinstance(a, ast.Starred) or not _data(a) for a in node.args)
+    def data_call(self, scope: _Scope, node: ast.AST) -> bool:
+        """A call of a ``DATA_CONSTRUCTORS`` name with literal arguments only."""
+        return (isinstance(node, ast.Call) and self.origin(scope, node.func) in DATA_CONSTRUCTORS
+                and _literal_arguments(node))
 
-    # -- marks and parameters ---------------------------------------------------------------
+    # arguments -----------------------------------------------------------------------------------
 
-    def param_call(self, node: ast.Call) -> None:
-        for given in node.args:
-            if isinstance(given, ast.Starred):
-                raise _Refusal(given, "starred argument")
-            if not (_data(given) or self.data_call(given)):
-                raise _Refusal(given, "pytest.param value that is not literal data")
-        for named in node.keywords:
-            if named.arg == "marks":
-                self.marks_value(named.value)
-            elif named.arg == "id":
-                if not _string_constant(named.value):
-                    raise _Refusal(named.value, "pytest.param id that is not a string literal")
-            else:
-                raise _Refusal(named.value, f"pytest.param keyword {named.arg}")
+    def apply(self, scope: _Scope, rule: _Rule, call: ast.Call, start: int = 0) -> None:
+        """Check the arguments of ``call`` by ``rule``; positions before ``start`` are skipped."""
+        if rule.most is not None and len(call.args) > rule.most:
+            raise _Refusal(call, rule.too_many)
+        last = len(rule.positional) - 1
+        for index, given in enumerate(call.args[start:], start):
+            if rule.starred is not None and isinstance(given, ast.Starred):
+                raise _Refusal(given, rule.starred)
+            method, *text = rule.positional[min(index, last)]
+            getattr(self, method)(scope, given, *text)
+        for named in call.keywords:
+            if named.arg is None and rule.unpacking is not None:
+                raise _Refusal(named.value, rule.unpacking)
+            check = rule.keywords.get(named.arg, rule.other)
+            if check is None:
+                raise _Refusal(named.value, rule.unknown.format(named.arg))
+            method, *text = check
+            getattr(self, method)(scope, named.value, *text)
 
-    def marks_value(self, node: ast.expr) -> None:
-        if isinstance(node, (ast.List, ast.Tuple)):
-            for element in node.elts:
-                self.marks_value(element)
-        else:
-            self.check_mark(node, may_parametrize=False)
+    def literal(self, scope: _Scope, node: ast.AST, text: str) -> None:
+        if not _data(node):
+            raise _Refusal(node, text)
 
-    def mark_name(self, target: ast.AST) -> str | None:
-        full = self.origin(target)
-        if full is None or not full.startswith("pytest.mark."):
-            return None
-        short = full[12:]
-        return None if ("." in short or short in FORBIDDEN_MARKS) else short
+    def string(self, scope: _Scope, node: ast.AST, text: str) -> None:
+        if not _is_text(node):
+            raise _Refusal(node, text)
 
-    def check_mark(self, node: ast.expr, *, may_parametrize: bool) -> None:
-        callee, called = _callee_and_called(node)
-        short = self.mark_name(callee)
-        if short is None or (short == "parametrize" and not may_parametrize):
-            raise _Refusal(node, "marks value that is not an allowed pytest.mark")
-        if not called:
-            return
-        if short == "parametrize":
-            self.parametrize_call(node)
-            return
-        for position in node.args:
-            if isinstance(position, ast.Starred):
-                raise _Refusal(position, "starred argument")
-            if not _data(position):
-                raise _Refusal(position, "mark argument that is not literal data")
-            if short == "filterwarnings":
-                self.warning_filter(position)
-        for named in node.keywords:
-            if named.arg is None:
-                raise _Refusal(named.value, "keyword unpacking")
-            if not _data(named.value):
-                raise _Refusal(named.value, "mark argument that is not literal data")
+    def param_value(self, scope: _Scope, node: ast.AST, text: str) -> None:
+        if not (_data(node) or self.data_call(scope, node)):
+            raise _Refusal(node, text)
 
-    def warning_filter(self, node: ast.expr) -> None:
-        if not _string_constant(node):
+    def warning_filter(self, scope: _Scope, node: ast.AST, text: str) -> None:
+        """A ``filterwarnings`` argument: literal, a string, and a category field (the third,
+        after ``action:message:``) that is empty or one identifier, never a dotted name."""
+        self.literal(scope, node, text)
+        if not _is_text(node):
             raise _Refusal(node, "filterwarnings argument that is not a string")
-        fields = node.value.split(":")
-        category = fields[2].strip() if len(fields) > 2 else ""
+        category = (node.value.split(":") + ["", ""])[2].strip()
         if category and not category.isidentifier():
             raise _Refusal(node, "filterwarnings category that is not a builtin warning name")
 
-    def parametrize_call(self, node: ast.Call) -> None:
-        if len(node.args) > 2:
-            raise _Refusal(node, "parametrize with more than two positional arguments")
-        for place, given in enumerate(node.args):
-            if isinstance(given, ast.Starred):
-                raise _Refusal(given, "starred argument")
-            if place:
-                self.argvalues(given)
-            elif not _data(given):
-                raise _Refusal(given, "parametrize argnames that are not literal data")
-        for named in node.keywords:
-            if named.arg not in _PARAMETRIZE_KEYWORDS:
-                raise _Refusal(named.value, f"parametrize keyword {named.arg}")
-            if named.arg == "argvalues":
-                self.argvalues(named.value)
-            elif not _data(named.value):
-                raise _Refusal(named.value, f"parametrize {named.arg} that is not literal data")
-
-    def argvalues(self, node: ast.expr) -> None:
+    def argvalues(self, scope: _Scope, node: ast.AST) -> None:
+        """``argvalues``: literal data, a name bound to literal data, or a list or tuple display
+        of literal data, data-constructor calls and ``pytest.param`` calls."""
         if _data(node):
             return
-        if isinstance(node, ast.Name) and (self.lookup(node.id) or ("",))[0] == _DATA:
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for item in node.elts:
+                self.argvalue(scope, item)
             return
-        if not isinstance(node, (ast.List, ast.Tuple)):
+        found = scope.find(node.id) if isinstance(node, ast.Name) else None
+        if found is None or found[0] != _DATA:
             raise _Refusal(node, "parametrize argvalues that are not literal data")
-        for element in node.elts:
-            if _data(element) or self.data_call(element):
+
+    def argvalue(self, scope: _Scope, item: ast.AST) -> None:
+        if _data(item):
+            return
+        callee = self.origin(scope, item.func) if isinstance(item, ast.Call) else None
+        if callee == "pytest.param":
+            self.apply(scope, _PARAM, item)
+        elif callee not in DATA_CONSTRUCTORS or not _literal_arguments(item):
+            raise _Refusal(item, "parametrize argvalue that is not literal data or pytest.param")
+
+    # marks ---------------------------------------------------------------------------------------
+
+    def marks(self, scope: _Scope, node: ast.AST) -> None:
+        """``marks=`` of ``pytest.param``: a mark, or lists and tuples of marks at any depth."""
+        if isinstance(node, (ast.List, ast.Tuple)):
+            for inner in node.elts:
+                self.marks(scope, inner)
+        else:
+            self.mark(scope, node, False)
+
+    def mark(self, scope: _Scope, node: ast.AST, parametrize_allowed: bool) -> None:
+        """One ``pytest.mark.<name>``, bare or called; a call is checked by the rule of its name."""
+        name = _mark_suffix(self.origin(scope, node.func if isinstance(node, ast.Call) else node))
+        if name is None or (name == "parametrize" and not parametrize_allowed):
+            raise _Refusal(node, "marks value that is not an allowed pytest.mark")
+        if isinstance(node, ast.Call):
+            self.apply(scope, _MARK_RULES.get(name, _MARK), node)
+
+    # decorators ----------------------------------------------------------------------------------
+
+    def decorate(self, scope: _Scope, decorators: list[ast.expr], is_class: bool) -> None:
+        targets = [dec.func if isinstance(dec, ast.Call) else dec for dec in decorators]
+        origins = [self.origin(scope, target) for target in targets]
+        if len(decorators) > 1 and "pytest.fixture" in origins:
+            # pytest raises at import for a fixture with a mark or a second decorator
+            raise _Refusal(decorators[origins.index("pytest.fixture")],
+                           "pytest.fixture combined with another decorator")
+        for dec, target, origin in zip(decorators, targets, origins):
+            if origin is None:
+                raise _Refusal(dec, f"decorator {_spelling(target)} that is not imported from a library")
+            if origin.startswith(_MARK_PREFIX):
+                if _mark_suffix(origin) is None:
+                    raise _Refusal(dec, f"decorator {origin}")
+                self.mark(scope, dec, True)
                 continue
-            if not (isinstance(element, ast.Call) and self.origin(element.func) == "pytest.param"):
-                raise _Refusal(element, "parametrize argvalue that is not literal data or pytest.param")
-            self.param_call(element)
+            row = None if is_class else _DECORATOR_ROWS.get(origin)
+            if row is None:
+                raise _Refusal(dec, ("class decorator " if is_class else "decorator ") + origin)
+            called = isinstance(dec, ast.Call)
+            misshapen = row.called is not None and called is not row.called
+            if misshapen or (row.class_only and not scope.in_class):
+                raise _Refusal(dec, row.refusal)
+            if called and row.rule is not None:
+                self.apply(scope, row.rule, dec)
 
-    # -- decorators -------------------------------------------------------------------------
+    # annotations and signatures ------------------------------------------------------------------
 
-    def decorate(self, decorators: list[ast.expr], *, for_class: bool) -> None:
-        inside_class = len(self.frames) > 1
-        fixtures = [d for d in decorators if self.origin(_callee_and_called(d)[0]) == "pytest.fixture"]
-        if fixtures and len(decorators) > 1:
-            raise _Refusal(fixtures[0], "pytest.fixture combined with another decorator")
-        for dec in decorators:
-            callee, called = _callee_and_called(dec)
-            full = self.origin(callee)
-            if full is None:
-                raise _Refusal(dec, f"decorator {_spelling(callee)} that is not imported from a library")
-            if full.startswith("pytest.mark."):
-                if self.mark_name(callee) is None:
-                    raise _Refusal(dec, f"decorator {full}")
-                self.check_mark(dec, may_parametrize=True)
-            elif for_class:
-                raise _Refusal(dec, f"class decorator {full}")
-            else:
-                self.library_decorator(dec, full, called, inside_class)
-
-    def library_decorator(self, dec: ast.expr, full: str, called: bool, inside_class: bool) -> None:
-        if full == "hypothesis.given":
-            if not called:
-                raise _Refusal(dec, "hypothesis.given without arguments")
-            for item in _pairs(dec):
-                self.value(item)
-        elif full == "hypothesis.settings":
-            if not called or dec.args:
-                raise _Refusal(dec, "hypothesis.settings without keyword arguments only")
-            for item in _pairs(dec):
-                self.value(item)
-        elif full == "hypothesis.example":
-            if not called:
-                raise _Refusal(dec, "hypothesis.example without arguments")
-            for position in dec.args:
-                if not _data(position):
-                    raise _Refusal(position, "hypothesis.example argument that is not literal data")
-            for named in dec.keywords:
-                if named.arg is None or not _data(named.value):
-                    raise _Refusal(named.value, "hypothesis.example argument that is not literal data")
-        elif full == "hypothesis.strategies.composite":
-            if called:
-                raise _Refusal(dec, "hypothesis.strategies.composite called")
-        elif full == "pytest.fixture":
-            if called:
-                self.fixture_arguments(dec)
-        elif full in ("builtins.staticmethod", "builtins.classmethod"):
-            if called or not inside_class:
-                raise _Refusal(dec, f"decorator {full[9:]} outside a class body")
-        else:
-            raise _Refusal(dec, f"decorator {full}")
-
-    def fixture_arguments(self, dec: ast.Call) -> None:
-        if dec.args:
-            raise _Refusal(dec, "pytest.fixture with positional arguments")
-        for named in dec.keywords:
-            if named.arg not in _FIXTURE_KEYWORDS:
-                raise _Refusal(named.value, f"pytest.fixture keyword {named.arg}")
-            if not _data(named.value):
-                raise _Refusal(named.value, "pytest.fixture argument that is not literal data")
-
-    # -- annotations and signatures ---------------------------------------------------------
-
-    def typing_home(self, node: ast.AST) -> bool:
-        full = self.origin(node)
-        return full is not None and full.startswith(_ANNOTATION_HOMES)
-
-    def annotate(self, node: ast.expr) -> None:
-        if isinstance(node, ast.Name):
-            return
-        if isinstance(node, ast.Constant):
-            if node.value is not None and not isinstance(node.value, str):
-                raise _Refusal(node, "annotation that is not a string or None")
-        elif isinstance(node, ast.Attribute):
-            links, root = _attribute_links(node)
-            hidden = next((link for link in links if link.attr.startswith("_")), None)
-            if hidden is not None:
-                raise _Refusal(hidden, f"private attribute {hidden.attr} in an annotation")
-            if not isinstance(root, ast.Name):
-                raise _Refusal(node, "annotation attribute of an expression")
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            self.annotate(node.left)
-            self.union_side(node.left)
-            self.annotate(node.right)
-            self.union_side(node.right)
+    def annotate(self, scope: _Scope, node: ast.AST) -> None:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            # ``|`` runs the operands' ``__or__`` at def time unless annotations are lazy
+            for side in (node.left, node.right):
+                self.annotate(scope, side)
+                if not (self.lazy or self.union_operand(scope, side)):
+                    raise _Refusal(side, _UNION_REFUSAL)
         elif isinstance(node, ast.Subscript):
-            if not (self.builtin_type(node.value) or self.typing_home(node.value)):
+            head = node.value
+            if not (self.builtin_type(scope, head) or _typing_name(self.origin(scope, head))):
                 raise _Refusal(node, "subscript of a class that is not a builtin type or a typing name")
-            self.annotation_parts(node.slice)
-        else:
-            raise _Refusal(node, "annotation " + _kind_word(node))
+            self.subscript_parts(scope, node.slice)
+        elif isinstance(node, ast.Attribute):
+            if not isinstance(_chain_root(node, " in an annotation"), ast.Name):
+                raise _Refusal(node, "annotation attribute of an expression")
+        elif isinstance(node, ast.Constant):
+            if not (node.value is None or isinstance(node.value, str)):
+                raise _Refusal(node, "annotation that is not a string or None")
+        elif not isinstance(node, ast.Name):
+            raise _Refusal(node, "annotation " + _word(node))
 
-    def union_side(self, side: ast.expr) -> None:
-        """``|`` runs ``__or__`` at def time unless annotations are lazy."""
-        if self.lazy_annotations or self.plain_operand(side):
-            return
-        raise _Refusal(side, "union in an annotation with a class that is not a builtin "
-                             "type or a typing name")
-
-    def plain_operand(self, node: ast.expr) -> bool:
+    def union_operand(self, scope: _Scope, node: ast.AST) -> bool:
+        """``None``, a builtin type, a typing name, or a subscript or union of those."""
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            return self.union_operand(scope, node.left) and self.union_operand(scope, node.right)
         if isinstance(node, ast.Constant):
             return node.value is None
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            return self.plain_operand(node.left) and self.plain_operand(node.right)
         head = node.value if isinstance(node, ast.Subscript) else node
-        return self.builtin_type(head) or self.typing_home(head)
+        return self.builtin_type(scope, head) or _typing_name(self.origin(scope, head))
 
-    def annotation_parts(self, node: ast.expr) -> None:
+    def subscript_parts(self, scope: _Scope, node: ast.AST) -> None:
+        """Inside ``X[...]``: any constant, nested tuples and lists, else an annotation."""
         if isinstance(node, (ast.Tuple, ast.List)):
-            for element in node.elts:
-                self.annotation_parts(element)
+            for part in node.elts:
+                self.subscript_parts(scope, part)
         elif not isinstance(node, ast.Constant):
-            self.annotate(node)
+            self.annotate(scope, node)
 
-    def signature(self, spec: ast.arguments, returns: ast.expr | None) -> None:
-        for default in (*spec.defaults, *filter(None, spec.kw_defaults)):
+    def literal_defaults(self, args: ast.arguments) -> None:
+        given = itertools.chain(args.defaults, (default for default in args.kw_defaults if default is not None))
+        for default in given:
             if not _data(default):
                 raise _Refusal(default, "default value that is not literal data")
-        named = [*spec.posonlyargs, *spec.args, *spec.kwonlyargs, spec.vararg, spec.kwarg]
-        for parameter in named:
-            if parameter is not None and parameter.annotation is not None:
-                self.annotate(parameter.annotation)
-        if returns is not None:
-            self.annotate(returns)
 
-    # -- statements -------------------------------------------------------------------------
+    def signature(self, scope: _Scope, args: ast.arguments, returns: ast.expr | None) -> None:
+        """Defaults, then parameter annotations (positional-only, positional, keyword-only,
+        ``*args``, ``**kwargs``), then the return annotation."""
+        self.literal_defaults(args)
+        params = (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+        notes = itertools.chain((param.annotation for param in params if param is not None), (returns,))
+        for note in notes:
+            if note is not None:
+                self.annotate(scope, note)
 
-    def run(self, body: list[ast.stmt]) -> None:
+    # statements ----------------------------------------------------------------------------------
+
+    def block(self, scope: _Scope, body: list[ast.stmt]) -> None:
+        """Each statement by the handler of its kind; a kind without one is refused by its word."""
         for stmt in body:
-            self.statement(stmt)
+            kind = type(stmt)
+            handler = _STATEMENT_HANDLERS.get(kind)
+            if handler is None:
+                raise _Refusal(stmt, _STATEMENT_WORDS.get(kind.__name__, kind.__name__))
+            getattr(self, handler)(scope, stmt)
 
-    def statement(self, stmt: ast.stmt) -> None:
-        handler = getattr(self, "stmt_" + type(stmt).__name__, None)
-        if handler is None:
-            name = type(stmt).__name__
-            raise _Refusal(stmt, _STATEMENT_WORDS.get(name, name))
-        handler(stmt)
+    def expression_stmt(self, scope: _Scope, stmt: ast.Expr) -> None:
+        if not _is_text(stmt.value):
+            raise _Refusal(stmt, _EXPRESSION_STATEMENT_WORDS.get(type(stmt.value), "expression statement"))
 
-    def stmt_Expr(self, stmt: ast.Expr) -> None:
-        if _string_constant(stmt.value):
-            return
-        raise _Refusal(stmt, "call statement" if isinstance(stmt.value, ast.Call) else "expression statement")
-
-    def assignment_value(self, name: str, node: ast.expr) -> str:
-        """Check the right-hand side of ``name = node`` and return the kind that ``name`` takes."""
-        if name == "pytestmark":
-            for mark in node.elts if isinstance(node, (ast.List, ast.Tuple)) else (node,):
-                self.check_mark(mark, may_parametrize=True)
-            return _OBJECT
-        kind = self.value(node)
-        return _DATA if _data(node) else kind
-
-    def stmt_Assign(self, stmt: ast.Assign) -> None:
-        if len(stmt.targets) != 1:
-            raise _Refusal(stmt, "chained assignment")
-        (target,) = stmt.targets
-        if not isinstance(target, ast.Name):
-            raise _Refusal(stmt, _TARGET_WORDS.get(type(target).__name__,
-                                                   "assignment target " + type(target).__name__))
-        kind = self.assignment_value(target.id, stmt.value)
-        self.bind(stmt, target.id, kind, "assignment")
-
-    def stmt_AnnAssign(self, stmt: ast.AnnAssign) -> None:
-        target = stmt.target
-        if not isinstance(target, ast.Name):
-            raise _Refusal(stmt, _TARGET_WORDS.get(type(target).__name__,
-                                                   "assignment target " + type(target).__name__))
-        self.annotate(stmt.annotation)
-        if stmt.value is None:
-            self.vet_name(stmt, target.id, "annotation")
-            return
-        self.bind(stmt, target.id, self.assignment_value(target.id, stmt.value), "assignment")
-
-    def stmt_Import(self, stmt: ast.Import) -> None:
-        self.refuse_in_class(stmt)
-        for alias in stmt.names:
-            top = alias.name.split(".")[0]
-            if alias.asname:
-                self.bind(stmt, alias.asname, _IMPORT, "import", alias.name)
-            else:
-                self.bind(stmt, top, _IMPORT, "import", top)
-
-    def stmt_ImportFrom(self, stmt: ast.ImportFrom) -> None:
-        self.refuse_in_class(stmt)
-        spelled = [alias.name for alias in stmt.names]
-        if stmt.level == 0 and stmt.module == "__future__":
-            other = [word for word in spelled if word != "annotations"]
-            if other:
-                raise _Refusal(stmt, f"from __future__ import {other[0]}")
-            self.lazy_annotations = True
-            return
-        if "*" in spelled:
-            raise _Refusal(stmt, "star import")
-        prefix = "." * stmt.level + (stmt.module + "." if stmt.module else "")
-        for alias in stmt.names:
-            self.bind(stmt, alias.asname or alias.name, _IMPORT, "import", prefix + alias.name)
-
-    def refuse_in_class(self, stmt: ast.stmt) -> None:
-        if len(self.frames) > 1:
+    def import_stmt(self, scope: _Scope, stmt: ast.Import | ast.ImportFrom) -> None:
+        if scope.in_class:
             raise _Refusal(stmt, "import in a class body")
+        if isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__" and stmt.level == 0:
+            self.future_import(stmt)
+            return
+        for origin, name in _import_bindings(stmt):
+            self.bind(scope, stmt, name, _IMPORT, "import", origin)
 
-    def stmt_FunctionDef(self, stmt: ast.FunctionDef) -> None:
-        if stmt.type_params:
-            raise _Refusal(stmt, "function with type parameters")
-        if len(self.frames) > 1 and _dunder(stmt.name):
-            raise _Refusal(stmt, f"def of dunder name {stmt.name}")
-        self.decorate(stmt.decorator_list, for_class=False)
-        self.signature(stmt.args, stmt.returns)
-        self.bind(stmt, stmt.name, _DEF, "def")
+    def future_import(self, stmt: ast.ImportFrom) -> None:
+        for feature in (alias.name for alias in stmt.names if alias.name != "annotations"):
+            raise _Refusal(stmt, f"from __future__ import {feature}")
+        self.lazy = True
 
-    stmt_AsyncFunctionDef = stmt_FunctionDef
+    def binding_stmt(self, scope: _Scope, stmt: ast.Assign | ast.AnnAssign) -> None:
+        """``name = value`` and ``name: annotation [= value]``."""
+        annotated = isinstance(stmt, ast.AnnAssign)
+        targets = [stmt.target] if annotated else stmt.targets
+        if len(targets) != 1:
+            raise _Refusal(stmt, "chained assignment")
+        target = targets[0]
+        if not isinstance(target, ast.Name):
+            kind = type(target).__name__
+            raise _Refusal(stmt, _TARGET_WORDS.get(kind, "assignment target " + kind))
+        if annotated:
+            self.annotate(scope, stmt.annotation)
+            if stmt.value is None:
+                self.vet_name(stmt, target.id, "annotation")
+                return
+        self.bind(scope, stmt, target.id, self.assigned(scope, target.id, stmt.value), "assignment")
 
-    def stmt_ClassDef(self, stmt: ast.ClassDef) -> None:
-        if stmt.keywords:
-            raise _Refusal(stmt, "class keyword (metaclass or class argument)")
-        if stmt.type_params:
-            raise _Refusal(stmt, "class with type parameters")
-        if len(stmt.bases) > 1:
-            raise _Refusal(stmt, "class with more than one base")
-        if stmt.bases and self.origin(stmt.bases[0]) not in ALLOWED_BASES:
-            raise _Refusal(stmt, "base class that is not object, unittest.TestCase or "
-                                 "unittest.IsolatedAsyncioTestCase")
-        self.decorate(stmt.decorator_list, for_class=True)
-        self.frames.append({})
-        try:
-            self.run(stmt.body)
-        finally:
-            self.frames.pop()
-        self.bind(stmt, stmt.name, _CLASS, "class")
+    def assigned(self, scope: _Scope, name: str, node: ast.AST) -> str:
+        """The kind that ``name = node`` binds. ``pytestmark`` holds marks only, as pytest reads
+        it as the marks of the module or class; literal data binds ``data`` for ``argvalues``."""
+        if name != "pytestmark":
+            kind = self.value(scope, node)
+            return _DATA if _data(node) else kind
+        for member in node.elts if isinstance(node, (ast.List, ast.Tuple)) else (node,):
+            self.mark(scope, member, True)
+        return _OBJECT
+
+    def definition(self, scope: _Scope, stmt: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
+        """A def or class: its own checks in order, decorators, then signature or body, then the
+        binding of its name."""
+        is_class = isinstance(stmt, ast.ClassDef)
+        for refused, text in _CLASS_CHECKS if is_class else _DEF_CHECKS:
+            if refused(self, scope, stmt):
+                raise _Refusal(stmt, text.format(name=stmt.name))
+        if is_class:
+            self.class_parts(scope, stmt)
+            return
+        self.decorate(scope, stmt.decorator_list, False)
+        self.signature(scope, stmt.args, stmt.returns)
+        self.bind(scope, stmt, stmt.name, _DEF, "def")
+
+    def class_parts(self, scope: _Scope, stmt: ast.ClassDef) -> None:
+        """Decorators, the body in a scope of its own (which sees the module), then the name."""
+        self.decorate(scope, stmt.decorator_list, True)
+        self.block(_Scope(self.module), stmt.body)
+        self.bind(scope, stmt, stmt.name, _CLASS, "class")
 
 
 def find_import_time_fault(source: str) -> tuple[int, str] | None:
@@ -804,15 +894,12 @@ def find_import_time_fault(source: str) -> tuple[int, str] | None:
     and for any unexpected failure of the check (line 1).
     """
     try:
-        module = ast.parse(source)
+        parsed = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return 1, "source that does not parse"
+    walk = _Walk()
     try:
-        _Walk().run(module.body)
-    except _Refusal as refusal:
-        return refusal.line, refusal.text
-    except Exception as exc:
-        if isinstance(exc, (RecursionError, MemoryError)):
-            return 1, "nesting that is too deep to check"
-        return 1, f"check failed: {type(exc).__name__}"
+        walk.block(walk.module, parsed.body)
+    except Exception as failure:  # total: an unexpected shape is a refusal, never an acceptance
+        return _verdict(failure)
     return None
