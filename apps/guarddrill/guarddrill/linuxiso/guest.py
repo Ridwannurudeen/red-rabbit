@@ -1,13 +1,18 @@
 """The guest shim: the first process inside the ``bwrap`` sandbox.
 
-``bwrap`` starts it as ``python -I -B /.rr/guest.py --bridge-fd N --mode required|opt-out
---cwd DIR [--rule-file F] [--env-file F] [--payload-file F] [--run-file F] [--withhold A,B]
--- COMMAND...``. It runs the thirteen steps of ``STEPS`` in order and refuses at the first
-failure: it sends one ``refused`` record and ``end``, starts nothing and exits with 125.
+``bwrap`` starts it as::
 
-Standard library plus its three sibling modules (``bridge``, ``landlock``, ``seccomp``); it
-imports nothing from ``guarddrill`` or ``redrabbit``. It imports everything it needs before
-step 5, so that after Landlock (step 6) it needs no file that the policy denies.
+    python -I -B /.rr/guest.py --bridge-fd N --mode required|opt-out --cwd DIR
+        [--rule-file F] [--env-file F] [--payload-file F] [--run-file F] [--withhold A,B]
+        -- COMMAND...
+
+It walks the thirteen names in ``STEPS`` in order. The first failure ends the run: the shim
+sends one ``refused`` record and ``end``, starts nothing (or kills what it started) and exits
+with 125. A bad command line or a broken Bridge ends it with 125 and no record at all.
+
+Only the standard library and the sibling modules ``bridge``, ``landlock`` and ``seccomp`` are
+imported, never anything from ``guarddrill`` or ``redrabbit``. Every import happens at the top
+of this file, before the Landlock step, so no later step needs a file the policy denies.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import time
 
 if __package__:
     from . import bridge, landlock, seccomp
-else:  # started as a script from --ro-bind-data: the siblings sit next to this file
+else:  # started from a --ro-bind-data copy: the sibling modules sit beside this file
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bridge  # type: ignore[no-redef]
     import landlock  # type: ignore[no-redef]
@@ -35,12 +40,16 @@ REFUSED = 125
 MAX_CHUNK = bridge.MAX_CHUNK
 GUARD_OUTPUT_CAP = bridge.GUARD_OUTPUT_CAP
 MAX_OUTPUT_RECORDS = bridge.MAX_OUTPUT_RECORDS
+REASON_LIMIT = bridge.REASON_LIMIT
 OUTPUT_FLUSH_INTERVAL = 0.02
 POST_EXIT_DRAIN = 0.1
 POST_EXIT_BUDGET = 2.0
 MAX_PAYLOAD_BYTES = 1_048_576
-REASON_LIMIT = bridge.REASON_LIMIT
 RR_DIR = "/.rr"
+
+_CONFIG_LIMIT = 262144
+_BLOCK = 65536
+_NO_POLL_TICK_MS = 20
 
 STEPS: tuple[str, ...] = (
     "hello", "fds", "report-fds", "read", "prctl", "landlock", "report-landlock",
@@ -49,7 +58,7 @@ STEPS: tuple[str, ...] = (
 
 
 class Refuse(Exception):
-    """A step failed. ``reason`` is shown to the supervisor only through the step name."""
+    """A step failed. The supervisor sees the step name and a short, cleaned reason."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -57,17 +66,23 @@ class Refuse(Exception):
 
 
 class NoRecord(Exception):
-    """The Bridge itself is not usable: exit 125 without a record."""
+    """The Bridge or the command line is unusable, so the shim exits 125 without a record."""
 
 
 def clean_reason(text: object) -> str:
-    """One line of at most 300 characters; control characters become spaces."""
-    out = "".join(" " if (ord(c) < 32 or ord(c) == 127) else c for c in str(text))
-    return out[:REASON_LIMIT]
+    """Return the text on one line (control characters become spaces), cut at the limit."""
+    flat = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in str(text))
+    return flat[:REASON_LIMIT]
+
+
+# ------------------------------------------------------------------ the shared state
+
+_VALUE_OPTIONS = ("--bridge-fd", "--mode", "--cwd", "--rule-file", "--env-file",
+                  "--payload-file", "--run-file", "--withhold")
 
 
 class Context:
-    """Everything the steps share."""
+    """The command line of the shim and everything its steps hand to each other."""
 
     def __init__(self, argv: list[str]) -> None:
         self.bridge_fd = -1
@@ -79,7 +94,7 @@ class Context:
         self.run_file = RR_DIR + "/run"
         self.withhold: frozenset[str] = frozenset()
         self.command: list[str] = []
-        self._parse(argv)
+        self._parse(list(argv))
         self.seq = 0
         self.run_id = ""
         self.payload = b""
@@ -98,49 +113,43 @@ class Context:
         self.found_fds: list[int] = []
         self.closed_fds: list[int] = []
 
-    def _parse(self, argv: list[str]) -> None:
-        items = list(argv)
-        i = 0
-        names = {"--bridge-fd", "--mode", "--cwd", "--rule-file", "--env-file",
-                 "--payload-file", "--run-file", "--withhold"}
-        seen: set[str] = set()
-        while i < len(items):
-            tok = items[i]
-            if tok == "--":
-                self.command = items[i + 1:]
+    def _parse(self, args: list[str]) -> None:
+        given: set[str] = set()
+        pos = 0
+        while pos < len(args):
+            option = args[pos]
+            if option == "--":
+                self.command = args[pos + 1:]
                 break
-            if tok not in names or tok in seen or i + 1 >= len(items):
+            if option not in _VALUE_OPTIONS or option in given or pos + 1 >= len(args):
                 raise NoRecord()
-            seen.add(tok)
-            value = items[i + 1]
-            if tok == "--bridge-fd":
-                if not value.isdigit():
-                    raise NoRecord()
-                self.bridge_fd = int(value)
-            elif tok == "--mode":
-                if value not in ("required", "opt-out"):
-                    raise NoRecord()
-                self.mode = value
-            elif tok == "--cwd":
-                self.cwd = value
-            elif tok == "--rule-file":
-                self.rule_file = value
-            elif tok == "--env-file":
-                self.env_file = value
-            elif tok == "--payload-file":
-                self.payload_file = value
-            elif tok == "--run-file":
-                self.run_file = value
-            else:
-                self.withhold = frozenset(v for v in value.split(",") if v)
-            i += 2
+            given.add(option)
+            self._set(option, args[pos + 1])
+            pos += 2
         if self.bridge_fd < 3 or not self.command:
             raise NoRecord()
 
+    def _set(self, option: str, value: str) -> None:
+        if option == "--bridge-fd":
+            if not value.isdigit():
+                raise NoRecord()
+            self.bridge_fd = int(value)
+        elif option == "--mode":
+            if value not in ("required", "opt-out"):
+                raise NoRecord()
+            self.mode = value
+        elif option == "--withhold":
+            self.withhold = frozenset(name for name in value.split(",") if name)
+        else:
+            attribute = {"--cwd": "cwd", "--rule-file": "rule_file", "--env-file": "env_file",
+                         "--payload-file": "payload_file", "--run-file": "run_file"}[option]
+            setattr(self, attribute, value)
+
     def send(self, kind: str, **fields) -> None:
-        data = bridge.encode(self.seq, kind, **fields)
+        """Encode one record, write it to the Bridge and count it."""
+        frame = bridge.encode(self.seq, kind, **fields)
         try:
-            bridge.write_all(self.bridge_fd, data, os.write)
+            bridge.write_all(self.bridge_fd, frame, os.write)
         except OSError:
             raise NoRecord() from None
         self.seq += 1
@@ -149,62 +158,54 @@ class Context:
 def _read_file(path: str, limit: int) -> bytes:
     fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
     try:
-        chunks: list[bytes] = []
-        total = 0
+        parts: list[bytes] = []
+        size = 0
         while True:
-            block = os.read(fd, 65536)
+            block = os.read(fd, _BLOCK)
             if not block:
-                break
-            chunks.append(block)
-            total += len(block)
-            if total > limit:
+                return b"".join(parts)
+            size += len(block)
+            if size > limit:
                 raise Refuse("%s is larger than %d bytes" % (path, limit))
-        return b"".join(chunks)
+            parts.append(block)
     finally:
         os.close(fd)
 
 
-# ---------------------------------------------------------------- the steps
+# ------------------------------------------------------------------ steps 1 to 4
 
 
 def step_hello(ctx: Context) -> None:
     try:
-        text = _read_file(ctx.run_file, 64).decode("ascii").strip()
-    except (OSError, Refuse, UnicodeDecodeError):
-        raise NoRecord() from None
-    ctx.run_id = text
-    try:
-        ctx.send("hello", run=text, pid=os.getpid())
-    except bridge.BridgeError:
+        ctx.run_id = _read_file(ctx.run_file, 64).decode("ascii").strip()
+        ctx.send("hello", run=ctx.run_id, pid=os.getpid())
+    except (OSError, Refuse, UnicodeDecodeError, bridge.BridgeError):
         raise NoRecord() from None
 
 
 def _open_fds(bridge_fd: int) -> list[int]:
-    """The descriptors from 3 up that are open, except the Bridge."""
+    """The open descriptors from 3 up, except the Bridge (all of them, however high)."""
     try:
-        names = os.listdir("/proc/self/fd")
+        candidates = sorted(int(name) for name in os.listdir("/proc/self/fd")
+                            if name.isdigit() and int(name) > 2)
     except OSError:
-        names = None
-    if names is not None:
-        found = sorted(int(n) for n in names if n.isdigit() and int(n) > 2)
-    else:
         try:
-            limit = os.sysconf("SC_OPEN_MAX")
+            ceiling = os.sysconf("SC_OPEN_MAX")
         except (ValueError, OSError):
             raise Refuse("cannot determine the descriptor limit") from None
-        if limit < 3:
+        if ceiling < 3:
             raise Refuse("cannot determine the descriptor limit")
-        found = range(3, limit)
-    out = []
-    for fd in found:
+        candidates = range(3, ceiling)
+    found = []
+    for fd in candidates:
         if fd == bridge_fd:
             continue
         try:
             os.fstat(fd)
         except OSError:
             continue
-        out.append(fd)
-    return out
+        found.append(fd)
+    return found
 
 
 def step_fds(ctx: Context) -> None:
@@ -216,72 +217,91 @@ def step_fds(ctx: Context) -> None:
     finally:
         if null > 2:
             os.close(null)
-    found = _open_fds(ctx.bridge_fd)
-    closed = []
-    ctx.found_fds, ctx.closed_fds = found, closed
-    for fd in found:
+    ctx.found_fds = _open_fds(ctx.bridge_fd)
+    ctx.closed_fds = []
+    for fd in ctx.found_fds:
         try:
             os.close(fd)
         except OSError as error:
             raise Refuse("cannot close descriptor %d: %s" % (fd, error)) from None
-        closed.append(fd)
-    for fd in closed:
+        ctx.closed_fds.append(fd)
+    for fd in ctx.closed_fds:
         try:
             os.fstat(fd)
         except OSError as error:
-            if error.errno == errno.EBADF:
-                continue
-            raise Refuse("cannot verify descriptor closure: %s" % error) from None
-        raise Refuse("descriptor remains open: %d" % fd)
+            if error.errno != errno.EBADF:
+                raise Refuse("cannot verify descriptor closure: %s" % error) from None
+        else:
+            raise Refuse("descriptor remains open: %d" % fd)
 
 
 def step_report_fds(ctx: Context) -> None:
     ctx.send("fds", open=ctx.found_fds, closed=ctx.closed_fds)
 
 
-def _string_list(value, what: str, limit: int = 512) -> list[str]:
-    if not isinstance(value, list) or len(value) > limit or not all(
-            isinstance(v, str) and 0 < len(v) <= 4096 for v in value):
+def _bounded_strings(value, what: str) -> None:
+    ok = (isinstance(value, list) and len(value) <= 512
+          and all(isinstance(item, str) and 0 < len(item) <= 4096 for item in value))
+    if not ok:
         raise Refuse("%s is not a bounded list of strings" % what)
-    return value
+
+
+def _env_is_sound(env) -> bool:
+    if not isinstance(env, dict) or len(env) > 512:
+        return False
+    for name, value in env.items():
+        if not (isinstance(name, str) and isinstance(value, str)):
+            return False
+        if not name or "=" in name or "\x00" in name or "\x00" in value or len(value) > 8192:
+            return False
+    return True
 
 
 def step_read(ctx: Context) -> None:
     ctx.payload = _read_file(ctx.payload_file, MAX_PAYLOAD_BYTES)
     try:
-        rules = json.loads(_read_file(ctx.rule_file, 262144).decode("utf-8"))
-        env = json.loads(_read_file(ctx.env_file, 262144).decode("utf-8"))
+        rules = json.loads(_read_file(ctx.rule_file, _CONFIG_LIMIT).decode("utf-8"))
+        env = json.loads(_read_file(ctx.env_file, _CONFIG_LIMIT).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         raise Refuse("the rule or environment file is not valid JSON") from None
-    if not isinstance(rules, dict) or set(rules) != {"v", "read_exec", "scratch", "validated"} \
-            or rules["v"] != 1:
+    if (not isinstance(rules, dict) or set(rules) != {"v", "read_exec", "scratch", "validated"}
+            or rules["v"] != 1):
         raise Refuse("the rule file is off schema")
     for key in ("read_exec", "scratch", "validated"):
-        _string_list(rules[key], "rules." + key)
-    if not isinstance(env, dict) or len(env) > 512 or not all(
-            isinstance(k, str) and isinstance(v, str) and k and "=" not in k and "\x00" not in k
-            and "\x00" not in v and len(v) <= 8192 for k, v in env.items()):
+        _bounded_strings(rules[key], "rules." + key)
+    if not _env_is_sound(env):
         raise Refuse("the environment file is off schema")
     ctx.rules, ctx.env = rules, env
 
 
+# ------------------------------------------------------------------ steps 5 to 9
+
+
 def step_prctl(ctx: Context) -> None:
-    # Everything the later steps need from libc and from the seccomp tables is made here,
-    # before Landlock narrows what the process can open.
+    # Everything the later steps need from libc and the seccomp tables is built now, before
+    # Landlock narrows what this process may open.
     ctx.syscall = landlock._libc_syscall()
     ctx.prctl = seccomp._libc_prctl()
     ctx.arch = seccomp.current_arch()
     ctx.program = seccomp.build_program(ctx.arch)
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(ctypes.c_int(seccomp.PR_SET_DUMPABLE), ctypes.c_ulong(0), ctypes.c_ulong(0),
-                  ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:
+    zero = ctypes.c_ulong(0)
+    if libc.prctl(ctypes.c_int(seccomp.PR_SET_DUMPABLE), zero, zero, zero, zero) != 0:
         raise Refuse("PR_SET_DUMPABLE failed with errno %d" % ctypes.get_errno())
     if ctx.prctl(seccomp.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0:
         raise Refuse("PR_SET_NO_NEW_PRIVS failed")
 
 
-def _device_rules() -> dict[str, frozenset[str]]:
-    return {path: rights for path, rights in landlock.DEVICE_FILES.items() if os.path.exists(path)}
+def _present_devices() -> dict[str, frozenset[str]]:
+    return {path: rights for path, rights in landlock.DEVICE_FILES.items()
+            if os.path.exists(path)}
+
+
+def _opt_out_evidence() -> dict:
+    every = landlock.ordered(landlock.features(landlock.MAX_ABI).all)
+    return {"mode": "opt-out", "abi": 0, "handled": [], "applied": [], "not_supported": every,
+            "covered_by": {name: landlock.COVERED_BY[name] for name in every
+                           if name in landlock.COVERED_BY}}
 
 
 def step_landlock(ctx: Context) -> None:
@@ -292,21 +312,15 @@ def step_landlock(ctx: Context) -> None:
     action = landlock.decide(abi, ctx.mode)
     if action == "refuse":
         raise Refuse("landlock required but unavailable")
-    everything = landlock.ordered(landlock.features(landlock.MAX_ABI).all)
     if action == "opt-out":
-        ctx.landlock_record = {
-            "mode": "opt-out", "abi": 0, "handled": [], "applied": [],
-            "not_supported": everything,
-            "covered_by": {n: landlock.COVERED_BY[n] for n in everything if n in landlock.COVERED_BY},
-        }
+        ctx.landlock_record = _opt_out_evidence()
         return
-    rules = ctx.rules
-    read_exec = [p for p in rules["read_exec"] if os.path.lexists(p)]
-    scratch = [p for p in rules["scratch"] if os.path.lexists(p)]
+    read_exec = [path for path in ctx.rules["read_exec"] if os.path.lexists(path)]
+    scratch = [path for path in ctx.rules["scratch"] if os.path.lexists(path)]
     try:
-        built = landlock.build_rules(read_exec, scratch, _device_rules(), abi,
-                                     validated=rules["validated"])
-        done = landlock.apply(built, abi, ctx.syscall, withhold=ctx.withhold)
+        rules = landlock.build_rules(read_exec, scratch, _present_devices(), abi,
+                                     validated=ctx.rules["validated"])
+        done = landlock.apply(rules, abi, ctx.syscall, withhold=ctx.withhold)
     except landlock.LandlockError as error:
         raise Refuse(str(error)) from None
     ctx.landlock_record = {
@@ -328,177 +342,244 @@ def step_seccomp(ctx: Context) -> None:
 
 
 def step_report_seccomp(ctx: Context) -> None:
-    ctx.send("seccomp", arch=ctx.arch, denied=list(seccomp.denied_for_arch(ctx.arch)), clone3="ENOSYS")
+    ctx.send("seccomp", arch=ctx.arch, denied=list(seccomp.denied_for_arch(ctx.arch)),
+             clone3="ENOSYS")
+
+
+# ------------------------------------------------------------------ steps 10 and 11
 
 
 def step_pipes(ctx: Context) -> None:
-    ctx.pipes["in_r"], ctx.pipes["in_w"] = os.pipe()
-    ctx.pipes["out_r"], ctx.pipes["out_w"] = os.pipe()
-    ctx.pipes["err_r"], ctx.pipes["err_w"] = os.pipe()
+    for prefix in ("in", "out", "err"):
+        ctx.pipes[prefix + "_r"], ctx.pipes[prefix + "_w"] = os.pipe()
 
 
 def step_spawn(ctx: Context) -> None:
+    pipes = ctx.pipes
     try:
         ctx.proc = subprocess.Popen(
-            ctx.command, stdin=ctx.pipes["in_r"], stdout=ctx.pipes["out_w"],
-            stderr=ctx.pipes["err_w"], close_fds=True, start_new_session=False, process_group=0,
-            cwd=ctx.cwd, env=ctx.env)
+            ctx.command, stdin=pipes["in_r"], stdout=pipes["out_w"], stderr=pipes["err_w"],
+            close_fds=True, start_new_session=False, process_group=0, cwd=ctx.cwd, env=ctx.env)
     except (OSError, ValueError) as error:
         raise Refuse("cannot start the command: %s" % error) from None
     finally:
         for name in ("in_r", "out_w", "err_w"):
             try:
-                os.close(ctx.pipes.pop(name))
+                os.close(pipes.pop(name))
             except (KeyError, OSError):
                 pass
     ctx.started = True
     ctx.send("started", argv0=clean_reason(ctx.command[0]))
 
 
-def step_output(ctx: Context) -> None:
-    """Coalesce output and wait for the guard independently of inherited pipe writers."""
-    in_w, streams = ctx.pipes.pop("in_w"), {
-        ctx.pipes.pop("out_r"): "stdout", ctx.pipes.pop("err_r"): "stderr"}
-    sent = {"stdout": 0, "stderr": 0}
-    cut = {"stdout": False, "stderr": False}
-    notified = {"stdout": False, "stderr": False}
-    counts = {"stdout": 0, "stderr": 0}
-    pending = {"stdout": bytearray(), "stderr": bytearray()}
-    flush_at = {"stdout": None, "stderr": None}
-    payload, offset = memoryview(ctx.payload), 0
-    writing = True
-    pidfd = None
-    open_streams = set(streams)
-    hung_up: set[int] = set()
-    drain_until = drain_end = None
+# ------------------------------------------------------------------ step 12: the output pump
 
-    def flush(name: str) -> None:
-        if not pending[name] and (not cut[name] or notified[name]):
+
+class _Stream:
+    """One guard output pipe: its descriptor, what waits to be sent and what was already sent."""
+
+    def __init__(self, fd: int, name: str) -> None:
+        self.fd = fd
+        self.name = name
+        self.sent = 0           # bytes of guard output let through so far
+        self.records = 0        # output records written so far
+        self.pending = bytearray()
+        self.due: float | None = None   # when the pending bytes must go out
+        self.cut = False        # some bytes were discarded
+        self.told = False       # the Bridge already says so
+
+
+class _OutputPump:
+    """Move the payload in and the guard's output out, and see the guard through to its exit.
+
+    One ``poll`` set holds the output pipes, the stdin pipe while payload remains, and the
+    guard's pidfd. Output is coalesced into records. After the guard exits, a pipe with no
+    writer left is drained to the end, a pipe that a descendant still holds gets
+    ``POST_EXIT_DRAIN`` and every pipe is cut ``POST_EXIT_BUDGET`` after the exit.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        self.ctx = ctx
+        self.stdin_fd = ctx.pipes.pop("in_w")
+        self.open: dict[int, _Stream] = {}
+        self.everything: list[_Stream] = []
+        for key, name in (("out_r", "stdout"), ("err_r", "stderr")):
+            stream = _Stream(ctx.pipes.pop(key), name)
+            self.open[stream.fd] = stream
+            self.everything.append(stream)
+        self.payload = memoryview(ctx.payload)
+        self.offset = 0
+        self.feeding = True
+        self.pidfd: int | None = None
+        self.poller = select.poll()
+        self.hung_up: set[int] = set()
+        self.quiet_at: float | None = None   # a live writer is cut at this time
+        self.final_at: float | None = None   # every stream is cut at this time
+
+    # -- records
+
+    def _flush(self, stream: _Stream) -> None:
+        if not stream.pending and (not stream.cut or stream.told):
             return
-        ctx.send("output", stream=name,
-                 b64=base64.b64encode(pending[name]).decode("ascii"), truncated=cut[name])
-        counts[name] += 1
-        notified[name] = cut[name]
-        pending[name].clear()
-        flush_at[name] = None
+        self.ctx.send("output", stream=stream.name,
+                      b64=base64.b64encode(stream.pending).decode("ascii"),
+                      truncated=stream.cut)
+        stream.records += 1
+        stream.told = stream.cut
+        stream.pending.clear()
+        stream.due = None
 
-    try:
-        poller = select.poll()
-        if ctx.proc.returncode is None:
+    def _close_stream(self, stream: _Stream) -> None:
+        self.poller.unregister(stream.fd)
+        os.close(stream.fd)
+        self.open.pop(stream.fd, None)
+        self._flush(stream)
+
+    # -- setup and teardown
+
+    def _arm(self) -> None:
+        proc = self.ctx.proc
+        if proc.returncode is None:
             try:
-                pidfd = os.pidfd_open(ctx.proc.pid)
+                self.pidfd = os.pidfd_open(proc.pid)
             except OSError as error:
                 if error.errno != errno.ENOSYS:
                     raise
-            if pidfd is not None:
-                poller.register(pidfd, select.POLLIN)
-        for fd in streams:
-            poller.register(fd, select.POLLIN)
-        if payload:
-            os.set_blocking(in_w, False)
-            poller.register(in_w, select.POLLOUT)
+            if self.pidfd is not None:
+                self.poller.register(self.pidfd, select.POLLIN)
+        for fd in self.open:
+            self.poller.register(fd, select.POLLIN)
+        if len(self.payload):
+            os.set_blocking(self.stdin_fd, False)
+            self.poller.register(self.stdin_fd, select.POLLOUT)
         else:
-            os.close(in_w)
-            writing = False
-        while open_streams or ctx.proc.returncode is None:
-            now = time.monotonic()
-            if ctx.proc.poll() is not None and drain_until is None:
-                drain_until = now + POST_EXIT_DRAIN
-                drain_end = now + POST_EXIT_BUDGET
-                if writing:
-                    poller.unregister(in_w)
-                    os.close(in_w)
-                    writing = False
-            for name in pending:
-                if flush_at[name] is not None and now >= flush_at[name]:
-                    flush(name)
-            if drain_until is not None and not open_streams:
-                break
-            deadlines = [value for value in flush_at.values() if value is not None]
-            if drain_until is not None and open_streams - hung_up:
-                deadlines.append(drain_until)
-            if drain_end is not None and open_streams:
-                deadlines.append(drain_end)
-            timeout = max(1, int((min(deadlines) - now) * 1000) + 1) if deadlines else None
-            if pidfd is None and ctx.proc.returncode is None:
-                timeout = min(timeout, 20) if timeout is not None else 20
-            # A live writer gets POST_EXIT_DRAIN; every stream, even one that hung up and later
-            # got a reopened writer, gets at most POST_EXIT_BUDGET after the guard exits.
-            live_due = drain_until is not None and now >= drain_until and bool(open_streams - hung_up)
-            all_due = drain_end is not None and now >= drain_end
-            events = poller.poll(0 if live_due or all_due else timeout)
-            hung_up.update(fd for fd, event in events
-                           if fd in open_streams and event & select.POLLHUP)
-            if live_due or all_due:
-                for fd in (set(open_streams) if all_due else open_streams - hung_up):
-                    name = streams[fd]
-                    cut[name] = True
-                    poller.unregister(fd)
-                    os.close(fd)
-                    open_streams.remove(fd)
-                    flush(name)
-            for fd, event in events:
-                if fd == pidfd:
-                    poller.unregister(pidfd)
-                    continue
-                if fd == in_w and writing:
-                    try:
-                        offset += os.write(in_w, bytes(payload[offset:offset + 65536]))
-                    except BlockingIOError:
-                        continue
-                    except OSError:
-                        offset = len(payload)
-                    if offset >= len(payload):
-                        poller.unregister(in_w)
-                        os.close(in_w)
-                        writing = False
-                    continue
-                if fd not in open_streams:
-                    continue
-                name = streams[fd]
-                data = os.read(fd, MAX_CHUNK - len(pending[name])) if event & (
-                    select.POLLIN | select.POLLHUP | select.POLLERR) else b""
-                if not data:
-                    poller.unregister(fd)
-                    os.close(fd)
-                    open_streams.discard(fd)
-                    flush(name)
-                    continue
-                room = GUARD_OUTPUT_CAP - sent[name]
-                # Reserve a final record per stream to report bytes discarded by either cap.
-                if counts[name] >= MAX_OUTPUT_RECORDS // 2 - 1:
-                    room = 0
-                chunk = data[:room]
-                sent[name] += len(chunk)
-                if chunk and not pending[name]:
-                    flush_at[name] = time.monotonic() + OUTPUT_FLUSH_INTERVAL
-                pending[name].extend(chunk)
-                if len(data) > room:
-                    cut[name] = True
-                if len(pending[name]) == MAX_CHUNK or (cut[name] and not notified[name]):
-                    flush(name)
-        for name in pending:
-            flush(name)
-    finally:
-        if pidfd is not None:
-            os.close(pidfd)
-        for fd in open_streams:
+            self._stop_feeding(registered=False)
+
+    def _stop_feeding(self, registered: bool = True) -> None:
+        if not self.feeding:
+            return
+        if registered:
+            self.poller.unregister(self.stdin_fd)
+        os.close(self.stdin_fd)
+        self.feeding = False
+
+    def _release(self) -> None:
+        if self.pidfd is not None:
+            os.close(self.pidfd)
+        for fd in list(self.open):
             os.close(fd)
-        if writing:
+        if self.feeding:
             try:
-                os.close(in_w)
+                os.close(self.stdin_fd)
             except OSError:
                 pass
 
+    # -- one turn of the loop
+
+    def _note_exit(self, now: float) -> None:
+        if self.quiet_at is None and self.ctx.proc.poll() is not None:
+            self.quiet_at = now + POST_EXIT_DRAIN
+            self.final_at = now + POST_EXIT_BUDGET
+            self._stop_feeding()
+
+    def _timeout_ms(self, now: float) -> int | None:
+        moments = [s.due for s in self.everything if s.due is not None]
+        if self.quiet_at is not None and self._with_writers():
+            moments.append(self.quiet_at)
+        if self.final_at is not None and self.open:
+            moments.append(self.final_at)
+        wait = max(1, int((min(moments) - now) * 1000) + 1) if moments else None
+        if self.pidfd is None and self.ctx.proc.returncode is None:
+            wait = _NO_POLL_TICK_MS if wait is None else min(wait, _NO_POLL_TICK_MS)
+        return wait
+
+    def _with_writers(self) -> list[int]:
+        return [fd for fd in self.open if fd not in self.hung_up]
+
+    def _cut_late(self, everyone: bool) -> None:
+        for fd in (list(self.open) if everyone else self._with_writers()):
+            stream = self.open[fd]
+            stream.cut = True
+            self._close_stream(stream)
+
+    def _feed(self) -> None:
+        end = len(self.payload)
+        try:
+            self.offset += os.write(self.stdin_fd,
+                                    bytes(self.payload[self.offset:self.offset + _BLOCK]))
+        except BlockingIOError:
+            return
+        except OSError:
+            self.offset = end
+        if self.offset >= end:
+            self._stop_feeding()
+
+    def _take(self, stream: _Stream, event: int) -> None:
+        got = b""
+        if event & (select.POLLIN | select.POLLHUP | select.POLLERR):
+            got = os.read(stream.fd, MAX_CHUNK - len(stream.pending))
+        if not got:
+            self._close_stream(stream)
+            return
+        room = GUARD_OUTPUT_CAP - stream.sent
+        if stream.records >= MAX_OUTPUT_RECORDS // 2 - 1:
+            room = 0  # the last record of each stream is kept for the truncation notice
+        kept = got[:room]
+        stream.sent += len(kept)
+        if kept and not stream.pending:
+            stream.due = time.monotonic() + OUTPUT_FLUSH_INTERVAL
+        stream.pending.extend(kept)
+        if len(got) > room:
+            stream.cut = True
+        if len(stream.pending) == MAX_CHUNK or (stream.cut and not stream.told):
+            self._flush(stream)
+
+    def run(self) -> None:
+        proc = self.ctx.proc
+        try:
+            self._arm()
+            while self.open or proc.returncode is None:
+                now = time.monotonic()
+                self._note_exit(now)
+                for stream in self.everything:
+                    if stream.due is not None and now >= stream.due:
+                        self._flush(stream)
+                if self.quiet_at is not None and not self.open:
+                    break
+                live_due = (self.quiet_at is not None and now >= self.quiet_at
+                            and bool(self._with_writers()))
+                all_due = self.final_at is not None and now >= self.final_at
+                events = self.poller.poll(0 if live_due or all_due else self._timeout_ms(now))
+                self.hung_up.update(fd for fd, event in events
+                                    if fd in self.open and event & select.POLLHUP)
+                if live_due or all_due:
+                    self._cut_late(everyone=all_due)
+                for fd, event in events:
+                    if fd == self.pidfd:
+                        self.poller.unregister(fd)
+                    elif fd == self.stdin_fd and self.feeding:
+                        self._feed()
+                    elif fd in self.open:
+                        self._take(self.open[fd], event)
+            for stream in self.everything:
+                self._flush(stream)
+        finally:
+            self._release()
+
+
+def step_output(ctx: Context) -> None:
+    """Feed the payload to the guard, send its output as records, wait for it to exit."""
+    _OutputPump(ctx).run()
+
 
 def step_wait(ctx: Context) -> None:
-    code = ctx.proc.wait()
-    if code >= 0:
-        ctx.send("exit", code=code, signal=None)
-        ctx.exit_code = code
+    status = ctx.proc.wait()
+    if status >= 0:
+        ctx.send("exit", code=status, signal=None)
+        ctx.exit_code = status
     else:
-        ctx.send("exit", code=None, signal=-code)
-        ctx.exit_code = 128 + (-code)
+        ctx.send("exit", code=None, signal=-status)
+        ctx.exit_code = 128 - status
     ctx.send("end", records=ctx.seq)
 
 
@@ -510,20 +591,25 @@ STEP_FUNCS = {
 }
 
 
+# ------------------------------------------------------------------ refusal and main
+
+
 def _kill_guard(ctx: Context) -> None:
-    if ctx.proc is not None:
-        try:
-            os.killpg(ctx.proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        try:
-            ctx.proc.wait(timeout=1)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+    proc = ctx.proc
+    if proc is None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=1)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def _refuse(ctx: Context, step: str, reason: str) -> int:
-    """Send ``refused`` and ``end``; the guard was never started (or is killed)."""
+    """Stop the guard if it runs, say why on the Bridge, and return the failure code."""
     _kill_guard(ctx)
     try:
         if ctx.started:
@@ -550,7 +636,7 @@ def main(argv: list[str]) -> int:
             return REFUSED
         except Refuse as error:
             return _refuse(ctx, name, error.reason)
-        except Exception as error:  # noqa: BLE001 - an unexpected fault is a refusal, never a start
+        except Exception as error:  # noqa: BLE001 - any fault is a refusal, never a start
             return _refuse(ctx, name, "%s: %s" % (type(error).__name__, error))
     return ctx.exit_code
 
