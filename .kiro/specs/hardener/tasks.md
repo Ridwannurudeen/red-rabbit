@@ -121,6 +121,7 @@ Rules for every task:
 
 - [x] 2.17 Rewrite `imports.py` from this spec and its tests
   - Same public names, signatures, return shapes and refusal strings; the frozen tests pass unchanged; no function body is carried over.
+  - Parity with the version before the rewrite is pinned in `skeleton/tests/test_harden_imports_parity.py`: the nesting limit (498 calls analysed, 499 not), linear work for a long dotted name, and the construct named for a multi-target alias under each `PYTHONHASHSEED`.
   - _Requirements: 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12_
 
 - [x] 2.6 Implement `proofs.py`
