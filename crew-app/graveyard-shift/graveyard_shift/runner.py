@@ -17,6 +17,7 @@ and real paths that leave the output folder raise ``UnsafePathError``.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import stat
@@ -89,8 +90,43 @@ def _is_link(info: os.stat_result) -> bool:
 
 
 def _within(child: str, root: str) -> bool:
-    child, root = os.path.normcase(child), os.path.normcase(root)
-    return child == root or child.startswith(root.rstrip(os.sep) + os.sep)
+    """True when ``child`` is ``root`` itself or a path below it, compared after case normalisation."""
+    top = os.path.normcase(root)
+    here = os.path.normcase(child)
+    if here == top:
+        return True
+    return here.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def _entries_down(base: str, goal: str) -> list[str]:
+    """``base`` followed by every path from it down to ``goal``, one name at a time.
+
+    Refuses a ``goal`` that is neither ``base`` nor below it, and a step that is empty, ``.`` or ``..``."""
+    if _within(goal, base):
+        relative = os.path.relpath(goal, base)
+        steps = relative.split(os.sep) if relative != os.curdir else []
+        if all(step not in ("", os.curdir, os.pardir) for step in steps):
+            return list(itertools.accumulate(steps, os.path.join, initial=base))
+    raise UnsafePathError("refused a path outside the output folder")
+
+
+def _lstat_quiet(entry: str) -> os.stat_result | None:
+    """``lstat`` of ``entry``, or None when it, or a folder above it, does not exist."""
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        return os.lstat(entry)
+    return None
+
+
+def _entry_complaint(info: os.stat_result, *, as_file: bool) -> str | None:
+    """Why one entry on the checked chain is refused, or None. ``as_file`` marks a leaf that must be
+    a plain single-link file; every other entry must be a real folder."""
+    if _is_link(info):
+        return "refused a symlink or junction in the output folder"
+    if not as_file:
+        return None if stat.S_ISDIR(info.st_mode) else "refused an entry in the output folder that is not a folder"
+    if not stat.S_ISREG(info.st_mode):
+        return "refused an entry in the output folder that is not a plain file"
+    return "refused a hard-linked file in the output folder" if info.st_nlink > 1 else None
 
 
 def _check(root: Path, path: Path, kind: str) -> os.stat_result | None:
@@ -103,34 +139,15 @@ def _check(root: Path, path: Path, kind: str) -> os.stat_result | None:
     """
     base = os.path.abspath(root)
     goal = os.path.abspath(path)
-    outside = "refused a path outside the output folder"
-    if not _within(goal, base):
-        raise UnsafePathError(outside)
-    relative = os.path.relpath(goal, base)
-    steps = [] if relative == os.curdir else relative.split(os.sep)
-    if any(step in ("", os.curdir, os.pardir) for step in steps):
-        raise UnsafePathError(outside)
-
-    chain = [base]
-    for step in steps:
-        chain.append(os.path.join(chain[-1], step))
+    entries = _entries_down(base, goal)
     leaf = None
-    last = len(chain) - 1
-    for depth, entry in enumerate(chain):
-        try:
-            leaf = os.lstat(entry)
-        except (FileNotFoundError, NotADirectoryError):
+    for depth, entry in enumerate(entries):
+        leaf = _lstat_quiet(entry)
+        if leaf is None:
             return None
-        if _is_link(leaf):
-            raise UnsafePathError("refused a symlink or junction in the output folder")
-        must_be_dir = depth < last or kind == "dir"
-        if must_be_dir:
-            if not stat.S_ISDIR(leaf.st_mode):
-                raise UnsafePathError("refused an entry in the output folder that is not a folder")
-        elif not stat.S_ISREG(leaf.st_mode):
-            raise UnsafePathError("refused an entry in the output folder that is not a plain file")
-        elif leaf.st_nlink > 1:
-            raise UnsafePathError("refused a hard-linked file in the output folder")
+        complaint = _entry_complaint(leaf, as_file=depth == len(entries) - 1 and kind != "dir")
+        if complaint is not None:
+            raise UnsafePathError(complaint)
 
     problem = _resolution_problem(base, goal)
     if problem is not None:
@@ -157,13 +174,13 @@ def _need_dir(root: Path, path: Path) -> None:
 def _make_dir(root: Path, path: Path) -> bool:
     """Make one folder under a checked parent and check it. False when it was already there."""
     _need_dir(root, path.parent)
-    made = True
     try:
         os.mkdir(path)
     except FileExistsError:
-        made = False
+        _need_dir(root, path)
+        return False
     _need_dir(root, path)
-    return made
+    return True
 
 
 def _staging(path: Path) -> Path:
@@ -182,34 +199,55 @@ def _ready_for_write(root: Path, path: Path) -> os.stat_result | None:
     return _check(root, _staging(path), "file")
 
 
+def _create_staging(stage: Path) -> int:
+    """Create the staging file exclusively, never through a link, and return its descriptor."""
+    no_link = getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        return os.open(stage, no_link | os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o666)
+    except FileExistsError as exc:
+        raise UnsafePathError("refused: the staging file appeared while writing") from exc
+
+
+def _fill_staging(fd: int, born: os.stat_result, text: str) -> None:
+    """Write ``text`` into the new staging file held by ``fd`` (closing it), provided the file was
+    created as a plain file with a single link."""
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        if stat.S_ISREG(born.st_mode) and born.st_nlink == 1:
+            handle.write(text)
+            return
+    raise UnsafePathError("refused a hard-linked staging file in the output folder")
+
+
+def _swap_in(root: Path, path: Path, stage: Path, born: os.stat_result) -> None:
+    """Move the staging file over ``path``, once it is still the file this write created and both
+    entries still pass the check."""
+    current = _check(root, stage, "file")
+    if current is not None and _same_object(current, born):
+        _check(root, path, "file")
+        os.replace(stage, path)
+        return
+    raise UnsafePathError("refused: the staging file was replaced while writing")
+
+
+def _drop_staging(stage: Path, born: os.stat_result) -> None:
+    """After a failed write, remove the staging file, but only while it is the file this write made."""
+    with contextlib.suppress(OSError):
+        if _same_object(os.lstat(stage), born):
+            os.unlink(stage)
+
+
 def _write(root: Path, path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` through a fresh, exclusively created staging file."""
     stage = _staging(path)
     if _ready_for_write(root, path) is not None:
         os.unlink(stage)  # a plain single-link leftover of an interrupted write
-    mode = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    mode |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(stage, mode, 0o666)
-    except FileExistsError as exc:
-        raise UnsafePathError("refused: the staging file appeared while writing") from exc
+    fd = _create_staging(stage)
     born = os.fstat(fd)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            if not stat.S_ISREG(born.st_mode) or born.st_nlink != 1:
-                raise UnsafePathError("refused a hard-linked staging file in the output folder")
-            handle.write(text)
-        again = _check(root, stage, "file")
-        if again is None or not _same_object(again, born):
-            raise UnsafePathError("refused: the staging file was replaced while writing")
-        _check(root, path, "file")
-        os.replace(stage, path)
+        _fill_staging(fd, born, text)
+        _swap_in(root, path, stage, born)
     except BaseException:
-        try:
-            if _same_object(os.lstat(stage), born):
-                os.unlink(stage)
-        except OSError:
-            pass
+        _drop_staging(stage, born)
         raise
 
 
@@ -217,20 +255,25 @@ class _TooLarge(ValueError):
     """A file is bigger than the caller allows."""
 
 
-def _read_text(root: Path, path: Path, limit: int, errors: str = "strict", max_bytes: int | None = None) -> str | None:
-    """The first ``limit`` characters of a checked plain file, or None when it does not exist."""
-    leaf = _check(root, path, "file")
-    if leaf is None:
-        return None
-    if max_bytes is not None and leaf.st_size > max_bytes:
-        raise _TooLarge("file is too large")
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
-    with os.fdopen(fd, "r", encoding="utf-8", errors=errors) as handle:
+def _read_pinned(path: Path, leaf: os.stat_result, limit: int, errors: str) -> str:
+    """Up to ``limit`` characters of ``path``, read only once the opened file is shown to be ``leaf``
+    and to have a single link."""
+    no_link = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    handle = os.fdopen(os.open(path, no_link | os.O_RDONLY), "r", encoding="utf-8", errors=errors)
+    with handle:
         opened = os.fstat(handle.fileno())
-        if not _same_object(opened, leaf) or opened.st_nlink != 1:
-            raise UnsafePathError("refused: a file in the output folder changed while it was opened")
-        return handle.read(limit)
+        if _same_object(opened, leaf) and opened.st_nlink == 1:
+            return handle.read(limit)
+        raise UnsafePathError("refused: a file in the output folder changed while it was opened")
+
+
+def _read_text(root: Path, path: Path, limit: int, errors: str = "strict", max_bytes: int | None = None) -> str | None:
+    """The first ``limit`` characters of a checked plain file, or None when it does not exist.
+    ``_TooLarge`` when the file is bigger than ``max_bytes``."""
+    leaf = _check(root, path, "file")
+    if leaf is not None and max_bytes is not None and leaf.st_size > max_bytes:
+        raise _TooLarge("file is too large")
+    return None if leaf is None else _read_pinned(path, leaf, limit, errors)
 
 
 def allow_for(cfg: Config) -> Allow:
@@ -258,11 +301,9 @@ def _load_record(root: Path, path: Path, allow: Allow | None = None) -> RecordVi
         body = _read_text(root, path, ceiling + 1, max_bytes=ceiling)
     except (_TooLarge, UnicodeDecodeError, OSError) as cause:
         raise RecordError(_record_complaint(cause)) from cause
-    if body is None:
-        raise RecordError(_RECORD_UNREADABLE)
-    if len(body) > ceiling:
-        raise RecordError(_RECORD_TOO_BIG)
-    return decode_record(body, allow)
+    if body is not None and len(body) <= ceiling:
+        return decode_record(body, allow)
+    raise RecordError(_RECORD_UNREADABLE if body is None else _RECORD_TOO_BIG)
 
 
 # ------------------------------------------------------------------ night folders
@@ -296,20 +337,28 @@ class _Lock:
             return False
         return True
 
+    def _create(self) -> int | None:
+        """The descriptor of a freshly created lock file, or None when one already exists."""
+        with contextlib.suppress(FileExistsError):
+            return os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        return None
+
+    def _stamp(self, fd: int) -> None:
+        """Write this process id into the new lock file held by ``fd`` and close it."""
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+
     def acquire(self) -> bool:
         """Take the lock, clearing one expired holder on the way. False when someone else holds it."""
         for _attempt in range(2):
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                expired = self._expired()
-                if expired is False or (expired and not self._clear()):
-                    return False
-                continue  # vanished or cleared: try to take it
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(str(os.getpid()))
-            self.held = True
-            return True
+            fd = self._create()
+            if fd is not None:
+                self._stamp(fd)
+                self.held = True
+                return True
+            expired = self._expired()
+            if expired is False or (expired and not self._clear()):
+                return False
         return False
 
     def release(self) -> None:
@@ -385,14 +434,19 @@ def previous_valid(out_dir: Path, before_id: str, allow: Allow | None = None) ->
 
     Every retained night is scanned, so a long run of failures cannot hide an older good night."""
     for night_id in list_night_ids(out_dir):
-        if night_id >= before_id or not _night_ok(out_dir, night_id):
-            continue
-        record_path = nights_dir(out_dir) / night_id / "drill" / RECORD_NAME
-        try:
-            return night_id, _load_record(out_dir, record_path, allow)
-        except (RecordError, UnsafePathError):
-            continue
+        if night_id < before_id and _night_ok(out_dir, night_id):
+            found = _night_record(out_dir, night_id, allow)
+            if found is not None:
+                return night_id, found
     return None, None
+
+
+def _night_record(out_dir: Path, night_id: str, allow: Allow | None) -> RecordView | None:
+    """The decoded drill record of a stored night, or None when it is missing, unusable or refused."""
+    try:
+        return _load_record(out_dir, nights_dir(out_dir) / night_id / "drill" / RECORD_NAME, allow)
+    except (RecordError, UnsafePathError):
+        return None
 
 
 # ------------------------------------------------------------------ deleting a night (Windows)
@@ -580,14 +634,13 @@ if os.name == "nt":
                         todo.append((handle, attrs, links, True))
                         for name in names:
                             child = _win_open_relative(handle, name)
-                            if child is None:
-                                continue
-                            open_now.add(child)
-                            child_info = _win_file_info(child)
-                            if child_info is None or _win_ident(child) is None:
-                                drop(child)
-                                continue
-                            todo.append((child, child_info[0], child_info[1], False))
+                            if child is not None:
+                                open_now.add(child)
+                                child_info = _win_file_info(child)
+                                if child_info is not None and _win_ident(child) is not None:
+                                    todo.append((child, child_info[0], child_info[1], False))
+                                else:
+                                    drop(child)
                         continue
                     gone = False
                 else:
@@ -633,6 +686,61 @@ def _is_expected_parent(parent_fd: int, saved_parent, name: str, child) -> bool:
     return os.path.samestat(os.lstat(name, dir_fd=parent_fd), child)
 
 
+class _PosixWalk:
+    """One held directory descriptor that moves down by name and back up through ``..``.
+
+    Only the current directory is held open, so the depth of the tree never costs descriptors."""
+
+    def __init__(self, flags: int) -> None:
+        self.flags = flags
+        self.fd: int | None = None
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+
+    def open_top(self, name, parent, expect) -> os.stat_result | None:
+        """Hold the top folder; its ``fstat`` when it is a folder with the expected identity."""
+        self.fd = os.open(name, self.flags, dir_fd=parent)
+        info = os.fstat(self.fd)
+        if stat.S_ISDIR(info.st_mode) and (expect is None or (info.st_dev, info.st_ino) == expect):
+            return info
+        return None
+
+    def remove(self, top, parent, expect) -> bool:
+        """Empty the top folder through the held descriptor, then remove it by name from ``parent``."""
+        here = self.open_top(top, parent, expect)
+        if here is None:
+            return False
+        waiting = os.listdir(self.fd)
+        climb = []  # (stat of the folder above, its unread names, the name of the folder below)
+        while True:
+            while waiting:
+                name = waiting.pop()
+                seen = os.lstat(name, dir_fd=self.fd)
+                if not stat.S_ISDIR(seen.st_mode):
+                    os.unlink(name, dir_fd=self.fd)
+                    continue
+                climb.append((here, waiting, name))
+                self.fd = _open_child(self.fd, name, self.flags)
+                here = os.fstat(self.fd)
+                if not os.path.samestat(here, seen):
+                    return False
+                waiting = os.listdir(self.fd)
+            if not climb:
+                break
+            above, waiting, name = climb.pop()
+            self.fd = _open_parent(self.fd, self.flags)
+            if not _is_expected_parent(self.fd, above, name, here):
+                return False
+            os.rmdir(name, dir_fd=self.fd)
+            here = above
+        if os.path.samestat(os.lstat(top, dir_fd=parent), here):
+            os.rmdir(top, dir_fd=parent)
+            return True
+        return False
+
+
 def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
     """Delete a folder tree through directory descriptors that never follow a link.
 
@@ -641,46 +749,13 @@ def _rmtree_posix(path: Path, expect: tuple | None = None, parent=None) -> bool:
     is held open; to go back up it reopens ``..`` and compares it with the identity saved on the way
     down. True only when the top folder itself was removed.
     """
-    label = path if parent is None else path.name
-    opening = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = None
+    walk = _PosixWalk(os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fd = os.open(label, opening, dir_fd=parent)
-        here = os.fstat(fd)
-        if not stat.S_ISDIR(here.st_mode) or (expect is not None and (here.st_dev, here.st_ino) != expect):
-            return False
-        waiting = os.listdir(fd)
-        climb = []  # (stat of the parent, its unread names, this folder's name)
-        while True:
-            if waiting:
-                name = waiting.pop()
-                seen = os.lstat(name, dir_fd=fd)
-                if not stat.S_ISDIR(seen.st_mode):
-                    os.unlink(name, dir_fd=fd)
-                    continue
-                climb.append((here, waiting, name))
-                fd = _open_child(fd, name, opening)
-                here = os.fstat(fd)
-                if not os.path.samestat(here, seen):
-                    return False
-                waiting = os.listdir(fd)
-                continue
-            if not climb:
-                if not os.path.samestat(os.lstat(label, dir_fd=parent), here):
-                    return False
-                os.rmdir(label, dir_fd=parent)
-                return True
-            above, above_waiting, name = climb.pop()
-            fd = _open_parent(fd, opening)
-            if not _is_expected_parent(fd, above, name, here):
-                return False
-            os.rmdir(name, dir_fd=fd)
-            here, waiting = above, above_waiting
+        return walk.remove(path if parent is None else path.name, parent, expect)
     except OSError:
         return False
     finally:
-        if fd is not None:
-            os.close(fd)
+        walk.close()
 
 
 def _rmtree(path: Path, expect: tuple | None = None, parent=None) -> bool:
@@ -751,21 +826,23 @@ def prune(out_dir: Path, keep: int) -> int:
     pinned = None if seen is None else _pin_folder(parent, seen)
     if pinned is None:
         return 0
-    removed = 0
     try:
-        for night_id in ids:
-            if night_id in spared:
-                continue
-            folder = parent / night_id
-            try:
-                checked = _check(out_dir, folder, "dir")
-            except (OSError, UnsafePathError):
-                continue
-            if checked is not None and _rmtree(folder, (checked.st_dev, checked.st_ino), pinned):
-                removed += 1
+        removed = sum(
+            1 for night_id in ids if night_id not in spared and _delete_night(out_dir, parent / night_id, pinned)
+        )
     finally:
         _unpin_folder(pinned)
     return removed
+
+
+def _delete_night(out_dir: Path, folder: Path, pinned) -> bool:
+    """Delete one checked night folder through the pinned ``nights`` folder. False when it is
+    missing, refused or not removed."""
+    try:
+        checked = _check(out_dir, folder, "dir")
+    except (OSError, UnsafePathError):
+        return False
+    return bool(checked is not None and _rmtree(folder, (checked.st_dev, checked.st_ino), pinned))
 
 
 # ------------------------------------------------------------------ one night
@@ -891,7 +968,7 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
 
     started_at = time.monotonic()
     allow = allow_for(cfg)
-    category, exit_code, drill_ran = "ok", None, False
+    exit_code, drill_ran = None, False
     try:
         night_id, night_dir = new_night(cfg.out_dir, moment)
         drill_out = night_dir / "drill"
@@ -900,26 +977,16 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         category, exit_code, log = _run_steps(cfg, night_dir, drill_out)
         drill_ran = category not in ("input_rejected", "not_installed", "containment_failed")
         _write(cfg.out_dir, night_dir / "drill.log", log)
+        category, current = _night_outcome(category, cfg, night_dir, drill_out, log, allow)
 
-        current = None
-        if category == "ok":
-            record_path = drill_out / RECORD_NAME
-            try:
-                current = _load_record(cfg.out_dir, record_path, allow)
-            except RecordError as problem:
-                absent = _check(cfg.out_dir, record_path, "file") is None
-                category = "no_record" if absent else "bad_record"
-                _write(cfg.out_dir, night_dir / "drill.log", log + f"\n{problem}\n")
-
-        spent = cfg.uses_credits and drill_ran
-        if current is None:
-            report = build_failure_report(cfg.label, night_id, category, exit_code, spent, allow)
-        else:
+        if current is not None:
             earlier_id, earlier = previous_valid(cfg.out_dir, night_id, allow)
             report = build_report(
                 cfg.label, night_id, current, earlier, earlier_id, cfg.uses_credits,
                 duration_secs=int(time.monotonic() - started_at), allow=allow,
             )
+        else:
+            report = build_failure_report(cfg.label, night_id, category, exit_code, cfg.uses_credits and drill_ran, allow)
         stored = _store(cfg, night_dir, report, allow)
         withheld = category == "ok" and stored.data.get("status") != "ok"
         prune(cfg.out_dir, cfg.keep_runs)
@@ -930,6 +997,23 @@ def run_nightly(cfg: Config, now: datetime | None = None) -> NightResult:
         lock.release()
 
 
+def _night_outcome(category: str, cfg: Config, night_dir: Path, drill_out: Path, log: str,
+                   allow: Allow) -> tuple[str, RecordView | None]:
+    """The night's category and, after a successful drill, its decoded record.
+
+    A missing record makes the night ``no_record`` and an unusable one ``bad_record``; the reason is
+    then appended to the drill log."""
+    if category != "ok":
+        return category, None
+    record_path = drill_out / RECORD_NAME
+    try:
+        return "ok", _load_record(cfg.out_dir, record_path, allow)
+    except RecordError as problem:
+        category = "no_record" if _check(cfg.out_dir, record_path, "file") is None else "bad_record"
+        _write(cfg.out_dir, night_dir / "drill.log", f"{log}\n{problem}\n")
+        return category, None
+
+
 # ------------------------------------------------------------------ reading stored nights
 
 def _clean_read(out_dir: Path, path: Path, allow: Allow | None = None) -> str | None:
@@ -937,16 +1021,25 @@ def _clean_read(out_dir: Path, path: Path, allow: Allow | None = None) -> str | 
 
     Text that passes the independent check is returned as it is. Otherwise it is scrubbed and
     checked again, and if that fails too the fixed ``WITHHELD`` notice is returned."""
-    text = None
-    with contextlib.suppress(OSError):
+    try:
         text = _read_text(out_dir, path, MAX_REPORT_CHARS, errors="replace")
-    if text is None:
-        return None
-    rules = (allow or default_allow()).extended(private=(str(out_dir),))
-    if not check_text(text, rules):
-        return text
-    cleaned = scrub(text, rules)
-    return WITHHELD if check_text(cleaned, rules) else cleaned
+    except OSError:
+        text = None
+    return None if text is None else _verified(text, (allow or default_allow()).extended(private=(str(out_dir),)))
+
+
+def _report_candidates(text: str, rules: Allow):
+    """The stored text, then (only when asked for) its scrubbed form."""
+    yield text
+    yield scrub(text, rules)
+
+
+def _verified(text: str, rules: Allow) -> str:
+    """The first candidate that passes the independent check, else the fixed ``WITHHELD`` notice."""
+    for candidate in _report_candidates(text, rules):
+        if not check_text(candidate, rules):
+            return candidate
+    return WITHHELD
 
 
 def latest_report_text(out_dir: Path, allow: Allow | None = None) -> str:
@@ -992,13 +1085,17 @@ def get_night(out_dir: Path, night_id: object, allow: Allow | None = None) -> st
     """The stored report of one night. ``ValueError`` for a bad id, a refused path or no report."""
     if not (isinstance(night_id, str) and NIGHT_ID.fullmatch(night_id)):
         raise ValueError("night: expected an id like 20261125T020000Z")
-    report_path = nights_dir(out_dir) / night_id / "report.md"
+    text = _stored_report(out_dir, night_id, allow)
+    if text is not None:
+        return text
+    raise ValueError("night: no report stored for that id")
+
+
+def _stored_report(out_dir: Path, night_id: str, allow: Allow | None) -> str | None:
+    """The re-verified report of a valid night id, or None. A refused path becomes ``ValueError``."""
     try:
-        text = _clean_read(out_dir, report_path, allow)
+        return _clean_read(out_dir, nights_dir(out_dir) / night_id / "report.md", allow)
     except UnsafePathError as refusal:
         raise ValueError(
             "night: refused, the night folder or its report is a link, a junction or a hard-linked file"
         ) from refusal
-    if text is not None:
-        return text
-    raise ValueError("night: no report stored for that id")
