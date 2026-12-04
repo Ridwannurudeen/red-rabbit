@@ -259,10 +259,11 @@ def _has_absolute(text: str) -> bool:
     return bool(_ABS_START.search(text))
 
 
-def _mask_absolute(text: str) -> str:
+def _mask_absolute(text: str, cr_apart: bool = True) -> str:
     """``text`` with each space-separated chunk that holds an absolute path replaced as ``report.redact``
     replaces an untracked path chunk: its wrappers stay, its core becomes ``<path>``. A chunk with a
-    character outside the text set is left to ``redact``, which replaces it whole."""
+    character outside the text set is left to ``redact``, which replaces it whole. With ``cr_apart`` false
+    a CR before the LF stays in its chunk, so that chunk is left unmasked: the text trunk classified from."""
     from redrabbit.report.allow import PATH_TOKEN, TEXT_CHARS
 
     if not _ABS_START.search(text):
@@ -272,7 +273,7 @@ def _mask_absolute(text: str) -> str:
         if not _ABS_START.search(line):
             continue
         # A CRLF line ends in "\r", which is outside the text set: keep it apart so the last chunk is masked.
-        line, cr = (line[:-1], "\r") if line.endswith("\r") else (line, "")
+        line, cr = (line[:-1], "\r") if cr_apart and line.endswith("\r") else (line, "")
         chunks = line.split(" ")
         for k, chunk in enumerate(chunks):
             if not chunk or not _ABS_START.search(chunk) or any(ch not in TEXT_CHARS for ch in chunk):
@@ -289,10 +290,12 @@ def _mask_absolute(text: str) -> str:
     return "\n".join(lines)
 
 
-def _redact_after_mask(original: str, masked: str) -> str:
-    """``report.redact`` of ``masked``, with the credit lines and their neighbours taken from ``original``.
-    Masking a path can remove the word ``credit`` (``/credits/latest``), so a line is a credit line when it
-    was one before the mask or is one after it. Masking never adds or removes a line break."""
+def _redact_after_mask(original: str, masked: str, partial: str | None = None) -> str:
+    """``report.redact`` of ``masked``, with the credit lines and their neighbours taken from ``original``,
+    from ``masked`` and from ``partial`` (the text as trunk masked it, a CR kept in its chunk). Masking a
+    path can remove the word ``credit`` (``/credits/latest``), and an unmasked path can extend a multiline
+    credit figure, so a line is a credit line when any of the three reads says so. Masking never adds or
+    removes a line break."""
     from redrabbit.report.allow import current
     from redrabbit.report.redact import _credit_lines, _line
 
@@ -307,11 +310,14 @@ def _redact_after_mask(original: str, masked: str) -> str:
         endings = ["\r" if k < last and line.endswith("\r") else "" for k, line in enumerate(lines)]
         return [line[:-1] if end else line for line, end in zip(lines, endings)], endings
 
-    before, _ = split(original)
     bodies, endings = split(masked)
     credit = _credit_lines(bodies)
-    if len(before) == len(bodies):
-        credit = [a or b for a, b in zip(credit, _credit_lines(before))]
+    for other in (original, partial):
+        if other is None:
+            continue
+        before, _ = split(other)
+        if len(before) == len(bodies):
+            credit = [a or b for a, b in zip(credit, _credit_lines(before))]
     return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))
 
 
@@ -327,7 +333,7 @@ def scrub_text(text: str) -> str:
     homes, users = _identity()
     for home in homes:
         text = re.sub(re.escape(home) + _PATH_REST, PATH_TOKEN, text, flags=re.IGNORECASE)
-    text = _redact_after_mask(text, _mask_absolute(text))
+    text = _redact_after_mask(text, _mask_absolute(text), _mask_absolute(text, cr_apart=False))
     pattern = "|".join(_user_pattern(user).pattern for user in users)
     return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
 
