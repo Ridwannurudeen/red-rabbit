@@ -271,6 +271,8 @@ def _mask_absolute(text: str) -> str:
     for index, line in enumerate(lines):
         if not _ABS_START.search(line):
             continue
+        # A CRLF line ends in "\r", which is outside the text set: keep it apart so the last chunk is masked.
+        line, cr = (line[:-1], "\r") if line.endswith("\r") else (line, "")
         chunks = line.split(" ")
         for k, chunk in enumerate(chunks):
             if not chunk or not _ABS_START.search(chunk) or any(ch not in TEXT_CHARS for ch in chunk):
@@ -283,7 +285,7 @@ def _mask_absolute(text: str) -> str:
             if not _ABS_START.search(chunk[start:end]):
                 start, end = 0, len(chunk)
             chunks[k] = chunk[:start] + PATH_TOKEN + chunk[end:]
-        lines[index] = " ".join(chunks)
+        lines[index] = " ".join(chunks) + cr
     return "\n".join(lines)
 
 

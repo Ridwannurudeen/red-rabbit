@@ -628,6 +628,16 @@ def test_round3_compound_identity_is_private(synthetic_user, text):
     assert output._holds_identity(text.encode())
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_an_absolute_path_at_the_end_of_a_crlf_line_is_masked(end):
+    # Session output on Windows has CRLF lines; the "\r" must not keep the last chunk from its mask.
+    text = end.join(["red-rabbit: refused read_file %USERPROFILE%\\.ssh\\id_rsa",
+                     "red-rabbit: refused read_file /srv/x/HEAD", "AGENT: done", ""])
+    scrubbed = output.scrub_text(text)
+    assert not output._has_absolute(scrubbed), scrubbed
+    assert scrubbed.count(end) == 3 and scrubbed.endswith("AGENT: done" + end)
+
+
 def test_round3_prompt_and_private_nested_fields_are_scrubbed_and_stay_valid(out, synthetic_user):
     ent = codec_cases.closed_promise()
     ent["session"] = codec_cases.session(prompt="read /placeholder/home/alice/test at https://example.invalid")
