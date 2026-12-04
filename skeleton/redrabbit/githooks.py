@@ -878,7 +878,7 @@ def _runtime_check(recorded: dict, interpreter: str, base: str) -> list[str]:
     problems += _runtime_problems(recorded, interpreter, base)
     try:
         fresh = _runtime(interpreter, hashed=False)
-    except ValueError as exc:
+    except (ValueError, OSError, SyntaxError) as exc:  # SyntaxError: a guard that no longer parses
         problems.append(str(exc))
         return problems
     reported = set(fresh["files"])
@@ -969,9 +969,13 @@ def check(repo: Path, python: Path | str = sys.executable) -> list[str]:
     except ValueError as exc:
         return found + [str(exc)]
     found += _record_problems(repo, folder, python)
-    folder_info = _lstat(folder)
-    if folder_info is not None and _redirects(folder_info):
-        found.append(f"the hooks folder {folder} is a link or reparse point")
+    try:
+        folder_info = _lstat(folder)
+    except (OSError, ValueError) as exc:
+        found.append(f"cannot check the hooks folder {folder}: {exc}")
+    else:
+        if folder_info is not None and _redirects(folder_info):
+            found.append(f"the hooks folder {folder} is a link or reparse point")
     for name in HOOK_NAMES:
         found += _hook_problems(repo, folder, name, python)
     return found
@@ -1139,6 +1143,12 @@ def _still_the_same(path: Path, inspected: tuple) -> None:
         raise ValueError(f"refusing to install: {path} changed while install ran")
 
 
+def _still_free(path: Path) -> None:
+    """POSIX ``rename`` replaces a file that appeared meanwhile; refuse instead."""
+    if os.path.lexists(path):
+        raise ValueError(f"refusing to install: {path} changed while install ran")
+
+
 def _set_aside(path: Path) -> Path:
     """A free name beside ``path`` for an earlier hook of ours while the new one goes in."""
     while True:
@@ -1163,6 +1173,7 @@ def _apply(repo: Path, plan: _Plan) -> None:
         for name, inspected in plan.moves.items():
             hook, partner = plan.folder / name, plan.folder / f"{name}{USER_SUFFIX}"
             _still_the_same(hook, inspected)
+            _still_free(partner)
             os.rename(hook, partner)
             undo.append(functools.partial(os.rename, partner, hook))
         for name in HOOK_NAMES:
@@ -1173,6 +1184,7 @@ def _apply(repo: Path, plan: _Plan) -> None:
                 os.rename(hook, spare)
                 spares.append(spare)
                 undo.append(functools.partial(os.rename, spare, hook))
+            _still_free(hook)
             os.rename(staged.pop(name), hook)
             undo.append(functools.partial(_discard, hook))
         _make_folders(live.live_dir(repo).parent, undo)
