@@ -638,6 +638,15 @@ def test_an_absolute_path_at_the_end_of_a_crlf_line_is_masked(end):
     assert scrubbed.count(end) == 3 and scrubbed.endswith("AGENT: done" + end)
 
 
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_credit_figure_on_a_line_whose_path_names_credits_stays_masked_in_both_line_endings(end):
+    # The credit keyword here lives only in the path. Classifying after the path is masked would
+    # lose the keyword and show the figure; the line is classified from the original text.
+    text = f"used 7319 /credits/latest{end}next 4410 and /srv/x{end}"
+    scrubbed = output.scrub_text(text)
+    assert scrubbed == f"used <credits> <path>{end}next <credits> and <path>{end}", repr(scrubbed)
+
+
 def test_round3_prompt_and_private_nested_fields_are_scrubbed_and_stay_valid(out, synthetic_user):
     ent = codec_cases.closed_promise()
     ent["session"] = codec_cases.session(prompt="read /placeholder/home/alice/test at https://example.invalid")

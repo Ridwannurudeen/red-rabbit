@@ -289,6 +289,32 @@ def _mask_absolute(text: str) -> str:
     return "\n".join(lines)
 
 
+def _redact_after_mask(original: str, masked: str) -> str:
+    """``report.redact`` of ``masked``, with the credit lines and their neighbours taken from ``original``.
+    Masking a path can remove the word ``credit`` (``/credits/latest``), so a line is a credit line when it
+    was one before the mask or is one after it. Masking never adds or removes a line break."""
+    from redrabbit.report.allow import current
+    from redrabbit.report.redact import _credit_lines, _line
+
+    if not masked:
+        return masked
+    privacy = current()
+
+    def split(value: str) -> tuple[list[str], list[str]]:
+        lines = value.split("\n")
+        last = len(lines) - 1
+        # A CR right before an LF is part of that line break, as in ``report.redact``.
+        endings = ["\r" if k < last and line.endswith("\r") else "" for k, line in enumerate(lines)]
+        return [line[:-1] if end else line for line, end in zip(lines, endings)], endings
+
+    before, _ = split(original)
+    bodies, endings = split(masked)
+    credit = _credit_lines(bodies)
+    if len(before) == len(bodies):
+        credit = [a or b for a, b in zip(credit, _credit_lines(before))]
+    return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))
+
+
 def scrub_text(text: str) -> str:
     """``text`` with each home path and the rest of the path after it replaced by one ``<path>``, each
     chunk that holds another absolute path (``_ABS_START``) replaced the way ``report.redact`` replaces a
@@ -301,7 +327,7 @@ def scrub_text(text: str) -> str:
     homes, users = _identity()
     for home in homes:
         text = re.sub(re.escape(home) + _PATH_REST, PATH_TOKEN, text, flags=re.IGNORECASE)
-    text = redact(_mask_absolute(text))
+    text = _redact_after_mask(text, _mask_absolute(text))
     pattern = "|".join(_user_pattern(user).pattern for user in users)
     return re.sub(pattern, USER_TOKEN, text, flags=re.IGNORECASE) if pattern else text
 
