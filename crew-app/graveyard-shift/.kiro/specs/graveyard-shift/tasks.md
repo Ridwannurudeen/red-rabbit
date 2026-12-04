@@ -37,3 +37,5 @@
   - [x] 13.1 Spec clauses R5.10 to R5.14 and the runner contract added
   - [x] 13.2 `graveyard_shift/runner.py` rewritten; every frozen test file passes on Windows and in WSL
   - [x] 13.3 `report --check` exits 0 and the golden replay is unchanged
+  - [x] 13.4 Review round 1: R5.10 names every external write and R5.11 states exactly what the deleter checks
+  - [x] 13.5 Runner fixes: rewritten record and report readers, extended-length prefix added once, POSIX pin closes its descriptor on any failure
