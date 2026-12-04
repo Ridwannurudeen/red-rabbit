@@ -254,7 +254,7 @@ Rules for every task:
 
 ### 11. Fix round 1 of the rewrite (Requirement 18)
 
-- [ ] 11.1 Supervisor: register pipes at once, kill and reap after the start, refuse on evidence read errors, check the evidence before the architecture, catch the decoder `RecursionError`, range-check the timeout, and rewrite the runs that equal the old module
+- [x] 11.1 Supervisor: register pipes at once, kill and reap after the start, refuse on evidence read errors, check the evidence before the architecture, catch the decoder `RecursionError`, range-check the timeout, and rewrite the runs that equal the old module
   - _Requirements: 18.1 to 18.5, 18.11_
 
 - [x] 11.2 Guest: poll set in `_arm`, close `ctx.pipes` when `main` returns, `EBADF` only, descriptor `ValueError` to `NoRecord`, and rewrite the runs that equal the old module; regenerate `digests.json`
