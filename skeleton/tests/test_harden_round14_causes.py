@@ -132,3 +132,48 @@ def test_a_worktree_that_is_not_required_still_needs_an_empty_reason():
         pytest.fail("the model role must be one that runs no test")
     with pytest.raises(hardenrecord.RecordError, match="must be empty for this result"):
         hardenrecord._check_worktree(_wt("not required", isolation.NO_OUTSIDE_COPY, required=False), "w")
+
+
+# --- task 2: the junit write of a run phase under a parent the container cannot stat --------------
+
+
+def test_the_junit_os_skips_makedirs_of_an_existing_folder_whose_parent_is_denied(tmp_path, monkeypatch):
+    import os
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    def denied_makedirs(name, mode=0o777, exist_ok=False):  # what the climb over a denied run folder does
+        raise PermissionError(13, "Access is denied", str(tmp_path))
+
+    monkeypatch.setattr(os, "makedirs", denied_makedirs)
+    shim = judge_boot._JunitOs()
+    shim.makedirs(str(scratch), exist_ok=True)  # an existing folder: nothing to create, nothing raised
+    with pytest.raises(PermissionError):
+        shim.makedirs(str(tmp_path / "missing"), exist_ok=True)  # a missing one still goes to os.makedirs
+    with pytest.raises(PermissionError):
+        shim.makedirs(str(scratch))  # without exist_ok it is os.makedirs unchanged
+    assert shim.path is os.path and shim.getcwd is os.getcwd
+
+
+def test_the_bootstrapper_installs_the_junit_os_only_in_junitxml():
+    import os
+    import types
+
+    fake = types.SimpleNamespace(os=os)
+    judge_boot._install_junit_shim(fake)
+    assert isinstance(fake.os, judge_boot._JunitOs)
+    judge_boot._install_junit_shim(fake)  # idempotent: an installed shim is left as it is
+    assert isinstance(fake.os, judge_boot._JunitOs) and os.makedirs is not fake.os.makedirs
+    source = open(judge_boot.__file__, encoding="utf-8").read()
+    assert "_install_junit_shim(_pytest.junitxml)" in source
+
+
+def test_pytests_junitxml_still_creates_its_folder_through_os_makedirs():
+    # the shim is only sound while junitxml writes the file after os.makedirs(<folder>, exist_ok=True)
+    import inspect
+
+    import _pytest.junitxml
+
+    text = inspect.getsource(_pytest.junitxml.LogXML.pytest_sessionfinish)
+    assert "os.makedirs(dirname, exist_ok=True)" in text

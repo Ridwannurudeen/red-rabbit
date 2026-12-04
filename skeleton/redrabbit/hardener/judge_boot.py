@@ -176,6 +176,33 @@ def _ancestor_forgiving(original, start_cwd: str):  # type: ignore[no-untyped-de
     return _get_directory
 
 
+class _JunitOs:
+    """The ``os`` that ``_pytest.junitxml`` sees (round 14): ``os`` itself, except ``makedirs``.
+
+    ``LogXML.pytest_sessionfinish`` calls ``os.makedirs(<scratch>, exist_ok=True)`` before it writes the junit
+    file. ``os.makedirs`` stats each parent first, and in the contained run a parent of the scratch (the run
+    folder above it) may not be readable, so ``exists`` reads False, the climb tries ``mkdir`` on a folder that
+    exists, and the ``PermissionError`` that comes back is raised out of ``pytest.main`` (a 98 in every run
+    phase, while the collect phase, which writes no junit file, passes). A folder that is already a directory
+    needs no ``makedirs``; everything else is ``os.makedirs`` unchanged.
+    """
+
+    def __getattr__(self, name):  # type: ignore[no-untyped-def]
+        return getattr(os, name)
+
+    @staticmethod
+    def makedirs(name, mode=0o777, exist_ok=False):  # type: ignore[no-untyped-def]
+        if exist_ok and os.path.isdir(name):
+            return
+        os.makedirs(name, mode, exist_ok)
+
+
+def _install_junit_shim(junitxml) -> None:  # type: ignore[no-untyped-def]
+    """Point ``junitxml``'s module global ``os`` at ``_JunitOs`` (only that module sees it)."""
+    if getattr(junitxml, "os", None) is os:
+        junitxml.os = _JunitOs()
+
+
 def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
@@ -258,6 +285,9 @@ def main(argv: list[str]) -> None:
     if not callable(original):
         _refuse("_pytest.config._get_directory is missing, so a denied parent of the tree cannot be handled")
     _pytest.config._get_directory = _ancestor_forgiving(original, start_cwd)
+    import _pytest.junitxml
+
+    _install_junit_shim(_pytest.junitxml)
     checks = [w[len(_IMPORT_CHECK):] for w in argv if w.startswith(_IMPORT_CHECK)]
     argv = [w for w in argv if not w.startswith(_IMPORT_CHECK)]
     if len(checks) > 1:
