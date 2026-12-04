@@ -235,3 +235,10 @@ Rules for every task:
 | 13.1 to 13.5 (texts) | 5.2, 7.1, 7.2 | 6.11 |
 | 14.1 to 14.7 (layout, scope, conventions) | 1.1, all | 6.11 |
 | 14.8 (Driver records the host) | 9.1, 9.2 | none |
+
+
+### 10. Kiro rewrite of the supervisor, shim and policy modules
+
+- [x] 10.1 Rewrite `supervisor.py` from Requirement 15
+  - The public names, signatures, limits and reason texts stay; the body is new. No test is changed. `digests.json` does not list `supervisor.py`, so the digests stay.
+  - _Requirements: 15.1 to 15.13_
