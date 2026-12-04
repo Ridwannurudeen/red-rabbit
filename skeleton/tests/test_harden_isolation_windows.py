@@ -157,6 +157,10 @@ class FakeLayer:
         if self.fail_kill:
             raise OSError("the tree did not end")
 
+    def child_gone(self):
+        """This fake never leaves a child behind: ``create_process`` returns or raises with nothing running."""
+        return True
+
 
 def live_grants(layer):
     return {p: s for p, s in layer.grants.items() if s}

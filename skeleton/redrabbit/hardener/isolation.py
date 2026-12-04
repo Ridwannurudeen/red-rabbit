@@ -1827,22 +1827,35 @@ class OsBoundary:
         started = time.monotonic()
         left = 0
         vanished = False
-        try:
-            if self._runner is not None:
-                done = self._runner(command, tree, env, budget)
-            else:
-                from redrabbit.procguard import run_contained
+        released = False
+        from redrabbit import procguard
 
-                done = run_contained(command, tree, env, budget)
+        try:
+            # The release of the grants runs while the contained-run lock is still held: no other contained run (and no
+            # launcher of one) can start a grant on a shared object between the end of this run and its cleanup.
+            with procguard.exclusive_run(env) as run_env:
+                try:
+                    if self._runner is not None:
+                        done = self._runner(command, tree, env, budget)
+                    else:
+                        done = procguard.run_contained(command, tree, run_env, budget)
+                finally:
+                    elapsed = time.monotonic() - started
+                    # A bait that is gone when the probe ends was never checked (Requirement 23.16): fail, never "not
+                    # reachable".
+                    vanished = any(c.vanished() for c in gate_closers if isinstance(c, _ThreadHold))
+                    for closer in gate_closers:
+                        closer.close()
+                    # The job is terminated by now (run_contained kills it on every path), so a launcher that was
+                    # killed before its own ``finally`` left its grants and its profile to the gate (Requirement 23.7).
+                    released = True
+                    left = iso.release_grants()
         finally:
-            elapsed = time.monotonic() - started
-            # A bait that is gone when the probe ends was never checked (Requirement 23.16): fail, never "not reachable".
-            vanished = any(c.vanished() for c in gate_closers if isinstance(c, _ThreadHold))
-            for closer in gate_closers:
-                closer.close()
-            # The job is terminated by now (run_contained kills it on every path), so a launcher that was
-            # killed before its own ``finally`` left its grants and its profile to the gate (Requirement 23.7).
-            left = iso.release_grants()
+            if not released:  # the contained-run lock was not taken: nothing ran, the closers still close
+                elapsed = time.monotonic() - started
+                for closer in gate_closers:
+                    closer.close()
+                left = iso.release_grants()
         if done is None:
             return _SelfTest(f"failed: the probe timed out after {elapsed:.0f} s (start-up budget {budget:.0f} s)"
                              + (f"; {iso._release_note}" if left else ""),
@@ -2076,24 +2089,28 @@ class _BoundaryIsolation:
 
             journal = wn.Journal(self._b._journal_path())
             profile = wn.profile_name(self._run_id)
-            run = journal.runs().get(profile)
-            if run is None:
-                return 0
-            if run.get("compromised"):
-                # The launcher could not end the tree of the command: never revoke while it may still run
-                # (Requirement 23.13). The next sweep removes the run once its launcher is gone.
-                count = max(1, len(run.get("grants", [])))
-                self._release_note = f"the process tree of the run did not end; its grants are kept ({count} left)"
-                return count
-            if not self._tree_confirmed():
-                # No positive count of zero for the job of the run (a failed query, a process left at the
-                # deadline, or no run seen): never revoke while the tree may still run (Requirement 23.13).
-                count = max(1, len(run.get("grants", [])))
-                self._release_note = ("the process tree of the run was not confirmed to have ended; "
-                                      f"its grants are kept ({count} left)")
-                return count
-            wn.remove_run(self._b._windows_layer(), journal, profile)
-            left = journal.runs().get(profile)
+            # The journal lock is the lock of every DACL change on a shared object: the decision, the revokes, the
+            # verification and the removal of the entry are one step against every grant of another run.
+            with journal.locked():
+                run = journal.runs().get(profile)
+                if run is None:
+                    return 0
+                if run.get("compromised"):
+                    # The launcher could not end the tree of the command: never revoke while it may still run
+                    # (Requirement 23.13). The next sweep removes the run once its launcher is gone.
+                    count = max(1, len(run.get("grants", [])))
+                    self._release_note = f"the process tree of the run did not end; its grants are kept ({count} left)"
+                    return count
+                if not self._tree_confirmed():
+                    # No positive count of zero for the job of the run (a failed query, a process left at the
+                    # deadline, or no run seen): never revoke while the tree may still run (Requirement 23.13).
+                    count = max(1, len(run.get("grants", [])))
+                    self._release_note = ("the process tree of the run was not confirmed to have ended; "
+                                          f"its grants are kept ({count} left)")
+                    return count
+                # The outer job drained: that covers a child that never joined the inner job (``assigning``).
+                wn.remove_run(self._b._windows_layer(), journal, profile, child_confirmed=True)
+                left = journal.runs().get(profile)
         except Exception:  # noqa: BLE001 - a cleanup that cannot run leaves the run for the next sweep
             left = {"grants": []}
         if left is None:
