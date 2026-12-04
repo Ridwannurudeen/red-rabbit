@@ -526,7 +526,7 @@ Group 14 implements Requirement 28 and Design "Site v6". The tasks run in order.
 - [x] 14.2 Restyle and fix
   - Tokens, Stylesheet, header pill, hero strip and headline split, primary and secondary pills, dossier rhythm (issue 5), wrapping navigation (issue 4), wrapping commands (issue 6), the unified diff of the live drill (issue 3); the tests that pin the old panel colours follow.
   - _Requirements: 28.1, 28.2, 28.3, 28.4, 28.5, 28.6, 28.7, 28.8, 28.9_
-- [x] 14.3 Rebuild `docs/` and check it
+- [ ] 14.3 Rebuild `docs/` and check it
   - The CI `site` command writes `docs/`; `--check` exits 0 with no publication violation; the report test files give no new failure against trunk on Windows and in WSL.
   - _Requirements: 28.10_
 
