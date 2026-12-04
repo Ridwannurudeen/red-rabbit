@@ -385,7 +385,9 @@ def _add_words(words: list[str], trace: _Trace, raw: str, line: str, first: int)
         origin = (table, first, i, j)
         if "[" in word or "]" in word:
             words.append(X_MARK)
-            trace.add(origin, (KIND_WORD,))
+            # A typed "[x]" is rewritten to the same "[x]": that is no change, so it gets no mark.
+            lo, hi = _raw(origin, 0, j - i)
+            trace.add(origin, (KIND_WORD, raw[lo - first:hi - first] == X_MARK))
         else:
             words.append(word)
             trace.add(origin)
@@ -512,7 +514,8 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
                     lo, hi = kind[1]
                 else:
                     lo, hi = _raw(origin, 0, origin[3] - origin[2])
-                found.append((kind[0], lo, hi, 0, len(word)))
+                if not (len(kind) > 1 and kind[1] is True):  # a typed "[x]" is no change
+                    found.append((kind[0], lo, hi, 0, len(word)))
                 whole = (lo, hi)
             else:
                 local: list[tuple] = []
@@ -522,11 +525,16 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
                     found.append((what, *_raw(origin, a, b), c, d))
             if word == X_MARK and clean and clean[-1] == X_MARK:
                 previous = mark_of[-1]
-                if previous is not None and found:
+                if found:
+                    if previous is None:  # the item before was a typed "[x]": the mark starts here
+                        before = trace.pieces[-1]
+                        previous = [found[0][0], found[0][1], found[0][2], line_no, before[1], before[2]]
+                        trace.marks.append(previous)
+                        mark_of[-1] = previous
                     previous[2] = max(previous[2], found[0][2])
                     if _SEVERITY[found[0][0]] > _SEVERITY[previous[0]]:
                         previous[0] = found[0][0]
-                    trace.pieces[-1][4] = max(trace.pieces[-1][4], whole[1])
+                trace.pieces[-1][4] = max(trace.pieces[-1][4], whole[1])
                 continue
             offset = size + (1 if clean else 0)
             clean.append(word)
