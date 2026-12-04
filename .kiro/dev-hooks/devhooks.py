@@ -480,10 +480,8 @@ def _sort_key(token: str) -> tuple:
 
 
 def _read_spec_file(path: Path) -> str | None:
-    if not path.is_file():
-        return None
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
     except OSError:
         return None
 
@@ -560,18 +558,18 @@ COMMANDS = {"focused-tests", "privacy", "spec-links"}
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[1] not in COMMANDS:
+    command = argv[1] if len(argv) > 1 else None
+    if command not in COMMANDS:
         say("usage", "devhooks.py focused-tests | privacy [--stop-json] | spec-links")
         return 0
-    command = argv[1]
+    runners = {
+        "focused-tests": focused_tests,
+        "privacy": lambda: privacy("--stop-json" in argv[2:]),
+        "spec-links": spec_links,
+    }
     try:
-        if command == "privacy":
-            privacy("--stop-json" in argv[2:])
-        elif command == "spec-links":
-            spec_links()
-        else:
-            focused_tests()
-    except Exception as exc:  # never block: report and carry on
+        runners[command]()
+    except Exception as exc:  # a development hook never blocks: one line, then exit 0
         say(command, f"skipped, unexpected {type(exc).__name__}")
     return 0
 
