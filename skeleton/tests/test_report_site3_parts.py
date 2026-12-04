@@ -12,6 +12,7 @@ import re
 import pytest
 
 from redrabbit.report import allow, layout2, linepage, playscript, tokens2, ui
+from redrabbit.report.logo import MARK_URL
 from redrabbit.report.allow import Privacy
 from redrabbit.report.rounds import Card, CardLine
 from redrabbit.report.text import NumberLedger
@@ -122,7 +123,7 @@ def test_a_comment_inside_a_word_does_not_join_the_two_halves():
 
 
 def test_colours_live_only_in_the_tokens_and_the_stylesheet_names_no_font_file_or_url():
-    css = layout2.stylesheet((("x", 1, 3),))
+    css = layout2.stylesheet((("x", 1, 3),)).replace(MARK_URL, "", 1)  # the logo of the brand mark: a data: URI
     # CSS comments are parsed out first, with quotes respected: a comment loads nothing, and a rule that
     # only sits in a comment is not a rule. Every required rule is looked for in the executable CSS.
     code, comments = split_css(css)
