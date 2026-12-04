@@ -5,10 +5,11 @@ Pure. Built from a DrillRecord alone; reads no file, environment, clock or git.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from redrabbit import promisemap
-from redrabbit.records import DrillRecord, GateAnswer
+from redrabbit.records import DrillRecord, GateAnswer, ParseResult
 
 NOT_IN_SPEC = "(not in spec)"
 NO_ANSWER_REASON = "no answer recorded"
@@ -168,6 +169,63 @@ def _reviewer_lines(record: DrillRecord) -> tuple[str, ...]:
     if tail:
         lines.append(", ".join(tail))
     return tuple(lines)
+
+
+_BREAK_RE = re.compile(r"\r\n|\r|\n")
+
+
+@dataclass(frozen=True)
+class CriterionRow:
+    """One parsed criterion: the ``RowView`` identity (id, text) with its place in the source."""
+
+    ordinal: int
+    criterion_id: str
+    text: str
+    source_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
+class WarningRow:
+    message: str
+    lines: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class CriteriaView:
+    """Criteria and parser warnings alone. No gate column, rating or drill record exists here."""
+
+    criteria: tuple[CriterionRow, ...]
+    warnings: tuple[WarningRow, ...]
+
+
+def criteria_view(result: ParseResult) -> CriteriaView:
+    """Project a parse result. ``end_line`` is the inclusive last line, counting CR, CRLF and LF."""
+    rows = tuple(
+        CriterionRow(
+            ordinal=n,
+            criterion_id=p.id,
+            text=p.text,
+            source_line=p.source_line,
+            end_line=p.source_line + len(_BREAK_RE.findall(p.text)),
+        )
+        for n, p in enumerate(result.promises, start=1)
+    )
+    warnings = tuple(WarningRow(w.message, tuple(w.lines)) for w in result.warnings)
+    return CriteriaView(rows, warnings)
+
+
+def criteria_payload(view: CriteriaView) -> dict:
+    """The JSON shape of ``POST /api/spec/map``. It holds no criterion text and no gate."""
+    return {
+        "ok": True,
+        "promises": [
+            {"ordinal": r.ordinal, "id": r.criterion_id, "source_line": r.source_line, "end_line": r.end_line}
+            for r in view.criteria
+        ],
+        "warnings": [{"message": w.message, "lines": list(w.lines)} for w in view.warnings],
+        "gates": [],
+    }
 
 
 def build_map_view(record: DrillRecord) -> MapView:
