@@ -94,7 +94,7 @@ STAGE_PREFIX = ".rr-stage-"  # the staging files of one run; never a Site name
 
 # The flat file names that a run generates (Requirement 4.1). ``fullmatch`` only.
 NAME_RE = re.compile(
-    r"(?:index|how|spot|line|guard|cachetools)\.html|rr\.css|rr-site\.json|\.nojekyll|(?:map|harden|guard)-[1-9][0-9]*\.html"
+    r"(?:index|how|spot|line|guard|cachetools|drill)\.html|rr\.css|rr-site\.json|\.nojekyll|(?:map|harden|guard)-[1-9][0-9]*\.html"
 )
 _SHA_RE = re.compile(r"[0-9a-f]{64}")
 # The repository's existing public documentation stays unowned by the builder.

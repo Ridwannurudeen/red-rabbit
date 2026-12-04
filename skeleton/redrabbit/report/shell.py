@@ -23,9 +23,10 @@ SPOT_NAME = "spot.html"  # the Page of a v1 site that may carry the inline scrip
 GUARD_NAME = "guard.html"
 LINE_NAME = "line.html"
 CACHETOOLS_NAME = "cachetools.html"
+DRILL_NAME = "drill.html"  # the live drill page: the one page whose policy adds connect-src 'self'
 # The Pages that may carry one inline script: the v1 spot Page and, in a v2 site (Requirement 23.5 as
 # amended by 24.10), the Play Page, the Line Page and the Guard Page.
-SCRIPT_PAGES = frozenset({SPOT_NAME, INDEX_NAME, LINE_NAME, GUARD_NAME})
+SCRIPT_PAGES = frozenset({SPOT_NAME, INDEX_NAME, LINE_NAME, GUARD_NAME, DRILL_NAME})
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _FRAGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -51,6 +52,7 @@ class Page:
     body: str  # markup built by the page modules
     script: str | None = None  # the one inline script, spot.html only (render refuses it elsewhere)
     skip_to_map: bool = False
+    connect_self: bool = False  # the page posts to its own origin: its policy adds connect-src 'self' (drill.html only)
 
 
 def check_base_url(base_url: str) -> str:
@@ -105,11 +107,14 @@ def script_source(script: str) -> str:
     return "'sha256-" + base64.b64encode(digest).decode("ascii") + "'"
 
 
-def csp(script: str | None = None) -> str:
-    """The Content-Security-Policy text. ``script-src`` appears only with a script."""
-    if script is None:
-        return _CSP_BASE
-    return _CSP_BASE + "; script-src " + script_source(script)
+def csp(script: str | None = None, connect_self: bool = False) -> str:
+    """The Content-Security-Policy text. ``script-src`` appears only with a script.
+
+    ``connect_self`` adds ``connect-src 'self'``, for the one page that posts to its own origin."""
+    if connect_self and script is None:
+        raise ValueError("connect-src is for a page that holds the inline script")
+    text = _CSP_BASE if script is None else _CSP_BASE + "; script-src " + script_source(script)
+    return text + "; connect-src 'self'" if connect_self else text
 
 
 REPO_LABEL = "Repo"
@@ -138,6 +143,8 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: 
             raise ValueError(f"only {sorted(SCRIPT_PAGES)} may carry the inline script, not {page.name}")
         if "</script" in page.script.lower():
             raise ValueError("the inline script holds a closing script tag")
+    if page.connect_self and page.name != DRILL_NAME:
+        raise ValueError(f"only {DRILL_NAME} may add connect-src, not {page.name}")
     items = [
         '<a href="' + link("", item.name) + '"' + (' aria-current="page"' if item.name == page.name else "")
         + ">" + h(item.label) + "</a>"
@@ -156,7 +163,7 @@ def render_v2(page: Page, nav: Sequence[NavItem], repo_url: str | None, footer: 
         '<meta charset="utf-8">',
         '<meta name="color-scheme" content="dark">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script) + '">',
+        '<meta http-equiv="Content-Security-Policy" content="' + csp(page.script, page.connect_self) + '">',
         "<title>" + page.title + "</title>",
         '<link rel="stylesheet" href="' + link("", STYLESHEET_NAME) + '">',
         "</head>",

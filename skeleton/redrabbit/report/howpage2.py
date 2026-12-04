@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
-from redrabbit.report import howpage
+from redrabbit.report import howpage, livepage
 from redrabbit.report.exhibit import ROLE_DIGESTS, Exhibit
 from redrabbit.report.plan import SourceInfo
 from redrabbit.report.redact import redact
@@ -72,6 +72,7 @@ def _command(infos: Sequence[SourceInfo], ledger: NumberLedger, *, title: str, r
 
 JUMPS = (
     ("rebuild", "Rebuild and check"),
+    ("codespaces", "Try it in Codespaces"),
     ("method", "Method"),
     ("kiro-trail", "Kiro trail"),
     ("kiro-proofs", "Proof table"),
@@ -119,6 +120,31 @@ def _cmd(command: str, label: str) -> str:
 
 
 SHELL_NAME = "PowerShell"
+
+
+HOW_CHECK = (
+    "It writes nothing and exits with code zero only when every file of the site is what the builder makes "
+    "from the committed records. Its single quotes work in the shell of a codespace as they do in PowerShell."
+)
+
+
+def _codespaces() -> str:
+    """The "Try it in Codespaces" section (Requirement 13.2): the steps in words, the two exact test
+    commands and a link to the check command of this page. No absolute link: the button is in the README."""
+    steps = "".join("<li>" + h(text) + "</li>" for text in livepage.CODESPACES_STEPS)
+    commands = "".join("<li><p>" + h(what) + ".</p>" + pre(command, "rr-pre rr-cmd-pre") + "</li>"
+                       for what, command in livepage.CODESPACES_COMMANDS)
+    return "\n".join([
+        '<section class="rr-section" id="codespaces" aria-labelledby="codespaces-h">',
+        '<h2 id="codespaces-h">' + h("Try it in Codespaces") + "</h2>",
+        "<p>" + h("A codespace is a ready Python environment in a browser tab. Nothing is installed on your machine. "
+                  "The Open in Codespaces button is at the top of the README of the repository.") + "</p>",
+        '<ol class="rr-steps">' + steps + "</ol>",
+        '<ul class="rr-cmds">' + commands + "</ul>",
+        "<p>" + h("Then run the check command in") + ' <a href="' + link("", HOW_NAME, "rebuild") + '">'
+        + h("Rebuild and check") + "</a>. " + h(HOW_CHECK) + "</p>",
+        "</section>",
+    ])
 
 
 def _trail(trail: Trail, ledger: NumberLedger) -> str:
@@ -274,6 +300,7 @@ def build(exhibit: Exhibit, trail: Trail, infos: Sequence[SourceInfo], hashes: M
         out.append("</dl>")
     out.append("<p>" + h(GUARD_NOTE) + "</p>")
     out.append("</section>")
+    out.append(_codespaces())
     out.append('<section class="rr-section" aria-labelledby="method-h"><h2 class="rr-sr" id="method-h">' + h("Method") + "</h2>"
                + method_box(h("How every verdict on this site is graded"), rules, fragment="method") + "</section>")
     out.append(_trail(trail, ledger))

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from redrabbit.report import ctpage, facts as facts_mod, howpage2, layout2, linepage, play
+from redrabbit.report import ctpage, facts as facts_mod, howpage2, layout2, linepage, livepage, play
 from redrabbit.report.rounds import SEED
 from redrabbit.report.allow import current, using
 from redrabbit.report.build import (
@@ -26,9 +26,11 @@ from redrabbit.report.build import (
 from redrabbit.report.exhibit import roles
 from redrabbit.report.outdir import MANIFEST_NAME
 from redrabbit.report.plan import BuildContext, SiteFiles, SitePlan, SourceInfo
+from redrabbit.report.drillscript import DRILL_SCRIPT
 from redrabbit.report.playscript import PLAY_SCRIPT
 from redrabbit.report.shell import (
     CACHETOOLS_NAME,
+    DRILL_NAME,
     GUARD_NAME,
     HOW_NAME,
     INDEX_NAME,
@@ -44,6 +46,7 @@ from redrabbit.report.ui import DOT
 NAV_LABELS = (
     (INDEX_NAME, "Play"),
     (LINE_NAME, "Line"),
+    (DRILL_NAME, "Drill it"),
     (GUARD_NAME, "Guard Drill"),
     (CACHETOOLS_NAME, "cachetools"),
     (HOW_NAME, "How it's made"),
@@ -56,6 +59,8 @@ FOOTER_2 = "committed records"
 def site_scripts(plan: SitePlan) -> Mapping[str, str]:
     """The inline script of each Page that has one: the Play page and what the providers name."""
     scripts = {INDEX_NAME: PLAY_SCRIPT, LINE_NAME: linepage.LINE_SCRIPT}
+    if plan.v2 is not None and plan.v2.live is not None:
+        scripts[DRILL_NAME] = DRILL_SCRIPT
     for provider in plan.providers:
         named = getattr(provider, "scripts", None)
         if callable(named):
@@ -90,7 +95,8 @@ def _build(plan: SitePlan) -> SiteFiles:
         guard_cards = list(provider.cards(ledger))
         if len(guard_cards) != 1 or guard_cards[0].link_name != GUARD_NAME:
             raise ValueError(f"the guard provider must announce one page {GUARD_NAME}")
-    nav = tuple(NavItem(name, label) for name, label in NAV_LABELS if guard_provider is not None or name != GUARD_NAME)
+    nav = tuple(NavItem(name, label) for name, label in NAV_LABELS
+                if (guard_provider is not None or name != GUARD_NAME) and (v2.live is not None or name != DRILL_NAME))
     proofs = [(linepage.card(exhibit, facts, ledger), LINE_NAME)]
     if guard_provider is not None:
         proofs.append((guard_cards[0], GUARD_NAME))
@@ -104,6 +110,8 @@ def _build(plan: SitePlan) -> SiteFiles:
         CACHETOOLS_NAME, "Next dossier: cachetools \u2192")
     rendered[INDEX_NAME] = render_v2(play.build(exhibit, facts, v2.rounds, ledger, proofs, records=len(infos)), nav, repo_url, footer)
     rendered[LINE_NAME] = render_v2(linepage.build(exhibit, facts, ledger, after_line), nav, repo_url, footer)
+    if v2.live is not None:
+        rendered[DRILL_NAME] = render_v2(livepage.build(exhibit, v2.live, ledger), nav, repo_url, footer)
     rendered[CACHETOOLS_NAME] = render_v2(ctpage.build(exhibit, ledger, (HOW_NAME, "Next: how it's made \u2192")), nav, repo_url, footer)
     if guard_provider is not None:
         ctx = BuildContext(plan.title, "", repo_url, nav, ledger, v2=True, footer=footer)

@@ -103,6 +103,30 @@ class Provider(Protocol):
 
 
 @dataclass(frozen=True)
+class LivePromise:
+    """One promise of the live drill: its spec text, the pinned function and the recorded rabbit's version."""
+
+    promise_id: str
+    spec_text: str  # the criterion text of the before record
+    rabbit_id: str
+    function: str  # the name of the one top-level function that the recorded diff changes
+    path: str  # the repo-relative file that holds it
+    pinned: str  # the function text at the exhibit pin
+    recorded: str  # the same function with the recorded diff applied
+    before: str  # the recorded verdict of the full test gate before Kiro's tests ("" when the record has none)
+    after: str  # the same after Kiro's tests
+    reviewer: str  # the recorded reviewer verdict for the recorded rabbit
+
+
+@dataclass(frozen=True)
+class LiveInput:
+    """What ``drill.html`` reads from the pin: read by the command, never typed."""
+
+    pin: str  # the exhibit pin commit
+    promises: tuple[LivePromise, ...]
+
+
+@dataclass(frozen=True)
 class SiteV2:
     """What a v2 site reads besides the records (Requirement 23): the four rounds, the trail, the paths."""
 
@@ -110,6 +134,7 @@ class SiteV2:
     trail: Trail
     paths: Mapping[str, str]  # flag -> repo-relative location, or the words of ``sources.OUTSIDE``
     spot_ref: str
+    live: LiveInput | None = None  # the inputs of drill.html; a v2 site that has none has no such page
 
 
 @dataclass(frozen=True)
