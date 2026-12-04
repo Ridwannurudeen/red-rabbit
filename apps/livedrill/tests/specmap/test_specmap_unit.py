@@ -343,3 +343,19 @@ def test_a_valid_worker_reply_within_the_document_is_200():
         '"warnings":[{"message":"m","lines":[1]}],"gates":[]}'
     status, payload = call("x", worker=_reply_worker(reply))
     assert status == 200 and payload["promises"][0]["ordinal"] == 1
+
+
+def test_memory_error_right_after_spawn_kills_and_reaps_the_worker_and_frees_the_slot(monkeypatch):
+    made = _spy_popen(monkeypatch)
+
+    def boom(*_args, **_kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(specmap, "_supervise", boom)
+    slots = threading.BoundedSemaphore(1)
+    reply = specmap.handle(body("x"), slots=slots, worker="import time\ntime.sleep(60)", wall=WALL)
+    assert reply.status == 502
+    assert reply.body == specmap._error(502).body
+    assert made and all(proc.poll() is not None for proc in made)  # killed and reaped
+    assert slots.acquire(blocking=False)
+    slots.release()

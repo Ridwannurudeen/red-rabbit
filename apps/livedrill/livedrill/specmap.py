@@ -317,7 +317,12 @@ def map_text(text: str, *, worker: str = WORKER, wall: float = WALL_SECONDS) -> 
         )
     except OSError:
         raise SpecMapError(502) from None
-    out = _supervise(proc, payload, wall)
+    try:  # whatever goes wrong from here on, the worker is killed and reaped before the slot is released
+        out = _supervise(proc, payload, wall)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
     if proc.returncode != 0:
         raise SpecMapError(502)
     try:
