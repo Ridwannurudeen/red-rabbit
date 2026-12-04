@@ -1,44 +1,43 @@
-"""Git hooks for containment: install, uninstall and check the five guard hooks.
+"""Containment's git hooks: write, remove and verify the five guard hooks.
 
-Each hook is a POSIX ``sh`` script (Git for Windows runs it with its own ``sh``).
-The script buffers stdin in a temporary file, starts the guard through the
-interpreter with ``-I -S``, and only when the guard allows the operation does it
-chain a user hook that install moved to ``<name>.redrabbit-user``.
+Every hook is a POSIX ``sh`` script; on Windows, Git for Windows runs it with its
+bundled ``sh``. A hook saves its stdin to a temporary file, asks the guard (through
+the interpreter, with ``-I -S``) whether the operation may go ahead, and only then
+runs the team's own hook, which install renamed to ``<name>.redrabbit-user``.
 
-Trust anchor. Install writes an integrity record under the user's home folder,
-outside the repository and every worktree (see :func:`integrity_record`). The
-record names the guard and its sha256, the interpreter and its sha256, the
-hooks folder, the git common directory, the venv configuration, and a snapshot
-of the interpreter's code (:func:`_runtime`). Each hook carries the record path
-and the guard digest. Before every guard decision a small verifier program
-(:data:`VERIFIER`) reads the guard once, compares its digest with the record and
-with the digest in the hook, and runs exactly the bytes it hashed. A missing
-record or any mismatch refuses, whether or not a rabbit is live.
+The integrity record (:func:`integrity_record`) lives in the user's home, outside
+every checkout. It pins the guard, the interpreter, the venv start-up files, the
+hooks folder, the git common directory and a snapshot of the code the interpreter
+really loads (:func:`_runtime`). A hook hands the record path and the guard digest
+to :data:`VERIFIER`, which hashes the guard once and runs exactly the bytes it
+hashed, or refuses. The verifier text is the one release ``e8cdb50`` wrote, so
+hooks of that release still verify.
 
-:func:`check` never trusts the record for a path. It derives the guard, the
-interpreter, the common directory and the hooks folder itself, compares them
-with the record, rehashes every recorded file from the checking process, probes
-the interpreter again, and compares every hook byte for byte with the text
-:func:`render_hook` produces.
+:func:`install` settles every refusal first and then changes the disk in one
+undoable sequence that publishes the record last. :func:`check` opens no path from
+the record unless it derived or anchored it itself, reads only regular files up
+to a cap, and reports every failure as a problem instead of raising.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
 import re
+import secrets
+import stat
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from redrabbit import _guard, live
 
-# --------------------------------------------------------------------------
-# Constants
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- constants
 
 HOOK_NAMES = (
     "pre-commit",
@@ -57,9 +56,19 @@ RECORD_FIELDS = (
     "runtime",
 )
 RUNTIME_FIELDS = frozenset({"image", "path", "suffixes", "modules", "files"})
-# The Kiro hook bootstrap (``kirohook.build_command``) inflates the verifier with zlib.
+# ``kirohook.build_command`` inflates the verifier with zlib before it runs it.
 KIRO_BOOTSTRAP_MODULES = ("zlib",)
 PROBE_TIMEOUT_SECONDS = 60
+
+# Caps of what check and install read (AC-50).
+MAX_RECORD_BYTES = 8 * 1024 * 1024
+MAX_RECORD_DEPTH = 8
+MAX_HOOK_BYTES = 4 * 1024 * 1024
+MAX_HASHED_BYTES = 1024 * 1024 * 1024
+MAX_RUNTIME_PATH = 32_767
+_BLOCK = 1024 * 1024
+# A Windows reparse tag with this bit names another path: a symlink, a junction, a mount point.
+_NAME_SURROGATE = 0x20000000
 
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 _RELATIVE_MESSAGE = (
@@ -102,54 +111,159 @@ report = {"image": image, "libraries": libraries, "path": sys.path,
 print(json.dumps(report))
 """
 
-# Program run as ``python -I -S -c '<this>' record guard digest git <hook> ...``.
-# It sits inside one single-quoted sh word, so it holds no quote and no backslash.
+# Pinned: the exact text of release e8cdb50 (AC-50). Hooks installed by that release
+# embed it, and check compares hooks byte for byte, so it must never change.
+# The hook runs this with ``python -I -S -c``: argv is ``record guard digest git <hook> ...``.
+# It holds no single quote and no backslash, so it sits in one sh single-quoted word.
 VERIFIER = """import hashlib, json, os, sys
-argv = sys.argv
-problems = []
+a = sys.argv
 try:
-    with open(argv[1], "rb") as handle:
-        record = json.loads(handle.read())
-    with open(argv[2], "rb") as handle:
-        code = handle.read()
-    named = record.get("guard")
-    same_file = isinstance(named, str) and (
-        os.path.normcase(os.path.realpath(named)) == os.path.normcase(os.path.realpath(argv[2])))
-    if not same_file:
-        problems.append("the record names another guard")
-    if record.get("guard_sha256") != argv[3]:
-        problems.append("the record holds another guard digest")
-    if hashlib.sha256(code).hexdigest() != argv[3]:
-        problems.append("the guard script changed since install")
-except Exception as error:
-    problems = ["cannot read the integrity record or the guard: " + type(error).__name__ + ": " + str(error)]
-if problems:
-    sys.stderr.write("red-rabbit: guard integrity check failed: " + "; ".join(problems)
+    with open(a[1], "rb") as fh:
+        r = json.loads(fh.read())
+    with open(a[2], "rb") as fh:
+        b = fh.read()
+    bad = []
+    if not isinstance(r.get("guard"), str) or os.path.normcase(os.path.realpath(r["guard"])) != os.path.normcase(os.path.realpath(a[2])):
+        bad.append("the record names another guard")
+    if r.get("guard_sha256") != a[3]:
+        bad.append("the record holds another guard digest")
+    if hashlib.sha256(b).hexdigest() != a[3]:
+        bad.append("the guard script changed since install")
+except Exception as exc:
+    bad = ["cannot read the integrity record or the guard: " + type(exc).__name__ + ": " + str(exc)]
+if bad:
+    sys.stderr.write("red-rabbit: guard integrity check failed: " + "; ".join(bad)
                      + ". Refusing. End or recover the run before reinstalling: "
                      + "python -m redrabbit containment install <repo>" + chr(10))
     sys.exit(1)
-sys.argv = [argv[2]] + argv[4:]
-exec(compile(code, argv[2], "exec"), {"__name__": "__main__", "__file__": argv[2],
-                                       "__builtins__": __builtins__})
+sys.argv = [a[2]] + a[4:]
+exec(compile(b, a[2], "exec"), {"__name__": "__main__", "__file__": a[2], "__builtins__": __builtins__})
 """
 
 
-# --------------------------------------------------------------------------
-# Small helpers
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- reading files safely
+
+
+class _NotRegular(OSError):
+    """The path is a link, a reparse point that names another path, or no regular file."""
+
+
+class _TooLarge(OSError):
+    """The regular file is larger than the read allows."""
+
+
+def _redirects(info: os.stat_result) -> bool:
+    """True for a symbolic link or a Windows reparse point that names another path."""
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return bool(getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
+
+
+def _lstat(path: Path | str) -> os.stat_result | None:
+    """``os.lstat``, or None when nothing is there."""
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+
+
+def _identity(info: os.stat_result) -> tuple:
+    """What must stay the same between inspecting a file and moving it."""
+    return info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), info.st_size, info.st_mtime_ns
+
+
+def _open_regular(path: Path | str, limit: int, follow: bool) -> int:
+    """A read-only descriptor of a regular file of at most ``limit`` bytes.
+
+    Without ``follow`` the last component must not redirect. FIFOs and devices are
+    refused before anything can block on them. Raises FileNotFoundError, _NotRegular,
+    _TooLarge or another OSError; a descriptor is never left open on failure.
+    """
+    inspected = None
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    if not follow:
+        inspected = os.lstat(path)
+        if _redirects(inspected):
+            raise _NotRegular(f"{path} is a link or reparse point")
+        if not stat.S_ISREG(inspected.st_mode):
+            raise _NotRegular(f"{path} is not a regular file")
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise _NotRegular(f"{path} is not a regular file")
+        if inspected is not None and (opened.st_dev, opened.st_ino) != (inspected.st_dev, inspected.st_ino):
+            raise _NotRegular(f"{path} was replaced while it was opened")
+        if opened.st_size > limit:
+            raise _TooLarge(f"{path} is larger than {limit} bytes")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _blocks(path: Path | str, limit: int, follow: bool = False):
+    """The bytes of a regular file, block by block; _TooLarge once more than ``limit`` arrive."""
+    descriptor = _open_regular(path, limit, follow)
+    try:
+        total = 0
+        block = os.read(descriptor, _BLOCK)
+        while block:
+            total += len(block)
+            if total > limit:
+                raise _TooLarge(f"{path} is larger than {limit} bytes")
+            yield block
+            block = os.read(descriptor, _BLOCK)
+    finally:
+        os.close(descriptor)
+
+
+def _read_bytes(path: Path | str, limit: int, follow: bool = False) -> bytes:
+    return b"".join(_blocks(path, limit, follow))
+
+
+def _digest(path: Path | str, follow: bool = False) -> str:
+    hasher = hashlib.sha256()
+    for block in _blocks(path, MAX_HASHED_BYTES, follow):
+        hasher.update(block)
+    return hasher.hexdigest()
+
+
+def _sha256(path: Path | str) -> str:
+    """The sha256 of a regular file, links followed (kirohook pins the guard with it)."""
+    return _digest(path, follow=True)
+
+
+def _write_all(descriptor: int, data: bytes) -> None:
+    rest = memoryview(data)
+    while len(rest):
+        rest = rest[os.write(descriptor, rest):]
+
+
+def _discard(path: Path | str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+# ---------------------------------------------------------------- small helpers
 
 
 def _git(args: list[str], cwd: Path, protected: bool = False) -> subprocess.CompletedProcess:
-    """Run git through the hardened runner; ``protected`` keeps the real ``core.hooksPath`` visible."""
-    return _guard.run_git(args, str(cwd), protected=protected)
+    """git through ``_guard``'s hardened runner; ``protected`` keeps the real ``core.hooksPath``."""
+    command = list(args)
+    return _guard.run_git(command, os.fspath(cwd), protected=protected)
 
 
 def sh_quote(path: Path | str) -> str:
     """Wrap a path in sh single quotes: ``\\`` becomes ``/`` and ``'`` becomes ``'\\''``."""
     text = str(path)
-    if "\n" in text or "\r" in text:
+    if any(mark in text for mark in "\r\n"):
         raise ValueError(f"path contains a line break and cannot be quoted for sh: {text!r}")
-    return "'" + text.replace("\\", "/").replace("'", "'\\''") + "'"
+    body = text.replace("\\", "/").replace("'", "'\\''")
+    return f"'{body}'"
 
 
 def _canonical(path: Path | str) -> str:
@@ -163,25 +277,30 @@ def canonical_python(python: Path | str) -> str:
     return _canonical(python)
 
 
-def _sha256(path: Path | str) -> str:
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
-
-
 def _read(path: Path) -> str | None:
-    """File text with line endings untouched, or None when it cannot be read as UTF-8."""
+    """The UTF-8 text of a regular file (links followed), or None."""
     try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError):
+        return _read_bytes(path, MAX_HOOK_BYTES, follow=True).decode("utf-8")
+    except (OSError, ValueError):
         return None
 
 
+def _hook_text(path: Path) -> str | None:
+    """Like :func:`_read`, but a link or reparse point gives None."""
+    try:
+        return _read_bytes(path, MAX_HOOK_BYTES).decode("utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def _carries_marker(text: str) -> bool:
+    return any(row.strip() == MARKER for row in text.split("\n"))
+
+
 def _is_ours(path: Path) -> bool:
+    """True when the file carries the Red Rabbit marker line (githookgate uses this)."""
     text = _read(path)
-    if text is None:
-        return False
-    return MARKER in (line.strip() for line in text.split("\n"))
+    return False if text is None else _carries_marker(text)
 
 
 def _inside(path: Path, folder: Path) -> bool:
@@ -194,32 +313,30 @@ def _inside(path: Path, folder: Path) -> bool:
     return shared == outer
 
 
-def _exists_or_link(path: Path) -> bool:
-    return path.exists() or path.is_symlink()
-
-
-# --------------------------------------------------------------------------
-# Where things live
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- where things live
 
 
 def hooks_dir(repo: Path) -> Path:
     """The effective hooks folder as an absolute path, asked of git."""
-    result = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], Path(repo), protected=True)
-    printed = result.stdout.strip()
-    if result.returncode != 0 or not printed:
-        raise ValueError(f"cannot find the hooks folder of {repo}: {result.stderr.strip()}")
-    return Path(printed)
+    answer = _git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], Path(repo), protected=True)
+    if answer.returncode == 0:
+        location = answer.stdout.strip()
+        if location:
+            return Path(location)
+    raise ValueError(f"cannot find the hooks folder of {repo}: {answer.stderr.strip()}")
 
 
 def _common(repo: Path) -> Path:
-    return live.live_dir(repo).parents[1]
+    """The git common directory: the live folder sits two levels below it."""
+    folder = live.live_dir(Path(repo))
+    return folder.parent.parent
 
 
 def integrity_record_for_common(common: Path) -> Path:
     """Record path for a git common directory (what a hook knows without asking git)."""
-    key = hashlib.sha256(_canonical(common).encode("utf-8")).hexdigest()
-    return Path.home().joinpath(*INTEGRITY_DIR, key + ".json")
+    digest = hashlib.sha256(_canonical(common).encode("utf-8")).hexdigest()
+    folder = Path.home().joinpath(*INTEGRITY_DIR)
+    return folder / f"{digest}.json"
 
 
 def integrity_record(repo: Path) -> Path:
@@ -228,28 +345,33 @@ def integrity_record(repo: Path) -> Path:
     Linked worktrees share it with the main checkout, as they share the hooks.
     It lives in the user's home, where the Kiro guard refuses every agent write.
     """
-    return integrity_record_for_common(_common(Path(repo)))
+    common = _common(Path(repo))
+    return integrity_record_for_common(common)
 
 
 def _hooks_path_config(repo: Path) -> str | None:
-    result = _git(["config", "--get", "core.hooksPath"], Path(repo), protected=True)
-    value = result.stdout.strip()
-    return value if result.returncode == 0 and value else None
+    answer = _git(["config", "--get", "core.hooksPath"], Path(repo), protected=True)
+    if answer.returncode != 0:
+        return None
+    return answer.stdout.strip() or None
 
 
 def _is_relative(value: str) -> bool:
-    if value.startswith("~"):
-        return False
-    as_path = Path(value)
-    return not (os.path.isabs(value) or as_path.is_absolute() or as_path.drive)
+    """True unless ``value``, once ``~`` is expanded, is absolute on this platform.
+
+    On Windows that needs a drive and a root (or a UNC share), so ``C:hooks`` and
+    ``\\hooks`` are relative: each resolves against a current folder.
+    """
+    expanded = os.path.expanduser(value) if value.startswith("~") else value
+    return not Path(expanded).is_absolute()
 
 
 def _relative_value(repo: Path) -> str | None:
     """The configured ``core.hooksPath`` when it is relative, else None."""
     configured = _hooks_path_config(repo)
-    if configured is None or not _is_relative(configured):
-        return None
-    return configured
+    if configured is not None and _is_relative(configured):
+        return configured
+    return None
 
 
 def _relative_hooks_path(repo: Path) -> bool:
@@ -265,9 +387,7 @@ def _tracked(repo: Path, folder: Path, paths: list[Path]) -> list[Path]:
             if _git(["ls-files", "--error-unmatch", "--", str(p)], Path(top)).returncode == 0]
 
 
-# --------------------------------------------------------------------------
-# The hook text
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- the hook text
 
 
 def render_hook(name: str, python: Path | str, guard: Path | str, live_dir: Path | str,
@@ -303,102 +423,112 @@ def render_hook(name: str, python: Path | str, guard: Path | str, live_dir: Path
 
 
 def _expected(repo: Path, name: str, python: Path | str) -> str:
-    return render_hook(name, canonical_python(python), GUARD_PATH, live.live_dir(repo),
-                       live.baseline_path(repo), integrity_record(repo), _sha256(GUARD_PATH))
+    """The hook ``name`` as install would write it for this repository today."""
+    digest = _sha256(GUARD_PATH)
+    live_dir, baseline, record = live.live_dir(repo), live.baseline_path(repo), integrity_record(repo)
+    return render_hook(name, canonical_python(python), GUARD_PATH, live_dir, baseline, record, digest)
 
 
-# --------------------------------------------------------------------------
-# Venv start-up configuration
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- venv start-up files
 
 
-def _home_of(config: Path) -> str:
-    """The value of the one ``home`` key of a ``pyvenv.cfg``; refuses any ambiguity.
+def _config_home(config: Path) -> str:
+    """The value of the single ``home`` key of a ``pyvenv.cfg``; ValueError on any ambiguity.
 
-    Any other key that holds "home" in any case, a second ``home``, or a line
-    that mentions it without ``=`` is refused: the Windows venv launcher and this
-    parser could otherwise pick different bases.
+    A second ``home``, a key such as ``Home`` or ``xhome``, or a line that mentions
+    home without ``=`` would let the Windows venv launcher and this parser disagree.
     """
-    values = []
-    for line in config.read_text(encoding="utf-8").splitlines():
-        key, equals, value = line.partition("=")
-        if "home" not in key.lower():
-            continue
-        if not equals or key.strip() != "home":
-            raise ValueError(f"venv configuration {config} has an ambiguous home line: {line!r}")
-        values.append(value.strip())
-    if len(values) != 1 or not values[0]:
-        raise ValueError(f"venv configuration {config} must name its base with exactly one "
-                         f"home key, found {len(values)}")
-    return values[0]
+    homes: list[str] = []
+    for row in config.read_text(encoding="utf-8").splitlines():
+        name, has_equals, rest = row.partition("=")
+        if "home" in name.lower():
+            if not (has_equals and name.strip() == "home"):
+                raise ValueError(f"venv configuration {config} has an ambiguous home line: {row!r}")
+            homes.append(rest.strip())
+    if len(homes) == 1 and homes[0]:
+        return homes[0]
+    raise ValueError(f"venv configuration {config} must name its base with exactly one "
+                     f"home key, found {len(homes)}")
 
 
-def _base_of(config: Path, executable: Path, home: str) -> Path:
-    if os.name == "nt":
-        wanted = "pythonw.exe" if executable.name.lower() == "pythonw.exe" else "python.exe"
-    else:
-        wanted = Path(canonical_python(executable)).name
-    base = Path(home) / wanted
+def _base_name(executable: Path) -> str:
+    """The file the venv launcher starts in the ``home`` folder."""
+    if os.name != "nt":
+        return Path(canonical_python(executable)).name
+    return "pythonw.exe" if executable.name.lower() == "pythonw.exe" else "python.exe"
+
+
+def _base_interpreter(config: Path, executable: Path) -> Path:
+    base = Path(_config_home(config)) / _base_name(executable)
     if not base.is_absolute():
         base = config.parent / base
-    if os.name != "nt" and not base.is_file():
-        major, minor = sys.version_info.major, sys.version_info.minor
-        for alias in (f"python{major}", f"python{major}.{minor}"):
-            if (base.parent / alias).is_file():
-                return base.parent / alias
-    return base
+    if os.name == "nt" or base.is_file():
+        return base
+    version = sys.version_info
+    fallbacks = (base.parent / f"python{version.major}", base.parent / f"python{version.major}.{version.minor}")
+    return next((candidate for candidate in fallbacks if candidate.is_file()), base)
+
+
+def _link_chain(start: Path):
+    """``start``, then each target of its symlink chain, each path once."""
+    visited: set[Path] = set()
+    current = start
+    while current not in visited:
+        yield current
+        visited.add(current)
+        if not current.is_symlink():
+            return
+        target = current.readlink()
+        current = target if target.is_absolute() else current.parent / target
 
 
 def _venv_files(python: Path | str) -> dict[str, str]:
-    """Locate ``pyvenv.cfg`` (and the base it names) before symlinks are resolved.
+    """``pyvenv.cfg`` and the base interpreter it names, found before links are resolved.
 
-    Starts at the executable as given and follows its symlink chain, looking in
-    the executable's folder and its parent. Empty strings mean "no venv".
+    Each step of the executable's symlink chain is searched in its own folder and
+    the folder above. Empty strings mean "no venv".
     """
-    current = Path(os.path.abspath(python))
-    visited: set[Path] = set()
-    while current not in visited:
-        visited.add(current)
-        candidates = [current.parent / "pyvenv.cfg", current.parent.parent / "pyvenv.cfg"]
-        config = next((c for c in candidates if c.is_file()), None)
+    for executable in _link_chain(Path(os.path.abspath(python))):
+        configs = (executable.parent / "pyvenv.cfg", executable.parent.parent / "pyvenv.cfg")
+        config = next((candidate for candidate in configs if candidate.is_file()), None)
         if config is not None:
-            base = _base_of(config, current, _home_of(config))
+            base = _base_interpreter(config, executable)
             return {"venv_config": _canonical(config), "base_interpreter": _canonical(base)}
-        if not current.is_symlink():
-            break
-        target = current.readlink()
-        current = target if target.is_absolute() else current.parent / target
-    return dict.fromkeys(("venv_config", "base_interpreter"), "")
+    return dict(venv_config="", base_interpreter="")
 
 
-# --------------------------------------------------------------------------
-# The interpreter's code
-# --------------------------------------------------------------------------
+# ---------------------------------------------------------------- the interpreter's code
+
+
+def _imported_names(tree: ast.AST):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            yield node.module
+            yield from (f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")
 
 
 def _runtime_modules() -> list[str]:
-    """Every module name the hooks' interpreter may import, from the source of the
-    verifier, the guard (also inside functions) and the Kiro bootstrap."""
-    found = set(KIRO_BOOTSTRAP_MODULES)
-    trees = (ast.parse(VERIFIER), ast.parse(GUARD_PATH.read_bytes()))
-    for statement in (node for tree in trees for node in ast.walk(tree)):
-        if isinstance(statement, ast.Import):
-            found |= {alias.name for alias in statement.names}
-        elif isinstance(statement, ast.ImportFrom) and statement.module and not statement.level:
-            base = statement.module
-            found.add(base)
-            found |= {base + "." + alias.name for alias in statement.names if alias.name != "*"}
-    return sorted(found)
+    """Every module name the hooks' interpreter may import: the verifier's, the guard's
+    (also inside functions) and the Kiro bootstrap's, read from their source."""
+    names = set(KIRO_BOOTSTRAP_MODULES)
+    for source in (VERIFIER, GUARD_PATH.read_bytes()):
+        names.update(_imported_names(ast.parse(source)))
+    return sorted(names)
 
 
 def _native(path: str) -> bool:
     """True for a PE or ELF executable, False for a script; ValueError when unreadable."""
     try:
-        with open(path, "rb") as handle:
-            magic = handle.read(4)
+        reader = _blocks(path, MAX_HASHED_BYTES, follow=True)
+        try:
+            magic = next(reader, b"")[:4]
+        finally:
+            reader.close()
     except OSError as exc:
         raise ValueError(f"cannot read the interpreter {path}: {exc}") from exc
-    return magic.startswith(b"MZ") or magic == b"\x7fELF"
+    return magic == b"\x7fELF" or magic.startswith(b"MZ")
 
 
 def _hook_shell() -> str:
@@ -421,57 +551,81 @@ def _hook_shell() -> str:
     return str(shell)
 
 
-def _probe_shape_ok(data: dict) -> bool:
-    def strings(items) -> bool:
-        return all(isinstance(item, str) for item in items)
-
-    if not (isinstance(data["image"], str) and strings(data["libraries"])
-            and strings(data["path"]) and strings(data["suffixes"])):
-        return False
-    return all(isinstance(origin, str) and (byte_code is None or isinstance(byte_code, str))
-               and isinstance(package, bool)
-               for origin, byte_code, package in data["modules"].values())
-
-
-def _probe(interpreter: str) -> dict:
-    """Run :data:`PROBE` with the hooks' flags and return its report; ValueError on any failure.
+def _probe_command(interpreter: str) -> list[str]:
+    """How a hook would start ``interpreter``, running :data:`PROBE`.
 
     On Windows a script wrapper runs through the shell git uses for hooks.
     """
-    command = [interpreter, "-I", "-S", "-c", "import sys;exec(bytes.fromhex(sys.argv[1]))",
-               PROBE.encode("utf-8").hex(), *_runtime_modules()]
+    arguments = ["-I", "-S", "-c", "import sys;exec(bytes.fromhex(sys.argv[1]))",
+                 PROBE.encode("utf-8").hex(), *_runtime_modules()]
     if os.name == "nt" and not _native(interpreter):
-        command = [_hook_shell(), "-c", 'exec "$0" "$@"', interpreter.replace("\\", "/"), *command[1:]]
+        return [_hook_shell(), "-c", 'exec "$0" "$@"', interpreter.replace("\\", "/"), *arguments]
+    return [interpreter, *arguments]
+
+
+def _probe_report_ok(report: dict) -> bool:
+    """The probe's JSON has the expected field types (KeyError and friends propagate)."""
+    if not isinstance(report["image"], str):
+        return False
+    for listing in (report["libraries"], report["path"], report["suffixes"]):
+        if any(not isinstance(item, str) for item in listing):
+            return False
+    for origin, byte_code, package in report["modules"].values():
+        if not (isinstance(origin, str) and isinstance(package, bool)):
+            return False
+        if byte_code is not None and not isinstance(byte_code, str):
+            return False
+    return True
+
+
+def _probe(interpreter: str) -> dict:
+    """Run :data:`PROBE` with the hooks' flags and return its report; ValueError on any failure."""
+    command = _probe_command(interpreter)
     try:
-        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=PROBE_TIMEOUT_SECONDS)
+        finished = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                  timeout=PROBE_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(f"cannot run the interpreter probe: {exc}") from exc
-    if done.returncode != 0:
-        tail = done.stderr.decode("utf-8", errors="replace").strip()[-400:]
-        raise ValueError(f"the interpreter probe exited {done.returncode}: {tail}")
+    if finished.returncode != 0:
+        tail = finished.stderr.decode("utf-8", errors="replace").strip()[-400:]
+        raise ValueError(f"the interpreter probe exited {finished.returncode}: {tail}")
     try:
-        data = json.loads(done.stdout)
-        if not _probe_shape_ok(data):
-            raise ValueError("unexpected fields")
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        report = json.loads(finished.stdout)
+        shaped = _probe_report_ok(report)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         raise ValueError(f"the interpreter probe printed something unexpected: {exc}") from exc
-    return data
+    if not shaped:
+        raise ValueError("the interpreter probe printed something unexpected: unexpected fields")
+    return report
+
+
+def _listing(folder: str) -> list[str]:
+    try:
+        return os.listdir(folder)
+    except (OSError, ValueError):
+        return []
 
 
 def _windows_binaries(image: str, libraries: list[str], search_path: list[str]) -> set[str]:
-    """Every ``.dll`` and ``.pyd`` beside the image, the Python DLL, or in a ``DLLs`` folder."""
-    folders = {os.path.dirname(image), *(os.path.dirname(_canonical(p)) for p in libraries)}
-    folders.update(_canonical(p) for p in search_path if os.path.basename(p).lower() == "dlls")
-    found: set[str] = set()
-    for folder in folders:
-        try:
-            listing = os.listdir(folder)
-        except OSError:
-            continue
-        found.update(_canonical(os.path.join(folder, n)) for n in listing
-                     if n.lower().endswith((".dll", ".pyd")))
-    return found
+    """Every ``.dll`` and ``.pyd`` beside the image, beside a loaded library, or in a ``DLLs`` folder."""
+    places = {os.path.dirname(image)}
+    places.update(os.path.dirname(_canonical(library)) for library in libraries)
+    places.update(_canonical(entry) for entry in search_path if os.path.basename(entry).lower() == "dlls")
+    return {_canonical(os.path.join(place, entry))
+            for place in places for entry in _listing(place)
+            if entry.lower().endswith((".dll", ".pyd"))}
+
+
+def _pinned_digest(path: str, required: bool) -> str | None:
+    """The digest install records; None for an absent optional bytecode file."""
+    try:
+        return _digest(path)
+    except FileNotFoundError:
+        if not required:
+            return None
+        raise ValueError(f"the interpreter loads {path}, which cannot be found") from None
+    except OSError as exc:
+        raise ValueError(f"cannot hash {path}: {exc}") from exc
 
 
 def _runtime(interpreter: str, hashed: bool = True) -> dict:
@@ -482,77 +636,79 @@ def _runtime(interpreter: str, hashed: bool = True) -> dict:
     every digest is None and only the set of files counts. ValueError when the
     interpreter cannot be probed or a file it loads cannot be read.
     """
-    data = _probe(interpreter)
-    image = _canonical(data["image"])
-    modules = {name: [_canonical(origin), package] for name, (origin, _byte, package) in data["modules"].items()}
-    required = {image, *(origin for origin, _package in modules.values())}
-    required.update(_canonical(p) for p in data["libraries"] if os.path.isfile(p))
+    report = _probe(interpreter)
+    image = _canonical(report["image"])
+    modules: dict[str, list] = {}
+    cached: set[str] = set()
+    for name, (origin, byte_code, package) in report["modules"].items():
+        modules[name] = [_canonical(origin), package]
+        if byte_code:
+            cached.add(_canonical(byte_code))
+    required = {image}
+    required.update(origin for origin, _package in modules.values())
+    required.update(_canonical(library) for library in report["libraries"] if os.path.isfile(library))
     if os.name == "nt":
-        required |= _windows_binaries(image, data["libraries"], data["path"])
-    optional = {_canonical(byte) for _origin, byte, _package in data["modules"].values() if byte}
-    digests: dict[str, str | None] = {}
-    for path in sorted(required | optional):
-        if not hashed:
-            digests[path] = None
-            continue
-        try:
-            digests[path] = _sha256(path)
-        except FileNotFoundError:
-            if path in required or path not in optional:
-                raise ValueError(f"the interpreter loads {path}, which cannot be found") from None
-            digests[path] = None
-        except OSError as exc:
-            raise ValueError(f"cannot hash {path}: {exc}") from exc
-    return {"image": image, "path": [_canonical(p) for p in data["path"]],
-            "suffixes": data["suffixes"], "modules": modules, "files": digests}
+        required |= _windows_binaries(image, report["libraries"], report["path"])
+    files = {path: (_pinned_digest(path, path in required) if hashed else None)
+             for path in sorted(required | cached)}
+    return {"image": image, "path": [_canonical(entry) for entry in report["path"]],
+            "suffixes": report["suffixes"], "modules": modules, "files": files}
+
+
+def _changes_startup(entry: str) -> bool:
+    lowered = entry.lower()
+    return lowered.endswith("._pth") or (lowered.startswith("python") and lowered.endswith(".zip"))
 
 
 def _startup_problems(runtime: dict, interpreter: str) -> list[str]:
-    """A ``._pth`` file or ``python*.zip`` beside the image, the interpreter or on the path,
+    """A ``._pth`` or ``python*.zip`` beside the image or the interpreter or on the path,
     and a path entry that is a file."""
-    found = []
-    folders = {os.path.dirname(runtime["image"]), os.path.dirname(interpreter), *runtime["path"]}
-    for folder in sorted(folders):
-        try:
-            listing = os.listdir(folder)
-        except OSError:
-            continue
-        for name in sorted(listing):
-            lowered = name.lower()
-            if lowered.endswith("._pth") or (lowered.startswith("python") and lowered.endswith(".zip")):
-                found.append(f"{os.path.join(folder, name)} changes the interpreter's startup path; "
-                             "remove it")
-    found.extend(f"the interpreter path entry {p} is a file" for p in runtime["path"] if os.path.isfile(p))
-    return found
+    places = sorted({os.path.dirname(runtime["image"]), os.path.dirname(interpreter), *runtime["path"]})
+    problems = [f"{os.path.join(place, entry)} changes the interpreter's startup path; remove it"
+                for place in places for entry in sorted(_listing(place)) if _changes_startup(entry)]
+    problems += [f"the interpreter path entry {entry} is a file"
+                 for entry in runtime["path"] if os.path.isfile(entry)]
+    return problems
+
+
+def _search_folders(runtime: dict, name: str) -> tuple[str, list[str]]:
+    """The last part of a module name and the folders the import system searches for it."""
+    parent_name, _dot, leaf = name.rpartition(".")
+    if not parent_name:
+        return leaf, list(runtime["path"])
+    parent = runtime["modules"].get(parent_name)
+    if parent is None or not parent[1]:
+        return leaf, []
+    return leaf, [os.path.dirname(parent[0])]
+
+
+def _shadowing_file(folder: str, leaf: str, suffixes: list[str], origin: str) -> str | None:
+    """The file in ``folder`` the import system would take instead of ``origin``, if any."""
+    names = [os.path.join(leaf, "__init__" + suffix) for suffix in suffixes]
+    names += [leaf + suffix for suffix in suffixes]
+    for candidate in (os.path.join(folder, name) for name in names):
+        if os.path.normcase(candidate) == origin:
+            return None
+        if os.path.isfile(candidate):
+            return None if _canonical(candidate) == origin else candidate
+    return None
 
 
 def _shadow_problems(runtime: dict) -> list[str]:
     """Files the import system would pick before a recorded module."""
-    found = []
     suffixes = [*runtime["suffixes"], ".py", ".pyc"]
-    for name, (origin, package) in sorted(runtime["modules"].items()):
-        parent_name, _dot, leaf = name.rpartition(".")
-        if parent_name:
-            parent = runtime["modules"].get(parent_name)
-            if parent is None or not parent[1]:
-                continue
-            folders = [os.path.dirname(parent[0])]
-        else:
-            folders = runtime["path"]
-        home_folder = os.path.dirname(os.path.dirname(origin) if package else origin)
+    problems = []
+    for name in sorted(runtime["modules"]):
+        origin, package = runtime["modules"][name]
+        leaf, folders = _search_folders(runtime, name)
+        home = os.path.dirname(os.path.dirname(origin)) if package else os.path.dirname(origin)
         for folder in folders:
-            candidates = [os.path.join(folder, leaf, "__init__" + s) for s in suffixes]
-            candidates += [os.path.join(folder, leaf + s) for s in suffixes]
-            for candidate in candidates:
-                if os.path.normcase(candidate) == origin:
-                    break
-                if os.path.isfile(candidate):
-                    if _canonical(candidate) != origin:
-                        found.append(f"{candidate} would be imported as {name} instead of {origin}")
-                    break
-            if folder == home_folder:
+            shadow = _shadowing_file(folder, leaf, suffixes, origin)
+            if shadow is not None:
+                problems.append(f"{shadow} would be imported as {name} instead of {origin}")
+            if folder == home:
                 break
-    return found
+    return problems
 
 
 def _runtime_problems(runtime: dict, interpreter: str, base: str) -> list[str]:
@@ -560,205 +716,199 @@ def _runtime_problems(runtime: dict, interpreter: str, base: str) -> list[str]:
 
     A native interpreter must run itself or the base its ``pyvenv.cfg`` names.
     """
-    problems = _startup_problems(runtime, interpreter) + _shadow_problems(runtime)
+    problems = _startup_problems(runtime, interpreter)
+    problems.extend(_shadow_problems(runtime))
     try:
         native = _native(interpreter)
     except ValueError as exc:
-        return [*problems, str(exc)]
-    if native and runtime["image"] not in {interpreter, base}:
+        problems.append(str(exc))
+        return problems
+    if native and runtime["image"] not in (interpreter, base):
         problems.append(f"the interpreter {interpreter} runs {runtime['image']}, which is neither it "
                         f"nor the base interpreter its configuration names ({base or 'none'})")
     return problems
 
 
-def _runtime_shaped(runtime: object) -> bool:
-    if not (isinstance(runtime, dict) and set(runtime) == RUNTIME_FIELDS):
+# ---------------------------------------------------------------- reading the record
+
+
+def _usable_path(value: object) -> bool:
+    """An absolute, case-folded path string without NUL, as install records them."""
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_RUNTIME_PATH or "\x00" in value:
         return False
+    if value.startswith("\\\\.\\"):  # the Windows device namespace
+        return False
+    return Path(value).is_absolute() and os.path.normcase(value) == value
 
-    def text_list(value) -> bool:
-        return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
-    def module_entry(value) -> bool:
-        return isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) \
-            and isinstance(value[1], bool)
+def _module_entry(value: object) -> bool:
+    return (isinstance(value, list) and len(value) == 2
+            and _usable_path(value[0]) and isinstance(value[1], bool))
 
-    def digest_map(value) -> bool:
-        return isinstance(value, dict) and all(d is None or isinstance(d, str) for d in value.values())
 
-    return (isinstance(runtime["image"], str) and text_list(runtime["path"])
-            and text_list(runtime["suffixes"])
-            and isinstance(runtime["modules"], dict) and all(map(module_entry, runtime["modules"].values()))
-            and digest_map(runtime["files"]))
+def _runtime_shaped(runtime: object) -> bool:
+    """The recorded runtime has exactly its fields, each of its type, and only usable paths."""
+    if not isinstance(runtime, dict) or set(runtime) != RUNTIME_FIELDS:
+        return False
+    entries, suffixes, modules, files = runtime["path"], runtime["suffixes"], runtime["modules"], runtime["files"]
+    checks = (
+        _usable_path(runtime["image"]),
+        isinstance(entries, list) and all(map(_usable_path, entries)),
+        isinstance(suffixes, list) and all(isinstance(suffix, str) for suffix in suffixes),
+        isinstance(modules, dict) and all(map(_module_entry, modules.values())),
+        isinstance(files, dict) and all(_usable_path(path) and (digest is None or isinstance(digest, str))
+                                        for path, digest in files.items()),
+    )
+    return all(checks)
+
+
+def _record_shaped(data: object) -> bool:
+    if not isinstance(data, dict) or set(data) != set(RECORD_FIELDS):
+        return False
+    plain = [key for key in RECORD_FIELDS if key != "runtime"]
+    return all(isinstance(data[key], str) for key in plain) and _runtime_shaped(data["runtime"])
+
+
+def _nesting(text: str) -> int:
+    """How deep the brackets of a JSON text nest (brackets inside strings skipped).
+
+    Stops counting once the cap is passed, so a hostile text costs one pass at most.
+    """
+    deepest = depth = 0
+    quoted = escaped = False
+    for char in text:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            depth += 1
+            if depth > deepest:
+                deepest = depth
+                if deepest > MAX_RECORD_DEPTH:
+                    break
+        elif char in "]}":
+            depth -= 1
+    return deepest
+
+
+def _load_record(repo: Path) -> tuple[dict | None, list[str]]:
+    """The record as a checked dict, or None and the one problem that explains why not."""
+    try:
+        where = integrity_record(repo)
+    except (OSError, ValueError) as exc:
+        return None, [f"integrity record unreadable: cannot find where it lives: {exc}"]
+    try:
+        text = _read_bytes(where, MAX_RECORD_BYTES).decode("utf-8")
+    except FileNotFoundError:
+        return None, [f"integrity record missing ({where}); the guard refuses every commit until "
+                      "containment is reinstalled"]
+    except (OSError, ValueError) as exc:
+        return None, [f"integrity record unreadable: {exc}"]
+    if _nesting(text) > MAX_RECORD_DEPTH:
+        return None, [f"integrity record unreadable: {where} nests deeper than {MAX_RECORD_DEPTH} levels"]
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        return None, [f"integrity record unreadable: {exc}"]
+    if _record_shaped(data):
+        return data, []
+    return None, [f"integrity record malformed: {where}"]
+
+
+# ---------------------------------------------------------------- check
+
+
+def _anchors(*executables: str) -> list[str]:
+    """Folders check may open recorded files in before the interpreter runs again:
+    each executable's folder, and its parent when that folder is ``bin`` or ``Scripts``."""
+    found: list[str] = []
+    for executable in filter(None, executables):
+        folder = os.path.dirname(executable)
+        found.append(folder)
+        if os.path.basename(folder).lower() in ("bin", "scripts"):
+            found.append(os.path.dirname(folder))
+    return found
+
+
+def _anchored(path: str, anchors: list[str]) -> bool:
+    for anchor in anchors:
+        try:
+            if os.path.commonpath([path, anchor]) == anchor:
+                return True
+        except ValueError:  # another drive, or a mix of absolute and relative
+            continue
+    return False
+
+
+def _drift(path: str, recorded: str | None) -> list[str]:
+    """How a runtime file differs from its record entry (None: recorded as absent)."""
+    try:
+        now = _digest(path)
+    except FileNotFoundError:
+        return [] if recorded is None else [f"{path} is gone since install"]
+    except (OSError, ValueError) as exc:
+        return [f"cannot hash {path}: {exc}"]
+    if recorded is None:
+        return [f"{path} appeared since install"]
+    if now != recorded:
+        return [f"{path} changed since install (sha256 {now}, recorded {recorded})"]
+    return []
 
 
 def _runtime_check(recorded: dict, interpreter: str, base: str) -> list[str]:
     """Problems between the recorded runtime and the interpreter as it is now.
 
-    The checking process hashes every recorded file itself first, so the
-    interpreter under test is never the only witness. Only afterwards is the
-    interpreter probed; it must report the same image, path, suffixes, modules
-    and file set.
+    Files under the interpreter's or the base's own folders are rehashed by this
+    process first, so the interpreter under test is never the only witness. Then
+    the start-up and shadow checks run on the record, and the interpreter is probed:
+    it must report the same image, path, suffixes, modules and file set. A recorded
+    file elsewhere is hashed only when the probe reports it too; one it does not
+    report is never opened and counts as a changed file set.
     """
-    problems = []
-    for path, digest in sorted(recorded["files"].items()):
-        try:
-            actual = _sha256(path)
-        except FileNotFoundError:
-            if digest is not None:
-                problems.append(f"{path} is gone since install")
-            continue
-        except OSError as exc:
-            problems.append(f"cannot hash {path}: {exc}")
-            continue
-        if digest is None:
-            problems.append(f"{path} appeared since install")
-        elif actual != digest:
-            problems.append(f"{path} changed since install (sha256 {actual}, recorded {digest})")
-    problems.extend(_runtime_problems(recorded, interpreter, base))
+    files = recorded["files"]
+    anchors = _anchors(interpreter, base)
+    early = {path for path in files if _anchored(path, anchors)}
+    problems = [problem for path in sorted(early) for problem in _drift(path, files[path])]
+    problems += _runtime_problems(recorded, interpreter, base)
     try:
-        now = _runtime(interpreter, hashed=False)
+        fresh = _runtime(interpreter, hashed=False)
     except ValueError as exc:
-        return [*problems, str(exc)]
-    problems.extend(f"the interpreter's {key} changed since install"
-                    for key in ("image", "path", "suffixes", "modules") if now[key] != recorded[key])
-    added = sorted(set(now["files"]) - set(recorded["files"]))
-    removed = sorted(set(recorded["files"]) - set(now["files"]))
-    if added or removed:
-        problems.append(f"the interpreter loads other files since install (new: {added[:5]}, "
-                        f"no longer: {removed[:5]})")
+        problems.append(str(exc))
+        return problems
+    reported = set(fresh["files"])
+    late = [path for path in sorted(files) if path in reported and path not in early]
+    problems += [problem for path in late for problem in _drift(path, files[path])]
+    problems += [f"the interpreter's {key} changed since install"
+                 for key in ("image", "path", "suffixes", "modules") if fresh[key] != recorded[key]]
+    new, gone = sorted(reported.difference(files)), sorted(set(files).difference(reported))
+    if new or gone:
+        problems.append(f"the interpreter loads other files since install (new: {new[:5]}, "
+                        f"no longer: {gone[:5]})")
     return problems
 
 
-# --------------------------------------------------------------------------
-# Install, uninstall, check
-# --------------------------------------------------------------------------
-
-
-def _build_record(repo: Path, folder: Path, python: Path | str, interpreter: str) -> dict:
-    record = {
-        "common": _canonical(_common(repo)),
-        "hooks_dir": _canonical(folder),
-        "interpreter": interpreter,
-        "interpreter_sha256": _sha256(interpreter),
-        "guard": str(GUARD_PATH),
-        "guard_sha256": _sha256(GUARD_PATH),
-        **_venv_files(python),
-    }
-    for key in ("venv_config", "base_interpreter"):
-        record[key + "_sha256"] = _sha256(record[key]) if record[key] else ""
-    record["runtime"] = _runtime(interpreter)
-    return record
-
-
-def _write_record(record: Path, body: dict) -> None:
-    """Write the record through a staging file in its own folder, then replace it."""
-    record.parent.mkdir(parents=True, exist_ok=True)
-    handle, staged = tempfile.mkstemp(prefix=".rr-", suffix=".tmp", dir=str(record.parent))
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
-            out.write(json.dumps(body, indent=2) + "\n")
-        os.replace(staged, record)
-    finally:
-        Path(staged).unlink(missing_ok=True)
-
-
-def install(repo: Path, python: Path | str = sys.executable) -> list[Path]:
-    """Write the five hooks and the integrity record.
-
-    Every refusal is raised before anything is changed on disk, except that the
-    record is written just before the hooks themselves.
-    """
-    repo = Path(repo)
-    if live.read_live(repo).state == "live":
-        raise ValueError("refusing to install while a rabbit is live; end or recover the run first")
-    relative = _relative_value(repo)
-    if relative is not None:
-        raise ValueError(_RELATIVE_MESSAGE.format(value=relative))
-    folder = hooks_dir(repo)
-    interpreter = canonical_python(python)
-    if not os.path.isfile(interpreter):
-        raise ValueError(f"refusing to install: the interpreter is not an existing file: {interpreter}")
-    if not GUARD_PATH.is_file():
-        raise ValueError(f"refusing to install: the guard script is missing: {GUARD_PATH}")
-    record = integrity_record(repo)
-    top = _git(["rev-parse", "--show-toplevel"], repo).stdout.strip()
-    if _inside(record, _common(repo)) or (top and _inside(record, Path(top))):
-        raise ValueError(f"refusing to install: the integrity record would be inside the repository: {record}")
-    texts = {name: _expected(repo, name, python) for name in HOOK_NAMES}
-    body = _build_record(repo, folder, python, interpreter)
-    problems = _runtime_problems(body["runtime"], interpreter, body["base_interpreter"])
-    if problems:
-        raise ValueError("refusing to install: " + "; ".join(problems))
-
-    targets = {name: folder / name for name in HOOK_NAMES}
-    chained = {name: folder / f"{name}{USER_SUFFIX}" for name in HOOK_NAMES}
-    tracked = _tracked(repo, folder, [*targets.values(), *chained.values()])
-    if tracked:
-        raise ValueError("refusing to install: these hook files are tracked by git: "
-                         + ", ".join(str(p) for p in tracked))
-
-    to_move = []
-    for name, target in targets.items():
-        if not _exists_or_link(target):
-            continue
-        if _is_ours(target):
-            if f"--live-dir {sh_quote(live.live_dir(repo))} " not in (_read(target) or ""):
-                raise ValueError(
-                    f"hook {target} belongs to another repository (different live dir); the hooks "
-                    "folder is shared. Give each repository its own core.hooksPath."
-                )
-            continue
-        if _exists_or_link(chained[name]):
-            raise ValueError(f"refusing to install: {chained[name]} already exists")
-        to_move.append(name)
-
-    _write_record(record, body)
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in to_move:
-        os.rename(targets[name], chained[name])
-    for name in HOOK_NAMES:
-        with open(targets[name], "w", encoding="utf-8", newline="\n") as out:
-            out.write(texts[name])
-        os.chmod(targets[name], 0o755)
-    live.ensure_live_dir(repo)
-    return [targets[name] for name in HOOK_NAMES]
-
-
-def uninstall(repo: Path) -> None:
-    """Remove our hooks, put each moved user hook back, then delete the integrity record.
-
-    The live folder stays. A hook of ours left behind refuses, since its record is gone.
-    """
-    folder = hooks_dir(Path(repo))
-    for name in HOOK_NAMES:
-        target = folder / name
-        chained = folder / f"{name}{USER_SUFFIX}"
-        if _exists_or_link(target):
-            if not _is_ours(target):
-                continue  # a foreign hook stays, and so does its user partner
-            target.unlink()
-        if _exists_or_link(chained):
-            os.rename(chained, target)
-    integrity_record(Path(repo)).unlink(missing_ok=True)
-
-
-def _load_record(repo: Path) -> tuple[dict | None, list[str]]:
-    # Finding the record path asks git, so that failure is reported like an unreadable record.
-    try:
-        record = integrity_record(repo)
-        with open(record, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except FileNotFoundError:
-        return None, [f"integrity record missing ({record}); the guard refuses every commit until "
-                      "containment is reinstalled"]
-    except (OSError, ValueError) as exc:
-        return None, [f"integrity record unreadable: {exc}"]
-    well_formed = (isinstance(data, dict) and set(data) == set(RECORD_FIELDS)
-                   and all(isinstance(data[k], str) for k in RECORD_FIELDS if k != "runtime")
-                   and _runtime_shaped(data["runtime"]))
-    if not well_formed:
-        return None, [f"integrity record malformed: {record}"]
-    return data, []
+def _pinned_problems(data: dict, derived: dict) -> list[str]:
+    """The guard, the interpreter and the venv files against their recorded digests."""
+    venv_keys = ("venv_config", "base_interpreter")
+    problems = [f"integrity record holds a digest for an absent {key}"
+                for key in venv_keys if not derived[key] and data[f"{key}_sha256"]]
+    pinned = {"guard_sha256": GUARD_PATH, "interpreter_sha256": derived["interpreter"]}
+    pinned.update((f"{key}_sha256", derived[key]) for key in venv_keys if derived[key])
+    for digest_field, path in pinned.items():
+        try:
+            now = _sha256(path)
+        except (OSError, ValueError) as exc:
+            problems.append(f"cannot hash {path}: {exc}")
+        else:
+            if now != data[digest_field]:
+                problems.append(f"{path} changed since install (sha256 {now}, recorded {data[digest_field]})")
+    return problems
 
 
 def _record_problems(repo: Path, folder: Path, python: Path | str) -> list[str]:
@@ -771,61 +921,333 @@ def _record_problems(repo: Path, folder: Path, python: Path | str) -> list[str]:
     if data is None:
         return problems
     interpreter = canonical_python(python)
-    expect = {
-        "common": _canonical(_common(repo)),
-        "hooks_dir": _canonical(folder),
-        "interpreter": interpreter,
-        "guard": str(GUARD_PATH),
-    }
+    derived = dict(common=_canonical(_common(repo)), hooks_dir=_canonical(folder),
+                   interpreter=interpreter, guard=str(GUARD_PATH))
     try:
-        expect.update(_venv_files(python))
+        derived.update(_venv_files(python))
     except (OSError, ValueError) as exc:
         return [f"cannot check venv configuration: {exc}"]
-    problems = [f"integrity record names {key} {data[key]!r}, expected {value!r}"
-                for key, value in expect.items() if data[key] != value]
-    digests = [("guard_sha256", GUARD_PATH), ("interpreter_sha256", interpreter)]
-    for key in ("venv_config", "base_interpreter"):
-        if expect[key]:
-            digests.append((key + "_sha256", expect[key]))
-        elif data[key + "_sha256"]:
-            problems.append(f"integrity record holds a digest for an absent {key}")
-    for field, path in digests:
-        try:
-            actual = _sha256(path)
-        except OSError as exc:
-            problems.append(f"cannot hash {path}: {exc}")
-            continue
-        if actual != data[field]:
-            problems.append(f"{path} changed since install (sha256 {actual}, recorded {data[field]})")
-    problems.extend(_runtime_check(data["runtime"], interpreter, expect["base_interpreter"]))
+    mismatched = [key for key, value in derived.items() if data[key] != value]
+    problems = [f"integrity record names {key} {data[key]!r}, expected {derived[key]!r}" for key in mismatched]
+    problems += _pinned_problems(data, derived)
+    problems += _runtime_check(data["runtime"], interpreter, derived["base_interpreter"])
     return problems
+
+
+def _hook_problems(repo: Path, folder: Path, name: str, python: Path | str) -> list[str]:
+    """What is wrong with one installed hook: absent, a link, other bytes, not executable."""
+    path = folder / name
+    try:
+        seen = _lstat(path)
+    except (OSError, ValueError) as exc:
+        return [f"{name}: cannot check: {exc}"]
+    if seen is None or not (_redirects(seen) or stat.S_ISREG(seen.st_mode)):
+        return [f"{name}: missing ({path})"]
+    if _redirects(seen):
+        return [f"{name}: is a link or reparse point, not the installed Red Rabbit hook ({path})"]
+    try:
+        wanted = _expected(repo, name, python).encode("utf-8")
+        actual = _read_bytes(path, max(len(wanted), 1))
+    except _TooLarge:
+        actual = None
+    except (OSError, ValueError) as exc:
+        return [f"{name}: cannot check: {exc}"]
+    if actual != wanted:
+        return [f"{name}: differs from the installed Red Rabbit hook ({path})"]
+    if sys.platform != "win32" and not os.access(path, os.X_OK):
+        return [f"{name}: not executable ({path})"]
+    return []
 
 
 def check(repo: Path, python: Path | str = sys.executable) -> list[str]:
     """Problems with the installed hooks; empty when each hook is byte-identical and the record matches."""
     repo = Path(repo)
-    problems: list[str] = []
     relative = _relative_value(repo)
-    if relative is not None:
-        problems.append(_RELATIVE_MESSAGE.format(value=relative))
+    found = [] if relative is None else [_RELATIVE_MESSAGE.format(value=relative)]
     try:
         folder = hooks_dir(repo)
     except ValueError as exc:
-        return [*problems, str(exc)]
-    problems.extend(_record_problems(repo, folder, python))
+        return found + [str(exc)]
+    found += _record_problems(repo, folder, python)
+    folder_info = _lstat(folder)
+    if folder_info is not None and _redirects(folder_info):
+        found.append(f"the hooks folder {folder} is a link or reparse point")
     for name in HOOK_NAMES:
-        path = folder / name
-        if not path.is_file():
-            problems.append(f"{name}: missing ({path})")
+        found += _hook_problems(repo, folder, name, python)
+    return found
+
+
+# ---------------------------------------------------------------- install
+
+
+@dataclass
+class _Plan:
+    """Everything install decided before the disk changes."""
+
+    folder: Path
+    record: Path
+    body: dict
+    texts: dict[str, str]
+    moves: dict[str, tuple] = field(default_factory=dict)      # user hook -> its inspected identity
+    replaced: dict[str, tuple] = field(default_factory=dict)   # earlier hook of ours -> identity
+
+
+def _build_record(repo: Path, folder: Path, python: Path | str, interpreter: str) -> dict:
+    """The integrity record body, in the field order install has always written."""
+    venv = _venv_files(python)
+    body = dict(common=_canonical(_common(repo)), hooks_dir=_canonical(folder),
+                interpreter=interpreter, interpreter_sha256=_sha256(interpreter),
+                guard=str(GUARD_PATH), guard_sha256=_sha256(GUARD_PATH))
+    body.update(venv)
+    body.update((f"{key}_sha256", _sha256(path) if path else "") for key, path in venv.items())
+    body["runtime"] = _runtime(interpreter)
+    return body
+
+
+def _inspect_hooks(repo: Path, plan: _Plan) -> None:
+    """Decide what happens to each existing hook; ValueError for anything install must not touch."""
+    folder_info = _lstat(plan.folder)
+    if folder_info is not None and _redirects(folder_info):
+        raise ValueError(f"refusing to install: the hooks folder {plan.folder} is a link or reparse point")
+    own_live_dir = f"--live-dir {sh_quote(live.live_dir(repo))} "
+    for name in HOOK_NAMES:
+        hook, partner = plan.folder / name, plan.folder / f"{name}{USER_SUFFIX}"
+        hook_info, partner_info = _lstat(hook), _lstat(partner)
+        for path, info in ((hook, hook_info), (partner, partner_info)):
+            if info is not None and _redirects(info):
+                raise ValueError(f"refusing to install: {path} is a link or reparse point")
+        if hook_info is None:
+            if partner_info is not None:  # an orphan: no hook of ours chains it, so never activate it
+                raise ValueError(f"refusing to install: {partner} already exists and no hook {name} chains it")
             continue
+        if not stat.S_ISREG(hook_info.st_mode):
+            raise ValueError(f"refusing to install: {hook} is not a regular file")
+        text = _hook_text(hook)
+        if text is None or not _carries_marker(text):
+            if partner_info is not None:
+                raise ValueError(f"refusing to install: {partner} already exists")
+            plan.moves[name] = _identity(hook_info)
+        elif own_live_dir in text:
+            plan.replaced[name] = _identity(hook_info)
+        else:
+            raise ValueError(
+                f"hook {hook} belongs to another repository (different live dir); the hooks "
+                "folder is shared. Give each repository its own core.hooksPath."
+            )
+
+
+def _existing_interpreter(python: Path | str) -> str:
+    """The canonical interpreter, refused when it is no existing file."""
+    interpreter = canonical_python(python)
+    if os.path.isfile(interpreter):
+        return interpreter
+    raise ValueError(f"refusing to install: the interpreter is not an existing file: {interpreter}")
+
+
+def _record_outside_repository(repo: Path) -> Path:
+    """The record path, refused when it would lie in the common dir or the working tree."""
+    record = integrity_record(repo)
+    top = _git(["rev-parse", "--show-toplevel"], repo).stdout.strip()
+    inside = _inside(record, _common(repo)) or bool(top) and _inside(record, Path(top))
+    if inside:
+        raise ValueError(f"refusing to install: the integrity record would be inside the repository: {record}")
+    return record
+
+
+def _plan_install(repo: Path, python: Path | str) -> _Plan:
+    """Every refusal of install, in its fixed order; nothing on disk changes here."""
+    if live.read_live(repo).state == "live":
+        raise ValueError("refusing to install while a rabbit is live; end or recover the run first")
+    relative = _relative_value(repo)
+    if relative is not None:
+        raise ValueError(_RELATIVE_MESSAGE.format(value=relative))
+    folder = hooks_dir(repo)
+    interpreter = _existing_interpreter(python)
+    if not GUARD_PATH.is_file():
+        raise ValueError(f"refusing to install: the guard script is missing: {GUARD_PATH}")
+    record = _record_outside_repository(repo)
+    texts = {name: _expected(repo, name, python) for name in HOOK_NAMES}
+    plan = _Plan(folder, record, _build_record(repo, folder, python, interpreter), texts)
+    trouble = _runtime_problems(plan.body["runtime"], interpreter, plan.body["base_interpreter"])
+    if trouble:
+        raise ValueError("refusing to install: " + "; ".join(trouble))
+    candidates = [folder / name for name in HOOK_NAMES]
+    candidates += [folder / f"{name}{USER_SUFFIX}" for name in HOOK_NAMES]
+    tracked = _tracked(repo, folder, candidates)
+    if tracked:
+        raise ValueError("refusing to install: these hook files are tracked by git: "
+                         + ", ".join(str(path) for path in tracked))
+    _inspect_hooks(repo, plan)
+    return plan
+
+
+def _make_folders(folder: Path, undo: list) -> None:
+    """Create ``folder`` and its missing parents, one at a time, each with its undo step."""
+    missing = []
+    for candidate in (folder, *folder.parents):
+        if os.path.lexists(candidate):
+            break
+        missing.append(candidate)
+    for created in reversed(missing):
+        os.mkdir(created)
+        undo.append(functools.partial(_remove_if_empty, created))
+
+
+def _remove_if_empty(folder: Path) -> None:
+    try:
+        os.rmdir(folder)
+    except OSError:
+        pass
+
+
+def _stage_text(folder: Path, text: str) -> str:
+    """A new executable file in ``folder`` that holds ``text``; its descriptor is always closed."""
+    descriptor, staged = tempfile.mkstemp(prefix=".rr-hook-", suffix=".tmp", dir=str(folder))
+    try:
         try:
-            actual = path.read_bytes()
-            wanted = _expected(repo, name, python).encode("utf-8")
-        except (OSError, ValueError) as exc:
-            problems.append(f"{name}: cannot check: {exc}")
-            continue
-        if actual != wanted:
-            problems.append(f"{name}: differs from the installed Red Rabbit hook ({path})")
-        elif sys.platform != "win32" and not os.access(path, os.X_OK):
-            problems.append(f"{name}: not executable ({path})")
-    return problems
+            _write_all(descriptor, text.encode("utf-8"))
+        finally:
+            os.close(descriptor)
+        os.chmod(staged, 0o755)
+    except BaseException:
+        _discard(staged)
+        raise
+    return staged
+
+
+def _publish_record(record: Path, body: dict) -> None:
+    """Write the record through a staging file in its own folder and ``os.replace`` it into place.
+
+    When anything fails the staging file goes and the earlier record stays byte-identical.
+    """
+    payload = (json.dumps(body, indent=2) + "\n").encode("utf-8")
+    descriptor, staged = tempfile.mkstemp(prefix=".rr-", suffix=".tmp", dir=str(record.parent))
+    try:
+        try:
+            _write_all(descriptor, payload)
+        finally:
+            os.close(descriptor)
+        os.replace(staged, record)
+    except BaseException:
+        _discard(staged)
+        raise
+
+
+def _still_the_same(path: Path, inspected: tuple) -> None:
+    now = _lstat(path)
+    if now is None or _redirects(now) or _identity(now) != inspected:
+        raise ValueError(f"refusing to install: {path} changed while install ran")
+
+
+def _set_aside(path: Path) -> Path:
+    """A free name beside ``path`` for an earlier hook of ours while the new one goes in."""
+    while True:
+        spare = path.with_name(f".{path.name}.rr-old-{secrets.token_hex(8)}")
+        if not os.path.lexists(spare):
+            return spare
+
+
+def _apply(repo: Path, plan: _Plan) -> None:
+    """Change the disk as planned, or undo every step and raise the original error.
+
+    Order: stage the five texts, move the user hooks to their partner names, put the
+    staged hooks in place, create the live folder, publish the record.
+    """
+    undo: list = []
+    staged: dict[str, str] = {}
+    spares: list[Path] = []
+    try:
+        _make_folders(plan.folder, undo)
+        for name in HOOK_NAMES:
+            staged[name] = _stage_text(plan.folder, plan.texts[name])
+        for name, inspected in plan.moves.items():
+            hook, partner = plan.folder / name, plan.folder / f"{name}{USER_SUFFIX}"
+            _still_the_same(hook, inspected)
+            os.rename(hook, partner)
+            undo.append(functools.partial(os.rename, partner, hook))
+        for name in HOOK_NAMES:
+            hook = plan.folder / name
+            if name in plan.replaced:
+                _still_the_same(hook, plan.replaced[name])
+                spare = _set_aside(hook)
+                os.rename(hook, spare)
+                spares.append(spare)
+                undo.append(functools.partial(os.rename, spare, hook))
+            os.rename(staged.pop(name), hook)
+            undo.append(functools.partial(_discard, hook))
+        _make_folders(live.live_dir(repo).parent, undo)
+        live_folder = live.live_dir(repo)
+        if not os.path.lexists(live_folder):
+            undo.append(functools.partial(_remove_if_empty, live_folder))
+        live.ensure_live_dir(repo)
+        _make_folders(plan.record.parent, undo)
+        _publish_record(plan.record, plan.body)
+    except BaseException:
+        for step in reversed(undo):
+            try:
+                step()
+            except OSError:
+                pass
+        raise
+    finally:
+        for leftover in staged.values():
+            _discard(leftover)
+    for spare in spares:  # the new hooks are in place; an earlier hook left behind is only clutter
+        try:
+            _discard(spare)
+        except OSError:
+            pass
+
+
+def install(repo: Path, python: Path | str = sys.executable) -> list[Path]:
+    """Write the five hooks and the integrity record, all or nothing.
+
+    Every refusal is raised before the disk changes; a failure after that undoes
+    every step, so the earlier hooks, user hooks and record stay as they were.
+    """
+    repo = Path(repo)
+    plan = _plan_install(repo, python)
+    _apply(repo, plan)
+    return [plan.folder / name for name in HOOK_NAMES]
+
+
+# ---------------------------------------------------------------- uninstall
+
+
+def _uninstall_one(folder: Path, name: str, own_live_dir: str) -> None:
+    """Remove one hook of this repository and put its user hook back.
+
+    A link, a foreign hook, a marked hook of another repository or a hook that
+    changed while it was read stays where it is, and so does its partner.
+    """
+    hook, partner = folder / name, folder / f"{name}{USER_SUFFIX}"
+    seen = _lstat(hook)
+    if seen is not None:
+        if _redirects(seen) or not stat.S_ISREG(seen.st_mode):
+            return
+        text = _hook_text(hook)
+        if text is None or not _carries_marker(text) or own_live_dir not in text:
+            return
+        now = _lstat(hook)
+        if now is None or _identity(now) != _identity(seen):
+            return
+        os.unlink(hook)
+    kept = _lstat(partner)
+    if kept is not None and not _redirects(kept) and stat.S_ISREG(kept.st_mode):
+        os.rename(partner, hook)
+
+
+def uninstall(repo: Path) -> None:
+    """Remove this repository's hooks, put each moved user hook back, then delete the record.
+
+    The live folder stays. A hook of ours left behind refuses, since its record is gone.
+    """
+    repo = Path(repo)
+    folder = hooks_dir(repo)
+    folder_info = _lstat(folder)
+    if folder_info is not None and _redirects(folder_info):
+        raise ValueError(f"refusing to uninstall: the hooks folder {folder} is a link or reparse point")
+    own_live_dir = f"--live-dir {sh_quote(live.live_dir(repo))} "
+    for name in HOOK_NAMES:
+        _uninstall_one(folder, name, own_live_dir)
+    integrity_record(repo).unlink(missing_ok=True)
