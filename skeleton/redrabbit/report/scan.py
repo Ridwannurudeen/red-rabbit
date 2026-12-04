@@ -321,6 +321,15 @@ def _valid(check: Callable[[str], str], value: str) -> str | None:
         return None
 
 
+def _encodable(text: str) -> bool:
+    """Whether ``text`` has UTF-8 bytes; a lone surrogate has none, so no CSP source can be made of it."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _allowed_scripts(scripts: Mapping[str, str] | None) -> dict[str, str]:
     """Page name to its one allowed inline script: ``SPOT_SCRIPT`` for the spot Page, then ``scripts``."""
     try:
@@ -328,7 +337,7 @@ def _allowed_scripts(scripts: Mapping[str, str] | None) -> dict[str, str]:
     except ImportError:
         spot = None
     offered = chain([(SPOT_PAGE_NAME, spot)], (scripts or {}).items())
-    return {page: script for page, script in offered if isinstance(script, str) and script}
+    return {page: script for page, script in offered if isinstance(script, str) and script and _encodable(script)}
 
 
 def _decoded(name: str, blob: bytes, script: str | None) -> str:
@@ -413,6 +422,20 @@ class _Outline(_Tokenizer):
             self.links.append(attrs)
 
 
+def _without_quoted_digests(value: str) -> str:
+    """``value`` with every complete quoted ``'sha256-...'`` text taken out and its two sides joined."""
+    kept: list[str] = []
+    rest = value
+    while "'sha256-" in rest:
+        before, _, after = rest.partition("'sha256-")
+        end = after.find("'")
+        if end < 0:
+            break
+        kept.append(before)
+        rest = after[end + 1:]
+    return "".join(kept) + rest
+
+
 def _site_prefix(outlines: Mapping[str, _Outline], given: str | None) -> str | None:
     """The Base_Url of the site links: ``given`` when there is one (None when it is invalid), else the
     single valid prefix of all Stylesheet links, else the empty prefix."""
@@ -432,15 +455,6 @@ def _site_links(prefix: str | None, outlines: Mapping[str, _Outline]) -> frozens
     hrefs.update(_valid(functools.partial(link, prefix, page), anchor) for page in pages for anchor in outlines[page].ids)
     hrefs.discard(None)
     return frozenset(hrefs)
-
-
-def _flagging(construct: str) -> Callable[..., None]:
-    """A tokenizer callback that only records ``construct``."""
-
-    def callback(self: _PageScan, *_ignored: object) -> None:
-        self.found.add(construct)
-
-    return callback
 
 
 class _PageScan(_Tokenizer):
@@ -476,13 +490,17 @@ class _PageScan(_Tokenizer):
 
     # Callbacks of the tokenizer.
 
-    handle_pi = _flagging("processing instruction")
-    unknown_decl = _flagging(DECLARATION)
-    declaration_seen = _flagging(DECLARATION)
+    def _note(self, construct: str, *_ignored: object) -> None:
+        """Record ``construct``; the arguments that the tokenizer passes along are not looked at."""
+        self.found.update((construct,))
+
+    handle_pi = functools.partialmethod(_note, "processing instruction")
+    unknown_decl = functools.partialmethod(_note, DECLARATION)
+    declaration_seen = functools.partialmethod(_note, DECLARATION)
 
     def handle_decl(self, decl: str) -> None:
         if " ".join(decl.split()).lower() not in ("", "doctype html"):
-            self.declaration_seen()
+            self._note(DECLARATION)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _BLOCK_ELEMENTS:
@@ -535,6 +553,8 @@ class _PageScan(_Tokenizer):
         trusted = is_href and (own or sheet or (tag == "a" and text in self._links))
         if not trusted:
             readings.append(_piece(self._without_own_digest(tag, attrs, key, text), self._privacy))
+            if (tag, key) == ("meta", "content"):
+                readings.append(_piece(_without_quoted_digests(text), self._privacy))
         self.found.update(*readings)
 
     def _without_own_digest(self, tag: str, attrs: Attrs, key: str, text: str) -> str:
