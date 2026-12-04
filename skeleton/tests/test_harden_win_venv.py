@@ -184,6 +184,9 @@ class _CannedLayer(wn.NativeLayer):
     def pid_alive(self, pid):
         return False
 
+    def session(self):  # no session lookup on the host: the job record needs a number
+        return 1
+
     def inspect(self, path):  # a plain object that nothing changes (the real reads are tested elsewhere)
         return "plain"
 

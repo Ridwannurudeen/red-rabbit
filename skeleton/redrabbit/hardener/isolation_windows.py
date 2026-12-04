@@ -848,18 +848,18 @@ WAIT_TIMEOUT = 258
 def by_handle_structure():
     """``BY_HANDLE_FILE_INFORMATION`` (52 bytes): the attributes, three ``FILETIME`` values of two ``DWORD`` each
     (4-byte aligned, not a 64-bit integer, which would be 8-byte aligned and shift everything after it), the volume
-    serial number, the size, the link count and the file index."""
+    serial number, the size, the link count and the file index. Every field is a 32-bit ``DWORD``, spelled
+    ``c_uint32`` so that the layout is the same on every platform."""
     import ctypes
-    from ctypes import wintypes
 
     class FileTime(ctypes.Structure):
-        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+        _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
 
     class ByHandle(ctypes.Structure):
-        _fields_ = [("attributes", wintypes.DWORD), ("created", FileTime), ("accessed", FileTime),
-                    ("written", FileTime), ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
-                    ("size_low", wintypes.DWORD), ("links", wintypes.DWORD), ("index_high", wintypes.DWORD),
-                    ("index_low", wintypes.DWORD)]
+        _fields_ = [("attributes", ctypes.c_uint32), ("created", FileTime), ("accessed", FileTime),
+                    ("written", FileTime), ("volume", ctypes.c_uint32), ("size_high", ctypes.c_uint32),
+                    ("size_low", ctypes.c_uint32), ("links", ctypes.c_uint32), ("index_high", ctypes.c_uint32),
+                    ("index_low", ctypes.c_uint32)]
 
     return ByHandle
 
