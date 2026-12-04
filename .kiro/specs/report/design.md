@@ -968,3 +968,21 @@ Site v4 changes values and layers, not structure. `tokens2.py` keeps the token n
 
 - **D-v5-1 (decorative copy).** The visual repeats the Play card's diff and nothing depends on it, so `aria-hidden` loses no fact.
 - **D-v5-2 (no new script).** The fade-in is a CSS animation and is switched off under `prefers-reduced-motion`.
+
+## Design "Output_Scan rewrite" (Requirement 27)
+
+`scan.py` was rewritten from this section and from the frozen tests. The public names and return shapes are those of Requirement 27.15; the outputs on every input of the tests are unchanged, and `--check` is byte-exact.
+
+| Part | Role |
+|---|---|
+| Text rules | `_unwrapped_atoms`, `_unlisted` (assertion a), `_private_value` (b), `_credit_figure` (c), `_checked` (a and b), `_node_checked` (a, b and c) |
+| Colour rules | `_has_colour`, `_names_a_colour`, `_colour_in_attribute` |
+| JSON rules | `_Pairs`, `_json_strings` (an explicit stack), `_json_constructs` |
+| Page reading | `_Outline` (ids and Stylesheet prefixes, read first), `_site_prefix`, `_site_links`, `_PageScan` (one tokenizer pass) |
+| Entry point | `violations`: per file, byte rules, script removal, page or JSON or plain text reading, raw private pass, Stylesheet constructs |
+
+### Decisions
+
+- **D-scan-1 (order of the checks).** The Outline of every Page is read before any file is scanned, because a link of one Page is exempt only when the Page it names exists and holds the id. The Outline reads the Page after the allowed script is removed, so the script text is not parsed as markup.
+- **D-scan-2 (fail closed).** An unparsable JSON file, a nest that the parser cannot take and a byte that is not UTF-8 are findings, not errors. A Base_Url that is not valid allows nothing, and `spotpage` that cannot be imported allows no script.
+- **D-scan-3 (linear time).** Each text node enters the privacy checks once alone and at most once more in a block-joined chunk; `_flush_text` clears its buffer after each chunk. The test of 200,000 characters wraps `_checked` and `_url_constructs` and bounds the sum of their input sizes.
