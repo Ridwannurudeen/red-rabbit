@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Protocol
 
@@ -81,8 +82,10 @@ def self_test_budget(env: Mapping[str, str] | None = None) -> float:
     raw = (os.environ if env is None else env).get(SELF_TEST_BUDGET_ENV)
     if not isinstance(raw, str) or not _BUDGET_TEXT.fullmatch(raw):
         return SELF_TEST_BUDGET_SECONDS
-    value = float(raw)
-    return value if _BUDGET_MIN <= value <= _BUDGET_MAX else SELF_TEST_BUDGET_SECONDS
+    # The exact decimal is compared before any float conversion: 3600.0000000000000001 would round to 3600.0.
+    if not Decimal(int(_BUDGET_MIN)) <= Decimal(raw) <= Decimal(int(_BUDGET_MAX)):
+        return SELF_TEST_BUDGET_SECONDS
+    return float(raw)
 
 
 # Requirement 23.16: the Linux gate thread that the probe tries to signal waits for the end of the self-test (its
@@ -1934,7 +1937,12 @@ class _BoundaryIsolation:
         self._markers: list[tuple[str, Path]] = []
         self._plan_path: Path | None = None
         self._release_note = ""  # why ``release_grants`` left grants in the journal (fixed text, a count)
+        self._first_release_note = ""  # the first such failure; a later successful release never erases it
         self._run_id = secrets.token_hex(8)
+        if boundary._platform == "windows":
+            from redrabbit import procguard
+
+            procguard.reset_tree_state()  # the contained runs of this isolation are recorded from here on
         self._bind_fault = ""  # Windows: the launch-time check of the binding failed (Requirement 22.13 (e))
         self._bound = 0  # Windows: launches whose binding was checked and passed
         self.scratch = dirs.scratch
@@ -2056,6 +2064,12 @@ class _BoundaryIsolation:
         """
         if self._b._platform != "windows" or self._plan_path is None:
             return 0
+        count = self._release_once()
+        if count and not self._first_release_note:
+            self._first_release_note = self._release_note
+        return count
+
+    def _release_once(self) -> int:
         self._release_note = ""
         try:
             from redrabbit.hardener import isolation_windows as wn
@@ -2071,6 +2085,13 @@ class _BoundaryIsolation:
                 count = max(1, len(run.get("grants", [])))
                 self._release_note = f"the process tree of the run did not end; its grants are kept ({count} left)"
                 return count
+            if not self._tree_confirmed():
+                # No positive count of zero for the job of the run (a failed query, a process left at the
+                # deadline, or no run seen): never revoke while the tree may still run (Requirement 23.13).
+                count = max(1, len(run.get("grants", [])))
+                self._release_note = ("the process tree of the run was not confirmed to have ended; "
+                                      f"its grants are kept ({count} left)")
+                return count
             wn.remove_run(self._b._windows_layer(), journal, profile)
             left = journal.runs().get(profile)
         except Exception:  # noqa: BLE001 - a cleanup that cannot run leaves the run for the next sweep
@@ -2081,14 +2102,24 @@ class _BoundaryIsolation:
         self._release_note = f"the grants of the run could not all be removed ({count} left)"
         return count
 
+    def _tree_confirmed(self) -> bool:
+        """True when every contained run of this isolation ended with a job confirmed empty. A runner that a
+        test injects owns the process and stands for ``run_contained`` (there is no job to ask)."""
+        if self._b._runner is not None:
+            return True
+        from redrabbit import procguard
+
+        return procguard.tree_confirmed()
+
     def mechanism_errors(self) -> str:
         """The launch markers of this isolation: errors, missing markers, grants that were not removed.
 
         Only fixed texts reach the result (Requirement 23.15): on Windows a marker text must be one of the fixed
         texts of ``isolation_windows``, on Linux only its leading words before any path character are kept."""
         problems: list[str] = []
-        if self.release_grants():
-            problems.append(self._release_note)
+        left = self.release_grants()
+        if left or self._first_release_note:
+            problems.append(self._first_release_note or self._release_note)
         for phase, marker in self._markers:
             try:
                 from redrabbit.hardener.proofarea import read_regular

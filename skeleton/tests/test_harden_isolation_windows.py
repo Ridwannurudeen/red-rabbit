@@ -14,7 +14,9 @@ profile is left (the test itself asserts both).
 
 from __future__ import annotations
 
+import contextlib
 import json
+import ntpath
 import os
 import subprocess
 import sys
@@ -36,8 +38,12 @@ class FakeLayer:
 
     def __init__(self, *, alive=(), readable=(), fail_grant_at=None, fail_revoke=(), fail_profile=False,
                  fail_process=False, fail_delete=False, code=0, folders=None, sticky=(), fail_list=(),
-                 fail_kill=False, kinds=None, fail_inspect=(), fail_check=()):
+                 fail_kill=False, kinds=None, fail_inspect=(), fail_check=(), on_revoke=None, tree_gone=True, on_hold=None):
         self.calls: list[tuple] = []
+        self.ids: dict[str, object] = {}  # path -> identity of the object, for ``identity``
+        self.on_hold = on_hold  # called with the path when a grant holds it: a change between check and grant
+        self.on_revoke = on_revoke  # called with the path before a revoke takes effect (a deterministic interleaving)
+        self.gone = tree_gone  # what ``tree_gone`` answers for the process tree of a run
         self.kinds = dict(kinds or {})  # path -> "plain" | "protected" | "reparse", for inspect
         self.fail_inspect = set(fail_inspect)
         self.fail_check = set(fail_check)  # paths whose ACL cannot be read after a revoke
@@ -72,6 +78,23 @@ class FakeLayer:
             raise PermissionError("access denied")
         return self.kinds.get(path, "plain")
 
+    def identity(self, path):
+        """The identity of the object and of every ancestor, as ``NativeLayer.identity`` gives it."""
+        chain, current = [], ntpath.normpath(path)
+        while True:
+            chain.append(self.ids.get(current, ("id", current)))
+            parent = ntpath.dirname(current)
+            if not parent or parent == current:
+                return tuple(chain)
+            current = parent
+
+    @contextlib.contextmanager
+    def hold(self, path):
+        self.calls.append(("hold", path))
+        if self.on_hold is not None:
+            self.on_hold(path)
+        yield
+
     def create_profile(self, name):
         self.calls.append(("create_profile", name))
         if self.fail_profile:
@@ -92,8 +115,14 @@ class FakeLayer:
             raise OSError("access denied")
         self.grants.setdefault(path, set()).add(sid)
 
+    def tree_gone(self, sid):
+        self.calls.append(("tree_gone", sid))
+        return self.gone
+
     def revoke(self, path, sid):
         self.calls.append(("revoke", path, sid))
+        if self.on_revoke is not None:
+            self.on_revoke(path)
         if path in self.fail_revoke:
             raise OSError("access denied")
         if path not in self.sticky:
@@ -313,19 +342,121 @@ def test_the_journal_is_replaced_atomically_and_leaves_no_temporary_file(tmp_pat
     assert left == ["grants.json", "grants.json.lock"]
 
 
-def test_reopening_a_profile_after_a_failed_sweep_keeps_its_outstanding_paths(tmp_path):
+_RUN = "redrabbit-proof-abc123"
+
+
+def _write_run(path, **run):
+    entry = {"pid": 1111, "sid": "S-1-15-2-9", "grants": []}
+    entry.update(run)
+    Path(path).write_text(json.dumps({"version": 1, "runs": {_RUN: entry}}), encoding="utf-8")
+
+
+def _entry(path):
+    return wn.Journal(path).runs().get(_RUN)
+
+
+def test_a_reopened_run_is_refused_before_its_owner_or_its_flag_changes(tmp_path):
     path = str(tmp_path / "grants.json")
     old = str(tmp_path / "old")
-    Path(path).write_text(json.dumps({"version": 1, "runs": {"redrabbit-proof-abc123": {
-        "pid": 1111, "sid": "S-1-15-2-9", "grants": [old]}}}), encoding="utf-8")
+    cases = (({"pid": 1111, "grants": [old]}, ""),  # another owner
+             ({"pid": os.getpid(), "grants": [old], "compromised": True}, ""),  # the tree may still run
+             ({"pid": os.getpid(), "grants": [old]}, "S-1-15-2-77"))  # another SID than the caller's
+    for run, sid in cases:
+        _write_run(path, **run)
+        before = _entry(path)
+        with pytest.raises(wn.JournalError):
+            wn.Journal(path).open_run(_RUN, sid)
+        assert _entry(path) == before  # pid, sid, started, grants and the compromised flag are untouched
     layer = FakeLayer(fail_revoke={old})
     layer.grants[old] = {"S-1-15-2-9"}
+    _write_run(path, grants=[old])
+    with pytest.raises(wn.Unavailable):  # the sweep could not remove it; the launch is refused before any grant
+        wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
+    assert _entry(path)["grants"] == [old] and _entry(path)["pid"] == 1111
+    assert not any(c[0] in ("create_profile", "grant", "create_process") for c in layer.calls)
+
+
+def test_the_same_owner_reopens_its_own_run_and_keeps_its_paths(tmp_path):
+    path = str(tmp_path / "grants.json")
+    _write_run(path, pid=os.getpid(), sid="", grants=["D:\\a"])
+    wn.Journal(path).open_run(_RUN, "S-1-15-2-9")
+    run = _entry(path)
+    assert run["grants"] == ["D:\\a"] and run["sid"] == "S-1-15-2-9" and run["pid"] == os.getpid()
+    assert "compromised" not in run
+
+
+def test_cleanup_preserves_unverified_journal_entries(tmp_path):
+    path = str(tmp_path / "grants.json")
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
     journal = wn.Journal(path)
-    journal.open_run("redrabbit-proof-abc123")  # the same run id launches again
-    assert journal.outstanding("redrabbit-proof-abc123") == [old]
-    _code, errors, _facts = wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, journal)
-    assert errors  # the old grant could not be removed by the sweep nor at the end
-    assert old in journal.outstanding("redrabbit-proof-abc123")
+
+    def seeded(sid="S-1-15-2-9", **layer_args):
+        _write_run(path, sid=sid, grants=[a, b], started=5.0)
+        layer = FakeLayer(**layer_args)
+        layer.grants = {a: {"S-1-15-2-9"}, b: {"S-1-15-2-9"}}
+        return layer
+
+    # an empty SID with grants: nothing can be revoked or checked, so nothing is dropped and no profile is deleted
+    layer = seeded(sid="")
+    assert wn.remove_run(layer, journal, _RUN) == ["2 grants could not be removed"]
+    run = _entry(path)
+    assert run["grants"] == [a, b] and run["sid"] == "" and run["pid"] == 1111
+    assert [c for c in layer.calls if c[0] in ("revoke", "delete_profile")] == []
+
+    # a path appended after the snapshot survives (and so does the run)
+    layer = seeded(on_revoke=lambda p: journal.record_grant(_RUN, "late") if p == a else None)
+    assert wn.remove_run(layer, journal, _RUN)
+    run = _entry(path)
+    assert "late" in run["grants"] and run["sid"] == "S-1-15-2-9" and run["pid"] == 1111
+
+    # the same path granted again while the cleanup runs is not dropped as "verified absent"
+    layer = seeded(on_revoke=lambda p: journal.record_grant(_RUN, p) if p == a else None)
+    assert wn.remove_run(layer, journal, _RUN)
+    assert a in _entry(path)["grants"]
+
+    # a partial revoke drops only what was verified absent, for the same owner
+    layer = seeded(fail_revoke={b})
+    assert wn.remove_run(layer, journal, _RUN) == ["1 grants could not be removed"]
+    run = _entry(path)
+    assert run["grants"] == [b] and run["sid"] == "S-1-15-2-9" and run["pid"] == 1111
+
+    # an entry that another owner took over in between is not touched by the old cleanup
+    layer = seeded(on_revoke=lambda p: journal.set_sid(_RUN, "S-1-15-2-55"))
+    assert wn.remove_run(layer, journal, _RUN)
+    run = _entry(path)
+    assert run["grants"] == [a, b] and run["sid"] == "S-1-15-2-55"
+
+    # a clean run is removed whole
+    layer = seeded()
+    assert wn.remove_run(layer, journal, _RUN) == [] and _entry(path) is None
+
+
+@pytest.mark.parametrize("flag", ["compromised", "unconfirmed"])
+def test_a_sweep_removes_a_flagged_run_only_when_its_tree_is_confirmed_gone(tmp_path, flag):
+    path = str(tmp_path / "grants.json")
+    _write_run(path, grants=[str(tmp_path / "a")], **{flag: True})
+    layer = FakeLayer(tree_gone=False)  # the launcher is dead, a closed handle does not prove the tree ended
+    assert wn.sweep(layer, wn.Journal(path)) == [wn.T_TREE.format(n=1)]
+    assert _entry(path)["grants"] == [str(tmp_path / "a")]
+    assert [c for c in layer.calls if c[0] in ("revoke", "delete_profile")] == []
+    layer = FakeLayer(tree_gone=True)
+    layer.grants[str(tmp_path / "a")] = {"S-1-15-2-9"}
+    assert wn.sweep(layer, wn.Journal(path)) == [] and _entry(path) is None
+
+
+def test_a_layer_that_cannot_confirm_a_tree_never_sweeps_a_flagged_run(tmp_path):
+    path = str(tmp_path / "grants.json")
+    _write_run(path, grants=[str(tmp_path / "a")], unconfirmed=True)
+
+    class Silent:
+        def pid_alive(self, pid):
+            return False
+
+        def __getattr__(self, name):
+            raise AttributeError(name)  # no confirmation, no revoke, no delete
+
+    assert wn.sweep(Silent(), wn.Journal(path)) == [wn.T_TREE.format(n=1)]
+    assert _entry(path)["grants"] == [str(tmp_path / "a")]
 
 
 @pytest.mark.parametrize("gone", [False, True])
@@ -401,6 +532,33 @@ def test_a_tree_that_does_not_end_revokes_nothing_and_keeps_the_run_marked_compr
     assert run["compromised"] is True and len(run["grants"]) == 4
     # the next sweep, once the launcher of that run is gone (its Job Object is closed), removes it
     assert wn.sweep(FakeLayer(), wn.Journal(path)) == [] and wn.Journal(path).runs() == {}
+
+
+def test_the_tree_is_unconfirmed_from_before_the_command_until_its_job_is_seen_empty(tmp_path, monkeypatch):
+    path = str(tmp_path / "grants.json")
+    seen = {}
+
+    class Layer(FakeLayer):
+        def create_process(self, command, cwd, sid):
+            seen["flag"] = _entry(path).get("unconfirmed")
+            return super().create_process(command, cwd, sid)
+
+    wn.run_sandboxed(plan_for(tmp_path), ["x"], Layer(), wn.Journal(path))
+    assert seen["flag"] is True and _entry(path) is None  # marked before the launch, gone after a confirmed end
+
+    # the kill is not confirmed and the journal cannot take the compromised mark either: the unknown state stays
+    def refuse(self, profile):
+        raise wn.JournalError(wn.T_JOURNAL_WRITE)
+
+    monkeypatch.setattr(wn.Journal, "mark_compromised", refuse)
+    layer = Layer(fail_kill=True)
+    wn.run_sandboxed(plan_for(tmp_path), ["x"], layer, wn.Journal(path))
+    run = _entry(path)
+    assert run["unconfirmed"] is True and len(run["grants"]) == 4 and "compromised" not in run
+    assert [c for c in layer.calls if c[0] in ("revoke", "delete_profile")] == []
+    sweeper = FakeLayer(tree_gone=False)
+    assert wn.sweep(sweeper, wn.Journal(path)) == [wn.T_TREE.format(n=4)]
+    assert [c for c in sweeper.calls if c[0] in ("revoke", "delete_profile")] == []
 
 
 def test_every_removed_path_is_checked_after_the_profile_is_deleted(tmp_path):
@@ -580,7 +738,7 @@ def test_a_protected_entry_is_not_granted_and_not_listed(tmp_path):
                           (BASE + "\\python312.dll", wn.RIGHTS_SELF), (VENV, wn.RIGHTS_READ)]
     assert not [p for p, _ in grants if p in kinds]
     inspected = [c[1] for c in layer.calls if c[0] == "inspect"]
-    assert sorted(inspected) == sorted([BASE + "\\" + n for n, _ in BASE_FOLDERS[BASE]]
+    assert sorted(inspected) == sorted([BASE, VENV] + [BASE + "\\" + n for n, _ in BASE_FOLDERS[BASE]]
                                        + [BASE_LIB + "\\" + n for n, _ in BASE_FOLDERS[BASE_LIB]])
     # a protected folder that is not an interpreter root is not listed and nothing below it is granted
     layer = FakeLayer(folders=BASE_FOLDERS, kinds={BASE_LIB: "protected"})
@@ -600,11 +758,64 @@ def test_an_entry_whose_state_cannot_be_read_is_unavailable(tmp_path):
     assert str(caught.value) == "cannot read the state of an entry of the interpreter"
 
 
-def test_a_root_granted_whole_is_not_inspected_as_before(tmp_path):
-    layer = FakeLayer(kinds={VENV: "reparse", BASE: "protected"})
+def _under(path, roots):
+    return any(path.lower() == r.lower() or path.lower().startswith(r.lower() + "\\") for r in roots)
+
+
+@pytest.mark.parametrize("target", [BASE, BASE_LIB + "\\encodings", VENV])
+@pytest.mark.parametrize("change", ["object identity", "ancestor identity", "protection", "raw reparse tag", None])
+def test_interpreter_grant_requires_the_same_plain_root_at_commit(tmp_path, target, change):
+    roots = [BASE, BASE_LIB, VENV, VENV + "\\Lib", VENV_SITE]
+    swapped = []
+
+    def swap(path):
+        if path != target or swapped or change is None:
+            return
+        swapped.append(path)
+        if change == "object identity":
+            layer.ids[target] = ("a different object",)
+        elif change == "ancestor identity":
+            layer.ids[ntpath.dirname(target) if target != BASE else "D:\\py"] = ("a different folder",)
+        elif change == "protection":
+            layer.kinds[target] = "protected"
+        else:
+            layer.kinds[target] = "reparse"  # a tag that lstat resolved before it returned: the raw read sees it
+
+    layer = FakeLayer(folders=BASE_FOLDERS, on_hold=swap)
+    journal = wn.Journal(str(tmp_path / "grants.json"))
+    plan = venv_plan(tmp_path, interpreter_skip=[BASE_SITE])
+    if change is None:
+        wn.run_sandboxed(plan, ["x"], layer, journal)
+    else:
+        with pytest.raises(wn.Unavailable) as caught:
+            wn.run_sandboxed(plan, ["x"], layer, journal)
+        assert str(caught.value) == wn.T_CHANGED and swapped == [target]
+        granted = [c[1] for c in layer.calls if c[0] == "grant"]
+        assert target not in granted  # the changed object is never granted, and no later grant follows it
+        assert not any(c[0] == "create_process" for c in layer.calls)  # a refused plan starts no child
+    granted = [c[1] for c in layer.calls if c[0] == "grant"]
+    for path in granted:  # whatever was granted before a refusal lies inside trunk's reach
+        assert _under(path, roots) or path in (str(tmp_path / "tree"), str(tmp_path / "judge"),
+                                                 str(tmp_path / "scratch")), path
+    assert live_grants(layer) == {} and layer.profiles == set() and journal.runs() == {}
+    assert sum(1 for c in layer.calls if c[0] == "create_process") == (1 if change is None else 0)
+
+
+def test_a_root_that_is_a_link_is_refused_and_a_protected_root_is_granted_by_name(tmp_path):
+    layer = FakeLayer(kinds={VENV: "reparse"})
+    with pytest.raises(wn.Unavailable) as caught:
+        wn.grant_list(venv_plan(tmp_path), layer)
+    assert str(caught.value) == wn.T_LINK
+    layer = FakeLayer(kinds={BASE: "protected"})
+    assert wn.grant_list(venv_plan(tmp_path), layer)[0] == (BASE, wn.RIGHTS_READ)  # as trunk f119bf0 did
+
+
+def test_a_root_granted_whole_is_inspected_but_never_listed(tmp_path):
+    layer = FakeLayer(kinds={BASE: "protected"})
     grants = wn.grant_list(venv_plan(tmp_path), layer)
     assert grants[:2] == [(BASE, wn.RIGHTS_READ), (VENV, wn.RIGHTS_READ)]  # trunk granted these the same way
-    assert not [c for c in layer.calls if c[0] in ("inspect", "list_dir")]
+    assert sorted(c[1] for c in layer.calls if c[0] == "inspect") == sorted([BASE, VENV])
+    assert not [c for c in layer.calls if c[0] == "list_dir"]
 
 
 # A model of trunk f119bf0: ``(OI)(CI)(RX)`` on every root that needs a grant. Windows hands an inheritable entry
@@ -675,13 +886,14 @@ def test_property_the_grants_reach_a_subset_of_what_trunks_grants_reached(kinds,
         except wn.Unavailable as exc:
             assert str(exc) == "a folder of the interpreter holds a link"
             listed = {c[1] for c in layer.calls if c[0] == "list_dir"}
-            assert any(kinds.get(child) == "reparse" for folder in listed for child, _ in _children(folder))
+            assert (any(kinds.get(r) == "reparse" for r in roots)
+                    or any(kinds.get(child) == "reparse" for folder in listed for child, _ in _children(folder)))
             return
     reach = set()
     for path, rights in grants:
         if not path.startswith(_ROOT):
             continue
-        assert kinds.get(path) != "reparse" or path in roots
+        assert kinds.get(path) != "reparse"
         reach.add(path)
         if rights == wn.RIGHTS_READ:
             reach |= _inherited(path, kinds)
@@ -718,10 +930,26 @@ def test_the_native_layer_names_a_reparse_point_from_lstat(monkeypatch, tmp_path
                                    st_reparse_tag=0xA0000003)
         return SimpleNamespace(st_mode=mode, st_file_attributes=0x10, st_reparse_tag=0)
 
+    hidden = {"cloud": (wn.FILE_ATTRIBUTE_REPARSE_POINT, 0x9000001A, (1, 7)),
+              "junction-hidden": (wn.FILE_ATTRIBUTE_REPARSE_POINT, wn.IO_REPARSE_TAG_MOUNT_POINT, (1, 8))}
+
+    def fake_raw(path):  # the handle that does not follow a link: it sees what lstat resolved before it returned
+        name = os.path.basename(str(path))
+        return hidden.get(name, (0x10, 0, (1, 9)))
+
     monkeypatch.setattr(layer, "_lstat", fake_lstat)
+    monkeypatch.setattr(layer, "_raw", fake_raw)
     assert layer.inspect(str(tmp_path / "junction")) == "reparse"
     assert layer.inspect(str(tmp_path / "locked")) == "protected"
     assert layer.inspect(str(tmp_path / "plain")) == "plain"
+    # a reparse tag that lstat hid: any entry of a listed folder with one is a link to the gate
+    assert layer.inspect(str(tmp_path / "cloud")) == "reparse"
+    assert layer.inspect(str(tmp_path / "junction-hidden")) == "reparse"
+    # a root is refused for a name surrogate only; a cloud placeholder names itself and is granted by name
+    assert layer.inspect_root(str(tmp_path / "junction-hidden")) == "reparse"
+    assert layer.inspect_root(str(tmp_path / "junction")) == "reparse"
+    assert layer.inspect_root(str(tmp_path / "cloud")) == "plain"
+    assert layer.inspect_root(str(tmp_path / "locked")) == "protected"
     assert layer._is_link(str(tmp_path / "junction")) is True and layer._is_link(str(tmp_path / "plain")) is False
 
 

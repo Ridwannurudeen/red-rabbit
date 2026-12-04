@@ -128,6 +128,21 @@ def _short(text: object) -> str:
     return str(text)[:_REASON_CHARS]
 
 
+# Requirement 23.15: the text of an exception can carry a path or an account name, so a failure of the isolation
+# stages, the tree export and the proof area cleanup is recorded only with these fixed words.
+_STAGE_FAILURES = {
+    "start": "the isolation could not be started",
+    "gate": "the gate raised an error",
+    "finish": "the isolation could not be finished",
+}
+_EXPORT_REFUSED = "tree export refused"
+_CLEANUP_FAILED = "proof area cleanup failed"
+
+
+def _stage_failure(stage: str) -> str:
+    return _STAGE_FAILURES.get(stage, _STAGE_FAILURES["gate"])
+
+
 def _plan(world: Any) -> Any:
     return getattr(world, "plan", None)
 
@@ -314,8 +329,8 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
         return _dnr(label, arm, seed, prep.fault, _failed_facts(role, path, "unavailable", prep.fault)), ()
     try:
         area = proofarea.export_tree(world.run_root, handle.path, proofarea.opaque_label())
-    except Exception as exc:  # ProofAreaError and OSError: a tree that cannot be exported is not run
-        reason = _short(f"tree export refused: {type(exc).__name__}: {exc}")
+    except Exception:  # ProofAreaError and OSError: a tree that cannot be exported is not run
+        reason = _EXPORT_REFUSED
         facts = _failed_facts(role, path, "unavailable", reason)
         return _discard(label, arm, seed, facts), ()
     try:
@@ -324,8 +339,8 @@ def _run_in_worktree(world: Any, handle: Any, label: str, arm: str, seed: int, r
         cleanup_error = ""
         try:
             area.cleanup()
-        except Exception as exc:  # noqa: BLE001 - a folder that is not proved removed is reported
-            cleanup_error = _short(f"proof area cleanup failed: {type(exc).__name__}: {exc}")
+        except Exception:  # noqa: BLE001 - a folder that is not proved removed is reported
+            cleanup_error = _CLEANUP_FAILED
     if cleanup_error:
         record = dataclasses.replace(record, verdict="DID_NOT_RUN", reason=cleanup_error)
         runs = ()
@@ -350,6 +365,13 @@ def _close_after_error(iso: Any, answer: Any, prep: PrepFacts, arm: str, *, fini
             iso.finish(stand_in, prep)
         except Exception:  # noqa: BLE001 - the run is compromised already
             pass
+        finally:
+            _release_once(iso)  # an interrupt of ``finish`` still releases, then goes on up
+        return
+    _release_once(iso)
+
+
+def _release_once(iso: Any) -> None:
     release = getattr(iso, "release_grants", None)
     if callable(release):
         try:
@@ -373,8 +395,8 @@ def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, see
         stage = "finish"
         facts = iso.finish(answer, prep)
         stage = "done"
-    except Exception as exc:  # noqa: BLE001 - a mechanism exception during the run is compromised
-        facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
+    except Exception:  # noqa: BLE001 - a mechanism exception during the run is compromised
+        facts = _failed_facts(role, path, "compromised", _stage_failure(stage))
         return _discard(label, arm, seed, facts), ()
     finally:
         if stage != "done":
@@ -427,9 +449,9 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
         stage = "finish"
         facts = iso.finish(answer, prep)
         stage = "done"
-    except Exception as exc:  # noqa: BLE001
-        facts = _failed_facts(role, path, "compromised", f"{type(exc).__name__}: {exc}")
-        return no_evidence(f"proof isolation compromised: {type(exc).__name__}: {exc}", facts)
+    except Exception:  # noqa: BLE001
+        facts = _failed_facts(role, path, "compromised", _stage_failure(stage))
+        return no_evidence(f"proof isolation compromised: {_stage_failure(stage)}", facts)
     finally:
         if stage != "done":
             _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
@@ -526,8 +548,8 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
         return CollectRunRecord("error", prep.fault, None, _dnr(label, "full", 0, prep.fault, facts), facts, prep)
     try:
         area = proofarea.export_tree(world.run_root, handle.path, proofarea.opaque_label())
-    except Exception as exc:  # noqa: BLE001
-        reason = _short(f"tree export refused: {type(exc).__name__}: {exc}")
+    except Exception:  # noqa: BLE001
+        reason = _EXPORT_REFUSED
         facts = _failed_facts("base", path, "unavailable", reason)
         return CollectRunRecord("isolation", f"proof isolation unavailable: {reason}", None,
                                 _discard(label, "full", 0, facts), facts, prep)
@@ -538,8 +560,8 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
         cleanup_error = ""
         try:
             area.cleanup()
-        except Exception as exc:  # noqa: BLE001
-            cleanup_error = _short(f"proof area cleanup failed: {type(exc).__name__}: {exc}")
+        except Exception:  # noqa: BLE001
+            cleanup_error = _CLEANUP_FAILED
     if cleanup_error:
         return dataclasses.replace(result, outcome="error", seal=None, reason=cleanup_error)
     return result
@@ -556,9 +578,9 @@ def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Se
         stage = "finish"
         facts = iso.finish(answer, prep)
         stage = "done"
-    except Exception as exc:  # noqa: BLE001
-        facts = _failed_facts("base", str(area.tree), "compromised", f"{type(exc).__name__}: {exc}")
-        return CollectRunRecord("isolation", f"proof isolation compromised: {type(exc).__name__}: {exc}",
+    except Exception:  # noqa: BLE001
+        facts = _failed_facts("base", str(area.tree), "compromised", _stage_failure(stage))
+        return CollectRunRecord("isolation", f"proof isolation compromised: {_stage_failure(stage)}",
                                 None, _discard(label, "full", 0, facts), facts, prep)
     finally:
         if stage != "done":

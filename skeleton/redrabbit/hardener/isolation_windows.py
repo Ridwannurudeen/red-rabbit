@@ -67,6 +67,12 @@ LOCK_WAIT_SECONDS = 30.0  # how long a journal update waits for the lock of anot
 REPLACE_WAIT_SECONDS = 5.0  # how long the atomic replace of the journal retries a sharing violation (Windows)
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003  # a junction or a mount point
+REPARSE_TAG_NAME_SURROGATE = 0x20000000  # the tag bit of a reparse point that names another object (a link)
+FILE_READ_ATTRIBUTES = 0x80
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+FILE_ATTRIBUTE_TAG_INFO_CLASS = 9
 IO_REPARSE_TAG_SYMLINK = 0xA000000C
 SE_DACL_PROTECTED = 0x1000
 ALL_APP_PACKAGES = "S-1-15-2-1"
@@ -104,11 +110,13 @@ T_DELETE = "the profile could not be deleted"
 T_STILL = "{n} removed grants still name the package SID or could not be checked"
 T_TREE = "the process tree of the command did not end; {n} grants are kept"
 T_LAUNCHER = "the launcher failed"
+T_REOPEN = "the grant journal holds this run for another owner"
+T_CHANGED = "an entry of the interpreter changed after it was checked"
 T_SANDBOX = "the sandbox could not be set up"
 _KINDS = ("PermissionError", "OSError", "error")
 _TEMPLATES = (T_PROFILE, T_GRANT, T_LIST, T_STATE, T_LINK, T_TOO_MANY, T_JOURNAL_READ, T_JOURNAL_INVALID,
               T_JOURNAL_LOCKED, T_JOURNAL_LOCK, T_JOURNAL_WRITE, T_REVOKE, T_DELETE, T_STILL, T_TREE, T_LAUNCHER,
-              T_SANDBOX)
+              T_REOPEN, T_CHANGED, T_SANDBOX)
 _FIXED = tuple(re.compile(re.escape(t).replace(r"\{n\}", "[0-9]{1,9}").replace(r"\{total\}", "[0-9]{1,9}")
                           .replace(r"\{kind\}", "(?:" + "|".join(_KINDS) + ")")) for t in _TEMPLATES)
 
@@ -139,7 +147,7 @@ def _below(child: str, parent: str) -> bool:
     return child != parent and child.startswith(parent.rstrip("\\") + "\\")
 
 
-def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
+def grant_list(plan: dict, layer, bind: dict | None = None) -> list[tuple[str, str]]:
     """``[(path, rights)]`` for one run: read and execute on what the interpreter needs (Requirement 23.10),
     the tree and the judge folder; modify on the scratch.
 
@@ -156,9 +164,17 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
     the run ``Unavailable`` and is never granted, and a protected entry (inheritance disabled) gets no grant
     and is not listed, unless it is an interpreter root itself (the old list granted that one by name).
 
-    Pure apart from ``layer.app_packages_can_read``, ``layer.list_dir`` and ``layer.inspect`` (the last two only
-    for a split folder). Never grants a path twice. Raises ``Unavailable`` for a folder that cannot be listed,
-    an entry whose state cannot be read, a reparse point in a listed folder, or more than ``MAX_GRANTS`` grants.
+    Every interpreter root that is granted is inspected as well (``layer.inspect_root``): a root that is a
+    link (a name surrogate: a symbolic link or a junction) makes the run ``Unavailable``, as it does for an entry
+    of a listed folder, and a protected root is granted by name as trunk did. Whatever was inspected is written to
+    ``bind`` (when given) as ``key -> (state, identity, is root)``, with the identity that ``layer.identity`` gave
+    at that moment (the object and its ancestors). ``run_sandboxed`` checks each entry against it again just
+    before the grant that names it (``commit_check``), so a grant never reaches an object other than the one that
+    was checked, and the set of grants stays inside what trunk's inheritable grants on the roots reached.
+
+    Pure apart from ``layer.app_packages_can_read``, ``layer.list_dir``, ``layer.inspect`` and ``layer.identity``.
+    Never grants a path twice. Raises ``Unavailable`` for a folder that cannot be listed, an entry whose state
+    cannot be read, a reparse point in a listed folder or at a root, or more than ``MAX_GRANTS`` grants.
     """
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -178,13 +194,16 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
     skips = {_key(path) for path in plan.get("interpreter_skip", ()) if isinstance(path, str) and path}
     skips = {s for s in skips if not any(k == s or _below(k, s) for k in need_keys)}
 
-    def state(path: str) -> str:
+    def state(path: str, root: bool = False) -> str:
         try:
-            kind = layer.inspect(path)
+            kind = (getattr(layer, "inspect_root", None) or layer.inspect)(path) if root else layer.inspect(path)
+            ident = _identity(layer, path)
         except Exception:  # noqa: BLE001 - an entry whose state is unknown is not granted by guess
             raise Unavailable(T_STATE) from None
         if kind not in ("plain", "protected", "reparse"):
             raise Unavailable(T_STATE)
+        if bind is not None and kind != "reparse":
+            bind[_key(path)] = (kind, ident, root)
         return kind
 
     def cover(folder: str) -> None:
@@ -213,6 +232,8 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
 
     for path, key in zip(need, need_keys):
         if not any(_below(key, other) for other in need_keys):
+            if state(path, root=True) == "reparse":
+                raise Unavailable(T_LINK)
             cover(path)
     for path in plan.get("read_roots", ()):
         add(path, RIGHTS_READ)
@@ -220,6 +241,30 @@ def grant_list(plan: dict, layer) -> list[tuple[str, str]]:
     if scratch:
         add(scratch, RIGHTS_MODIFY)
     return out
+
+
+def _identity(layer, path: str):
+    """What ``layer.identity`` says of ``path`` (the object and its ancestors), or ``None`` for a layer without it."""
+    fn = getattr(layer, "identity", None)
+    return fn(path) if callable(fn) else None
+
+
+def commit_check(layer, path: str, bind: dict) -> None:
+    """Just before the grant that names ``path``: it must still be the same plain object that ``grant_list``
+    checked. The state (plain or protected), the identity of the object and of its ancestors, and the absence of
+    a link are read again; any difference, an unreadable state included, raises ``Unavailable`` and nothing is
+    granted. A path that ``grant_list`` did not bind (a tree, the judge folder, the scratch) is not checked here."""
+    expected = bind.get(_key(path))
+    if expected is None:
+        return
+    kind, ident, root = expected
+    try:
+        now = (getattr(layer, "inspect_root", None) or layer.inspect)(path) if root else layer.inspect(path)
+        same = now == kind and _identity(layer, path) == ident
+    except Exception:  # noqa: BLE001 - an entry that cannot be read again is not granted by guess
+        raise Unavailable(T_CHANGED) from None
+    if not same:
+        raise Unavailable(T_CHANGED)
 
 
 # ``<principal>:(flag)(flag)...(rights)``: one entry of ``icacls <path>`` output, after the path (first
@@ -457,19 +502,27 @@ class Journal:
             return dict(_load(self.path)["runs"])
 
     def open_run(self, profile: str, sid: str = "") -> None:
-        """Start (or start again) the run of ``profile``. A run that is already in the journal keeps every path it
-        holds (a launch after a sweep that could not remove everything): the paths are merged, never dropped."""
+        """Start the run of ``profile``, or start it again for the same owner.
+
+        A run that is already in the journal keeps every path it holds (the paths are merged, never dropped). It
+        is reopened only when its owner is verified: it was written by this process (``pid``), it is not marked
+        compromised (its tree may still run, and only a verified end of the tree clears that) and its SID is empty
+        or the caller's. Any other entry raises ``JournalError`` before its pid, SID, grants or flags change."""
         def change(data):
             run = data["runs"].get(profile)
             if isinstance(run, dict):
+                known = run.get("sid", "")
+                if run.get("pid") != os.getpid() or run.get("compromised") or (sid and known and known != sid):
+                    raise JournalError(T_REOPEN)
                 run["pid"] = os.getpid()
                 run["started"] = time.time()
                 run.setdefault("grants", [])
-                if sid or not run.get("sid"):
-                    run["sid"] = sid or run.get("sid", "")
-                run.pop("compromised", None)  # the sweep before this launch saw its launcher gone
+                run["seq"] = int(run.get("seq", 0)) + 1
+                if sid:
+                    run["sid"] = sid
             else:
-                data["runs"][profile] = {"pid": os.getpid(), "sid": sid, "grants": [], "started": time.time()}
+                data["runs"][profile] = {"pid": os.getpid(), "sid": sid, "grants": [], "started": time.time(),
+                                         "seq": 0}
         self._update(change)
 
     def set_sid(self, profile: str, sid: str) -> None:
@@ -478,38 +531,69 @@ class Journal:
         self._update(change)
 
     def record_grant(self, profile: str, path: str) -> None:
-        """Written before ``icacls`` runs, so a crash after the grant is still swept."""
+        """Written before ``icacls`` runs, so a crash after the grant is still swept. Every call, also for a path
+        that is already there, counts as a new grant (``seq``): a cleanup that checked an earlier state never
+        drops it."""
         def change(data):
             run = data["runs"].setdefault(profile, {"pid": os.getpid(), "sid": "", "grants": []})
             run.setdefault("grants", [])
-            if path in run["grants"]:
-                return False
-            run["grants"].append(path)
+            run["seq"] = int(run.get("seq", 0)) + 1
+            if path not in run["grants"]:
+                run["grants"].append(path)
             return True
         self._update(change)
 
-    def keep_grants(self, profile: str, paths: list[str]) -> None:
-        """Leave only ``paths`` as the grants of ``profile`` (one write for the whole removal)."""
+    def snapshot(self, profile: str) -> dict | None:
+        """A copy of the entry of ``profile`` (``None`` when there is none), taken under the lock."""
+        with self.locked():
+            run = _load(self.path)["runs"].get(profile)
+            return json.loads(json.dumps(run)) if isinstance(run, dict) else None
+
+    def drop_verified(self, profile: str, paths: list[str], seen: dict) -> int | None:
+        """Drop ``paths`` (grants verified absent) from the entry of ``profile`` and close the entry when no grant
+        is left, but only for the owner and generation the cleanup ``seen``: the same pid, SID and start time,
+        and no grant written since (``seq``). Returns the number of grants left, or ``None`` when the entry is
+        gone or is not the one that was seen (then nothing changes and the entry stays for the next sweep)."""
+        left: list[int] = []
+
         def change(data):
             run = data["runs"].get(profile)
-            if run is None:
+            if not isinstance(run, dict) or any(run.get(key) != seen.get(key)
+                                                for key in ("pid", "sid", "started", "seq")):
+                left.append(-1)
                 return False
-            run["grants"] = [p for p in run.get("grants", []) if p in paths]
+            gone = set(paths)
+            run["grants"] = [p for p in run.get("grants", []) if p not in gone]
+            left.append(len(run["grants"]))
+            if not run["grants"]:
+                data["runs"].pop(profile, None)
             return True
         self._update(change)
+        return None if left[0] < 0 else left[0]
 
     def mark_compromised(self, profile: str) -> None:
         """The process tree of the run did not end: its grants stay until its launcher is gone (Requirement 23.13)."""
+        self._flag(profile, "compromised", True)
+
+    def mark_unconfirmed(self, profile: str) -> None:
+        """Written before the command starts: nobody has confirmed yet that its tree is empty."""
+        self._flag(profile, "unconfirmed", True)
+
+    def clear_unconfirmed(self, profile: str) -> None:
+        """The launcher saw its job empty (a positive count of zero)."""
+        self._flag(profile, "unconfirmed", False)
+
+    def _flag(self, profile: str, name: str, value: bool) -> None:
         def change(data):
             run = data["runs"].get(profile)
             if run is None:
                 return False
-            run["compromised"] = True
+            if value:
+                run[name] = True
+            else:
+                run.pop(name, None)
             return True
         self._update(change)
-
-    def close_run(self, profile: str) -> None:
-        self._update(lambda data: data["runs"].pop(profile, None) is not None)
 
     def outstanding(self, profile: str) -> list[str]:
         with self.locked():
@@ -531,20 +615,26 @@ def remove_run(layer, journal: Journal, profile: str) -> list[str]:
     Returns the errors, fixed texts with counts (Requirement 23.15). A grant that could not be removed, or whose
     path still names the package SID after the profile is deleted, or whose ACL cannot be read again (not
     verified clean, Requirement 23.12), stays in the journal for the next sweep, and so does the run. A journal
-    that cannot be read removes nothing."""
+    that cannot be read removes nothing.
+
+    An entry with grants and no SID cannot be revoked or checked: it stays whole and its profile is not deleted.
+    Only grants verified absent are dropped, and only from the entry that was seen at the start (same pid, SID,
+    start time and no grant written since): a path appended meanwhile, a path granted again, or an entry that
+    another owner took over is never dropped by this cleanup."""
     errors: list[str] = []
     try:
-        run = journal.runs().get(profile, {})
+        seen = journal.snapshot(profile) or {}
     except JournalError as exc:
         return [str(exc)]
-    sid = run.get("sid", "")
-    grants = list(run.get("grants", []))
+    sid = seen.get("sid", "")
+    grants = list(seen.get("grants", []))
+    if grants and not sid:
+        return [T_REVOKE.format(n=len(grants))]
     left: list[str] = []
     removed: list[str] = []
     for path in grants:
         try:
-            if sid:
-                layer.revoke(path, sid)
+            layer.revoke(path, sid)
             removed.append(path)
         except Exception:  # noqa: BLE001 - recorded, retried by the next sweep
             left.append(path)
@@ -554,24 +644,26 @@ def remove_run(layer, journal: Journal, profile: str) -> list[str]:
         layer.delete_profile(profile)
     except Exception:  # noqa: BLE001
         errors.append(T_DELETE)
-    if sid:
-        still = 0
-        for path in removed:  # checked after: the ACL of every removed path no longer names the SID
-            try:
-                named = bool(layer.grant_present(path, sid))
-            except Exception:  # noqa: BLE001 - a path that cannot be checked is not known to be clean
-                named = True
-            if named:
-                still += 1
-                left.append(path)
-        if still:
-            errors.append(T_STILL.format(n=still))
-    try:
-        if errors:
-            if left != grants:
-                journal.keep_grants(profile, left)
+    verified: list[str] = []
+    still = 0
+    for path in removed:  # checked after: the ACL of every removed path no longer names the SID
+        try:
+            named = bool(layer.grant_present(path, sid))
+        except Exception:  # noqa: BLE001 - a path that cannot be checked is not known to be clean
+            named = True
+        if named:
+            still += 1
         else:
-            journal.close_run(profile)
+            verified.append(path)
+    if still:
+        errors.append(T_STILL.format(n=still))
+    try:
+        if seen:
+            remaining = journal.drop_verified(profile, verified, seen)
+            if remaining is None:  # the entry changed under the cleanup: it is left as it is
+                errors.append(T_REVOKE.format(n=max(1, len(grants))))
+            elif remaining and not errors:
+                errors.append(T_REVOKE.format(n=remaining))  # a grant written meanwhile
     except JournalError as exc:
         errors.append(str(exc))
     return errors
@@ -586,6 +678,17 @@ def sweep(layer, journal: Journal) -> list[str]:
         pid = run.get("pid")
         if isinstance(pid, int) and pid != os.getpid() and layer.pid_alive(pid):
             continue  # another run that is still going
+        if run.get("compromised") or run.get("unconfirmed"):
+            # A dead launcher PID or a closed handle does not show that its tree ended: only the layer can confirm
+            # that the job is gone or empty (``tree_gone``). Without that, nothing is revoked (Requirement 23.13).
+            confirm = getattr(layer, "tree_gone", None)
+            try:
+                gone = bool(confirm(run.get("sid", ""))) if callable(confirm) else False
+            except Exception:  # noqa: BLE001 - a failed check is not a confirmation
+                gone = False
+            if not gone:
+                errors.append(T_TREE.format(n=len(run.get("grants", []))))
+                continue
         errors += remove_run(layer, journal, profile)
     return errors
 
@@ -610,26 +713,42 @@ def run_sandboxed(plan: dict, command: list[str], layer, journal: Journal) -> tu
         except Exception as exc:  # noqa: BLE001
             raise Unavailable(T_PROFILE.format(kind=_kind(exc))) from None
         journal.set_sid(profile, sid)
-        grants = grant_list(plan, layer)
+        bind: dict = {}
+        grants = grant_list(plan, layer, bind)
         granted = 0
         for path, rights in grants:
             journal.record_grant(profile, path)
+            hold = getattr(layer, "hold", None)
             try:
-                layer.grant(path, sid, rights)
-            except Exception:  # noqa: BLE001
-                raise Unavailable(T_GRANT.format(n=granted, total=len(grants))) from None
+                with (hold(path) if callable(hold) else contextlib.nullcontext()):
+                    commit_check(layer, path, bind)  # the same plain object that was checked, with it held
+                    try:
+                        layer.grant(path, sid, rights)
+                    except Exception:  # noqa: BLE001
+                        raise Unavailable(T_GRANT.format(n=granted, total=len(grants))) from None
+            except OSError:  # the object cannot be held: it is not the one that was checked
+                raise Unavailable(T_CHANGED) from None
             granted += 1
+        for path, _rights in grants:  # nothing was swapped while the later grants were made
+            commit_check(layer, path, bind)
         grant_seconds = round(time.monotonic() - started, 1)
+        journal.mark_unconfirmed(profile)  # from here on the tree is unknown until its job is seen empty
         code = layer.create_process(command, plan["cwd"], sid)
         facts = {"mechanism": "appcontainer+icacls", "profile": profile, "grants": granted,
                  "grant_seconds": grant_seconds, "sweep_errors": len(sweep_errors)}
     finally:
         errors: list[str] = []
         try:
-            layer.kill_tree()
+            layer.kill_tree()  # returns only after a positive count of zero processes
             ended = True
         except Exception:  # noqa: BLE001 - the tree may still run: nothing is revoked
             ended = False
+        if ended:
+            try:
+                journal.clear_unconfirmed(profile)
+            except JournalError as exc:
+                ended = False
+                errors.append(str(exc))
         if ended:
             errors += remove_run(layer, journal, profile)
         else:
@@ -671,6 +790,36 @@ class NativeLayer:
         finally:
             job.close()
 
+    def tree_gone(self, sid: str) -> bool:
+        """True only when the Job Object of the run with package SID ``sid`` is confirmed to hold no process: it
+        no longer exists (the system destroys a job once its last handle is closed and its last process ended), or
+        it exists and a successful query counts zero active processes. Any other answer, a failed open or a failed
+        query included, is False: a dead launcher or a closed handle alone shows nothing (Requirement 23.13)."""
+        if not isinstance(sid, str) or not sid:
+            return False
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenJobObjectW.restype = wintypes.HANDLE
+        kernel.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel.QueryInformationJobObject.restype = wintypes.BOOL
+        kernel.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ct.c_int, ct.c_void_p, wintypes.DWORD,
+                                                     ct.c_void_p]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenJobObjectW(JOB_OBJECT_QUERY, False, tree_job_name(sid))
+        if not handle:
+            return ct.get_last_error() == ERROR_FILE_NOT_FOUND
+        try:
+            _limits, accounting = _job_structures()
+            info = accounting()
+            if not kernel.QueryInformationJobObject(handle, _JOB_BASIC_ACCOUNTING, ct.byref(info),
+                                                    ct.sizeof(info), None):
+                return False
+            return int(info.ActiveProcesses) == 0
+        finally:
+            kernel.CloseHandle(handle)
+
     def list_dir(self, path: str) -> list[tuple[str, bool]]:
         """``[(name, is_dir)]`` of one folder, sorted. A link is never followed here; ``inspect`` names it."""
         with os.scandir(path) as entries:
@@ -687,7 +836,99 @@ class NativeLayer:
         st = self._lstat(path)
         if getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT or stat.S_ISLNK(st.st_mode):
             return "reparse"
+        if self._raw(path)[0] & FILE_ATTRIBUTE_REPARSE_POINT:  # a tag that ``lstat`` resolved before it returned
+            return "reparse"
         return "protected" if self._dacl_protected(path) else "plain"
+
+    def inspect_root(self, path: str) -> str:
+        """``inspect`` for an interpreter root: ``"reparse"`` only for a name surrogate (a symbolic link or a junction,
+        from ``lstat`` or from the raw attributes and tag), which redirects the name to another object. A root with
+        another kind of reparse tag (a cloud placeholder, for one) names itself and is granted by name as trunk
+        did. Reads only; raises ``OSError`` when the state cannot be read."""
+        st = self._lstat(path)
+        if stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) & REPARSE_TAG_NAME_SURROGATE:
+            return "reparse"
+        attributes, tag, _ident = self._raw(path)
+        if attributes & FILE_ATTRIBUTE_REPARSE_POINT and tag & REPARSE_TAG_NAME_SURROGATE:
+            return "reparse"
+        return "protected" if self._dacl_protected(path) else "plain"
+
+    def identity(self, path: str):
+        """The identity of the object at ``path`` and of each of its ancestors (volume serial number and file
+        index, read from a handle that does not follow a link). The object must be readable; an ancestor that
+        cannot be opened counts as ``None``. Equal values at two moments name the same objects."""
+        chain = [self._raw(path)[2]]
+        current = ntpath.normpath(path)
+        while True:
+            parent = ntpath.dirname(current)
+            if not parent or parent == current:
+                break
+            try:
+                chain.append(self._raw(parent)[2])
+            except OSError:
+                chain.append(None)
+            current = parent
+        return tuple(chain)
+
+    @contextlib.contextmanager
+    def hold(self, path: str):
+        """Keep ``path`` open (without ``FILE_SHARE_DELETE``) while a grant names it: the object cannot be deleted
+        or renamed to another place meanwhile. Raises ``OSError`` when it cannot be opened without following a link."""
+        handle = self._open_raw(path)
+        try:
+            yield
+        finally:
+            self._ct.WinDLL("kernel32", use_last_error=True).CloseHandle(self._ct.c_void_p(handle))
+
+    def _open_raw(self, path: str, share: int = 0x3) -> int:
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        create = kernel.CreateFileW
+        create.restype = ct.c_void_p
+        create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ct.c_void_p, wintypes.DWORD,
+                           wintypes.DWORD, ct.c_void_p]
+        handle = create(path, FILE_READ_ATTRIBUTES, share, None, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+        if handle is None or handle == ct.c_void_p(-1).value:
+            raise OSError(f"CreateFileW failed: {ct.get_last_error()}")
+        return handle
+
+    def _raw(self, path: str) -> tuple[int, int, tuple[int, int]]:
+        """``(attributes, reparse tag, (volume serial number, file index))`` of the object at ``path`` itself,
+        read from a handle opened with ``FILE_FLAG_OPEN_REPARSE_POINT``: nothing is followed and nothing is
+        resolved before the attributes are read. Raises ``OSError``."""
+        ct = self._ct
+        from ctypes import wintypes
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+
+        class ByHandle(ct.Structure):
+            _fields_ = [("attributes", wintypes.DWORD), ("created", ct.c_uint64), ("accessed", ct.c_uint64),
+                        ("written", ct.c_uint64), ("volume", wintypes.DWORD), ("size_high", wintypes.DWORD),
+                        ("size_low", wintypes.DWORD), ("links", wintypes.DWORD), ("index_high", wintypes.DWORD),
+                        ("index_low", wintypes.DWORD)]
+
+        class TagInfo(ct.Structure):
+            _fields_ = [("attributes", wintypes.DWORD), ("tag", wintypes.DWORD)]
+
+        handle = self._open_raw(path, 0x7)
+        try:
+            info, tag = ByHandle(), TagInfo()
+            kernel.GetFileInformationByHandle.argtypes = [ct.c_void_p, ct.c_void_p]
+            kernel.GetFileInformationByHandle.restype = wintypes.BOOL
+            if not kernel.GetFileInformationByHandle(ct.c_void_p(handle), ct.byref(info)):
+                raise OSError(f"GetFileInformationByHandle failed: {ct.get_last_error()}")
+            kernel.GetFileInformationByHandleEx.argtypes = [ct.c_void_p, ct.c_int, ct.c_void_p, wintypes.DWORD]
+            kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
+            reparse = bool(info.attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            if reparse and not kernel.GetFileInformationByHandleEx(ct.c_void_p(handle), FILE_ATTRIBUTE_TAG_INFO_CLASS,
+                                                                   ct.byref(tag), ct.sizeof(tag)):
+                raise OSError(f"GetFileInformationByHandleEx failed: {ct.get_last_error()}")
+            return (int(info.attributes), int(tag.tag) if reparse else 0,
+                    (int(info.volume), (int(info.index_high) << 32) | int(info.index_low)))
+        finally:
+            kernel.CloseHandle.argtypes = [ct.c_void_p]
+            kernel.CloseHandle(ct.c_void_p(handle))
 
     def _dacl_protected(self, path: str) -> bool:
         """True when the security descriptor of ``path`` has ``SE_DACL_PROTECTED``. A read of the descriptor only."""
@@ -871,7 +1112,7 @@ class NativeLayer:
             # The command starts suspended, joins a Job Object of the launcher (nested in procguard's job)
             # and only then runs, so everything it starts is in that job and ``kill_tree`` ends it all
             # before a grant is removed (Requirement 23.8).
-            self._job = TreeJob()
+            self._job = TreeJob(tree_job_name(sid))
             ok = kernel.CreateProcessW(None, line, None, None, True,
                                        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                                        None, cwd, ct.byref(info), ct.byref(proc))
@@ -907,6 +1148,15 @@ def _quote_command(command: list[str]) -> str:
 
 
 CREATE_SUSPENDED = 0x00000004
+JOB_OBJECT_QUERY = 0x0004
+ERROR_FILE_NOT_FOUND = 2
+
+
+def tree_job_name(sid: str) -> str:
+    """The name of the Job Object of the run whose package SID is ``sid``. Another launcher or a later sweep can
+    open it by that name to see whether the tree of a dead launcher is gone."""
+    return "Local\\RedRabbit-tree-" + str(sid)
+
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _JOB_BASIC_ACCOUNTING = 1
 _JOB_EXTENDED_LIMITS = 9
@@ -949,7 +1199,7 @@ class TreeJob:
     Only a Job Object: it makes no profile, changes no ACL and runs no ``icacls``.
     """
 
-    def __init__(self):
+    def __init__(self, name: str | None = None):
         import ctypes
         from ctypes import wintypes
 
@@ -970,7 +1220,7 @@ class TreeJob:
         k.CloseHandle.argtypes = [wintypes.HANDLE]
         self._k = k
         self._limits, self._accounting = _job_structures()
-        handle = k.CreateJobObjectW(None, None)
+        handle = k.CreateJobObjectW(None, name)
         if not handle:
             raise OSError(f"CreateJobObjectW failed: {ctypes.get_last_error()}")
         self._handle = handle
@@ -986,7 +1236,8 @@ class TreeJob:
             raise OSError(f"AssignProcessToJobObject failed: {self._ct.get_last_error()}")
 
     def active(self) -> int:
-        """The number of live processes in the job (0 once closed)."""
+        """The number of live processes in the job (0 once closed). Raises ``OSError`` when the query fails:
+        a failed query is never "no process"."""
         if not self._handle:
             return 0
         info = self._accounting()
