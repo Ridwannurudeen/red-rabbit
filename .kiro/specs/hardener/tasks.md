@@ -119,6 +119,10 @@ Rules for every task:
   - Put it in `skeleton/tests/test_harden_imports.py`.
   - **Validates: Requirements 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6**
 
+- [ ] 2.17 Rewrite `imports.py` from this spec and its tests
+  - Same public names, signatures, return shapes and refusal strings; the frozen tests pass unchanged; no function body is carried over.
+  - _Requirements: 8.6, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12_
+
 - [x] 2.6 Implement `proofs.py`
   - `judge_base(runs, baseline_runs, arm_floor, added_test_ids)` (six runs, arm floor against the baseline of the same arm and seed, `executed_ids_cover`, flaky rule, `executed test ids not available`, `baseline not available`, `baseline not green under the proof boundary: <verdict>`; the Drill_Record is not an input), `judge_escape` (a failing id must belong to a new test file), `judge_fresh` with `accept_fresh` (planter proofs passed, patch id not in the Drill_Record), `judge_collateral` (named lost catches, improvements recorded and never a failure), `belongs_to_new_file`, `executed_ids_cover` and `with_isolation` (a non-`enforced` required worktree turns the proof into `did not run` with the reason `proof isolation <result>: <detail>`, cause `isolation`, every stored run DID_NOT_RUN, no CAUGHT kept). All pure.
   - _Requirements: 11.2, 11.3, 11.4, 11.5, 11.7, 12.2, 12.3, 12.4, 12.5, 13.4, 13.6, 13.7, 14.2, 14.3, 14.4, 22.5_
