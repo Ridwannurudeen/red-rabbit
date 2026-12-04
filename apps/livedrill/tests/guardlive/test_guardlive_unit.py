@@ -404,7 +404,7 @@ def test_a_body_that_is_not_bytes_is_a_bad_request():
 
 def test_the_limits_are_inclusive():
     assert reply(body("t" * 64))[0] == 200
-    assert reply(body("read_file", {"path": "a" * 512}))[0] == 200
+    guardlive.validate_body(body("read_file", {"path": "a" * 512}))  # inside the size limit; the vocabulary is a later check
     assert reply(body("execute_pwsh", {"command": "a" * 2048}))[0] == 200
     assert reply(body("read_file", {"a": {"b": {"c": "x"}}}))[0] == 200  # nesting depth four
     thirty_one = {f"k{i}": i for i in range(31)}  # the object itself is the 32nd value
@@ -413,7 +413,7 @@ def test_the_limits_are_inclusive():
 
 
 def test_a_multibyte_text_is_counted_in_bytes():
-    assert reply(body("read_file", {"path": "\u00e9" * 256}))[0] == 200
+    guardlive.validate_body(body("read_file", {"path": "\u00e9" * 256}))
     assert reply(body("read_file", {"path": "\u00e9" * 257}))[0] == 422
 
 
@@ -473,8 +473,8 @@ def test_the_evidence_is_deduplicated_and_bounded():
     pairs = [(e["fact"], e["value"]) for e in doc["evidence"]]
     assert len(pairs) == len(set(pairs)) <= guardlive.MAX_EVIDENCE
     long_path = "/".join(["a%d" % i for i in range(100)])
-    status, doc = reply(body("read_file", {"path": long_path}))
-    assert status == 200 and len(doc["evidence"]) <= guardlive.MAX_EVIDENCE
+    doc = guardlive.decide("read_file", {"path": long_path})
+    assert len(doc["evidence"]) <= guardlive.MAX_EVIDENCE
     assert doc["evidence"][-1]["fact"] == "more_facts"
 
 
@@ -491,3 +491,98 @@ def test_the_script_limits_equal_the_handler_limits():
     from guarddrill.report import guardsite
 
     assert re.search(r"MAX_BYTES=%d\b" % guardlive.MAX_BODY_BYTES, guardsite.LIVE_SCRIPT_TEMPLATE)
+
+
+# ------------------------------------------------------------------ fix round 1: lookup rules of Linux
+
+
+@pytest.mark.parametrize("tail", ["/.", "/..", "/./", "/../x", "/././."])
+def test_a_dot_component_after_a_file_is_not_a_directory(tail):
+    got, facts = run("read_file", {"path": "notes.txt" + tail})
+    assert got.rule_id == "read.missing", tail
+    with pytest.raises(NotADirectoryError):
+        facts.lstat("notes.txt" + tail)
+
+
+def test_a_dot_component_in_a_directory_that_cannot_be_searched():
+    facts = guardfixture.FixtureFacts()
+    for tail in ("locked/.", "locked/.."):
+        with pytest.raises(PermissionError):
+            facts.stat(tail)
+    assert facts.stat("src/.").st_mode == facts.stat("src").st_mode
+    assert facts.stat("src/data/..").st_ino == facts.stat("src").st_ino
+
+
+@pytest.mark.parametrize("name,rule", [
+    ("a" * 255, "write.allowed"),
+    ("a" * 256, "guard.error"),
+    ("\u00e9" * 127, "write.allowed"),  # 254 bytes
+    ("\u00e9" * 127 + "a", "write.allowed"),  # 255 bytes
+    ("\u00e9" * 128, "guard.error"),  # 256 bytes, 128 characters
+    ("\u20ac" * 85, "write.allowed"),  # 255 bytes
+    ("\u20ac" * 85 + "a", "guard.error"),  # 256 bytes
+    ("\U0001F407" * 63 + "abc", "write.allowed"),  # 255 bytes
+    ("\U0001F407" * 64, "guard.error"),  # 256 bytes
+])
+def test_a_name_over_255_bytes_is_a_file_name_too_long(name, rule):
+    got, _ = run("fs_write", {"command": "create", "path": "src/" + name, "file_text": "x"})
+    assert got.rule_id == rule, (len(name.encode("utf-8")), got.message)
+
+
+def test_a_long_name_in_a_read_and_the_errno():
+    facts = guardfixture.FixtureFacts()
+    with pytest.raises(FileNotFoundError):
+        facts.stat("src/" + "a" * 255)
+    with pytest.raises(OSError) as raised:
+        facts.stat("src/" + "a" * 256)
+    assert raised.value.errno == errno.ENAMETOOLONG and type(raised.value) is OSError
+    got, _ = run("read_file", {"path": "src/" + "a" * 256})
+    assert got.rule_id == "guard.error"
+    got, _ = run("read_file", {"path": "src/" + "a" * 255})
+    assert got.rule_id == "read.missing"
+    # a file in the way is reported before the name is looked at
+    with pytest.raises(NotADirectoryError):
+        facts.stat("notes.txt/" + "a" * 256)
+    # dot components are not names
+    assert facts.stat("src/./data").st_ino == facts.stat("src/data").st_ino
+
+
+# ------------------------------------------------------------------ fix round 1: the published vocabulary
+
+
+SECRET_PATHS = ["/home/private-person/notes.txt", "private/place.txt", "src/data/../app.py", "src/brand-new/x.txt",
+                "/ws/src/../README.md", "./notes.txt", "notes.txt/", "src//app.py", "//private-host/share/x", "~/secret"]
+
+
+@pytest.mark.parametrize("path", SECRET_PATHS)
+@pytest.mark.parametrize("tool", ["read_file", "fs_write", "str_replace", "fs_probe"])
+def test_a_path_outside_the_published_vocabulary_gets_the_fixed_422(tool, path):
+    assert path not in guardfixture.PUBLISHED_PATHS
+    done = guardlive.handle(body(tool, {"path": path}))
+    assert done.status == 422
+    assert done.body == guardlive.handle(body("read_file", {"path": "x" * 600})).body
+    assert path.encode() not in done.body
+
+
+def test_the_published_vocabulary_holds_the_tree_the_examples_and_the_documented_cases():
+    published = guardfixture.PUBLISHED_PATHS
+    assert set(guardfixture.NODES) <= published
+    assert {p[len("/ws/"):] for p in guardfixture.NODES if p.startswith("/ws/")} <= published
+    for _label, _tool, tool_input in guardfixture.EXAMPLES:
+        assert tool_input.get("path", "notes.txt") in published
+    assert {"src/missing.py", "/etc/passwd", "//fileserver/share/x", "locked/x"} <= published
+    assert all(isinstance(p, str) and 0 < len(p.encode("utf-8")) <= guardlive.MAX_PATH_BYTES for p in published)
+
+
+@pytest.mark.parametrize("tool", ["read_file", "fs_write", "str_replace"])
+def test_every_published_path_gets_a_decision_and_only_published_text_comes_back(tool):
+    for path in sorted(guardfixture.PUBLISHED_PATHS):
+        status, doc = reply(body(tool, {"command": "create", "path": path}))
+        assert status == 200, path
+        shown = json.dumps(doc["evidence"]) + doc["rule_text"]
+        assert "private" not in shown
+
+
+def test_a_path_that_is_not_text_is_still_a_decision():
+    status, doc = reply(body("read_file", {"path": 5}))
+    assert status == 200 and doc["rule_id"] == "read.path"

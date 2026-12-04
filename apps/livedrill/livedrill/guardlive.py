@@ -187,6 +187,15 @@ def validate_body(raw: bytes) -> tuple[object, object]:
     return tool, tool_input
 
 
+def check_vocabulary(tool_input: object) -> None:
+    """``GuardLiveError(422)`` for a text path that the fixture does not publish. Such a path is never decided,
+    so it is never echoed in a rule text or in the evidence."""
+    if isinstance(tool_input, dict):
+        path = tool_input.get("path")
+        if isinstance(path, str) and path not in guardfixture.PUBLISHED_PATHS:
+            raise GuardLiveError(422)
+
+
 # ------------------------------------------------------------------ the decision
 
 
@@ -269,6 +278,7 @@ def handle(raw_body: bytes, *, wall: float = guardfixture.WALL_SECONDS, max_step
     """Answer one ``POST /api/guard/decide`` body. Never raises; no submitted text is kept or returned."""
     try:
         tool, tool_input = validate_body(raw_body)
+        check_vocabulary(tool_input)
         return _json(200, decide(tool, tool_input, wall=wall, max_steps=max_steps, clock=clock))
     except GuardLiveError as exc:
         return _error(exc.status)

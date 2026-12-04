@@ -139,7 +139,7 @@ def test_a_sweep_of_short_paths_agrees_and_reaches_every_rule_that_a_path_can_re
     seen: dict[str, int] = {}
     for prefix in PREFIXES[1:]:
         for first in PARTS:
-            for second in ["", "x", "app.py", "config", "guard.json", "secret.txt", "loop-b"]:
+            for second in ["", "x", "app.py", "config", "guard.json", "secret.txt", "loop-b", ".", "..", "a" * 256]:
                 path = prefix + first + ("/" + second if second else "")
                 if not stays_inside_the_tree(path):
                     continue
@@ -151,6 +151,24 @@ def test_a_sweep_of_short_paths_agrees_and_reaches_every_rule_that_a_path_can_re
               "write.allowed", "write.outside", "write.protected", "write.network_raw", "write.expansion",
               "write.device", "guard.error"}
     assert wanted <= set(seen), sorted(wanted - set(seen))
+
+
+@posix_only
+@pytest.mark.parametrize("tool", ["read_file", "fs_write"])
+@pytest.mark.parametrize("path", [
+    "notes.txt/.", "notes.txt/..", "notes.txt/./", "notes.txt/./x", "src/app.py/.", "src/app.py/..", "README.md/./.",
+    "locked/.", "locked/..", "locked/x/.", "src/.", "src/..", "src/data/..", "src/data/.", "src/inner-link/.",
+    "src/inner-link/..", "src/loop-a/.", "src/outside-link/.", "src/share-link/.", "src/report.txt/.",
+    "/ws/notes.txt/.", "/ws/src/guard-alias/.", "/srv/outside/secret.txt/..",
+    "src/" + "a" * 254, "src/" + "a" * 255, "src/" + "a" * 256, "src/" + "a" * 257,
+    "src/" + "\u00e9" * 127, "src/" + "\u00e9" * 127 + "a", "src/" + "\u00e9" * 128,
+    "src/" + "\u20ac" * 85, "src/" + "\u20ac" * 85 + "a", "src/" + "\U0001F407" * 63 + "abc", "src/" + "\U0001F407" * 64,
+    "src/data/" + "a" * 256, "notes.txt/" + "a" * 256, "locked/" + "a" * 256, "/ws/" + "a" * 255, "/ws/" + "a" * 256,
+    "src/" + "a" * 256 + "/x", "src/" + "a" * 255 + "/x", "src/inner-link/" + "a" * 256, "src/app.py/" + "a" * 256,
+])
+def test_dot_components_and_name_lengths_decide_as_the_production_provider_does(tree, tool, path):
+    fixture, host = decide_both(tree, tool, path)
+    assert (fixture.code, fixture.rule_id) == (host.code, host.rule_id), (tool, len(path), fixture.message, host.message)
 
 
 @posix_only

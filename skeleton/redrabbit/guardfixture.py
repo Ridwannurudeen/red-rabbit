@@ -30,6 +30,7 @@ GUARD_PATH = "/opt/redrabbit/_guard.py"
 LIVE_NAMES = ("rabbit-1",)
 DEVICE = 1
 MAX_LINKS = 40  # the Linux limit on links met in one lookup
+NAME_MAX = 255  # the Linux limit on one path component, in bytes
 MAX_STEPS = 20000
 WALL_SECONDS = 0.5
 MAX_LOG = 500
@@ -164,6 +165,24 @@ EXAMPLES = (
     ("Run a shell command", "execute_pwsh", {"command": "ls -la"}),
 )
 
+# Cases that the page documents besides the tree and the examples: a missing child, a missing file in the
+# write root, a path under a directory that cannot be searched, and paths outside the read root.
+DOCUMENTED = ("src/missing.py", "missing.txt", "src/new-file.txt", "locked/x", "/etc/passwd", "../outside.txt",
+              "//fileserver/share/x")
+
+
+def _published() -> frozenset[str]:
+    """Every spelling of a path that the page shows: the tree (absolute, and relative to the working directory),
+    the paths of the examples and the documented cases. The handler decides no other spelling."""
+    paths = set(NODES)
+    paths.update(p[len(CWD) + 1:] for p in NODES if p.startswith(CWD + "/"))
+    paths.update(tool_input["path"] for _label, _tool, tool_input in EXAMPLES if "path" in tool_input)
+    paths.update(DOCUMENTED)
+    return frozenset(paths)
+
+
+PUBLISHED_PATHS = _published()
+
 
 class FixtureStat(NamedTuple):
     st_mode: int
@@ -184,9 +203,10 @@ _ERRORS = {
     errno.ENOTDIR: (NotADirectoryError, "Not a directory"),
     errno.EACCES: (PermissionError, "Permission denied"),
     errno.ELOOP: (OSError, "Too many levels of symbolic links"),
+    errno.ENAMETOOLONG: (OSError, "File name too long"),
 }
 _WORDS = {errno.ENOENT: "absent", errno.ENOTDIR: "not a directory", errno.EACCES: "permission denied",
-          errno.ELOOP: "too many links"}
+          errno.ELOOP: "too many links", errno.ENAMETOOLONG: "name too long"}
 
 
 def _fail(code: int, path: str) -> OSError:
@@ -276,16 +296,20 @@ class FixtureFacts:
         while queue:
             self._tick()
             part = queue.popleft()
-            if part in ("", "."):
+            if part == "":
                 continue
             here = NODES[current]
             if here.kind == "deny":
                 raise _fail(errno.EACCES, path)
             if here.kind != "dir":
                 raise _fail(errno.ENOTDIR, path)
+            if part == ".":
+                continue
             if part == "..":
                 current = posixpath.dirname(current) or "/"
                 continue
+            if len(part.encode("utf-8", "surrogatepass")) > NAME_MAX:
+                raise _fail(errno.ENAMETOOLONG, path)
             candidate = posixpath.join(current, part)
             node = NODES.get(candidate)
             if node is None:

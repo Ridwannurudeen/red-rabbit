@@ -89,8 +89,8 @@ def public_bodies() -> list[str]:
     out += [body(tool, tool_input).decode("utf-8") for _label, tool, tool_input in guardfixture.EXAMPLES]
     # fresh edited calls, as a visitor would write them
     out += [
-        body("read_file", {"path": "src/data/../app.py"}).decode("utf-8"),
-        body("fs_write", {"command": "create", "path": "src/brand-new/deeper/file.txt", "file_text": "x"}).decode("utf-8"),
+        body("read_file", {"path": "src/data/table.csv"}).decode("utf-8"),
+        body("fs_write", {"command": "create", "path": "src/missing.py", "file_text": "x"}).decode("utf-8"),
         body("read_file", {"path": "src/inner-link", "note": "edited"}).decode("utf-8"),
         body("str_replace", {"path": "src/loop-a"}).decode("utf-8"),
         body("read_file", {"path": "locked/x"}).decode("utf-8"),
