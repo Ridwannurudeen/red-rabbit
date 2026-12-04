@@ -70,6 +70,8 @@ Guard Drill makes one additive change to the Engine: an optional launcher prefix
 | `skeleton/redrabbit/hookreplay.py` | 724 to 731 (the `session.run` call and its `except`) | With a prefix, start `[*launcher_prefix, *split_command(command)]` as an argument list with `command_string=False`. `SplitError` is also caught. |
 | `skeleton/redrabbit/githookgate.py` | 385 to 388 (the `session.run` call) | With a prefix, start `[*launcher_prefix, *cmd]`. |
 
+Behind a prefix, the start of the launcher proves nothing about the hook, and a launcher setup refusal exits 125 as a hook may. So both gates classify the exit only when the launcher left a completion receipt (`skeleton/redrabbit/launchreceipt.py`, Requirement 19.7 of `.kiro/specs/gates`). `isolate.py` (AppContainer) and the shared supervisor (bwrap and the census launcher) write it after the hook's own exit is known; a launcher without it gets DID_NOT_RUN.
+
 ## Status
 
 Guard Drill runs from source and its offline suite passes. The five IDE exit-code trials are not recorded yet, so the map labels the IDE reading `per documentation, not confirmed`. The `live` subcommand is optional, starts the real `kiro-cli` and costs credits. It launches `kiro-cli chat --v3 --no-interactive ...` because kiro-cli 3.5.0 runs the V2 engine by default in headless mode, and V2 cannot load a project agent (`Mode 'guarddrill-live' not found`).

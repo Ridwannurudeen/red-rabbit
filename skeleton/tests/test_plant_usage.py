@@ -264,3 +264,12 @@ def test_property_17_a_reading_never_stops_the_run(shared_world, text, how):
         assert got.is_null and got.figures == {}
     assert len(got.text) <= 500
     assert shared_world.live_entries() == []
+
+
+def test_a_usage_command_that_never_started_is_a_null_reading(world, monkeypatch):
+    # Requirement 19.8: the launcher's output is never read as credit figures.
+    monkeypatch.setattr(procguard, "run_contained", lambda cmd, *a, **k: procguard.ContainedProcess(
+        list(cmd), 0, P7, "bwrap: execvp kiro-cli: No such file or directory\n", target_exec=False))
+    got = read_usage(world.repo, world.prefix)
+    assert got.is_null and got.figures == {} and "could not start" in got.reason
+    assert world.live_entries() == []

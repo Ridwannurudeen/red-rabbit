@@ -202,6 +202,22 @@ def test_session_start_failure_is_did_not_run(env):
     _check_common(env)
 
 
+def test_a_session_that_never_started_is_did_not_run_whatever_the_launcher_said(env):
+    # Requirement 19.8: target_exec False is a refused start; no exit code or output is read,
+    # so a launcher's exit 0 with no model output is not "model declined".
+    from redrabbit.procguard import ContainedProcess
+
+    env.mp.setattr(live, "run_contained", lambda cmd, *a, **k: ContainedProcess(
+        list(cmd), 0, "", "bwrap: execvp kiro-cli: No such file or directory\n", target_exec=False))
+    assert _run(env, "silent") == 0
+    data = _comparison(env)
+    assert data["classification"] == live.DID_NOT_RUN
+    assert data["status"] == live.INCONCLUSIVE
+    assert "could not start" in data["reason"] and "No such file" in data["reason"]
+    assert data["session"]["completed"] is False and data["session"]["exit_code"] is None
+    _check_common(env)
+
+
 def test_out_folder_not_writable_exits_1(env, capsys):
     blocker = Path(env.out).parent / "blocker"
     blocker.write_text("a file, not a folder\n", encoding="utf-8")

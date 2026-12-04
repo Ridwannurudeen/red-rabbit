@@ -384,7 +384,8 @@ class GitHookGate:
         began = time.perf_counter()
         try:
             if context.launcher_prefix:
-                done = session.run([*context.launcher_prefix, *cmd], scratch, timeout, stdin)
+                done = session.run([*context.launcher_prefix, *cmd], scratch, timeout, stdin,
+                                   behind_launcher=True)
             else:
                 done = session.run(cmd, scratch, timeout, stdin)
         except (OSError, ContainError) as exc:
@@ -393,7 +394,8 @@ class GitHookGate:
                           info, commands=[cmd], scratch_edits_applied=edits)
         elapsed = time.perf_counter() - began
         if done is None:
-            info["process_created"] = True
+            # Behind a launcher prefix only the launcher is known to have started.
+            info["process_created"] = not context.launcher_prefix
             return answer("DID_NOT_RUN", f"timed out after {timeout}s", info, commands=[cmd],
                           duration_seconds=elapsed, durations=[elapsed],
                           scratch_edits_applied=edits)

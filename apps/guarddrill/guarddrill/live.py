@@ -20,7 +20,7 @@ from redrabbit.agents import ENGINE, ENGINE_FLAG
 from redrabbit.gateapi import GateContext, safe_run
 from redrabbit.hookreplay import split_command
 from redrabbit.permissionrule import PermissionRuleGate
-from redrabbit.procguard import ContainError, run_contained
+from redrabbit.procguard import ContainError, not_started_message, run_contained
 from redrabbit.records import GuardRabbit
 
 from guarddrill import textutil
@@ -275,6 +275,10 @@ def _run(out: Path, throwaway: Path, kiro_cli: str, env: dict[str, str]) -> int:
             duration = time.monotonic() - started
             if result is None:
                 reason = f"the session ran longer than {SESSION_TIMEOUT:.0f} seconds and was stopped"
+            elif getattr(result, "target_exec", True) is False:
+                # kiro-cli never started: no exit code, output or marker check is read. The
+                # reason names the program, never the path of the prefix.
+                reason = not_started_message("kiro-cli", result)
             else:
                 exit_code = result.returncode
                 stdout = result.stdout or ""

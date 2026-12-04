@@ -17,7 +17,10 @@ This is the code outside the sandbox. The census launcher and the plain ``bwrap`
 
 Any refusal kills the sandbox, publishes no completion and returns ``LAUNCHER_FAILURE``
 with a reason from a closed list. The terminal verdict is the ``bwrap`` status exit code;
-the Bridge records are evidence and must agree with it.
+the Bridge records are evidence and must agree with it. Only a run that got that far also
+writes the Engine's completion receipt when one was asked for (``RR_LAUNCH_RECEIPT``, see
+``guarddrill.isolate.write_launch_receipt``), so the Engine never reads a refusal's 125 as the
+guard's own exit.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from .. import isolate as _isolate
 from . import MAX_BRIDGE_BYTES, MAX_PAYLOAD_BYTES, SANDBOX_MODULES, bridge, landlock, seccomp
 
 LAUNCHER_FAILURE = 125
@@ -465,8 +469,10 @@ def run(policy, command: list[str], cwd: str, receipt, *, builder: Builder,
     mode = getattr(policy, "landlock", "required")
     opened: list[int] = []
     pins: list[int] = []
+    # The Engine's completion receipt request, taken out of this process's environment first.
+    request = _isolate.take_launch_receipt()
     try:
-        return _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
+        code = _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr,
                     python, directory, digests, bwrap, mode, opened, pins, withhold, on_records,
                     timeout)
     except Refused as refusal:
@@ -481,10 +487,16 @@ def run(policy, command: list[str], cwd: str, receipt, *, builder: Builder,
         for fd in opened + pins:
             _close(fd)
         raise
+    if code is not None:
+        # The status stream, the Bridge and the caller's own receipt all agreed: the guard
+        # command ran to its end and ``code`` is its exit status.
+        _isolate.write_launch_receipt(request, code)
+        return code
+    return LAUNCHER_FAILURE
 
 
 def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, python,
-         directory, digests, bwrap, mode, opened, pins, withhold, on_records, timeout) -> int:
+         directory, digests, bwrap, mode, opened, pins, withhold, on_records, timeout) -> int | None:
     budget = RUN_TIMEOUT if timeout is None else timeout
     if (isinstance(budget, bool) or not isinstance(budget, (int, float))
             or not math.isfinite(budget) or not 0 < budget <= 3600):
@@ -633,7 +645,7 @@ def _run(policy, command, cwd, receipt, builder, spawn, stdin, stdout, stderr, p
     err = stderr if stderr is not None else getattr(sys.stderr, "buffer", None)
     replay(outputs, out, err)
     if receipt is not None and not receipt.completed(terminal, digest):
-        return LAUNCHER_FAILURE
+        return None
     return terminal
 
 

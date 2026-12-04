@@ -27,6 +27,7 @@ from typing import Any
 from redrabbit import _guard, containment, live
 from redrabbit.gateapi import GateContext
 from redrabbit.gateenv import build_gate_env, pin_cwd
+from redrabbit.launchreceipt import launch_receipt
 from redrabbit.procguard import not_started_message, run_contained
 from redrabbit.records import WORKSPACE_TOKEN, GateAnswer, GuardRabbit, ScratchEdit, excerpt
 from redrabbit.worktree import WorktreeManager, _remove_tree
@@ -591,17 +592,40 @@ class GuardSession:
             self._env["GIT_DIR"] = str(self._env_dir / "no-repository")
         return pin_cwd(dict(self._env), cwd if cwd is not None else self.scratch)
 
-    def run(self, cmd, cwd=None, timeout=None, stdin_bytes=None, command_string=False):
-        """Start a command through ``run_contained``; the only way a gate starts a process."""
-        done = run_contained(
-            cmd, cwd if cwd is not None else self.scratch, self.env(cwd), timeout,
-            stdin_bytes=stdin_bytes, command_string=command_string,
-        )
-        if done is not None and getattr(done, "target_exec", True) is False:
-            # The command never ran: its exit status is the launcher's. The gates catch OSError
-            # and answer DID_NOT_RUN with no process created, as for a refused start on Windows.
-            raise OSError(not_started_message(cmd, done))
-        return done
+    def run(self, cmd, cwd=None, timeout=None, stdin_bytes=None, command_string=False,
+            behind_launcher=False):
+        """Start a command through ``run_contained``; the only way a gate starts a process.
+
+        ``behind_launcher`` True says that ``cmd`` starts with an isolation launcher prefix. The
+        exec status then confirms only the launcher, so the launcher must also leave a
+        completion receipt for the inner command (``launchreceipt``) with the status it
+        returned; without one this raises ``OSError`` and the gates answer DID_NOT_RUN.
+        """
+        if not behind_launcher:
+            done = run_contained(
+                cmd, cwd if cwd is not None else self.scratch, self.env(cwd), timeout,
+                stdin_bytes=stdin_bytes, command_string=command_string,
+            )
+            if done is not None and getattr(done, "target_exec", True) is False:
+                # The command never ran: its exit status is the launcher's. The gates catch
+                # OSError and answer DID_NOT_RUN with no process created, as for a refused start
+                # on Windows.
+                raise OSError(not_started_message(cmd, done))
+            return done
+        with launch_receipt() as receipt:
+            done = run_contained(
+                cmd, cwd if cwd is not None else self.scratch, {**self.env(cwd), **receipt.env()},
+                timeout, stdin_bytes=stdin_bytes, command_string=command_string,
+            )
+            if done is not None and getattr(done, "target_exec", True) is False:
+                raise OSError(not_started_message(cmd, done))
+            if done is not None and not receipt.confirms(done.returncode):
+                # The launcher ran but did not confirm that the inner command ran to its end
+                # (a refused isolation step exits 125, as a command may): no verdict.
+                lines = [l.strip() for l in (done.stderr or "").splitlines() if l.strip()]
+                why = lines[0][:200] if lines else f"exit status {done.returncode}"
+                raise OSError(f"the isolation launcher did not confirm that the command ran: {why}")
+            return done
 
     # -- outcome
 

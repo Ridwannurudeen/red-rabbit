@@ -721,6 +721,58 @@ def test_refused_record_is_did_not_run(tmp_path):
     assert landlock_refusal.failure() == "landlock required but unavailable"
 
 
+def _engine_receipt(tmp_path, monkeypatch):
+    """The Engine's completion receipt request, as the hook gates set it (Requirement 19.7)."""
+    from redrabbit.launchreceipt import LaunchReceipt
+
+    folder = tmp_path / "engine-receipt"
+    folder.mkdir(parents=True)
+    expected = LaunchReceipt(folder)
+    for name, value in expected.env().items():
+        monkeypatch.setenv(name, value)
+    return expected
+
+
+@linux_supervisor
+@pytest.mark.parametrize("code", [0, 2, 125])
+def test_a_judged_run_writes_the_engine_receipt_with_the_guard_exit(tmp_path, monkeypatch, code):
+    expected = _engine_receipt(tmp_path, monkeypatch)
+    h = _Harness(tmp_path, frames=lambda r: _frames(r, exit_code=code), status_exit=code, rc=code)
+    assert h.run() == code
+    assert expected.confirms(code) and not expected.confirms(code + 1)
+    assert isolate.LAUNCH_RECEIPT_ENV not in os.environ and isolate.LAUNCH_NONCE_ENV not in os.environ
+
+
+@linux_supervisor
+def test_a_refused_run_writes_no_engine_receipt(tmp_path, monkeypatch):
+    expected = _engine_receipt(tmp_path, monkeypatch)
+    h = _Harness(tmp_path, frames=lambda r: _frames(r, kinds=("hello", "refused", "end"), step="seccomp"),
+                 status_exit=125, rc=125)
+    assert h.run() == launcher.LAUNCHER_FAILURE
+    assert not expected.path.exists() and not expected.confirms(125)
+    expected = _engine_receipt(tmp_path / "status", monkeypatch)
+    differs = _Harness(tmp_path / "status", status_exit=0, rc=1)
+    assert differs.run() == launcher.LAUNCHER_FAILURE and not expected.path.exists()
+
+
+def test_the_launcher_receipt_helpers_match_the_engine_protocol(tmp_path):
+    from redrabbit import launchreceipt
+
+    assert (isolate.LAUNCH_RECEIPT_ENV, isolate.LAUNCH_NONCE_ENV) == (
+        launchreceipt.RECEIPT_ENV, launchreceipt.NONCE_ENV)
+    expected = launchreceipt.LaunchReceipt(tmp_path)
+    env = {"KEEP": "1", **expected.env()}
+    request = isolate.take_launch_receipt(env)
+    assert env == {"KEEP": "1"} and request == (str(expected.path), expected.nonce)
+    assert isolate.take_launch_receipt({}) is None
+    isolate.write_launch_receipt(None, 0)
+    isolate.write_launch_receipt((str(expected.path), "not-hex"), 0)
+    isolate.write_launch_receipt(request, -9)
+    assert not expected.path.exists()
+    isolate.write_launch_receipt(request, 3)
+    assert expected.confirms(3) and not expected.confirms(0)
+
+
 @linux_supervisor
 def test_missing_started_is_did_not_run(tmp_path):
     # started but no exit record: a valid stream, but the run cannot be judged

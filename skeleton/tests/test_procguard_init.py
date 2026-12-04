@@ -238,15 +238,15 @@ def test_the_command_is_process_2_with_the_init_as_its_parent_and_no_capability(
         "print([l for l in open('/proc/self/status') if l.startswith('CapEff')][0].split()[1])")
     assert done.returncode == 0, done
     assert done.stdout.split() == ["2", "1", "0000000000000000"], done
-    assert report == "ok"
+    assert report == "exec\nok exit 0 exec"
 
 
 @needs_userns
 def test_the_exit_status_and_the_signal_of_the_command_are_relayed():
     done, report = _start("import sys; sys.exit(7)")
-    assert (done.returncode, report) == (7, "ok")
+    assert (done.returncode, report) == (7, "exec\nok exit 7 exec")
     done, report = _start("import os, signal; os.kill(os.getpid(), signal.SIGTERM)")
-    assert (done.returncode, report) == (-signal.SIGTERM, "ok")
+    assert (done.returncode, report) == (-signal.SIGTERM, "exec\nok signal 15 exec")
 
 
 @needs_userns
@@ -257,7 +257,7 @@ def test_a_process_left_alive_when_the_command_ends_is_reported_and_killed():
         "    time.sleep(30)\n"
         "    os._exit(0)\n")
     assert done.returncode == 0, done
-    assert report == "escape"
+    assert report == "exec\nescape exit 0 exec"
 
 
 @needs_userns

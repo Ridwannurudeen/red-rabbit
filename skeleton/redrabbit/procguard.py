@@ -128,9 +128,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from redrabbit import live as live_list
+from redrabbit import pidns_init
 
 __all__ = ["ContainError", "ContainedProcess", "escapes_pending", "exclusive_run", "not_started_message",
-           "run_contained", "take_escapes"]
+           "require_started", "run_contained", "take_escapes"]
 
 JOB_KILL_WAIT_SECONDS = 10.0
 # How long a run waits for another contained run on the machine to finish (Windows).
@@ -150,14 +151,27 @@ class ContainedProcess(subprocess.CompletedProcess):
     ``target_exec`` is True when the operating system ran the command (``execve`` succeeded, or
     Windows created the process). It is False when the start was refused or failed (no such
     file, no permission, a launcher that never reached ``execve``). On Linux the launcher
-    reports it through a close-on-exec pipe (``pidns_init.py``), so the command cannot forge it
-    and a command that really exits with 127 is still ``target_exec`` True. A ``returncode``
-    is the command's own only when ``target_exec`` is True.
+    confirms the exec through ``/proc`` and reports it on its own descriptor (``pidns_init.py``),
+    so the command cannot forge it and a command that really exits with 127 is still
+    ``target_exec`` True. A ``returncode`` is the command's own only when ``target_exec`` is True;
+    every caller routes ``target_exec`` False to its did-not-run path first
+    (:func:`require_started`).
     """
 
     def __init__(self, args, returncode, stdout=None, stderr=None, target_exec: bool = True) -> None:
         super().__init__(args, returncode, stdout, stderr)
         self.target_exec = target_exec
+
+
+def require_started(cmd, done):
+    """Return ``done``; raise :class:`ContainError` when the target command never started.
+
+    ``done`` is what :func:`run_contained` returned. ``None`` (a timeout of a started command)
+    and a ``CompletedProcess`` without ``target_exec`` (a test double) pass unchanged.
+    """
+    if done is not None and getattr(done, "target_exec", True) is False:
+        raise ContainError(not_started_message(cmd, done))
+    return done
 
 
 def not_started_message(cmd, done) -> str:
@@ -360,9 +374,13 @@ def _run_contained(
 ) -> subprocess.CompletedProcess | None:
     """Run ``cmd`` and kill everything it started before returning.
 
-    Returns ``None`` on timeout, otherwise a ``CompletedProcess`` whose output is
-    decoded as UTF-8 with ``errors="replace"``. Raises :class:`ContainError` when
-    the container cannot be set up (the command is then not left running).
+    Returns ``None`` on a timeout once the target command was confirmed started (on Windows the
+    process was created; on Linux the launcher reported ``exec``); a timeout before that raises
+    :class:`ContainError`, so ``None`` always means the command ran and was stopped. Otherwise
+    it returns a ``ContainedProcess`` whose output is decoded as UTF-8 with ``errors="replace"``
+    and whose ``returncode`` on Linux is the wait status from the launcher's terminal report.
+    Raises :class:`ContainError` when the container cannot be set up (the command is then not
+    left running) or when the launcher gave no terminal report.
 
     ``stdin_bytes`` is written to a temporary file that becomes the child's stdin;
     ``None`` keeps stdin closed (DEVNULL). A ``str`` command is accepted only with
@@ -430,19 +448,27 @@ def _run_contained(
             # Nothing was killed and nothing is recorded: the process may belong to the user.
             raise ContainError("; ".join(unattributed))
         if timed_out:
+            if not getattr(container, "target_exec", True):
+                # The launcher never confirmed that the command started (a setup that hung, a
+                # launcher killed before the exec). A timeout is a launch only once it did.
+                raise ContainError(
+                    f"timed out after {timeout:g}s before the target command was confirmed "
+                    "started; the run is refused")
             return None
         if getattr(container, "report_missing", False):
-            # The namespace init never said "ok": it was stopped, killed or failed to start (a
-            # signal to the launcher, an unshare that failed at run time). The command's status
-            # is not the command's own, so the run is refused instead of answered.
+            # The launcher never gave a terminal report holding the command's wait status: it
+            # was stopped, killed or failed to start (a signal to the launcher or to the
+            # ``bwrap`` monitor, an unshare that failed at run time). Its own exit status is not
+            # the command's, so the run is refused instead of answered.
             raise ContainError(
                 "the PID namespace init gave no report (exit status "
                 f"{container.proc.returncode}); the run is refused")
+        status = getattr(container, "status", None)
         out.seek(0)
         err.seek(0)
         return ContainedProcess(
             popen_cmd if isinstance(popen_cmd, list) else [popen_cmd],
-            container.proc.returncode,
+            container.proc.returncode if status is None else status,
             out.read().decode("utf-8", errors="replace"),
             err.read().decode("utf-8", errors="replace"),
             target_exec=getattr(container, "target_exec", True),
@@ -594,14 +620,18 @@ class _PosixContainer:
                  init_report: bool = True) -> None:
         self.proc = proc
         self.report_fd = report_fd
-        self.init_report = init_report  # False: ``bwrap`` mode, the report is only the exec status
+        self.init_report = init_report  # False: ``bwrap`` mode, the report comes from the monitor
         self.report_missing = False
+        self.status: int | None = None  # the command's wait status from the terminal frame
         self.target_exec = report_fd is None  # no report channel: nothing to say, as on Windows
 
     def escape_messages(self) -> list[str]:
-        """What the namespace init reported: a process was still alive when the command ended.
+        """Read the report of the launcher; return the escape it reported, if any.
 
-        On a ``pidns_init`` run a report that is not ``ok`` or ``escape`` sets ``report_missing``.
+        The report is parsed by ``pidns_init.parse_report``: a start frame, then a terminal frame
+        that holds the command's wait status. ``target_exec`` is True only for a valid ``exec``
+        start frame; ``report_missing`` is True without a valid terminal frame; ``status`` is the
+        command's return code from the terminal frame (``-N`` for a signal).
         """
         fd, self.report_fd = self.report_fd, None
         if fd is None:
@@ -610,7 +640,7 @@ class _PosixContainer:
         try:
             os.set_blocking(fd, False)
             deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and len(data) <= pidns_init.REPORT_LIMIT:
                 try:
                     chunk = os.read(fd, 256)
                 except BlockingIOError:
@@ -619,21 +649,18 @@ class _PosixContainer:
                 if not chunk:
                     break
                 data += chunk
-                if data.endswith(b"\n"):
-                    break
         except OSError:
             pass
         finally:
             os.close(fd)
-        words = data.split()
-        if self.init_report:
-            first = words[:1]
-            self.report_missing = first not in ([b"ok"], [b"escape"])
-            self.target_exec = words[1:2] != [b"noexec"]  # ``ok`` alone: the command was exec'd
-        else:
-            first = []
-            self.target_exec = words[:1] == [b"exec"]
-        if first != [b"escape"]:
+        executed, terminal = pidns_init.parse_report(data, monitor=not self.init_report)
+        self.target_exec = executed
+        self.report_missing = terminal is None
+        if terminal is None:
+            return []
+        word, kind, number = terminal
+        self.status = -number if kind == "signal" else number
+        if word != "escape":
             return []
         return [
             "a process was still alive in the PID namespace when the command ended (it was "

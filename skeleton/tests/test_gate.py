@@ -945,3 +945,18 @@ def test_an_isolated_run_still_refuses_an_import_from_outside_the_worktree(suite
         word, detail = C.per_id_answer(node, seal, collect, run)
         assert word == "executed", detail
         assert _answer(PerIdRun(node, "full", 0, word, detail, record(answer, collect, run)), seal)[0] == "no evidence"
+
+
+def test_a_pytest_that_never_started_is_did_not_run_and_reads_no_output(suite, monkeypatch):
+    # Requirement 19.8: target_exec False goes to the did-not-run path before any output or
+    # exit status is read; the launcher's status and text are never the suite's.
+    from redrabbit import gate as gate_mod
+    from redrabbit.procguard import ContainedProcess
+
+    wt = suite({"test_x.py": "def test_bad():\n    assert False\n"})
+    monkeypatch.setattr(gate_mod, "run_contained", lambda cmd, *a, **k: ContainedProcess(
+        list(cmd), 1, "test_x.py::test_bad\n", "bwrap: execvp python: No such file or directory\n",
+        target_exec=False))
+    answer = run(wt, "full")
+    assert answer.verdict == "DID_NOT_RUN" and answer.exit_code is None, answer
+    assert "could not start" in answer.reason and answer.failing_test_ids == []
