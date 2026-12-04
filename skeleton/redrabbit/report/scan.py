@@ -1,254 +1,270 @@
-"""The Output_Scan: reads the generated files and names each forbidden construct they hold.
+"""Output_Scan: the last check of a built site before anything is written (Requirement 27).
 
-``violations`` takes ``name -> bytes`` and returns ``Violation`` records, one for each
-(file, construct) pair. It is pure: it reads its arguments, writes nothing and never puts a
-scanned value into a finding. The report command runs it before it writes and exits 1 when it
-finds anything. The rules are Requirement 27 of ``.kiro/specs/report`` (they carry forward
-Requirements 14.4, 14.5, 14.9, 15.8 and 23.4 to 23.5):
+``violations`` is given the generated files as ``name -> bytes``. It answers with one
+``Violation`` per file and forbidden construct, sorted by file and then by construct, and it
+never copies a scanned value into an answer. The report command refuses to write when the
+answer is not empty.
 
-* Pages are read through the standard-library HTML tokenizer, so elements, attributes and text
-  are what a browser reads.
-* Three questions are asked of every piece of text, each on its own and none of them reads the
-  output of the redaction: is every character and atom allowed (``unlisted text``), does a
-  Known_Private_Value or a Login_Name atom occur (``private value``), and does a digit stand
-  near the word credit (``credit figure``).
-* A JSON file is read through its decoded keys and strings. Anything that cannot be parsed is a
-  finding of its own and is then read as plain text.
-* This module holds no regular expression.
+How the files are read:
+
+* A Page goes through the standard-library HTML tokenizer, so what is checked is what a
+  browser sees: elements, decoded attribute values, text nodes and comments. Markup
+  declarations that the tokenizer would turn into comments, or would fail on, are findings.
+* Every piece of text is asked three separate questions, and none of them looks at what the
+  redaction did: are all characters and atoms allowed, does a Known_Private_Value or a
+  Login_Name atom occur, and does a digit stand near the word credit.
+* A JSON file is read through its decoded keys and strings; when it cannot be parsed that is
+  a finding, and its raw text is read as one piece instead.
+* The raw text of every file is searched once more for private values and URL schemes.
+
+Two inputs come from outside the arguments: the Privacy_Record in force when none is given
+(``allow.current``), together with the allowed characters and Generator_Atoms that ``allow``
+caches from the builder's sources, and the script of ``spotpage`` when that module imports.
+There is no regular expression in this module.
 """
 
 from __future__ import annotations
 
+import codecs
+import functools
+import hashlib
 import importlib
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from hashlib import sha256
 from html.parser import HTMLParser
 from itertools import chain
 
 from redrabbit.report import allow, outdir, shell
+from redrabbit.report.allow import Privacy
 
-Privacy = allow.Privacy
-SPOT_PAGE_NAME = shell.SPOT_NAME
-_STYLESHEET = shell.STYLESHEET_NAME
+# The trunk module bound these names by import; they stay importable from here.
+HOW_NAME = shell.HOW_NAME
+SPOT_NAME = shell.SPOT_NAME
+STYLESHEET_NAME = shell.STYLESHEET_NAME
+NAME_RE = outdir.NAME_RE
+check_base_url = shell.check_base_url
+link = shell.link
+readme_url = shell.readme_url
 
-
-@dataclass(frozen=True)
-class Violation:
-    """One forbidden construct in one generated file."""
-
-    file: str
-    construct: str
-
-    def __str__(self) -> str:
-        return f"{self.file}: {self.construct}"
-
+SPOT_PAGE_NAME = SPOT_NAME
 
 UNLISTED = "unlisted text"
 PRIVATE_VALUE = "private value"
 CREDIT_FIGURE = "credit figure"
 COLOUR = "colour literal"
+DECLARATION = "declaration"
 
-_BANNED_ELEMENTS = frozenset({"iframe", "object", "embed", "img", "form", "base"})
+Attrs = Sequence[tuple[str, "str | None"]]
+
+
+@dataclass(frozen=True)
+class Violation:
+    """A forbidden construct, named by ``construct``, in the generated file ``file``."""
+
+    file: str
+    construct: str
+
+    def __str__(self) -> str:
+        return ": ".join((self.file, self.construct))
+
+
+# ---------------------------------------------------------------------------
+# Tables
+# ---------------------------------------------------------------------------
+
+# Start tags that are refused outright, with the name of their finding.
+_ELEMENT_FINDINGS: dict[str, tuple[str, ...]] = {
+    "iframe": ("<iframe>",),
+    "object": ("<object>",),
+    "embed": ("<embed>",),
+    "img": ("<img>",),
+    "form": ("<form>",),
+    "base": ("<base>",),
+    "script": ("<script",),
+}
+# Elements whose content the tokenizer hands over raw; it never joins visible text.
+_RAW_TEXT_ELEMENTS = frozenset({"script", "style"})
+# Elements whose start or end closes a run of inline text.
 _BLOCK_ELEMENTS = frozenset(
-    """address article aside blockquote body br caption dd details dialog div dl dt fieldset
-    figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html li main menu nav
-    ol p pre search section summary table tbody td tfoot th thead title tr ul""".split()
+    "address article aside blockquote body br caption dd details dialog div dl dt fieldset "
+    "figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html li main menu "
+    "nav ol p pre search section summary table tbody td tfoot th thead title tr ul".split()
 )
 _URL_SCHEMES = ("http://", "https://", "file://", "javascript:")
 _CSS_CALLS = ("attr(", "@import", "@font-face", "url(")
-_URL_DROPPED = frozenset("\t\n\r\x00")
-_URL_LEADING = "\x00 \t\n\r\x0c"
+# A browser deletes these from a URL attribute, then trims the leading set.
+_URL_DELETED = dict.fromkeys(map(ord, "\t\n\r\x00"))
+_URL_TRIMMED = "\x00 \t\n\r\x0c"
+_CSP_ELEMENT = ("http-equiv", "Content-Security-Policy")
 
-# Attributes whose value is prose for a person: a ``#12`` in them is not a colour.
-_PROSE_ATTRIBUTES = frozenset({"aria-label", "title", "alt"})
-# Attributes that carry a colour, where a plain colour name counts as well as a literal.
+# Colours (Requirement 27.12).
+_HEX_DIGITS = "0123456789abcdefABCDEF"
+_AFTER_HEX = allow.ATOM_CHARS | frozenset("-")
+_COLOUR_FUNCTIONS = ("rgba", "rgb", "hsla", "hsl")
+_HUMAN_TEXT_ATTRIBUTES = frozenset({"aria-label", "title", "alt"})
 _PAINT_ATTRIBUTES = frozenset(
-    "fill stroke color bgcolor text link alink vlink stop-color flood-color lighting-color from to by values".split()
+    "fill stroke color bgcolor text link alink vlink stop-color flood-color lighting-color "
+    "from to by values".split()
 )
-_META_COLOUR_NAMES = ("theme-color", "msapplication-tilecolor")
-_COLOUR_WORDS = frozenset(
-    """aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
-    brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan
-    darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
-    darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
-    darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
-    dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray
-    green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush
-    lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen
-    lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey
-    lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue
-    mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise
-    mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive
-    olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred
-    papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue
-    saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray
-    slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white
-    whitesmoke yellow yellowgreen""".split()
+_COLOUR_META_NAMES = frozenset({"theme-color", "msapplication-tilecolor"})
+_LIST_GAPS = str.maketrans(";,", "  ")
+_COLOUR_NAMES = frozenset(
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue "
+    "blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk "
+    "crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki "
+    "darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen "
+    "darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue "
+    "dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite "
+    "gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki "
+    "lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan "
+    "lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen "
+    "lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen "
+    "magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen "
+    "mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream "
+    "mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid "
+    "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum "
+    "powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown "
+    "seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen "
+    "steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow "
+    "yellowgreen".split()
 )
-_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
-_NOT_AFTER_HEX = allow.ATOM_CHARS | frozenset("-")
-_COLOUR_CALLS = ("rgba", "rgb", "hsla", "hsl")
 
 
 # ---------------------------------------------------------------------------
-# Colours
+# Colour literals
 # ---------------------------------------------------------------------------
 
 
-def _hex_colour_in(text: str) -> bool:
-    size = len(text)
-    at = text.find("#")
-    while at != -1:
-        stop = at + 1
-        while stop < size and text[stop] in _HEX_DIGITS:
-            stop += 1
-        run = stop - at - 1
-        if 3 <= run <= 8 and (stop >= size or text[stop] not in _NOT_AFTER_HEX):
+def _hex_literal_in(text: str) -> bool:
+    """A ``#`` with 3 to 8 hexadecimal digits after it, and no atom character or hyphen after those."""
+    pieces = text.split("#")
+    last = len(pieces) - 1
+    for number in range(1, len(pieces)):
+        # The character after the digits is the next one of this piece, or the next '#'.
+        piece = pieces[number] + ("#" if number < last else "")
+        width = len(piece) - len(piece.lstrip(_HEX_DIGITS))
+        if 3 <= width <= 8 and piece[width:width + 1] not in _AFTER_HEX:
             return True
-        at = text.find("#", at + 1)
     return False
 
 
-def _colour_call_in(lowered: str, limit: int, name: str) -> bool:
-    at = lowered.find(name)
-    while at != -1:
-        standalone = at == 0 or lowered[at - 1] not in allow.ATOM_CHARS
-        cursor = at + len(name)
-        while cursor < limit and lowered[cursor].isspace():
-            cursor += 1
-        if standalone and cursor < limit and lowered[cursor] == "(":
-            return True
-        at = lowered.find(name, at + 1)
+def _colour_function_in(lowered: str) -> bool:
+    """``rgb``, ``rgba``, ``hsl`` or ``hsla`` that starts an atom and opens a parenthesis, in lower-case text."""
+    for name in _COLOUR_FUNCTIONS:
+        parts = lowered.split(name)
+        carried = ""
+        for before, after in zip(parts, parts[1:]):
+            edge = (carried + before)[-1:]
+            opener = next((ch for ch in after if not ch.isspace()), "")
+            if opener == "(" and (edge == "" or edge not in allow.ATOM_CHARS):
+                return True
+            carried = name
     return False
 
 
 def _has_colour(text: str) -> bool:
-    """A ``#rgb`` style literal, or an ``rgb(``, ``rgba(``, ``hsl(`` or ``hsla(`` call, in ``text``."""
-    if _hex_colour_in(text):
-        return True
-    lowered = text.lower()
-    return any(_colour_call_in(lowered, len(text), name) for name in _COLOUR_CALLS)
+    """A colour literal anywhere in ``text``; the function names are looked for in its lower-case form."""
+    return _hex_literal_in(text) or _colour_function_in(text.lower())
 
 
-def _names_a_colour(value: str) -> bool:
-    words = value.replace(";", " ").replace(",", " ").split()
-    return any(word.lower() in _COLOUR_WORDS for word in words)
+def _colour_word_in(value: str) -> bool:
+    return any(word.lower() in _COLOUR_NAMES for word in value.translate(_LIST_GAPS).split())
 
 
-def _colour_in_attribute(tag: str, attrs: Sequence[tuple[str, str | None]], key: str, value: str) -> bool:
-    """Whether the attribute ``key`` of a ``tag`` holds a colour (prose attributes never do)."""
+def _meta_names_a_colour(attrs: Attrs) -> bool:
+    names = [(given or "").strip().lower() for key, given in attrs if key.lower() == "name"]
+    return bool(names) and names[-1] in _COLOUR_META_NAMES
+
+
+def _attribute_colour(tag: str, attrs: Attrs, key: str, value: str) -> bool:
+    """Whether the value of attribute ``key`` is a colour; human-text attributes never are."""
     name = key.strip().lower()
-    if name in _PROSE_ATTRIBUTES:
+    if name in _HUMAN_TEXT_ATTRIBUTES:
         return False
-    if _has_colour(value) or (name in _PAINT_ATTRIBUTES and _names_a_colour(value)):
-        return True
-    if tag != "meta" or name != "content":
-        return False
-    given = {k.lower(): (v or "").strip().lower() for k, v in attrs}
-    return given.get("name") in _META_COLOUR_NAMES and _names_a_colour(value)
+    paints = name in _PAINT_ATTRIBUTES or (tag == "meta" and name == "content" and _meta_names_a_colour(attrs))
+    return _has_colour(value) or (paints and _colour_word_in(value))
+
+
+# Rules on one attribute of a start tag: (finding, test of tag, attrs, name, value).
+_ATTRIBUTE_RULES: tuple[tuple[str, Callable[[str, Attrs, str, str], bool]], ...] = (
+    (COLOUR, _attribute_colour),
+    ("data-* attribute", lambda tag, attrs, key, value: key.startswith("data-")),
+    ("style= attribute", lambda tag, attrs, key, value: key == "style"),
+    ("on...= attribute", lambda tag, attrs, key, value: key[:2] == "on" and len(key) > 2),
+    (
+        "meta http-equiv=refresh",
+        lambda tag, attrs, key, value: (tag, key) == ("meta", "http-equiv")
+        and value.strip().lower().startswith("refresh"),
+    ),
+)
 
 
 # ---------------------------------------------------------------------------
-# The three questions asked of a piece of text
+# The three questions
 # ---------------------------------------------------------------------------
-
-
-def _without_csp_hashes(value: str) -> str:
-    """``value`` with each quoted ``'sha256-...'`` source of a Content-Security-Policy cut out."""
-    kept: list[str] = []
-    cursor = 0
-    start = value.find("'sha256-")
-    while start != -1:
-        close = value.find("'", start + 1)
-        if close == -1:
-            break
-        kept.append(value[cursor:start])
-        cursor = close + 1
-        start = value.find("'sha256-", cursor)
-    return "".join(kept) + value[cursor:]
 
 
 def _unwrapped_atoms(text: str) -> set[str]:
-    """The distinct atoms of ``text`` once the fixed tokens are taken out (their edges separate atoms)."""
-    for token in allow.TOKENS:
-        text = text.replace(token, " ")
-    blanks = dict.fromkeys(map(ord, set(text) - allow.ATOM_CHARS), " ")
-    return set(text.translate(blanks).split())
+    """The atoms of ``text`` after each fixed token is blanked; a token's edges split atoms too."""
+    bare = functools.reduce(lambda rest, token: rest.replace(token, " "), allow.TOKENS, text)
+    gaps = str.maketrans(dict.fromkeys(set(bare).difference(allow.ATOM_CHARS), " "))
+    return set(bare.translate(gaps).split())
+
+
+def _holds_address(text: str) -> bool:
+    return "@" in text and any(allow.has_address(chunk) for chunk in text.split() if "@" in chunk)
 
 
 def _unlisted(text: str, privacy: Privacy) -> bool:
-    """Question (a): a character outside the allowed set, an atom that is not allowed, or an address."""
-    extra = allow.extra_characters()
-    fixed = privacy.fixed_characters
-    for ch in set(text):
-        if ch in allow.TEXT_CHARS or ch in allow.WHITESPACE or ch in extra or ch in fixed:
-            continue
-        return True
-    if any(not privacy.scan_allowed(atom) for atom in _unwrapped_atoms(text)):
-        return True
-    if "@" not in text:
-        return False
-    return any("@" in chunk and allow.has_address(chunk) for chunk in text.split())
+    """Question (a): a stray character, an atom the record does not allow, or an e-mail address."""
+    stray = set(text).difference(
+        allow.TEXT_CHARS, allow.WHITESPACE, allow.extra_characters(), privacy.fixed_characters
+    )
+    return bool(stray) or not all(map(privacy.scan_allowed, _unwrapped_atoms(text))) or _holds_address(text)
 
 
 def _private_value(text: str, privacy: Privacy) -> bool:
-    """Question (b): a Known_Private_Value of the record, or an atom that is a Login_Name."""
-    if privacy.private_values and privacy.private_matcher.any_in(allow.fold(text)):
-        return True
-    if not privacy.logins:
-        return False
-    return any(privacy.is_login(atom) for atom in _unwrapped_atoms(text))
+    """Question (b): a Known_Private_Value (one automaton pass over the folded text) or a Login_Name atom."""
+    known = bool(privacy.private_values) and privacy.private_matcher.any_in(allow.fold(text))
+    return known or (bool(privacy.logins) and any(map(privacy.is_login, _unwrapped_atoms(text))))
 
 
 def _credit_figure(text: str) -> bool:
-    """Question (c): a digit on a line with the word credit, or on a line beside one (Requirement 15.3)."""
+    """Question (c): a digit on, or next to, a line with the word credit, or on a multi-line plan figure."""
     if text.isascii() and "credit" not in text.lower():
         return False
     rows = text.split("\n")
-    def digit_in(row: str) -> bool:
-        return any(d in row for d in allow.DIGITS)
-
-    flagged = [allow.credit_word(row) for row in rows]
-    for number, row in enumerate(rows):
-        before = number > 0 and flagged[number - 1]
-        after = number + 1 < len(rows) and flagged[number + 1]
-        if (flagged[number] or before or after) and digit_in(row):
-            return True
-    return any(digit_in(rows[number]) for number in allow.multiline_plan_lines(rows))
+    near: set[int] = set()
+    for index in (number for number, row in enumerate(rows) if allow.credit_word(row)):
+        near.update(range(max(index - 1, 0), min(index + 2, len(rows))))
+    with_digit = (lambda index: not allow.DIGITS.isdisjoint(rows[index]))
+    return any(map(with_digit, sorted(near))) or any(map(with_digit, allow.multiline_plan_lines(rows)))
 
 
 def _checked(text: str, privacy: Privacy) -> set[str]:
-    """The findings of questions (a) and (b) for ``text``."""
-    return {
-        construct
-        for construct, hit in ((UNLISTED, _unlisted(text, privacy)), (PRIVATE_VALUE, _private_value(text, privacy)))
-        if hit
-    }
+    """The answers to questions (a) and (b) for ``text``."""
+    verdicts = {UNLISTED: _unlisted(text, privacy), PRIVATE_VALUE: _private_value(text, privacy)}
+    return {construct for construct, hit in verdicts.items() if hit}
 
 
-def _node_checked(text: str, privacy: Privacy) -> set[str]:
-    """Questions (a), (b) and (c) for one self-contained piece of text.
-
-    Joined inline text is not given to question (c): a page puts a count beside a record string in
-    one block, and the two are not one string of a record."""
-    found = _checked(text, privacy)
-    if _credit_figure(text):
-        found.add(CREDIT_FIGURE)
-    return found
+def _piece(text: str, privacy: Privacy) -> set[str]:
+    """Questions (a), (b) and (c) for a piece that stands on its own (never for joined inline text,
+    where a count beside a record string is not one string of the record)."""
+    answers = _checked(text, privacy)
+    return (answers | {CREDIT_FIGURE}) if _credit_figure(text) else answers
 
 
 def _url_constructs(value: str, *, attribute: bool) -> set[str]:
-    """The URL schemes held by ``value``; an attribute value is first cleaned the way a browser cleans it."""
-    if attribute:
-        value = "".join(ch for ch in value if ch not in _URL_DROPPED).lstrip(_URL_LEADING)
-    return _schemes_in(value)
+    """The URL schemes in ``value``; an attribute value is first cleaned as a browser cleans it."""
+    seen = value.translate(_URL_DELETED).lstrip(_URL_TRIMMED) if attribute else value
+    return set(filter(seen.lower().__contains__, _URL_SCHEMES))
 
 
-def _schemes_in(text: str) -> set[str]:
-    lowered = text.lower()
-    return {scheme for scheme in _URL_SCHEMES if scheme in lowered}
+def _text_findings(text: str, privacy: Privacy, *, alone: bool) -> set[str]:
+    """URL schemes and the questions for text: all three for a piece ``alone``, (a) and (b) for a joined run."""
+    questions = _piece(text, privacy) if alone else _checked(text, privacy)
+    return questions | _url_constructs(text, attribute=False)
 
 
 # ---------------------------------------------------------------------------
@@ -257,150 +273,174 @@ def _schemes_in(text: str) -> set[str]:
 
 
 class _Pairs(list):
-    """The (key, value) pairs of a JSON object in file order, repeated keys included."""
+    """An object of a JSON document as its (key, value) pairs, in order and with repeated keys."""
 
 
-def _json_strings(document: object) -> Iterator[str]:
-    """Each string of a decoded document, a key before its value, in file order.
-
-    The walk keeps a list of iterators instead of calling itself, so no nesting depth can reach the
-    interpreter's recursion limit."""
-    trail = [iter((document,))]
-    while trail:
-        for node in trail[-1]:
-            if isinstance(node, str):
-                yield node
-            elif isinstance(node, _Pairs):
-                trail.append(chain.from_iterable(node))
-                break
-            elif isinstance(node, list):
-                trail.append(iter(node))
-                break
-        else:
-            trail.pop()
+_DONE = object()
 
 
-def _json_constructs(text: str, privacy: Privacy) -> set[str]:
-    """The findings in the decoded strings of a JSON text, or ``invalid json`` when it will not parse."""
+def _json_strings(value: object) -> Iterator[str]:
+    """The keys and strings of a decoded document in document order. A stack of iterators stands in
+    for recursion, so a deep document cannot reach the interpreter's limit."""
+    frames: list[Iterator[object]] = [iter([value])]
+    while frames:
+        node = next(frames[-1], _DONE)
+        if node is _DONE:
+            frames.pop()
+        elif isinstance(node, str):
+            yield node
+        elif isinstance(node, _Pairs):
+            frames.append(chain.from_iterable(node))
+        elif isinstance(node, list):
+            frames.append(iter(node))
+
+
+def _json_findings(text: str, privacy: Privacy) -> set[str]:
+    """A JSON file through its decoded strings; a file that will not parse is read whole instead."""
     try:
         strings = list(_json_strings(json.loads(text, object_pairs_hook=_Pairs)))
     except (ValueError, RecursionError):
-        return {"invalid json"}
-    found = {"<script"} if any("<script" in string.lower() for string in strings) else set()
-    for string in strings:
-        found.update(_node_checked(string, privacy), _url_constructs(string, attribute=False))
-    return found
+        return {"invalid json"} | _piece(text, privacy)
+    script = any("<script" in string.lower() for string in strings)
+    readings = [_text_findings(string, privacy, alone=True) for string in strings]
+    return set().union({"<script"} if script else (), *readings)
 
 
 # ---------------------------------------------------------------------------
-# Scripts and links of the site
+# Scripts, links and the Base_Url
 # ---------------------------------------------------------------------------
 
 
-def _spot_script() -> str | None:
-    """The script of the spot Page, or None when that module is missing or holds none."""
+def _valid(check: Callable[[str], str], value: str) -> str | None:
+    """``check(value)``, or None when the check refuses the value."""
     try:
-        module = importlib.import_module("redrabbit.report.spotpage")
-    except ImportError:
-        return None
-    script = getattr(module, "SPOT_SCRIPT", None)
-    if isinstance(script, str) and script:
-        return script
-    return None
-
-
-def _without_script(text: str, script: str) -> str:
-    """``text`` with the one inline ``script`` taken out, when it stands there exactly once."""
-    inline = f"<script>{script}</script>"
-    if text.count(inline) != 1:
-        return text
-    return text.replace(inline, "")
-
-
-def _stylesheet_link_ok(attrs: Sequence[tuple[str, str | None]], expected_href: str | None) -> bool:
-    """Whether a ``<link>`` is the one allowed link: ``rel="stylesheet"`` and the expected ``href``, nothing more."""
-    if expected_href is None:
-        return False
-    given = dict(attrs)
-    return len(attrs) == 2 and given == {"rel": "stylesheet", "href": expected_href}
-
-
-def _stylesheet_prefix(attrs: Sequence[tuple[str, str | None]]) -> str | None:
-    """The valid Base_Url that a link of the Stylesheet shape points under, or None for any other link."""
-    given = dict(attrs)
-    if len(attrs) != 2 or set(given) != {"rel", "href"} or given["rel"] != "stylesheet":
-        return None
-    href = given["href"] or ""
-    if not href.endswith(_STYLESHEET):
-        return None
-    try:
-        return shell.check_base_url(href[: len(href) - len(_STYLESHEET)])
+        return check(value)
     except ValueError:
         return None
 
 
-class _Outline(HTMLParser):
-    """The ids of a Page and the prefixes of its Stylesheet links, read before the Page is scanned."""
+def _allowed_scripts(scripts: Mapping[str, str] | None) -> dict[str, str]:
+    """Page name to its one allowed inline script: ``SPOT_SCRIPT`` for the spot Page, then ``scripts``."""
+    try:
+        spot = getattr(importlib.import_module("redrabbit.report.spotpage"), "SPOT_SCRIPT", None)
+    except ImportError:
+        spot = None
+    offered = chain([(SPOT_PAGE_NAME, spot)], (scripts or {}).items())
+    return {page: script for page, script in offered if isinstance(script, str) and script}
+
+
+def _decoded(name: str, blob: bytes, script: str | None) -> str:
+    """The text of a file, with the allowed inline script of a Page cut out when it stands there once."""
+    text = blob.decode("utf-8", errors="replace")
+    if script is None or not name.endswith(".html"):
+        return text
+    inline = "".join(("<script>", script, "</script>"))
+    before, hit, after = text.partition(inline)
+    return before + after if hit and inline not in after else text
+
+
+def _is_stylesheet_link(attrs: Attrs, href: str | None) -> bool:
+    """The one allowed ``<link>``: ``rel="stylesheet"`` and ``href``, and no other attribute."""
+    return href is not None and len(attrs) == 2 and set(attrs) == {("rel", "stylesheet"), ("href", href)}
+
+
+def _link_prefix(attrs: Attrs) -> str | None:
+    """For a link of the Stylesheet shape, the valid Base_Url its ``href`` stands under; else None."""
+    given = dict(attrs)
+    href = given.get("href") or ""
+    shaped = len(attrs) == 2 and given.get("rel") == "stylesheet" and href.endswith(STYLESHEET_NAME)
+    return _valid(check_base_url, href.removesuffix(STYLESHEET_NAME)) if shaped else None
+
+
+# ---------------------------------------------------------------------------
+# The tokenizer
+# ---------------------------------------------------------------------------
+
+
+class _Tokenizer(HTMLParser):
+    """``HTMLParser`` with character references decoded, and with the two kinds of markup declaration
+    it would otherwise pass as a comment or fail on handed to ``declaration_seen``."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.prefixes: set[str] = set()
+
+    def take(self, text: str) -> _Tokenizer:
+        self.feed(text)
+        self.close()
+        return self
+
+    def declaration_seen(self) -> None:
+        """A declaration that is not the doctype; the outline has no use for it."""
+
+    def parse_bogus_comment(self, i: int, report: int = 1) -> int:
+        # ``<!`` + anything but ``--``, ``[`` or ``doctype`` is read by a browser as a hidden comment.
+        if self.rawdata.startswith("<!", i):
+            self.declaration_seen()
+        return super().parse_bogus_comment(i, report)
+
+    def parse_marked_section(self, i: int, report: int = 1) -> int:
+        # Every ``<![`` is a declaration. One with a keyword the base class does not know raises
+        # AssertionError there; it is read the way a browser reads it, as a comment up to ``>``.
+        self.declaration_seen()
+        try:
+            return super().parse_marked_section(i, report)
+        except AssertionError:
+            close = self.rawdata.find(">", i + 3)
+            if close >= 0 and report:
+                self.handle_comment(self.rawdata[i + 3:close])
+            return close if close < 0 else close + 1
+
+
+class _Outline(_Tokenizer):
+    """What the other Pages need to know of a Page: its ids and the attributes of its links."""
+
+    def __init__(self) -> None:
+        super().__init__()
         self.ids: set[str] = set()
+        self.links: list[Attrs] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        prefix = _stylesheet_prefix(attrs) if tag == "link" else None
-        if prefix is not None:
-            self.prefixes.add(prefix)
         self.ids.update(value for key, value in attrs if key == "id" and value)
-
-
-def _outline(text: str) -> _Outline:
-    reader = _Outline()
-    reader.feed(text)
-    reader.close()
-    return reader
+        if tag == "link":
+            self.links.append(attrs)
 
 
 def _site_prefix(outlines: Mapping[str, _Outline], given: str | None) -> str | None:
-    """The Base_Url that site links must start with, or None when none is allowed.
-
-    A given Base_Url wins (an invalid one allows nothing). Otherwise the Pages must agree on one
-    prefix in their Stylesheet links; with no prefix, or several, it is the empty prefix."""
+    """The Base_Url of the site links: ``given`` when there is one (None when it is invalid), else the
+    single valid prefix of all Stylesheet links, else the empty prefix."""
     if given is not None:
-        try:
-            return shell.check_base_url(given)
-        except ValueError:
-            return None
-    seen: set[str] = set()
-    for outline in outlines.values():
-        seen |= outline.prefixes
-    return next(iter(seen)) if len(seen) == 1 else ""
+        return _valid(check_base_url, given)
+    found = {_link_prefix(attrs) for outline in outlines.values() for attrs in outline.links}
+    found.discard(None)
+    return min(found) if len(found) == 1 else ""
 
 
 def _site_links(prefix: str | None, outlines: Mapping[str, _Outline]) -> frozenset[str]:
-    """Each href the shell writes for a Page of the site, plain or with one of the Page's ids."""
+    """The hrefs of Pages of the site under ``prefix``, bare and with each id that Page holds."""
     if prefix is None:
         return frozenset()
-    hrefs: set[str] = set()
-    for page, outline in outlines.items():
-        if outdir.NAME_RE.fullmatch(page) is None:
-            continue
-        hrefs.add(shell.link(prefix, page))
-        for anchor in outline.ids:
-            try:
-                hrefs.add(shell.link(prefix, page, anchor))
-            except ValueError:
-                pass
+    pages = [name for name in outlines if NAME_RE.fullmatch(name) is not None]
+    hrefs: set[str | None] = {link(prefix, page) for page in pages}
+    hrefs.update(_valid(functools.partial(link, prefix, page), anchor) for page in pages for anchor in outlines[page].ids)
+    hrefs.discard(None)
     return frozenset(hrefs)
 
 
-# ---------------------------------------------------------------------------
-# One Page
-# ---------------------------------------------------------------------------
+def _flagging(construct: str) -> Callable[..., None]:
+    """A tokenizer callback that only records ``construct``."""
+
+    def callback(self: _PageScan, *_ignored: object) -> None:
+        self.found.add(construct)
+
+    return callback
 
 
-class _PageScan(HTMLParser):
-    """Feeds the tokens of one Page to the rules and keeps the constructs in ``found``."""
+class _PageScan(_Tokenizer):
+    """Reads one Page token by token and gathers its findings in ``found``.
+
+    ``accepted`` names the README and Repo anchors (``"readme"``, ``"repo"``) taken as the one
+    exempt anchor of their kind. ``script_source`` is the CSP source of the Page's allowed script;
+    only in the Content-Security-Policy element is it left out of the text questions."""
 
     def __init__(
         self,
@@ -409,205 +449,159 @@ class _PageScan(HTMLParser):
         stylesheet_href: str | None,
         privacy: Privacy,
         repo_href: str | None = None,
+        script_source: str | None = None,
     ) -> None:
-        super().__init__(convert_charrefs=True)
+        super().__init__()
+        self._anchor_hrefs = (("readme", readme_href), ("repo", repo_href))
+        self._links, self._sheet, self._source = site_links, stylesheet_href, script_source
         self._privacy = privacy
-        self._site_links = site_links
-        self._stylesheet_href = stylesheet_href
-        self._readme_href, self._repo_href = readme_href, repo_href
-        self._in_script = self._in_style = False
-        self._pieces: list[str] = []
+        self._raw: str | None = None
+        self._run: list[str] = []
+        self.accepted: set[str] = set()
         self.found: set[str] = set()
-        self.readme_anchors = self.repo_anchors = 0
 
     def close(self) -> None:
-        super().close()
-        self._join_pieces()
+        try:
+            super().close()
+        finally:
+            self._join_pieces()
 
-    # tokens
+    # Callbacks of the tokenizer.
+
+    handle_pi = _flagging("processing instruction")
+    unknown_decl = _flagging(DECLARATION)
+    declaration_seen = _flagging(DECLARATION)
+
+    def handle_decl(self, decl: str) -> None:
+        if " ".join(decl.split()).lower() not in ("", "doctype html"):
+            self.declaration_seen()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _BLOCK_ELEMENTS:
             self._join_pieces()
-        self._note_element(tag)
-        is_stylesheet = tag == "link" and _stylesheet_link_ok(attrs, self._stylesheet_href)
-        if tag == "link" and not is_stylesheet:
-            self.found.add("<link>")
-        is_readme = self._is_anchor(tag, attrs, self._readme_href, self.readme_anchors)
-        is_repo = self._is_anchor(tag, attrs, self._repo_href, self.repo_anchors)
-        self.readme_anchors += is_readme
-        self.repo_anchors += is_repo
+        self.found.update(_ELEMENT_FINDINGS.get(tag, ()))
+        if tag in _RAW_TEXT_ELEMENTS:
+            self._raw = tag
+        sheet = False
+        if tag == "link":
+            sheet = _is_stylesheet_link(attrs, self._sheet)
+            if not sheet:
+                self.found.add("<link>")
+        own = self._own_anchor(tag, attrs)
         for key, value in attrs:
-            self._note_attribute(tag, attrs, key, value or "", is_readme or is_repo, is_stylesheet)
+            self._attribute(tag, attrs, key, "" if value is None else value, own, sheet)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _BLOCK_ELEMENTS:
             self._join_pieces()
-        if tag == "style":
-            self._in_style = False
-        elif tag == "script":
-            self._in_script = False
+        if tag == self._raw:
+            self._raw = None
 
     def handle_data(self, data: str) -> None:
-        if self._in_style and _has_colour(data):
-            self.found.add(COLOUR)
-        self._read(data)
-        if not (self._in_style or self._in_script):
-            self._pieces.append(data)
+        styled = self._raw == "style" and _has_colour(data)
+        self.found |= _text_findings(data, self._privacy, alone=True) | ({COLOUR} if styled else set())
+        if self._raw is None:
+            self._run.append(data)
 
     def handle_comment(self, data: str) -> None:
-        self._read(data)
+        self.found |= _text_findings(data, self._privacy, alone=True)
 
-    def handle_pi(self, data: str) -> None:
-        self.found.add("processing instruction")
+    # Rules.
 
-    def unknown_decl(self, data: str) -> None:
-        self.found.add("declaration")
+    def _own_anchor(self, tag: str, attrs: Attrs) -> bool:
+        """Whether this start tag is the first ``<a>`` whose only attribute is the README or Repo href."""
+        if tag != "a" or len(attrs) != 1 or attrs[0][0] != "href":
+            return False
+        for kind, href in self._anchor_hrefs:
+            if href is not None and kind not in self.accepted and attrs[0][1] == href:
+                self.accepted.add(kind)
+                return True
+        return False
 
-    def handle_decl(self, decl: str) -> None:
-        words = decl.lower().split()
-        if words and words != ["doctype", "html"]:
-            self.unknown_decl(decl)
-
-    # rules
-
-    def _note_element(self, tag: str) -> None:
-        if tag in _BANNED_ELEMENTS:
-            self.found.add(f"<{tag}>")
-        elif tag == "script":
-            self.found.add("<script")
-            self._in_script = True
-        elif tag == "style":
-            self._in_style = True
-
-    @staticmethod
-    def _is_anchor(tag: str, attrs: list[tuple[str, str | None]], href: str | None, taken: int) -> bool:
-        """The one ``<a>`` whose only attribute is ``href``, when ``taken`` anchors of the kind are not yet used."""
-        return tag == "a" and href is not None and taken == 0 and attrs == [("href", href)]
-
-    def _note_attribute(
-        self, tag: str, attrs: list[tuple[str, str | None]], key: str, text: str, own_anchor: bool, is_stylesheet: bool
-    ) -> None:
-        if _colour_in_attribute(tag, attrs, key, text):
-            self.found.add(COLOUR)
-        if key.startswith("data-"):
-            self.found.add("data-* attribute")
-        elif key == "style":
-            self.found.add("style= attribute")
-        elif len(key) > 2 and key.startswith("on"):
-            self.found.add("on...= attribute")
-        refresh = text.strip().lower().startswith("refresh")
-        if refresh and tag == "meta" and key == "http-equiv":
-            self.found.add("meta http-equiv=refresh")
+    def _attribute(self, tag: str, attrs: Attrs, key: str, text: str, own: bool, sheet: bool) -> None:
+        self.found.update(finding for finding, applies in _ATTRIBUTE_RULES if applies(tag, attrs, key, text))
         is_href = key == "href"
-        if not (own_anchor and is_href):
-            self.found |= _url_constructs(text, attribute=True)
-        self.found |= _node_checked(key, self._privacy)
-        site_link = tag == "a" and text in self._site_links
-        if is_href and (own_anchor or is_stylesheet or site_link):
-            return
-        if tag == "meta" and key == "content":
-            text = _without_csp_hashes(text)
-        self.found |= _node_checked(text, self._privacy)
+        readings = [_piece(key, self._privacy)]
+        if not (own and is_href):
+            readings.append(_url_constructs(text, attribute=True))
+        trusted = is_href and (own or sheet or (tag == "a" and text in self._links))
+        if not trusted:
+            readings.append(_piece(self._without_own_digest(tag, attrs, key, text), self._privacy))
+        self.found.update(*readings)
 
-    def _read(self, text: str) -> None:
-        self.found |= _node_checked(text, self._privacy)
-        self.found |= _url_constructs(text, attribute=False)
+    def _without_own_digest(self, tag: str, attrs: Attrs, key: str, text: str) -> str:
+        """The ``content`` of the real CSP element with the Page's own script source taken out once."""
+        csp = (tag, key) == ("meta", "content") and len(attrs) == 2 and _CSP_ELEMENT in attrs
+        return text.replace(self._source, "", 1) if csp and self._source else text
 
     def _join_pieces(self) -> None:
-        pieces, self._pieces = self._pieces, []
-        if len(pieces) < 2:
-            return
-        whole = "".join(pieces)
-        self.found |= _checked(whole, self._privacy)
-        self.found |= _url_constructs(whole, attribute=False)
+        if self._run[1:]:
+            self.found |= _text_findings("".join(self._run), self._privacy, alone=False)
+        self._run = []
 
 
 # ---------------------------------------------------------------------------
-# The entry point
+# Files and the entry point
 # ---------------------------------------------------------------------------
+
+
+def _utf8(blob: bytes) -> bool:
+    try:
+        blob.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+_BYTE_RULES: tuple[tuple[str, Callable[[bytes], bool]], ...] = (
+    ("byte order mark", lambda blob: blob.startswith(codecs.BOM_UTF8)),
+    ("carriage return", lambda blob: b"\r" in blob),
+    ("invalid utf-8", lambda blob: not _utf8(blob)),
+)
+
+
+def _raw_schemes(text: str) -> set[str]:
+    lowered = text.lower()
+    return {scheme for scheme in _URL_SCHEMES if lowered.find(scheme) >= 0}
 
 
 @dataclass(frozen=True)
-class _Context:
+class _SiteReader:
     """What every file of one call is read against."""
 
     record: Privacy
-    readme_href: str | None
-    repo_href: str | None
-    site_links: frozenset[str]
-    stylesheet_href: str | None
+    readme: str | None
+    repo: str | None
+    links: frozenset[str]
+    sheet: str | None
+    scripts: Mapping[str, str]
 
+    def findings(self, name: str, blob: bytes, text: str) -> set[str]:
+        read, rest = self._reading(name, text)
+        marks = {"<script": "<script" in text.lower(), PRIVATE_VALUE: bool(_private_value(rest, self.record))}
+        css = set(filter(text.lower().__contains__, _CSS_CALLS)) if name == STYLESHEET_NAME else set()
+        bytewise = {finding for finding, applies in _BYTE_RULES if applies(blob)}
+        return read | bytewise | _raw_schemes(rest) | css | {mark for mark, on in marks.items() if on}
 
-def _readme_href(repo_url: str | None) -> str | None:
-    if repo_url is None:
-        return None
-    try:
-        return shell.readme_url(repo_url)
-    except ValueError:
-        return None
+    def _reading(self, name: str, text: str) -> tuple[set[str], str]:
+        """The findings of the reading that fits the file, and the raw text left for the private pass."""
+        if name.endswith(".html"):
+            return self._page(name, text)
+        reader = _json_findings if name.endswith(".json") else _piece
+        return reader(text, self.record), text
 
-
-def _byte_findings(data: bytes) -> set[str]:
-    """The rules that read the bytes of a file before it is decoded."""
-    marks = {
-        "byte order mark": data[:3] == b"\xef\xbb\xbf",
-        "carriage return": b"\r" in data,
-    }
-    try:
-        data.decode("utf-8")
-    except UnicodeDecodeError:
-        marks["invalid utf-8"] = True
-    return {mark for mark, present in marks.items() if present}
-
-
-def _page_findings(name: str, text: str, context: _Context) -> tuple[set[str], str]:
-    """The findings of one Page, and its text with the accepted anchor URLs taken out once."""
-    readme = context.readme_href if name == shell.HOW_NAME else None
-    scanner = _PageScan(readme, context.site_links, context.stylesheet_href, context.record, context.repo_href)
-    scanner.feed(text)
-    scanner.close()
-    rest = text
-    if readme is not None and scanner.readme_anchors == 1:
-        rest = rest.replace(readme, "", 1)
-    if context.repo_href is not None and scanner.repo_anchors == 1:
-        rest = rest.replace(context.repo_href, "", 1)
-    return scanner.found, rest
-
-
-def _file_findings(name: str, text: str, context: _Context) -> set[str]:
-    """Every rule that reads the decoded ``text`` of the file ``name``."""
-    record = context.record
-    found: set[str] = set()
-    rest = text
-    if name.endswith(".html"):
-        found, rest = _page_findings(name, text, context)
-    elif name.endswith(".json"):
-        found = _json_constructs(text, record)
-        if "invalid json" in found:
-            found |= _node_checked(text, record)
-    else:
-        found = _node_checked(text, record)
-    if "<script" in text.lower():
-        found.add("<script")
-    found |= _schemes_in(rest)
-    if _private_value(rest, record):
-        found.add(PRIVATE_VALUE)
-    if name == _STYLESHEET:
-        css = text.lower()
-        found.update(call for call in _CSS_CALLS if call in css)
-    return found
-
-
-def _scripts_by_page(scripts: Mapping[str, str] | None) -> dict[str, str]:
-    by_page: dict[str, str] = {}
-    spot = _spot_script()
-    if spot is not None:
-        by_page[SPOT_PAGE_NAME] = spot
-    for page, script in (scripts or {}).items():
-        if isinstance(script, str) and script:
-            by_page[page] = script
-    return by_page
+    def _page(self, name: str, text: str) -> tuple[set[str], str]:
+        readme = self.readme if name == HOW_NAME else None
+        script = self.scripts.get(name)
+        source = None if script is None else shell.script_source(script)
+        scanner = _PageScan(readme, self.links, self.sheet, self.record, self.repo, source)
+        scanner.take(text)
+        rest = text
+        # Each accepted anchor holds its URL once; only that copy leaves the raw text.
+        for kind, href in (("readme", readme), ("repo", self.repo)):
+            if kind in scanner.accepted and href is not None:
+                rest = rest.replace(href, "", 1)
+        return scanner.found, rest
 
 
 def violations(
@@ -619,35 +613,32 @@ def violations(
     scripts: Mapping[str, str] | None = None,
     repo_anchor: bool = False,
 ) -> list[Violation]:
-    """Every forbidden construct of ``files``, ordered by file name and then by construct.
+    """The forbidden constructs of ``files``, sorted by file name and then by construct.
 
-    ``repo_url`` is the validated Repo_Url; it allows the one README anchor of ``how.html`` and,
-    with ``repo_anchor``, one anchor to the Repo_Url on each Page. ``base_url`` is the validated
-    Base_Url of the build (read from the Stylesheet links when it is not given). ``privacy`` is the
-    Privacy_Record of the build; the sha256 of each file is added to its digests. ``scripts`` maps a
-    Page name to the one inline script that Page may hold (Requirement 23.5)."""
+    ``repo_url`` is the validated Repo_Url: it lets ``how.html`` hold its one README anchor and,
+    with ``repo_anchor``, each Page one anchor to the Repo_Url itself. ``base_url`` is the Base_Url
+    of the build; without it the Stylesheet links of the Pages decide (Requirement 27.7).
+    ``privacy`` is the build's Privacy_Record, to which the sha256 of every file is added first.
+    ``scripts`` names, per Page, the one inline script that Page may hold."""
     record = (allow.current() if privacy is None else privacy).with_digests(
-        sha256(blob).hexdigest() for blob in files.values()
+        map(lambda blob: hashlib.sha256(blob).hexdigest(), files.values())
     )
-    readme_href = _readme_href(repo_url)
-    repo_href = repo_url if repo_anchor and readme_href is not None else None
-    page_scripts = _scripts_by_page(scripts)
-
-    texts = {name: files[name].decode("utf-8", errors="replace") for name in sorted(files)}
-    for page, script in page_scripts.items():
-        if page in texts and page.endswith(".html"):
-            texts[page] = _without_script(texts[page], script)
-    outlines = {name: _outline(text) for name, text in texts.items() if name.endswith(".html")}
+    readme = None if repo_url is None else _valid(readme_url, repo_url)
+    allowed = _allowed_scripts(scripts)
+    names = sorted(files)
+    texts = {name: _decoded(name, files[name], allowed.get(name)) for name in names}
+    outlines = {name: _Outline().take(texts[name]) for name in names if name.endswith(".html")}
     prefix = _site_prefix(outlines, base_url)
-    context = _Context(
+    reader = _SiteReader(
         record=record,
-        readme_href=readme_href,
-        repo_href=repo_href,
-        site_links=_site_links(prefix, outlines),
-        stylesheet_href=None if prefix is None else prefix + _STYLESHEET,
+        readme=readme,
+        repo=repo_url if repo_anchor and readme is not None else None,
+        links=_site_links(prefix, outlines),
+        sheet=None if prefix is None else prefix + STYLESHEET_NAME,
+        scripts=allowed,
     )
     return [
         Violation(name, construct)
-        for name, text in texts.items()
-        for construct in sorted(_byte_findings(files[name]) | _file_findings(name, text, context))
+        for name in names
+        for construct in sorted(reader.findings(name, files[name], texts[name]))
     ]
