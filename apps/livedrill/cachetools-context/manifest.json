@@ -1,0 +1,434 @@
+{
+ "blobs": {
+  ".github/FUNDING.yml": {
+   "mode": "100644",
+   "oid": "2b1634acf03df44365baa3a4774811410c7c5449",
+   "sha256": "0c634b596bc874a3f27db36c308f1a86b75d79ceb202c091b1056d031ef5c516",
+   "size": 54
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.md": {
+   "mode": "100644",
+   "oid": "c111e54f550d98e511d0e28fd4a02a2906ab3bf9",
+   "sha256": "044c7d343af87240c231d08875e7928ece698c667e5ba80503f3bcaab409eceb",
+   "size": 534
+  },
+  ".github/ISSUE_TEMPLATE/config.yml": {
+   "mode": "100644",
+   "oid": "3ba13e0cec6cbbfd462e9ebf529dd2093148cd69",
+   "sha256": "1f103c6a9dd07cd13a9a6f17ace6b813f47747eb9cb7e00488cb2073caaf91bb",
+   "size": 28
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.md": {
+   "mode": "100644",
+   "oid": "d689ec7a704b00b26626b40a4e193e69d0e83879",
+   "sha256": "3fe8ef9f691cae5cbce2a2f91263dd248e1eeb8fa5831badf620d6a4f4560dff",
+   "size": 190
+  },
+  ".github/PULL_REQUEST_TEMPLATE.md": {
+   "mode": "100644",
+   "oid": "61d4dc83ea705af249102e984efb3192f32eed2a",
+   "sha256": "6db61a83310f4587f429c3b209b0a3fb2b9ccb4712ea4fbc31e108eab6844503",
+   "size": 1336
+  },
+  ".github/SECURITY.md": {
+   "mode": "100644",
+   "oid": "a62ab055c94b9de27aeddec59815d59a6dc63278",
+   "sha256": "b9146b5a0e2ce32216a6cb60b8209b41871b82eaac536392c76211f5ffd9d13c",
+   "size": 775
+  },
+  ".github/copilot-instructions.md": {
+   "mode": "100644",
+   "oid": "242054d04bb355c5e4116cc0930202f034a9b5cb",
+   "sha256": "2630e36a1e1a00056ebe9bdacfd7e49baeac3237c8af6739f2423861cf09791c",
+   "size": 7100
+  },
+  ".github/copilot-review.md": {
+   "mode": "100644",
+   "oid": "afd832a398e84e74b7bb6c706d1a8c47dca95c28",
+   "sha256": "b141c491b8a837188f36ef1a6044bc943fccdea1d44e67ce57c77293e34275ca",
+   "size": 7703
+  },
+  ".github/dependabot.yml": {
+   "mode": "100644",
+   "oid": "3f7438f72fc0c55bf31909f5747fda389a43e001",
+   "sha256": "60dd8fdc9a81cbc4ea245f63a3419ca89ac037f4f157afeeafdf4cc5c9244904",
+   "size": 215
+  },
+  ".github/workflows/ci.yml": {
+   "mode": "100644",
+   "oid": "4c5abee44b051985cf535ac179e2300a15159fbe",
+   "sha256": "9babb3bd55bee66bc5cbd7db585ceeea09ddc8fa5b6466f4dfa80432bcc668a6",
+   "size": 843
+  },
+  ".gitignore": {
+   "mode": "100644",
+   "oid": "d9ac52270e6fe5fddc7d33981dad51ce984f37e7",
+   "sha256": "959e953eaf6757ec42f895308830912560bad4ceaf6fe052807d355527c8c6f3",
+   "size": 98
+  },
+  ".readthedocs.yaml": {
+   "mode": "100644",
+   "oid": "93b1537c21f58a7afcb3a61df88fe1e3207aa011",
+   "sha256": "08341a537ecca61a0216249673d68ef7e20478143654fd930b39b46c1b6a5e48",
+   "size": 187
+  },
+  "CHANGELOG.rst": {
+   "mode": "100644",
+   "oid": "e15fc7ae934f738fd0a7b2757c7a6a53b00efdd8",
+   "sha256": "3a2c503a66ae00afa987c7edd371624e5fbe7cb6d2eb826f0dc8ffc3455e3683",
+   "size": 16268
+  },
+  "LICENSE": {
+   "mode": "100644",
+   "oid": "f980a19c78c25959f922b8cc93854d91a89e686f",
+   "sha256": "28c000b52b0ee27138a68ef778227e4057046e86b65f62f1cacb99b0cc49e0d2",
+   "size": 1085
+  },
+  "MANIFEST.in": {
+   "mode": "100644",
+   "oid": "822372a0eb95d8f35bdd50d84547afdb768cbb1c",
+   "sha256": "112a66627a754e7be3084a4abec44998dfbe3c4e9515fca8fa38661e11800568",
+   "size": 60
+  },
+  "README.rst": {
+   "mode": "100644",
+   "oid": "dd72500f7e4eb123a9ffd7d00e7fd141b5edbfb5",
+   "sha256": "b44071bcf42e41215188219203da345d48358acba735ef272b2bba8b7f2a3652",
+   "size": 4144
+  },
+  "docs/conf.py": {
+   "mode": "100644",
+   "oid": "f92c699fa320c321f522570640ec0a5abb6dd243",
+   "sha256": "f68affa8dfcf4a20d5fe872cfb0e19f9b284f8feda563dd8e8e23eafe75cd4eb",
+   "size": 471
+  },
+  "docs/index.rst": {
+   "mode": "100644",
+   "oid": "ee38b912b017d8f79c6fc606c029e4b6d3b746c5",
+   "sha256": "3158547980de18c94a5dabcad2b2f94753d759cb8cff10104cccde51e5edab47",
+   "size": 31459
+  },
+  "pyproject.toml": {
+   "mode": "100644",
+   "oid": "06594edb0c09b1f455548972afb15368f8640566",
+   "sha256": "184b810289d47b8849192a67933a4a9e8147c5ed999afe9038e485923b6466c2",
+   "size": 1710
+  },
+  "src/cachetools/__init__.py": {
+   "mode": "100644",
+   "oid": "e82200a72ec1389dec97845678da9377278bfd53",
+   "sha256": "fc1fc822b9a6b3c9c626740ede6255875d1a10b24e29161d753ee02895145df8",
+   "size": 23821
+  },
+  "src/cachetools/__init__.pyi": {
+   "mode": "100644",
+   "oid": "6dc0d5f3769050040c908c59e2aa05c81b7bdeac",
+   "sha256": "3c584c6cec8627b81cc73ba08b574346245970e46ba8a8986fca2cbfcd211976",
+   "size": 9682
+  },
+  "src/cachetools/_cached.py": {
+   "mode": "100644",
+   "oid": "00c57fce064fd4d01a25acb4df46d25f7ba58bd5",
+   "sha256": "f5c72f55adea90b993e76f08823dc433cfcf239028258ece91a678d41cd3af54",
+   "size": 7571
+  },
+  "src/cachetools/_cachedmethod.py": {
+   "mode": "100644",
+   "oid": "971a94f13b14a06e81decda06d247781215afa21",
+   "sha256": "fab3db052680d7b779e5ccbf3a91247419e40eed95c438a2fbb527f43a9f9978",
+   "size": 11175
+  },
+  "src/cachetools/_descriptor.py": {
+   "mode": "100644",
+   "oid": "e85d8fc26950fc995197beb36b69ec1c4a21c6a5",
+   "sha256": "9d568a91f4e39dab85bfbbc49b091a03f5832ff8dbfcdc848107f797ef80d99d",
+   "size": 4710
+  },
+  "src/cachetools/func.py": {
+   "mode": "100644",
+   "oid": "07116bd9eae98994adb5943e50a14efc3370223a",
+   "sha256": "87724e4fc82303fd5172cc9fd03c7aaf6a767c6c477f3cb74a245fc45ebf7816",
+   "size": 3275
+  },
+  "src/cachetools/func.pyi": {
+   "mode": "100644",
+   "oid": "c8e2dc4e0034fffe075c04ad266f8cadc14da22a",
+   "sha256": "52237fae3e6e3f4c7103087eca0a9f49ebdc1297c459e2267639a6b9f50e1258",
+   "size": 2954
+  },
+  "src/cachetools/keys.py": {
+   "mode": "100644",
+   "oid": "82bdc5f10d841d70569691fc39d010ccb0212107",
+   "sha256": "9550bd6914744c2fc6fd211dfb83cdae2d6206b1a1bfcf052d017cb23b39b49e",
+   "size": 1967
+  },
+  "src/cachetools/keys.pyi": {
+   "mode": "100644",
+   "oid": "da9c809345319b67a904361fe7a7f1dd3f7ffc92",
+   "sha256": "594a1166a9c399a375b6095ee1b38408f44b7d7c8b7b57685caab85b4598a24c",
+   "size": 534
+  },
+  "src/cachetools/py.typed": {
+   "mode": "100644",
+   "oid": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  "tests/__init__.py": {
+   "mode": "100644",
+   "oid": "5cb9876d28c8fe6848c6bed6696732ed9f29acbe",
+   "sha256": "f69e96bf58cad616efa2cf53748ab54bed45afd8a2b716d33f2a5dc9c6830c29",
+   "size": 15342
+  },
+  "tests/test_cache.py": {
+   "mode": "100644",
+   "oid": "afcb196d719dc292073d3c097604b908e139d94e",
+   "sha256": "dbdf81b02f344a0e62a5dcf2364be7e135e2511e765e93b43864aeb7aa3b115c",
+   "size": 148
+  },
+  "tests/test_cached.py": {
+   "mode": "100644",
+   "oid": "243250ece912abf9fd550e2238b546718661fdc0",
+   "sha256": "be8c08bc22e3f321ac63cabc3f538fab26b456bbd38af650f1941f0ad5b5e2eb",
+   "size": 19098
+  },
+  "tests/test_cachedmethod.py": {
+   "mode": "100644",
+   "oid": "4bbf2dc350316d37bf258e9253b7c986b03b63fa",
+   "sha256": "0eb820797195179c3f6ac83c1212b9318d2b48bd73812c38e7e9e8ebac06270b",
+   "size": 31223
+  },
+  "tests/test_classmethod.py": {
+   "mode": "100644",
+   "oid": "9426d17fa3f6fce9558c14e3c6f01a4d12fa33f2",
+   "sha256": "465e882cf15481277cef959eb5d4ec0072d61c342079cac05684da55fe543851",
+   "size": 5156
+  },
+  "tests/test_fifo.py": {
+   "mode": "100644",
+   "oid": "e444609ee3468a514a319d29bd3f6822efea00b2",
+   "sha256": "c6134627b4d9daab20e67b27fe2ff8d7e225116ae46d6a0e79b2c9b620d25941",
+   "size": 1699
+  },
+  "tests/test_func.py": {
+   "mode": "100644",
+   "oid": "138a750bb3f54ad0704006c5329e32ad54fd254d",
+   "sha256": "f9dc6bc1aaffa713ee17ce7d307ea56e483f782d61fda795d1d3c8689e8afe51",
+   "size": 8461
+  },
+  "tests/test_keys.py": {
+   "mode": "100644",
+   "oid": "ab917d3707cdfee82ac89cf758592c2b0dcdfac4",
+   "sha256": "c6e39d6e781cb737159b43d725c4a0f00ce6f2885376fb6efd01c5d59e196064",
+   "size": 4773
+  },
+  "tests/test_lfu.py": {
+   "mode": "100644",
+   "oid": "259aeead3e03ca0c33a2d56e55b34c09ebf232cf",
+   "sha256": "11981704035d965ae733140734efb7cd30615ef492cfeeb464f63992db59b404",
+   "size": 2904
+  },
+  "tests/test_lru.py": {
+   "mode": "100644",
+   "oid": "1a397d0cc51b1ee8e8953cad64b17287e601cbab",
+   "sha256": "dbfd53eb372f24571f70d739faeb6c4963f79c80ef18228f44b38b1112bf1a6c",
+   "size": 2268
+  },
+  "tests/test_rr.py": {
+   "mode": "100644",
+   "oid": "76d509c530d5163c94f2520e64a2c94826370889",
+   "sha256": "995ee7555ebe96c8b4f988c23a8923de980b5f0c42ca073906988e28dd773ec2",
+   "size": 2897
+  },
+  "tests/test_threading.py": {
+   "mode": "100644",
+   "oid": "866d21684785833fd06e0e4980ccda286e511683",
+   "sha256": "e423f7033368b980ec1455732d4c77d93d614779cd17aae43dfdfb747d0d0352",
+   "size": 3463
+  },
+  "tests/test_tlru.py": {
+   "mode": "100644",
+   "oid": "b0dac65a1b5216c2730964e8c2f008af66d6c1ed",
+   "sha256": "461fd80337d3e4a7fba830b30765cce19666611f797568f18740e4f6eea98199",
+   "size": 11685
+  },
+  "tests/test_ttl.py": {
+   "mode": "100644",
+   "oid": "483e21f6ef8c19049974bfb76da5095dd26256d5",
+   "sha256": "3b64a202fbeeb877f52fd0ffc8735400bfdf3eb6302ecd9da77086b53371e145",
+   "size": 7892
+  },
+  "tox.ini": {
+   "mode": "100644",
+   "oid": "d026dd95947724a4b88d97e8f0250cdea156d1d2",
+   "sha256": "ca2be656d1b20d7731eb8bcd303df16893878ee2bdd95ef93e77a3c595411a52",
+   "size": 676
+  }
+ },
+ "diffs": {
+  "ct-rabbit-1.diff": "5ebdbbe3e2f213e7db9aa4dd5fac2601ce4c99c372bd5d9cd76157a377c58a40",
+  "ct-rabbit-2.diff": "c0bfdb5a184458739fd1c87cde312a1e7a586f4cdb1225c6077e86d0056aba14",
+  "ct-rabbit-3.diff": "edc5f642f5501c092eb36538c0687ce818a620a7e0af99eb11196ca30b037115",
+  "ct-rabbit-4.diff": "8553bd7a498fd58e5248417f65c8d9748a43574dd312763c878ec4132b4ce511",
+  "rabbits.json": "00f3d00b4300484977a3ae266f9b550154f3037f4cc407956c2c3a6d58dea1f0"
+ },
+ "format": "rr-ctdrill-context/1",
+ "licence_file": {
+  "name": "LICENSE.txt",
+  "sha256": "28c000b52b0ee27138a68ef778227e4057046e86b65f62f1cacb99b0cc49e0d2"
+ },
+ "overlay": {
+  "pytest_ini": {
+   "path": "pytest.ini",
+   "sha256": "363381771127e3479fe49773659cc2a8dc2b2f727459ebd057ac39e79e98a94e",
+   "text": "[pytest]\npythonpath = src\n"
+  },
+  "source": "apps/line/exhibit-cachetools/README.md, Running the drill (the Linux commands)",
+  "spec": {
+   "from": "apps/line/exhibit-cachetools/spec/requirements.md",
+   "path": ".kiro/specs/cachetools-docs/requirements.md",
+   "sha256": "c7f7e765010b4ed3f05160779a7386041eba1be1dd3bf892fd6814f2d303266e"
+  }
+ },
+ "promises": {
+  "1.1": {
+   "body_line": 636,
+   "def_line": 635,
+   "end_line": 651,
+   "file": "src/cachetools/__init__.py",
+   "file_sha256": "fc1fc822b9a6b3c9c626740ede6255875d1a10b24e29161d753ee02895145df8",
+   "first_line": 635,
+   "function_sha256": "a1cd7ee01811eb71c40bf46ec6c08c47e8566ca49aed6dfcb4fe51195931a89e",
+   "name": "__setitem__",
+   "owner": "TLRUCache"
+  },
+  "2.1": {
+   "body_line": 78,
+   "def_line": 77,
+   "end_line": 96,
+   "file": "src/cachetools/__init__.py",
+   "file_sha256": "fc1fc822b9a6b3c9c626740ede6255875d1a10b24e29161d753ee02895145df8",
+   "first_line": 77,
+   "function_sha256": "f474c391a23f3810c1fe9db67f5e2124dd0be1c92293fa4d5aa56632f575c1e2",
+   "name": "__setitem__",
+   "owner": "Cache"
+  },
+  "3.1": {
+   "body_line": 359,
+   "def_line": 358,
+   "end_line": 364,
+   "file": "src/cachetools/__init__.py",
+   "file_sha256": "fc1fc822b9a6b3c9c626740ede6255875d1a10b24e29161d753ee02895145df8",
+   "first_line": 358,
+   "function_sha256": "4ab495d7f33533295864894d3df66f0ee445612f38724b0b6ffea68e57ec0742",
+   "name": "popitem",
+   "owner": "RRCache"
+  },
+  "4.1": {
+   "body_line": 245,
+   "def_line": 244,
+   "end_line": 280,
+   "file": "src/cachetools/_cached.py",
+   "file_sha256": "f5c72f55adea90b993e76f08823dc433cfcf239028258ece91a678d41cd3af54",
+   "first_line": 244,
+   "function_sha256": "4200cd18e8dc8975ed225bde22283c75accb80d8b0a30948bfae23a384cf988b",
+   "name": "_wrapper",
+   "owner": ""
+  }
+ },
+ "recorded": {
+  "1.1": {
+   "diff": "ct-rabbit-1.diff",
+   "failing": {
+    "examples": [
+     "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+    ],
+    "full": [
+     "tests/test_tlru.py::TLRUCacheTest::test_overwrite_existing_with_expired"
+    ]
+   },
+   "optional": [],
+   "rabbit": "ct-rabbit-1"
+  },
+  "2.1": {
+   "diff": "ct-rabbit-2.diff",
+   "failing": {
+    "examples": [
+     "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+     "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+     "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow",
+     "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+    ],
+    "full": [
+     "tests/test_cache.py::CacheTest::test_getsizeof_replace_grow",
+     "tests/test_fifo.py::FIFOCacheTest::test_getsizeof_replace_grow",
+     "tests/test_lfu.py::LFUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_lru.py::LRUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_tlru.py::TLRUCacheTest::test_getsizeof_replace_grow",
+     "tests/test_ttl.py::TTLCacheTest::test_getsizeof_replace_grow"
+    ]
+   },
+   "optional": [
+    "tests/test_rr.py::RRCacheTest::test_getsizeof_replace_grow"
+   ],
+   "rabbit": "ct-rabbit-2"
+  },
+  "3.1": {
+   "diff": "ct-rabbit-3.diff",
+   "failing": {
+    "examples": [
+     "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+    ],
+    "full": [
+     "tests/test_rr.py::RRCacheTest::test_rr_popitem_empty_custom_choice"
+    ]
+   },
+   "optional": [],
+   "rabbit": "ct-rabbit-3"
+  },
+  "4.1": {
+   "diff": "ct-rabbit-4.diff",
+   "failing": {
+    "examples": [
+     "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+     "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+    ],
+    "full": [
+     "tests/test_cached.py::CacheWrapperTest::test_stacked_decorators",
+     "tests/test_func.py::FIFODecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::LFUDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::LRUDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::RRDecoratorTest::test_stacked_decorators",
+     "tests/test_func.py::TTLDecoratorTest::test_stacked_decorators"
+    ]
+   },
+   "optional": [],
+   "rabbit": "ct-rabbit-4"
+  }
+ },
+ "roster": {
+  "count": 360,
+  "fingerprint": "f33c0a473981de4aa7f73718643346d2762ff6d5d7a0327a870cbbd34af08f24",
+  "rule": "SHA-256 of the sorted distinct node ids of a collection of tests/ from the tree root, joined by LF"
+ },
+ "runtime_roots": [
+  "src",
+  "tests",
+  "LICENSE"
+ ],
+ "upstream": {
+  "commit": "eba200635273fe45b67e669b84cb45f995b27c24",
+  "copyright": "Copyright (c) 2014-2026 Thomas Kemmer",
+  "licence": "MIT",
+  "name": "cachetools",
+  "tree": "bf6261f68aabdf19fa31ecdeef9d87bbd5d31150",
+  "url": "https://github.com/tkem/cachetools"
+ }
+}

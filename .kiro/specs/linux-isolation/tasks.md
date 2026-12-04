@@ -235,3 +235,46 @@ Rules for every task:
 | 13.1 to 13.5 (texts) | 5.2, 7.1, 7.2 | 6.11 |
 | 14.1 to 14.7 (layout, scope, conventions) | 1.1, all | 6.11 |
 | 14.8 (Driver records the host) | 9.1, 9.2 | none |
+
+
+### 10. Kiro rewrite of the supervisor, shim and policy modules
+
+- [x] 10.1 Rewrite `supervisor.py` from Requirement 15
+  - The public names, signatures, limits and reason texts stay; the body is new. No test is changed. `digests.json` does not list `supervisor.py`, so the digests stay.
+  - _Requirements: 15.1 to 15.13_
+
+- [x] 10.2 Rewrite `guest.py` from Requirement 16
+  - The names, the command line, the limits and the reason texts stay; the body is new. `digests.json` lists `guest.py`, so the digest of that one file changes and is regenerated with `python -m guarddrill.linuxiso.supervisor --digests`.
+  - _Requirements: 16.1 to 16.10_
+
+- [x] 10.3 Rewrite `landlock.py` from Requirement 17
+  - The names, the constants, the messages and the policy text stay; the body is new. `digests.json` lists `landlock.py`, so its digest changes and is regenerated.
+  - _Requirements: 17.1 to 17.8_
+
+
+### 11. Fix round 1 of the rewrite (Requirement 18)
+
+- [x] 11.1 Supervisor: register pipes at once, kill and reap after the start, refuse on evidence read errors, check the evidence before the architecture, catch the decoder `RecursionError`, range-check the timeout, and rewrite the runs that equal the old module
+  - _Requirements: 18.1 to 18.5, 18.11_
+
+- [x] 11.2 Guest: poll set in `_arm`, close `ctx.pipes` when `main` returns, `EBADF` only, descriptor `ValueError` to `NoRecord`, and rewrite the runs that equal the old module; regenerate `digests.json`
+  - _Requirements: 18.6 to 18.9, 18.11_
+
+- [x] 11.3 Landlock: type check before set membership, rewrite the runs that equal the old module; regenerate `digests.json`
+  - _Requirements: 18.10, 18.11_
+
+### 12. Fix round 2 of the rewrite (Requirement 19)
+
+- [x] 12.1 Supervisor, guest and Landlock: rewrite every executable run that the normalised comparison matches; regenerate digests.json
+  - _Requirements: 19.1, 19.3_
+
+- [x] 12.2 Guest: own the stream before popping its descriptor in _OutputPump._adopt; add a test
+  - _Requirements: 19.2_
+
+### 13. Fix round 3 of the rewrite (Requirement 20)
+
+- [x] 13.1 Guest: _close_quietly through _attempt_quietly; cross-module comparison; regenerate digests.json
+  - _Requirements: 20.1, 20.3_
+
+- [x] 13.2 Supervisor: flush a custom sink when it is not None; add a test
+  - _Requirements: 20.2_

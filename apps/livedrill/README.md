@@ -20,6 +20,7 @@ Python 3.12, standard library only. The skeleton never imports from here; this a
 | `livedrill/entry.py` | runs inside the container: builds the two trees, applies Landlock and seccomp where the kernel allows, runs both gates |
 | `Dockerfile`, `requirements-image.txt` | the image `rr-livedrill:1`, built from the Context_Dir |
 | `deploy/` | the systemd unit, the nginx snippets and the commands for the driver |
+| `livedrill/ct*.py`, `cachetools-context/` | the cachetools drill: a trusted mutation drill of the open-source library cachetools (see below) |
 | `tests/` | one file for each part |
 
 ## The two live gates
@@ -31,6 +32,19 @@ For each of the six recorded rabbits the live verdicts, the failing test ids and
 committed records (`tests/test_livedrill_entry.py`, on Linux). The AI-reviewer gate is not run live:
 every run would spend one-time Kiro credits. Its recorded result is shown for the built-in rabbits
 only, on the page, labelled as recorded.
+
+## The cachetools drill
+
+`POST /api/drill/cachetools` takes `{promise, line, rule, arg?, index?}` or `{promise, recorded: true}`:
+a line of one of four pinned cachetools functions and a rule of Red Rabbit's mutation grammar
+(`skeleton/redrabbit/planter/mutations.py`), never code. The server builds the edit
+(`ctmutate.py`), runs the unmodified upstream suite (360 tests) on the clean pin and on the edit in
+both arms, each in a fresh container of `rr-ctdrill:1` (`ctrunner.py`, `ctworker.py`), and answers
+the parser drill's fields plus both phases, a rating per arm and the built diff (`ctdrill.py`). The
+two drills share one `runner.SlotAllocator`, so they never run more than two containers. The
+context is read from a local clone with git only (`ctcontext.py`, `cachetools-context/README.md`);
+the page is `cachetools-drill.html` (`skeleton/redrabbit/report/ctdrillpage.py`). The spec is
+`.kiro/specs/live-cachetools-drill/`. Route registration is the integration's.
 
 ## Run it locally
 

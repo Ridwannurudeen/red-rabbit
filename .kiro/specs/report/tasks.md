@@ -160,6 +160,14 @@ Rules for every task:
   - Create `apps/guarddrill/tests/test_report_guard.py` with a pin test of every imported name (`COLUMNS`, `LAYERS`, `_contributions`, `_CELL_LETTERS`, `_CTL_LETTERS`, `render_map`, the six Outcome constants) and the Guard_View counts against the table of `render_map` on a stored fixture record.
   - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.6, 10.8, 10.9, 10.10, 20.5, 20.6_
 
+- [x] 4.1a Rewrite `guardview.py` from this spec and its tests
+  - Rewrite the module in place from Requirements 10.1 to 10.18 and the design above, with the public names, signatures and return shapes unchanged. The tests are frozen, and the site `--check` result must be the same as before the rewrite.
+  - _Requirements: 10.1, 10.13, 10.14, 10.15, 10.16, 10.17, 10.18_
+
+- [x] 4.1b Review fix of the rewrite
+  - Keep the order in which a cell first recorded its other words when they are filtered for the sort (Requirement 10.14), and add a test in a new test file. The existing tests stay frozen.
+  - _Requirements: 10.14, 10.15, 10.17_
+
 - [x] 4.2 Create the guard page and the provider
   - `guardpage.py`: the page with the legend, the table (`row-<r>`, `cell-<r>-<c>`, a leading `rr-label` text node per family (no `data-label`), the class `rr-cell--escaped` when the cell holds LET THROUGH, else neutral), a `<details>` per non-empty cell with one entry per case (family, kind, the action in words, CLI word, IDE word, layer that decided, source; never the raw `reason` or `deciding_step`), the layer lines with their rating, the list of cases whose CLI and IDE words differ, the `per documentation, not confirmed` label when `ide_confirmed` is false, the isolation line, and the fixed note of Requirement 10.12. No payload and no command text is written anywhere.
   - `provider.py`: `GuardProvider` that returns its `SourceInfo`, its `Card` (label, date, Run_Id, the layers that ran with rating and counts, a link) and its page `guard-<n>.html`.

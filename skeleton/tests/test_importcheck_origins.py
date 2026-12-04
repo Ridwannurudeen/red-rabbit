@@ -100,7 +100,10 @@ def test_add_from_build_copy():
 
 
 @pytest.mark.parametrize("mode", ["plain", "shared", "one"])
-def test_probe8b_accepted_attempt_cannot_erase_build_copy(tmp_path, mode):
+def test_probe8b_build_copy_attempt_is_refused_and_its_import_cannot_erase_build_copy(tmp_path, mode):
+    """Two layers, each checked on its own. The body checker refuses the attempt, because it edits
+    ``sys.path``. The same files, run as they are, still cannot pass the build copy off as the source:
+    the import check refuses the run in each mode."""
     path = "tests/test_new.py"
     base = A.BaseFacts(
         tests_path="tests",
@@ -109,8 +112,9 @@ def test_probe8b_accepted_attempt_cannot_erase_build_copy(tmp_path, mode):
         base_py={},
     )
     af = A.AttemptFile(path, ATTEMPT_BUILD_COPY.encode(), True, False)
-    accepted = A.check_attempt(A.Attempt((A.StatusEntry("??", path),), {path: af}), base, stand_in_is_test_path)
-    assert accepted.accepted, accepted.reason
+    checked = A.check_attempt(A.Attempt((A.StatusEntry("??", path),), {path: af}), base, stand_in_is_test_path)
+    assert not checked.accepted
+    assert checked.reason == f"{path}:6: library name sys.path.insert is not on the body allowlist", checked.reason
     files = {k: v for k, v in PROJECT.items() if k != "tests/test_add.py"}
     files.update({
         path: ATTEMPT_BUILD_COPY,

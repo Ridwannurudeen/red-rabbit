@@ -755,6 +755,27 @@ def test_a_refused_run_writes_no_engine_receipt(tmp_path, monkeypatch):
     assert differs.run() == launcher.LAUNCHER_FAILURE and not expected.path.exists()
 
 
+@linux_supervisor
+def test_a_completion_the_receipt_refuses_writes_no_engine_receipt_for_any_exit(tmp_path, monkeypatch):
+    """A completion that is not accepted returns ``LAUNCHER_FAILURE`` and never the Engine receipt.
+
+    The Engine reads a receipt as proof that the guard ran to its end. Writing it for the
+    launcher's own 125 would make hook replay read ESCAPED and the git-hook gate CAUGHT.
+    """
+    expected = _engine_receipt(tmp_path, monkeypatch)
+    written = []
+    real_write = isolate.write_launch_receipt
+    monkeypatch.setattr(isolate, "write_launch_receipt",
+                        lambda request, code: (written.append(code), real_write(request, code))[1])
+    h = _Harness(tmp_path, frames=lambda r: _frames(r, exit_code=0), status_exit=0, rc=0)
+    h.rec = types.SimpleNamespace(completed=lambda terminal, digest: False,
+                                  failed=lambda *args: None)
+    assert h.run() == launcher.LAUNCHER_FAILURE
+    assert written == [] and not expected.path.exists()
+    assert not any(expected.confirms(code) for code in range(256))
+    assert isolate.LAUNCH_RECEIPT_ENV not in os.environ and isolate.LAUNCH_NONCE_ENV not in os.environ
+
+
 def test_the_launcher_receipt_helpers_match_the_engine_protocol(tmp_path):
     from redrabbit import launchreceipt
 

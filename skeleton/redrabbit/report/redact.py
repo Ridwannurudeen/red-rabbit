@@ -30,6 +30,8 @@ chunk that holds a path character is replaced whole. See Requirement 15.15.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from redrabbit.report.allow import (
     CREDITS_TOKEN,
     EMAIL_TOKEN,
@@ -51,8 +53,24 @@ from redrabbit.report.generator import ATOM_CHARS
 
 __all__ = [
     "CREDITS_TOKEN", "EMAIL_TOKEN", "EMPTY", "PATH_TOKEN", "REDACTED_TOKEN", "TOKENS",
-    "Privacy", "current", "redact", "using",
+    "Privacy", "Span", "current", "redact", "redact_traced", "using",
 ]
+
+# The kinds of a decision span (``redact_traced``). Each names the replacement that was made, never the text.
+KIND_PATH = "path"
+KIND_EMAIL = "email"
+KIND_CREDITS = "credits"
+KIND_REDACTED = "redacted"
+
+
+class Span(NamedTuple):
+    """One replacement: the half-open code-point range of the original text, and of the output text."""
+
+    kind: str
+    source_start: int
+    source_end: int
+    output_start: int
+    output_end: int
 
 _LEADING = frozenset("\"'`([{<")
 _TRAILING = frozenset("\"'`)]}>,;:.!?")
@@ -110,7 +128,7 @@ def _tracked(core: str, privacy: Privacy) -> bool:
     return True
 
 
-def _path_chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
+def _path_chunk(chunk: str, privacy: Privacy, credit: bool, marks: list | None = None) -> str:
     start = 0
     while start < len(chunk) and chunk[start] in _LEADING:
         start += 1
@@ -122,11 +140,14 @@ def _path_chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
     # in its head or in its suffix, is never shown there (Requirement 15.3).
     if end > start and not (credit and any(ch in _DIGITS for ch in core)) and _tracked(core, privacy):
         return chunk
+    if marks is not None:
+        marks.append((KIND_PATH, start, end, start, start + len(PATH_TOKEN)))
     return chunk[:start] + PATH_TOKEN + chunk[end:]
 
 
-def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
+def _atoms(chunk: str, privacy: Privacy, credit: bool, marks: list | None = None) -> str:
     out: list[str] = []
+    found: list[list] = []  # [kind, source start, source end, index of the output item], when tracing
     size = len(chunk)
     index = 0
     while index < size:
@@ -147,36 +168,60 @@ def _atoms(chunk: str, privacy: Privacy, credit: bool) -> str:
         elif credit and any(c in _DIGITS for c in atom):
             if len(out) >= 2 and out[-1] in (".", ",") and out[-2] == CREDITS_TOKEN:
                 out.pop()  # a figure that "." or "," joins is one <credits>
+                if marks is not None:
+                    found[-1][2] = end
             else:
+                if marks is not None:
+                    found.append([KIND_CREDITS, index, end, len(out)])
                 out.append(CREDITS_TOKEN)
         elif atom.lower().endswith("javascript") and end < size and chunk[end] == ":":  # also ``xjavascript:`` (the scan reads the substring)
+            if marks is not None:
+                found.append([KIND_REDACTED, index, end, len(out)])
             out.append(REDACTED_TOKEN)
         elif privacy.allowed(atom):
             out.append(atom)
         else:
+            if marks is not None:
+                found.append([KIND_REDACTED, index, end, len(out)])
             out.append(REDACTED_TOKEN)
         index = end
+    if marks is not None and found:
+        starts = [0]
+        for part in out:
+            starts.append(starts[-1] + len(part))
+        for kind, begin, stop, item in found:
+            marks.append((kind, begin, stop, starts[item], starts[item + 1]))
     return "".join(out)
 
 
-def _chunk(chunk: str, privacy: Privacy, credit: bool) -> str:
+def _chunk(chunk: str, privacy: Privacy, credit: bool, marks: list | None = None) -> str:
     has_path = "/" in chunk or "\\" in chunk or "~" in chunk
     # The character check comes first: no character outside the set leaves inside an accepted path.
     if any(ch not in TEXT_CHARS for ch in chunk):
         if has_path:
-            return PATH_TOKEN
-        return EMAIL_TOKEN if has_address(chunk) else REDACTED_TOKEN
+            token, kind = PATH_TOKEN, KIND_PATH
+        elif has_address(chunk):
+            token, kind = EMAIL_TOKEN, KIND_EMAIL
+        else:
+            token, kind = REDACTED_TOKEN, KIND_REDACTED
+        if marks is not None:
+            marks.append((kind, 0, len(chunk), 0, len(token)))
+        return token
     if has_path:
-        return _path_chunk(chunk, privacy, credit)
+        return _path_chunk(chunk, privacy, credit, marks)
     if has_address(chunk):
+        if marks is not None:
+            marks.append((KIND_EMAIL, 0, len(chunk), 0, len(EMAIL_TOKEN)))
         return EMAIL_TOKEN
-    return _atoms(chunk, privacy, credit)
+    return _atoms(chunk, privacy, credit, marks)
 
 
-def _line(line: str, privacy: Privacy, credit: bool) -> str:
+def _line(line: str, privacy: Privacy, credit: bool, marks: list | None = None) -> str:
     """``line`` read as runs of spaces and chunks. Space is the only separator inside a line:
     TAB, CR, VT and FF belong to the chunk they touch, which they redact (Requirement 15.1)."""
     chunks = line.split(" ")
+    if marks is not None:
+        return _line_traced(chunks, privacy, credit, marks)
     # Privacy and the credit rule are constant across this line. Reuse decisions for
     # repeated words without retaining a second copy of a high-cardinality line.
     seen: dict[str, str] = {}
@@ -191,8 +236,44 @@ def _line(line: str, privacy: Privacy, credit: bool) -> str:
     return " ".join(chunks)
 
 
+def _line_traced(chunks: list[str], privacy: Privacy, credit: bool, marks: list) -> str:
+    """``_line`` that also reports each replacement as (kind, source start, source end, output start, output end),
+    relative to the line body. The decisions are the ones of ``_line``; only the bookkeeping is added."""
+    seen: dict[str, tuple[str, list]] = {}
+    source = output = 0
+    parts: list[str] = []
+    for chunk in chunks:
+        result = chunk
+        if chunk:
+            entry = seen.get(chunk)
+            if entry is None:
+                found: list = []
+                entry = (_chunk(chunk, privacy, credit, found), found)
+                if len(seen) < 256:
+                    seen[chunk] = entry
+            result = entry[0]
+            for kind, begin, stop, start, end in entry[1]:
+                marks.append((kind, source + begin, source + stop, output + start, output + end))
+        parts.append(result)
+        source += len(chunk) + 1
+        output += len(result) + 1
+    return " ".join(parts)
+
+
 def redact(text: str, privacy: Privacy | None = None) -> str:
     """``text`` with everything that is not allowed replaced by a fixed token. Pure and idempotent."""
+    return _redact(text, privacy, None)
+
+
+def redact_traced(text: str, privacy: Privacy | None = None) -> tuple[str, list[Span]]:
+    """``redact(text, privacy)`` and the spans of its replacements, in order, in code points of ``text`` and of
+    the result. A span names a kind and two ranges and never holds the replaced text. A token that the text holds
+    already (``<path>`` typed by a reader) passes unchanged and has no span."""
+    spans: list[Span] = []
+    return _redact(text, privacy, spans), spans
+
+
+def _redact(text: str, privacy: Privacy | None, spans: list[Span] | None) -> str:
     if not text:
         return text
     privacy = current() if privacy is None else privacy
@@ -202,4 +283,15 @@ def redact(text: str, privacy: Privacy | None = None) -> str:
     endings = ["\r" if k < last and line.endswith("\r") else "" for k, line in enumerate(lines)]
     bodies = [line[:-1] if ending else line for line, ending in zip(lines, endings)]
     credit = _credit_lines(bodies)
-    return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))
+    if spans is None:
+        return "\n".join(_line(body, privacy, credit[k]) + endings[k] for k, body in enumerate(bodies))
+    out: list[str] = []
+    source = output = 0
+    for k, body in enumerate(bodies):
+        marks: list = []
+        done = _line(body, privacy, credit[k], marks) + endings[k]
+        spans.extend(Span(kind, source + a, source + b, output + c, output + d) for kind, a, b, c, d in marks)
+        out.append(done)
+        source += len(lines[k]) + 1
+        output += len(done) + 1
+    return "\n".join(out)

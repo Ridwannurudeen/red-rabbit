@@ -381,8 +381,194 @@ def _tiles(exhibit: Exhibit, ledger: NumberLedger) -> str:
     ])
 
 
-def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple[str, str] | None = None) -> Page:
-    body = "\n".join([
+SPEC_MAP_NAME = "spec-map.html"
+SPEC_MAP_LINK_1 = "Try the parser on a spec of your own:"
+SPEC_MAP_LINK_2 = "Map your own spec"
+SPEC_MAP_LINK_3 = "shows each promise beside the lines that produced it. No gate runs."
+SPEC_MAP_SAMPLE = (
+    "# Requirements: Greeter\n"
+    "\n"
+    "### Requirement 1\n"
+    "\n"
+    "#### Acceptance Criteria\n"
+    "\n"
+    "1. WHEN a visitor gives a name THE greeter SHALL answer with a greeting that holds the name.\n"
+    "2. WHEN the name is empty THE greeter SHALL answer with a greeting for a friend.\n"
+    "   An empty name is one that holds only spaces.\n"
+    "\n"
+    "### Requirement 2\n"
+    "\n"
+    "#### Acceptance Criteria\n"
+    "\n"
+    "1. IF the name is longer than 40 characters THEN THE greeter SHALL shorten it.\n"
+)
+SPEC_MAP_INTRO = (
+    "Paste the requirements of a Kiro spec, or edit the small one below, and press Map spec. The page shows each "
+    "promise the parser found beside the lines of your text that it came from, and the parser's warnings."
+)
+SPEC_MAP_CLAIM = "No gates have run on this spec."
+SPEC_MAP_HELP = "Ctrl+Enter or Cmd+Enter maps. The text is sent only when you press Map spec. Nothing is stored."
+SPEC_MAP_LIMITS = "At most 32 KiB, 1,000 lines and 2,048 bytes on a line."
+SPEC_MAP_NOJS_1 = "The live map needs JavaScript. Without it you can still read the"
+SPEC_MAP_NOJS_2 = "self-drill with its recorded promise map"
+
+# The one inline script of the live spec-map page. It posts the text to the relative ``api/spec/map``
+# and draws the answer with textContent only. The criterion text and the source lines come from the text
+# that was captured when the request was sent, never from the editor, which the visitor may have edited
+# since; a response that is not for the latest request is dropped. It holds no storage, no innerHTML,
+# no eval and no URL but the one above. The limits repeat those of ``livedrill.specmap``.
+SPEC_MAP_SCRIPT = r'''(function(){
+"use strict";
+var d=document,ENDPOINT="api/spec/map",MAX_BYTES=32768,MAX_LINES=1000,MAX_LINE_BYTES=2048,WAIT_MS=8000;
+function $(i){return d.getElementById(i)}
+function make(tag,cls,txt){var e=d.createElement(tag);if(cls){e.className=cls}if(txt!==undefined){e.textContent=txt}return e}
+function clear(e){while(e.firstChild){e.removeChild(e.firstChild)}}
+function split(s){return s.split(/\r\n|\r|\n/)}
+function bytes(s){return typeof TextEncoder==="function"?new TextEncoder().encode(s).length:s.length}
+d.documentElement.classList.add("rr-js");
+var ed=$("rr-sm-edit"),runb=$("rr-sm-run"),state=$("rr-sm-state"),size=$("rr-sm-size"),res=$("rr-sm-result"),
+list=$("rr-sm-list"),warn=$("rr-sm-warn"),src=$("rr-sm-src"),note=$("rr-sm-note"),
+sent="",lines=[],rows=[],buttons=[],seq=0,busy=false;
+var MESSAGE={400:"The text could not be sent as valid text.",413:"The text is too large.",
+422:"The spec or its map is over a limit of this page.",429:"Too many requests. Wait a moment and try again.",
+502:"The parser gave an invalid reply.",503:"The mapper is busy. Try again in a moment.",504:"The parser did not finish in time."};
+function say(msg,bad){state.textContent=msg;state.classList.toggle("rr-over",!!bad)}
+function measure(){
+var n=split(ed.value).length,b=bytes(ed.value);
+size.textContent=n+" of "+MAX_LINES+" lines, "+b+" of "+MAX_BYTES+" bytes";
+size.classList.toggle("rr-over",n>MAX_LINES||b>MAX_BYTES);
+if(sent!==""||res.hidden===false){note.hidden=ed.value===sent}
+}
+function tooBig(text){
+var all=split(text),i;
+if(bytes(text)>MAX_BYTES){return "The text is over 32 KiB."}
+if(all.length>MAX_LINES){return "The text is over 1,000 lines."}
+for(i=0;i<all.length;i++){if(bytes(all[i])>MAX_LINE_BYTES){return "Line "+(i+1)+" is over 2,048 bytes."}}
+return ""}
+function paint(on){
+var i,mark={};
+for(i=0;i<on.length;i++){mark[on[i]]=true}
+for(i=0;i<rows.length;i++){rows[i].className="rr-dg "+(mark[i+1]?"rr-dg-add":"rr-dg-ctx")}
+}
+function range(a,b){var out=[],i;for(i=a;i<=b;i++){out.push(i)}return out}
+function pick(button,on){
+var i;
+for(i=0;i<buttons.length;i++){buttons[i].setAttribute("aria-pressed",buttons[i]===button?"true":"false")}
+paint(on);
+if(on.length&&rows[on[0]-1]&&rows[on[0]-1].scrollIntoView){rows[on[0]-1].scrollIntoView({block:"nearest"})}
+}
+function source(){
+clear(src);rows=[];
+var i,r;
+for(i=0;i<lines.length;i++){
+r=make("span","rr-dg rr-dg-ctx");
+r.appendChild(make("span","rr-dg-tag",String(i+1)));
+r.appendChild(make("span","rr-dg-txt",lines[i]));
+src.appendChild(r);rows.push(r)}
+}
+function fits(p){
+return typeof p.source_line==="number"&&typeof p.end_line==="number"&&p.source_line>=1&&p.end_line>=p.source_line&&p.end_line<=lines.length}
+function draw(data){
+clear(list);clear(warn);buttons=[];source();
+var ps=data.promises,ws=data.warnings,i,j,li,b,p,w,on;
+if(!ps.length){list.appendChild(make("li","rr-muted","No criteria were recognised in this text."))}
+for(i=0;i<ps.length;i++){
+p=ps[i];
+if(!fits(p)){throw new Error("fit")}
+li=make("li","");
+b=make("button","rr-btn-sm",String(p.id)+" \u00b7 "+(p.source_line===p.end_line?"line "+p.source_line:"lines "+p.source_line+"\u2013"+p.end_line));
+b.type="button";b.setAttribute("aria-pressed","false");
+(function(button,q){button.addEventListener("click",function(){pick(button,range(q.source_line,q.end_line))})})(b,p);
+buttons.push(b);li.appendChild(b);
+li.appendChild(make("pre","rr-diffprev",lines.slice(p.source_line-1,p.end_line).join("\n")));
+list.appendChild(li)}
+for(j=0;j<ws.length;j++){
+w=ws[j];li=make("li","",String(w.message)+" ");
+on=[];
+for(i=0;i<w.lines.length;i++){if(typeof w.lines[i]==="number"&&w.lines[i]>=1&&w.lines[i]<=lines.length){on.push(w.lines[i])}}
+if(on.length){b=make("button","rr-btn-sm","Go to line "+on[0]);b.type="button";
+(function(button,set){button.addEventListener("click",function(){pick(null,set)})})(b,on);li.appendChild(b)}
+warn.appendChild(li)}
+if(!ws.length){warn.appendChild(make("li","rr-muted","The parser gave no warning."))}
+res.hidden=false;note.hidden=ed.value===sent;
+}
+function failed(msg){res.hidden=true;say(msg,true)}
+function run(){
+if(busy){return}
+var text=ed.value,big=tooBig(text),mine,ctl,timer,over=false;
+if(big){failed(big);return}
+if(typeof fetch!=="function"){failed("This browser cannot send the request.");return}
+busy=true;runb.disabled=true;mine=++seq;say("Mapping...",false);
+ctl=typeof AbortController==="function"?new AbortController():null;
+timer=setTimeout(function(){over=true;if(ctl){ctl.abort()}},WAIT_MS);
+fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requirements:text}),
+credentials:"omit",cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(r){
+return r.json().then(function(j){return {status:r.status,data:j}},function(){return {status:r.status,data:null}})})
+.then(function(o){
+if(mine!==seq){return}
+if(o.status===200&&o.data&&o.data.ok===true&&Array.isArray(o.data.promises)&&Array.isArray(o.data.warnings)){
+sent=text;lines=split(text);
+try{draw(o.data);say("Mapped "+o.data.promises.length+(o.data.promises.length===1?" promise.":" promises."),false)}
+catch(e){failed("The result does not fit the text that was sent.")}}
+else{failed(MESSAGE.hasOwnProperty(o.status)?MESSAGE[o.status]:"The map could not be made.")}})
+.catch(function(){if(mine===seq){failed(over?"The request took too long.":"The request failed.")}})
+.then(function(){clearTimeout(timer);if(mine===seq){busy=false;runb.disabled=false}});
+}
+ed.addEventListener("input",measure);
+ed.addEventListener("keydown",function(e){if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}});
+runb.addEventListener("click",run);
+measure();
+})();
+'''
+
+
+def _spec_map_body(next_page: tuple[str, str] | None) -> str:
+    return "\n".join([
+        '<header class="rr-dossier-head">',
+        '<p class="rr-eyebrow">' + h("Live") + DOT + h("Map your own spec") + "</p>",
+        "<h1>" + h("Map your own spec") + "</h1>",
+        '<p class="rr-sub">' + h(SPEC_MAP_INTRO) + "</p>",
+        '<p class="rr-note-plain"><strong>' + h(SPEC_MAP_CLAIM) + "</strong></p>",
+        "</header>",
+        '<section class="rr-section" aria-labelledby="sm-edit-h">',
+        '<h2 id="sm-edit-h">' + h("Your spec") + "</h2>",
+        '<p class="rr-code-head"><span>' + h("requirements.md") + '</span><span id="rr-sm-size" class="rr-size" aria-live="off"></span></p>',
+        '<textarea id="rr-sm-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" '
+        'aria-label="' + h("The requirements text, editable") + '" aria-describedby="rr-sm-help" rows="16">'
+        + h(SPEC_MAP_SAMPLE) + "</textarea>",
+        '<p id="rr-sm-help" class="rr-muted">' + h(SPEC_MAP_HELP) + " " + h(SPEC_MAP_LIMITS) + "</p>",
+        '<p class="rr-ed-actions"><button type="button" id="rr-sm-run" class="rr-btn rr-btn-ship">' + h("Map spec") + "</button> "
+        '<span id="rr-sm-state" class="rr-state" role="status"></span></p>',
+        '<p class="rr-note-plain">' + h(SPEC_MAP_NOJS_1) + ' <a href="' + link("", LINE_NAME) + '">' + h(SPEC_MAP_NOJS_2) + "</a>.</p>",
+        "</section>",
+        '<section id="rr-sm-result" class="rr-section" aria-labelledby="sm-result-h" tabindex="-1" hidden>',
+        '<h2 id="sm-result-h">' + h("The map") + "</h2>",
+        '<p class="rr-note-plain"><strong>' + h(SPEC_MAP_CLAIM) + "</strong></p>",
+        '<p id="rr-sm-note" class="rr-note" hidden>' + h("The text changed after it was mapped. The map shows the text that was sent.") + "</p>",
+        "<h3>" + h("Promises") + "</h3>",
+        '<ol id="rr-sm-list" class="rr-lines"></ol>',
+        "<h3>" + h("Warnings") + "</h3>",
+        '<ul id="rr-sm-warn" class="rr-lines"></ul>',
+        "<h3>" + h("Source lines") + "</h3>",
+        '<pre id="rr-sm-src" class="rr-diffprev" aria-label="' + h("The text that was sent, by line") + '"></pre>',
+        "</section>",
+        next_link(*next_page) if next_page else "",
+    ])
+
+
+def build_spec_map(next_page: tuple[str, str] | None = None) -> Page:
+    """The live page ``spec-map.html``. It needs no record: the engine answers every request.
+
+    The integration pass registers the page name for the inline script, adds its hash to the page's policy
+    and wires the route ``POST /api/spec/map`` to ``livedrill.specmap.handle``."""
+    return Page(name=SPEC_MAP_NAME, title=h("Map your own spec"), body=_spec_map_body(next_page),
+                script=SPEC_MAP_SCRIPT, connect_self=True)
+
+
+def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple[str, str] | None = None,
+          spec_map: bool = False) -> Page:
+    """The Line page. ``spec_map`` adds the link to ``spec-map.html``; it is off until that page is built."""
+    parts = [
         _head(exhibit, facts, ledger),
         '<section class="rr-section" aria-labelledby="ba-h">',
         '<h2 id="ba-h">' + h("Before and after") + "</h2>",
@@ -410,5 +596,10 @@ def build(exhibit: Exhibit, facts: Facts, ledger: NumberLedger, next_page: tuple
         _drawers(exhibit, exhibit.controls, "Clean change", "control", ledger, clean=True),
         "</section>",
         next_link(*next_page) if next_page else "",
-    ])
+    ]
+    if spec_map:
+        at = next(i for i, part in enumerate(parts) if part.startswith('<section class="rr-section" id="rabbits"'))
+        parts.insert(at + 1, '<p class="rr-muted">' + h(SPEC_MAP_LINK_1) + ' <a href="' + link("", SPEC_MAP_NAME) + '">'
+                     + h(SPEC_MAP_LINK_2) + "</a> " + h(SPEC_MAP_LINK_3) + "</p>")
+    body = "\n".join(parts)
     return Page(name=LINE_NAME, title=h("Line"), body=body, script=LINE_SCRIPT)

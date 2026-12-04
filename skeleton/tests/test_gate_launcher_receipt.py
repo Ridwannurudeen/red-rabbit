@@ -39,6 +39,9 @@ if mode == "refuse":
     sys.stderr.write("isolate: isolation step refused\n")
     sys.exit(125)
 code = subprocess.run(command).returncode
+if mode == "not-accepted":
+    # The supervisor did not accept the finished run: it returns its own 125, writes no receipt.
+    sys.exit(125)
 if mode == "run":
     receipt(nonce, code)
 elif mode == "wrong-exit":
@@ -82,18 +85,19 @@ def _githook(monkeypatch, launcher, hook_exit):
 
 def _did_not_run(answer):
     assert answer.verdict == "DID_NOT_RUN", (answer.verdict, answer.exit_code, answer.reason)
+    assert answer.verdict not in ("ESCAPED", "CAUGHT")
     assert "did not confirm" in answer.reason
     evidence = answer.detail["layer_evidence"]
     assert not evidence["command_started"] and not evidence["process_created"]
 
 
-@pytest.mark.parametrize("mode", ["refuse", "wrong-exit", "wrong-nonce", "none"])
+@pytest.mark.parametrize("mode", ["refuse", "not-accepted", "wrong-exit", "wrong-nonce", "none"])
 def test_hook_replay_without_a_valid_receipt_is_did_not_run(tmp_path, prefix, mode):
     # Hook exit 0 would be ESCAPED and the refusal's 125 too; neither may stand.
     _did_not_run(_replay(tmp_path, prefix(mode), 0))
 
 
-@pytest.mark.parametrize("mode", ["refuse", "wrong-exit", "wrong-nonce", "none"])
+@pytest.mark.parametrize("mode", ["refuse", "not-accepted", "wrong-exit", "wrong-nonce", "none"])
 def test_git_hook_without_a_valid_receipt_is_did_not_run(monkeypatch, prefix, mode):
     # Hook exit 1 would be CAUGHT and the refusal's 125 too; neither may stand.
     _did_not_run(_githook(monkeypatch, prefix(mode), 1))

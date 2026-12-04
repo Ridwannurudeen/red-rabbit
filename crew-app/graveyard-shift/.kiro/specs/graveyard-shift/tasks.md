@@ -33,3 +33,12 @@
   - [x] 12.1 Failing tests first, then the scrub and verifier: any line break, mark sentinels, look-alike and escaped cues, long mixed tokens, prefixed paths
   - [x] 12.2 Linear claim-line split, set-based deny lookup, timing tests at the report size limit
   - [x] 12.3 Runner: `_store` returns the stored report, a withheld report is status `withheld`, `report` command uses the allowlist
+- [x] 13. Rewrite the runner from this spec and its frozen tests
+  - [x] 13.1 Spec clauses R5.10 to R5.14 and the runner contract added
+  - [x] 13.2 `graveyard_shift/runner.py` rewritten; every frozen test file passes on Windows and in WSL
+  - [x] 13.3 `report --check` exits 0 and the golden replay is unchanged
+  - [x] 13.4 Review round 1: R5.10 names every external write and R5.11 states exactly what the deleter checks
+  - [x] 13.5 Runner fixes: rewritten record and report readers, extended-length prefix added once, POSIX pin closes its descriptor on any failure
+  - [x] 13.6 Review round 2: `new_night` and the POSIX ascent rewritten in their own structure, module docstring names the hooks folder, Git common-directory live folder and home integrity record
+  - [x] 13.7 Review round 3: `_store`, `get_night`, `_count_of`, `_win_open_relative` and every other body that matched trunk as a normalised syntax tree rewritten; a whole-body and 4-statement-run comparison reports no match beyond imports, constant tables, ctypes layouts, Win32 prototypes and the `NightResult` fields
+  - [x] 13.8 Review round 4: `_read_text`, the staging-file block of `_write`, `_within`, the opening checks of `_check` and every other run that matches trunk after inlining one-expression helpers and single-use locals, renaming by binding, and flattening across try/with/if boundaries rewritten in their own structure, same behaviour

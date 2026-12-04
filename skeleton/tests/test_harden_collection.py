@@ -796,7 +796,9 @@ def test_m2_an_honest_per_id_run_closes_with_its_exit_status_and_is_executed():
 # ---------------------------------------------------------------------------
 
 
-def test_m2_location_agrees_is_false_for_an_item_without_a_code_object():
+def test_m2_location_agrees_is_false_for_an_item_without_a_code_object(tmp_path):
+    from types import SimpleNamespace
+
     from redrabbit.hardener import judge_plugin
 
     class Item:
@@ -806,9 +808,16 @@ def test_m2_location_agrees_is_false_for_an_item_without_a_code_object():
         def get_closest_marker(self, name):
             return None
 
-    judge = judge_plugin._Judge.__new__(judge_plugin._Judge)
-    judge.order = {}
-    row = judge.fields(Item())
+    options = SimpleNamespace(collectonly=False, runxfail=False)
+    config = SimpleNamespace(rootpath=tmp_path, option=options, getoption=lambda name: False)
+    judge = judge_plugin._Judge(config, str(tmp_path / "judge.jsonl"))
+    try:
+        assert judge.root == str(tmp_path)
+        row = judge.fields(Item())
+    finally:
+        judge.out.close()
+        if judge.tool is not None:
+            judge_plugin._MONITOR.free_tool_id(judge.tool)
     assert (row["file"], row["line"], row["location_agrees"]) == (NEW, 3, False)
 
 

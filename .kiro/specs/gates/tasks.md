@@ -309,6 +309,11 @@ Rules for every task:
   - Route `target_exec` False to the did-not-run path in `gate.py`, `planter/witnessrun.py`, `planter/usage.py`, `hardener/isolation.py` and Guard Drill's `live.py`.
   - Add tests: signals before and after the exec (the launcher script alone and both launchers), every malformed frame, a killed and a forged `bwrap` monitor, a timeout before and after the exec in both gates and the agent run, the receipt cases in both gates, and each caller's not-started path. The launcher fixture fails instead of skipping when the probe ran but was not confirmed.
   - _Requirements: 19.1, 19.2, 19.3, 19.5, 19.7, 19.8, 19.9, 19.10_
+- [x] 15.4 Merge trunk 261131d and keep the receipt only for accepted runs (fix round 3)
+  - Merge trunk into the lane branch. In `apps/guarddrill/guarddrill/linuxiso/supervisor.py` keep trunk's `_supervise`, `_conclude` and `replay`; `_conclude` returns `None` when the caller's receipt does not accept the completion, and `run` takes the launch receipt request before the try, writes it only when the code is not `None`, and otherwise returns `LAUNCHER_FAILURE`.
+  - Add the regression that a completion that is not accepted writes no receipt for any exit and returns `LAUNCHER_FAILURE` (`test_census_launcher.py`), and that hook replay and the git-hook gate read a launcher that ran the command and left no receipt as DID_NOT_RUN (`test_gate_launcher_receipt.py`, mode `not-accepted`).
+  - Add the disguise sentence to Requirement 19.2.
+  - _Requirements: 19.2, 19.7_
 
 ## Task Dependency Graph
 
@@ -333,7 +338,8 @@ Rules for every task:
     { "id": 15, "tasks": ["14.1", "14.2", "14.3", "14.4"] },
     { "id": 16, "tasks": ["15.1"] },
     { "id": 17, "tasks": ["15.2"] },
-    { "id": 18, "tasks": ["15.3"] }
+    { "id": 18, "tasks": ["15.3"] },
+    { "id": 19, "tasks": ["15.4"] }
   ]
 }
 ```

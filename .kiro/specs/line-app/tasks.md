@@ -50,6 +50,18 @@ Rules that apply to every task:
     - Call `add_acceptance_parser` from `cli.build_parser` and route `acceptance` in `cli.run`.
     - _Requirements: 9.4, 9.6, 9.7, 9.8, 9.9, 9.10_
 
+  - [x] 3.3 Rewrite `line/acceptance.py` from the spec
+    - Rewrite the module in place from Requirements 9.1 to 9.19, with every public name, signature and return shape unchanged. The tests are frozen.
+    - _Requirements: 9.1, 9.4, 9.6, 9.7, 9.8, 9.9, 9.14, 9.15, 9.16, 9.17, 9.18, 9.19_
+
+  - [x] 3.4 Review fixes of the rewrite
+    - Restore the trunk behaviour that the rewrite changed: the diff-name stems of 9.18 on Windows, the row-first rendering and the equality dispatch of 9.20. Write each function body in a structure of its own (no body or run of four statements equal to the old module after renaming). Add one test per restored behaviour in a new test file; the existing tests stay frozen.
+    - _Requirements: 9.14, 9.17, 9.18, 9.20_
+
+  - [x] 3.5 Second review fixes of the rewrite
+    - Rewrite the bodies that the second review matched (table-driven option registration, a different validation flow and parsing flow, refusals written to the standard error stream directly), keep the option order and error precedence, make check_argv convert each option at its turn (9.21) and print the commands output step by step (9.22). One new test file; the existing tests stay frozen.
+    - _Requirements: 9.21, 9.22_
+
 - [x] 4. Documentation
   - [x] 4.1 Update the READMEs
     - Rewrite `apps/line/README.md` (package, commands, acceptance, contents, layering, power note). Update the root `README.md`: layout line, install (`PYTHONPATH` with `apps/line`), "Run the slice drill" (`python -m line drill`, `render`, `plant`, Legacy_Entry as an equal alternative) and the Tests section. Create `apps/line/tests/README.md`. Add one line to `acceptance-planter-sample-b/README.md` and `acceptance-sample-b/README.md` that names the `python -m line acceptance` actions.
