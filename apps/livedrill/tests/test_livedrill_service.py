@@ -402,7 +402,7 @@ def test_only_loopback_can_be_bound(pin) -> None:
         with pytest.raises(ValueError):
             make_server(Service(pin, FakeRunner()), 0, host)
     assert check_host("127.0.0.1") == "127.0.0.1"
-    assert (config.HOST, config.PORT) == ("127.0.0.1", 8787)
+    assert (config.HOST, config.PORT) == ("127.0.0.1", 8788)
 
 
 def test_the_main_module_has_no_host_option() -> None:

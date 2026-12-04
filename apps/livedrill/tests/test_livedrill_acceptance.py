@@ -126,7 +126,7 @@ def upstream(pin):
         def run(self, parser_bytes: bytes) -> Outcome:
             return Outcome(reason="timeout")
 
-    server = make_server(Service(pin, Quick()), config.PORT)  # the snippet proxies to 127.0.0.1:8787
+    server = make_server(Service(pin, Quick()), config.PORT)  # the snippet proxies to 127.0.0.1:8788
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server

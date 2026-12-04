@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 HOST = "127.0.0.1"
-PORT = 8787
+PORT = 8788
 
 # Request limits (requirements 2.1 to 2.4).
 MAX_BODY_BYTES = 16384

@@ -31,7 +31,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 - **Validator**: the code that accepts or rejects a request body.
 - **Runner**: the code that starts one container for one run and returns its single JSON result line.
 - **Entry_Script**: the stdlib script inside the image that reads the new `parser.py` from stdin, writes it to the tmpfs, runs both gates and prints the result line.
-- **Service**: the HTTP process on `127.0.0.1:8787`.
+- **Service**: the HTTP process on `127.0.0.1:8788`.
 - **Live_Gate**: one of the two gates run live: `Tests before` (the suite at the pin) and `Tests after` (the suite with Kiro's hardened `test_parser.py`).
 - **Context_Dir**: the folder that `python -m livedrill.context` builds from the repository at the pin. It holds the verified pinned files, the after tests, `pytest.ini`, `_gate_boot.py`, the Entry_Script and a manifest. The image is built from it, and the Service reads the pinned `parser.py` from it.
 
@@ -114,7 +114,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 
 #### Acceptance Criteria
 
-1. THE Service SHALL use only the Python 3.12 standard library, SHALL listen on `127.0.0.1:8787` only, and SHALL refuse to bind another address.
+1. THE Service SHALL use only the Python 3.12 standard library, SHALL listen on `127.0.0.1:8788` only, and SHALL refuse to bind another address.
 2. THE Service SHALL answer `GET /api/health` with `{"ok": true}` and `POST /api/drill` as in Requirement 2, and any other path with 404.
 3. THE Service SHALL run at most 2 runs at once and hold at most 8 waiting requests, and WHEN both limits are full, it SHALL answer 503 with a fixed retry message and a `Retry-After` header. THE Service SHALL decode and validate at most 2 requests at once, before the run limits, and SHALL answer 503 with the same fixed message and `Retry-After` beyond that. nginx SHALL hold at most 12 drill uploads at once across all clients (`limit_conn`, status 429) and SHALL end a body that is idle for 10 seconds.
 4. THE Service SHALL never store a submission, and it SHALL log one line for each run with only the time, the promise, the verdicts, the duration and the number of bytes of the source, with no address, no header and no source.
@@ -140,7 +140,7 @@ Out of scope: running the AI-reviewer gate live (it spends Kiro credits; its rec
 #### Acceptance Criteria
 
 1. `apps/livedrill/deploy/livedrill.service` SHALL be a systemd unit for the dedicated user `rrdrill` with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes` and `SupplementaryGroups=docker`.
-2. `apps/livedrill/deploy/nginx-snippet.conf` SHALL proxy `location = /api/drill` to `127.0.0.1:8787`, allow `POST` only, set `client_max_body_size 16k`, `client_body_buffer_size 32k`, `client_body_in_file_only off`, a memory-backed `client_body_temp_path`, `proxy_buffering off` and `proxy_cache off`, and rate-limit at 6 requests per minute per address with a burst of 3; `/api/health` SHALL allow `GET` only; both locations SHALL set `access_log off` and `error_log /dev/null crit`.
+2. `apps/livedrill/deploy/nginx-snippet.conf` SHALL proxy `location = /api/drill` to `127.0.0.1:8788`, allow `POST` only, set `client_max_body_size 16k`, `client_body_buffer_size 32k`, `client_body_in_file_only off`, a memory-backed `client_body_temp_path`, `proxy_buffering off` and `proxy_cache off`, and rate-limit at 6 requests per minute per address with a burst of 3; `/api/health` SHALL allow `GET` only; both locations SHALL set `access_log off` and `error_log /dev/null crit`.
 3. `apps/livedrill/deploy/README.md` SHALL give the exact commands for the Driver and the CSP change. It SHALL require a full clone of the branch or a branch bundle, the preflight `git cat-file -e` of the pinned commit before a fresh Context_Dir is built, the grader's Python 3.12 environment from `requirements-image.txt`, its memory-backed scratch and the slot file.
 4. THE deploy README SHALL state that the `docker` group is root-equivalent.
 

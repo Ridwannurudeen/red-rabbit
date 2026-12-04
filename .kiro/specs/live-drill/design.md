@@ -11,7 +11,7 @@ The live drill has four parts.
 
 ```
 browser ── POST api/drill ──> nginx (limit_req, 16k, POST only)
-                               └─> Service 127.0.0.1:8787 (user rrdrill, group docker)
+                               └─> Service 127.0.0.1:8788 (user rrdrill, group docker)
                                      validate ─> replace span ─> queue (2 running, 8 waiting)
                                      └─> docker run ... rr-livedrill (stdin: new parser.py)
                                            Entry_Script (user 65534, tmpfs only)

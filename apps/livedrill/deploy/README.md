@@ -8,7 +8,7 @@ nothing in the repository contacts a host.
 | Part | Where | Notes |
 |---|---|---|
 | `docs/drill.html` and the rest of the site | nginx, static | one inline script, hashed in the page's own CSP meta tag |
-| `livedrill.service` | `127.0.0.1:8787`, user `rrdrill` | stdlib Python, no framework, no stored data |
+| `livedrill.service` | `127.0.0.1:8788`, user `rrdrill` | stdlib Python, no framework, no stored data |
 | the image `rr-livedrill:1` | docker | built once, run once per request, removed after |
 | nginx locations | `/api/drill` (POST), `/api/health` (GET) | 16 KB body, 6 requests per minute per address, burst 3 |
 
@@ -91,7 +91,7 @@ sudo cp apps/livedrill/deploy/livedrill.service /etc/systemd/system/livedrill.se
 sudo systemctl daemon-reload
 sudo systemctl enable --now livedrill.service
 sudo systemctl status livedrill.service --no-pager
-curl -s http://127.0.0.1:8787/api/health            # {"ok":true}
+curl -s http://127.0.0.1:8788/api/health            # {"ok":true}
 journalctl -u livedrill.service -n 20 --no-pager
 ```
 
