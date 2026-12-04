@@ -117,7 +117,7 @@ Line ties a missed change to the criterion it breaks and the gate that missed it
 
 ## How Kiro built it
 
-Kiro wrote the specs, steering files and development hooks. The current root `.kiro` tree has 15 spec folders. Fourteen contain requirements, design and tasks. The reviewer location scoring spec uses a bugfix document. Three steering files set the product, structure and technology rules. [Spec tree][specs] · [Live drill requirements][live-spec] · [Reviewer bugfix spec][bugfix-spec] · [Steering files][steering]
+Kiro wrote the specs, steering files and development hooks. The current root `.kiro` tree has 20 spec folders. Nineteen contain requirements, design and tasks. The reviewer location scoring spec uses a bugfix document. Three steering files set the product, structure and technology rules. [Spec tree][specs] · [Live drill requirements][live-spec] · [Reviewer bugfix spec][bugfix-spec] · [Steering files][steering]
 
 Four development hooks run focused tests, check spec links, scan new text for private paths or remind the builder to verify a finished task. Three call the same helper. One custom reviewer agent reads a planted change and gives a verdict. The reviewer runs through headless `kiro-cli` V3. [Hook files][hooks] · [Hook helper][hook-helper] · [Reviewer definition][reviewer] · [CLI launch][cli-launch]
 
