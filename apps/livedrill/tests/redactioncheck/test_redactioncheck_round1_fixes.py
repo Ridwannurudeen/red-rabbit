@@ -97,6 +97,8 @@ def test_a_typed_marker_before_a_rejected_word_is_not_highlighted():
     text = "[x] zqxvjkwp"
     result = checked("shift-claim", text)
     assert result["output"] == "[x]" and pieces(result, text) == ["zqxvjkwp"]
+    assert [c["source_range"] for c in result["changes"]] == [[4, 12]]
+    assert [c["output_range"] for c in result["changes"]] == [[3, 3]]  # the rejected word shows nothing, at the end of the marker
 
 
 def test_a_dropped_dot_slash_before_a_whole_word_marker_is_a_change_of_its_own():
@@ -214,6 +216,8 @@ def test_the_exact_fixture_version_is_required():
     ("site-report", ["<script"], 200),
     ("site-report", ["scan finding"], 200),
     ("site-report", ["Secret!"], 502),
+    ("site-report", ["invented"], 502),
+    ("site-report", ["unlisted text", "private value"], 200),
 ])
 def test_only_the_findings_of_the_selected_profile_are_accepted(profile, findings, expected):
     status, _ = call("abcd", profile, worker=_reply(**_refusal(findings)))

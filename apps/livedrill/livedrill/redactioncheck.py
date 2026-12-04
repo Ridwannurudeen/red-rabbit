@@ -63,6 +63,14 @@ KINDS = {"site-report": SITE_KINDS, "shift-text": SHIFT_KINDS, "shift-claim": SH
 SHIFT_FINDINGS = frozenset({"charset", "secret", "path", "email", "word", "private"})
 _CONSTRUCT = re.compile(r"[A-Za-z0-9<>=.\- ]{1,40}")
 OTHER_FINDING = "scan finding"
+# Every construct that ``redrabbit.report.scan.violations`` can emit, plus the fixed name for the rest.
+SITE_FINDINGS = frozenset({
+    "unlisted text", "private value", "credit figure", "colour literal", "byte order mark", "carriage return",
+    "invalid utf-8", "invalid json", "declaration", "processing instruction", "<script", "<link>", "<iframe>", "<object>",
+    "<embed>", "<img>", "<form>", "<base>", "meta http-equiv=refresh", "on...= attribute", "style= attribute",
+    "data-* attribute", "http://", "https://", "file://", "javascript:", "attr(", "@import", "@font-face", "url(",
+    OTHER_FINDING,
+})
 MAX_FINDINGS = 32
 
 ERRORS = {
@@ -427,7 +435,7 @@ def _check_reply(obj, profile: str, size: int) -> dict:
             if not isinstance(finding, str):
                 raise ValueError
             if profile == "site-report":
-                ok = _CONSTRUCT.fullmatch(finding) is not None
+                ok = finding in SITE_FINDINGS
             else:
                 ok = finding in SHIFT_FINDINGS
             if not ok:

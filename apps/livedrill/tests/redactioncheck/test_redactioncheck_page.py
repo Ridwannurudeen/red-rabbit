@@ -27,8 +27,8 @@ def test_page_shape():
     assert page.name == "redaction.html" == howpage2.REDACTION_NAME
     assert page.connect_self is True and page.script == howpage2.REDACTION_SCRIPT
     assert page.body.count("<script") == 0 and "data-" not in page.body
-    for ident in ("rr-rc-edit", "rr-rc-profile", "rr-rc-run", "rr-rc-clear", "rr-rc-state", "rr-rc-size", "rr-rc-result",
-                  "rr-rc-verdict", "rr-rc-out", "rr-rc-list", "rr-rc-finds", "rr-rc-note", "rr-rc-version"):
+    for ident in ("rr-check-edit", "rr-check-profile", "rr-check-run", "rr-check-clear", "rr-check-state", "rr-check-size", "rr-check-result",
+                  "rr-check-verdict", "rr-check-out", "rr-check-list", "rr-check-finds", "rr-check-note", "rr-check-version"):
         assert page.body.count('id="%s"' % ident) == 1, ident
     assert 'href="how.html#privacy"' in page.body  # the no-script way out
     assert "Check text" in page.body and ">Clear<" in page.body
@@ -59,8 +59,8 @@ def test_static_text_is_escaped_and_not_redacted_because_the_words_are_not_in_th
                if name.startswith("REDACTION_") and not name.startswith("REDACTION_LINK")
                and name not in ("REDACTION_SCRIPT", "REDACTION_NAME", "REDACTION_PROFILES")]
     strings += [label for _, label in howpage2.REDACTION_PROFILES]
-    strings += ["Redaction check", "Your text", "Publishing profile", "Check text", "Clear", "The result", "Published text",
-                "Changes", "Verifier findings", "The text to check, editable", "The text that would be published"]
+    strings += ["Privacy check", "Your text", "Privacy profile", "Check text", "Clear", "The result", "Published text",
+                "Changes", "Check results", "The text to check, editable", "The text that would be published"]
     body = howpage2.build_redaction().body
     assert "<redacted>" not in body and "&lt;redacted&gt;" not in body
     for text in strings:
@@ -139,29 +139,29 @@ El.prototype.focus=function(){}; El.prototype.scrollIntoView=function(){};
 El.prototype.setSelectionRange=function(a,b){this.selection=[a,b]};
 global.document={getElementById:(i)=>els[i]||(els[i]=new El(i)),createElement:(t)=>new El(t),
   createTextNode:(t)=>({textContent:t,nodeType:3}),documentElement:new El("html")};
-els["rr-rc-edit"]=new El("rr-rc-edit"); els["rr-rc-profile"]=Object.assign(new El("rr-rc-profile"),{value:"site-report"});
+els["rr-check-edit"]=new El("rr-check-edit"); els["rr-check-profile"]=Object.assign(new El("rr-check-profile"),{value:"site-report"});
 let reply=null, sentBody=null, calls=0;
 global.fetch=(url,opts)=>{calls++;sentBody=JSON.parse(opts.body);
   return Promise.resolve({status:reply.status,json:()=>Promise.resolve(reply.data)})};
 eval(src);
-const ed=els["rr-rc-edit"];
+const ed=els["rr-check-edit"];
 const out=[];
 const tick=()=>new Promise(r=>setTimeout(r,20));
 (async()=>{
   out.push({initial:ed.value, calls});
   for(const c of cases){
-    ed.value=c.text; reply=c.reply; els["rr-rc-profile"].value=c.profile||"site-report";
-    els["rr-rc-run"].listeners.click(); await tick();
-    const list=els["rr-rc-list"].children;
-    const row={calls, sent:sentBody, buttons:list.length, listText:list.map(n=>n.textContent||(n.children[0]&&n.children[0].textContent)||""), state:els["rr-rc-state"].textContent, hidden:els["rr-rc-result"].hidden};
+    ed.value=c.text; reply=c.reply; els["rr-check-profile"].value=c.profile||"site-report";
+    els["rr-check-run"].listeners.click(); await tick();
+    const list=els["rr-check-list"].children;
+    const row={calls, sent:sentBody, buttons:list.length, listText:list.map(n=>n.textContent||(n.children[0]&&n.children[0].textContent)||""), state:els["rr-check-state"].textContent, hidden:els["rr-check-result"].hidden};
     if(c.pick!==undefined && list.length){
       if(c.edit){ed.value=c.edit; ed.listeners.input&&ed.listeners.input()}
       list[c.pick].children[0].listeners.click();
       row.selection=ed.selection;
-      row.outParts=els["rr-rc-out"].children.map(n=>n.textContent);
-      row.note=els["rr-rc-note"].hidden;
+      row.outParts=els["rr-check-out"].children.map(n=>n.textContent);
+      row.note=els["rr-check-note"].hidden;
     }
-    if(c.clear){els["rr-rc-clear"].listeners.click(); row.afterClear={value:ed.value,hidden:els["rr-rc-result"].hidden,out:els["rr-rc-out"].children.length}}
+    if(c.clear){els["rr-check-clear"].listeners.click(); row.afterClear={value:ed.value,hidden:els["rr-check-result"].hidden,out:els["rr-check-out"].children.length}}
     out.push(row);
   }
   console.log(JSON.stringify(out));
@@ -294,3 +294,18 @@ def test_the_words_of_the_how_page_link_are_all_allowed_so_the_scan_of_the_site_
     privacy = Privacy()
     for text in (howpage2.REDACTION_LINK_1, howpage2.REDACTION_LINK_2, howpage2.REDACTION_LINK_3):
         assert [a for a in generator._split_atoms(text) if not privacy.scan_allowed(a)] == [], text
+
+def test_the_complete_page_with_its_exact_script_passes_the_production_publication_scan():
+    # The command scans every page of the site with the script that the build holds for it (cli.py, step 6). The
+    # frame does not register redaction.html yet, so the page is rendered and scanned under a registered name.
+    from redrabbit.report import scan
+
+    page = dataclasses.replace(howpage2.build_redaction(), name=DRILL_NAME)
+    html = render_v2(page, (), None)
+    assert html.count("<script>" + page.script + "</script>") == 1
+    assert scan.violations({DRILL_NAME: html.encode("utf-8")}, scripts={DRILL_NAME: page.script}) == []
+
+
+def test_adjacent_option_labels_are_separated_in_the_markup():
+    body = howpage2.build_redaction().body
+    assert "</option><option" not in body

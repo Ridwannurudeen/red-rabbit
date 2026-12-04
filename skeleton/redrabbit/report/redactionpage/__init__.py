@@ -18,7 +18,7 @@ REDACTION_LINK_1 = "Try the privacy check on text of your own:"
 REDACTION_LINK_2 = "Live privacy check"
 REDACTION_LINK_3 = "shows what this site would keep of it, and what each rule changes."
 REDACTION_INTRO = (
-    "Paste text, choose a publishing profile and press Check text. The page shows the text that would be published, "
+    "Type text, choose a privacy profile and press Check text. The page shows the text that would be published, "
     "each change with the kind of rule that made it, and the result of an independent check."
 )
 REDACTION_CLAIM = "The check uses a public profile with made-up names and values. It says nothing about any private text."
@@ -26,13 +26,13 @@ REDACTION_HELP = (
     "Ctrl+Enter or Cmd+Enter checks. The text is sent only when you press Check text. Nothing is stored. "
     "Clear removes the text, the result and the highlights from this page."
 )
-REDACTION_LIMITS = "At most 16 KiB, 256 lines and 2,048 bytes on a line."
+REDACTION_LIMITS = "At most 16384 bytes, 256 lines and 2048 bytes on a line."
 REDACTION_NOJS_1 = "The live check needs JavaScript. Without it you can still read the"
 REDACTION_NOJS_2 = "privacy rules of this site"
 REDACTION_PROFILES = (
     ("site-report", "Site report"),
-    ("shift-text", "Graveyard Shift text"),
-    ("shift-claim", "Graveyard Shift claim"),
+    ("shift-text", "Shift text"),
+    ("shift-claim", "Shift claim"),
 )
 
 # The one inline script of the live redaction page. It posts the profile and the text to the relative
@@ -55,8 +55,8 @@ function bytes(str){return typeof TextEncoder==="function"?new TextEncoder().enc
 function points(str){return Array.from(str).length}
 function unit(str,cp){var i=0,count=0,code;while(count<cp&&i<str.length){code=str.charCodeAt(i);i+=(code>=55296&&code<=56319&&i+1<str.length)?2:1;count++}return i}
 doc.documentElement.classList.add("rr-js");
-var ed=$("rr-rc-edit"),pick=$("rr-rc-profile"),runb=$("rr-rc-run"),clearb=$("rr-rc-clear"),state=$("rr-rc-state"),size=$("rr-rc-size"),
-res=$("rr-rc-result"),verdict=$("rr-rc-verdict"),out=$("rr-rc-out"),list=$("rr-rc-list"),finds=$("rr-rc-finds"),note=$("rr-rc-note"),
+var ed=$("rr-check-edit"),pick=$("rr-check-profile"),runb=$("rr-check-run"),clearb=$("rr-check-clear"),state=$("rr-check-state"),size=$("rr-check-size"),
+res=$("rr-check-result"),verdict=$("rr-check-verdict"),out=$("rr-check-out"),list=$("rr-check-list"),finds=$("rr-check-finds"),note=$("rr-check-note"),
 sent="",sentProfile="",answer=null,buttons=[],seq=0,busy=false,ctl=null;
 var MESSAGE={400:"The text could not be sent as valid text.",413:"The text is too large.",
 422:"The text or its result is over a limit of this page.",429:"Too many requests. Wait a moment and try again.",
@@ -124,7 +124,7 @@ btn.type="button";btn.setAttribute("aria-pressed","false");
 buttons.push(btn);li.appendChild(btn);list.appendChild(li)}
 for(i=0;i<data.findings.length;i++){finds.appendChild(make("li","",String(data.findings[i])))}
 if(!data.findings.length){finds.appendChild(make("li","rr-muted","The verifier found nothing to report."))}
-$("rr-rc-version").textContent=String(data.profile_version);
+$("rr-check-version").textContent=String(data.profile_version);
 res.hidden=false;measure();
 }
 function failed(msg){res.hidden=true;answer=null;say(msg,true);measure()}
@@ -164,37 +164,37 @@ measure();
 
 
 def _redaction_body(next_page: tuple[str, str] | None) -> str:
-    options = "".join('<option value="' + value + '">' + esc(label) + "</option>" for value, label in REDACTION_PROFILES)
+    options = "".join('<option value="' + value + '">' + esc(label) + "</option>\n" for value, label in REDACTION_PROFILES)
     return "\n".join([
         '<header class="rr-dossier-head">',
-        '<p class="rr-eyebrow">' + esc("Live") + DOT + esc("Redaction check") + "</p>",
-        "<h1>" + esc("Redaction check") + "</h1>",
+        '<p class="rr-eyebrow">' + esc("Live") + DOT + esc("Privacy check") + "</p>",
+        "<h1>" + esc("Privacy check") + "</h1>",
         '<p class="rr-sub">' + esc(REDACTION_INTRO) + "</p>",
         '<p class="rr-note-plain"><strong>' + esc(REDACTION_CLAIM) + "</strong></p>",
         "</header>",
-        '<section class="rr-section" aria-labelledby="rc-edit-h">',
-        '<h2 id="rc-edit-h">' + esc("Your text") + "</h2>",
-        '<p><label for="rr-rc-profile">' + esc("Publishing profile") + '</label> <select id="rr-rc-profile" class="rr-select">'
+        '<section class="rr-section" aria-labelledby="check-edit-h">',
+        '<h2 id="check-edit-h">' + esc("Your text") + "</h2>",
+        '<p><label for="rr-check-profile">' + esc("Privacy profile") + '</label> <select id="rr-check-profile" class="rr-select">'
         + options + "</select></p>",
-        '<p class="rr-code-head"><span>' + esc("text.txt") + '</span><span id="rr-rc-size" class="rr-size" aria-live="off"></span></p>',
-        '<textarea id="rr-rc-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" '
-        'aria-label="' + esc("The text to check, editable") + '" aria-describedby="rr-rc-help" rows="10"></textarea>',
-        '<p id="rr-rc-help" class="rr-muted">' + esc(REDACTION_HELP) + " " + esc(REDACTION_LIMITS) + "</p>",
-        '<p class="rr-ed-actions"><button type="button" id="rr-rc-run" class="rr-btn rr-btn-ship">' + esc("Check text") + "</button> "
-        '<button type="button" id="rr-rc-clear" class="rr-btn-sm">' + esc("Clear") + "</button> "
-        '<span id="rr-rc-state" class="rr-state" role="status"></span></p>',
+        '<p class="rr-code-head"><span>' + esc("text.txt") + '</span><span id="rr-check-size" class="rr-size" aria-live="off"></span></p>',
+        '<textarea id="rr-check-edit" class="rr-edit" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" '
+        'aria-label="' + esc("The text to check, editable") + '" aria-describedby="rr-check-help" rows="10"></textarea>',
+        '<p id="rr-check-help" class="rr-muted">' + esc(REDACTION_HELP) + " " + esc(REDACTION_LIMITS) + "</p>",
+        '<p class="rr-ed-actions"><button type="button" id="rr-check-run" class="rr-btn rr-btn-ship">' + esc("Check text") + "</button> "
+        '<button type="button" id="rr-check-clear" class="rr-btn-sm">' + esc("Clear") + "</button> "
+        '<span id="rr-check-state" class="rr-state" role="status"></span></p>',
         '<p class="rr-note-plain">' + esc(REDACTION_NOJS_1) + ' <a href="' + link("", HOW_NAME, "privacy") + '">' + esc(REDACTION_NOJS_2) + "</a>.</p>",
         "</section>",
-        '<section id="rr-rc-result" class="rr-section" aria-labelledby="rc-result-h" tabindex="-1" hidden>',
-        '<h2 id="rc-result-h">' + esc("The result") + "</h2>",
-        '<p><span id="rr-rc-verdict" class="rr-stamp"></span> ' + esc("Profile") + ' <code id="rr-rc-version"></code></p>',
-        '<p id="rr-rc-note" class="rr-note" hidden>' + esc("The text or the profile changed after the check. The result shows the text that was sent.") + "</p>",
+        '<section id="rr-check-result" class="rr-section" aria-labelledby="check-result-h" tabindex="-1" hidden>',
+        '<h2 id="check-result-h">' + esc("The result") + "</h2>",
+        '<p><span id="rr-check-verdict" class="rr-stamp"></span> ' + esc("Profile") + ' <code id="rr-check-version"></code></p>',
+        '<p id="rr-check-note" class="rr-note" hidden>' + esc("The text or the profile changed after the check. The result shows the text that was sent.") + "</p>",
         "<h3>" + esc("Published text") + "</h3>",
-        '<pre id="rr-rc-out" class="rr-diffprev" aria-label="' + esc("The text that would be published") + '"></pre>',
+        '<pre id="rr-check-out" class="rr-diffprev" aria-label="' + esc("The text that would be published") + '"></pre>',
         "<h3>" + esc("Changes") + "</h3>",
-        '<ul id="rr-rc-list" class="rr-lines"></ul>',
-        "<h3>" + esc("Verifier findings") + "</h3>",
-        '<ul id="rr-rc-finds" class="rr-lines"></ul>',
+        '<ul id="rr-check-list" class="rr-lines"></ul>',
+        "<h3>" + esc("Check results") + "</h3>",
+        '<ul id="rr-check-finds" class="rr-lines"></ul>',
         "</section>",
         next_link(*next_page) if next_page else "",
     ])
@@ -205,7 +205,7 @@ def build_redaction(next_page: tuple[str, str] | None = None) -> Page:
 
     The integration pass registers the page name for the inline script, adds its hash to the page's policy
     and wires the route ``POST /api/privacy/check`` to ``livedrill.redactioncheck.handle``."""
-    return Page(name=REDACTION_NAME, title=esc("Redaction check"), body=_redaction_body(next_page),
+    return Page(name=REDACTION_NAME, title=esc("Privacy check"), body=_redaction_body(next_page),
                 script=REDACTION_SCRIPT, connect_self=True)
 
 

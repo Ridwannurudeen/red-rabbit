@@ -534,9 +534,10 @@ def _assemble_traced(words: list[str], ends: list[int], allow: Allow, trace: _Tr
                 else:
                     if previous is None or sealed[-1]:
                         # The token is a typed "[x]", or a typed "[x]" follows its mark. This word has a mark of
-                        # its own: the whole token, or an empty range at its end when another mark owns the token.
+                        # its own, but it contributed no output: an empty range at the end of the token, so the
+                        # typed marker is never highlighted.
                         before = trace.pieces[-1]
-                        shown = (before[1], before[2]) if previous is None else (before[2], before[2])
+                        shown = (before[2], before[2])
                         previous = [found[0][0], found[0][1], found[-1][2], line_no, *shown]
                         trace.marks.append(previous)
                         mark_of[-1], sealed[-1] = previous, False
