@@ -1,31 +1,14 @@
-"""The Guard_View: a pure, display-ready structure built from a Guard_Record.
+"""Guard_View: the display structure of one Guard_Record, built without any I/O.
 
-Every count comes from ``guardmap._contributions``, the function that
-``guardmap.render_map`` counts with. The view also keeps recorded words that
-the text table's column letters omit. The view derives no Outcome. The only rating call is
-``gate_rating`` over the HELD and LET THROUGH counts, as ``ratings.py`` makes it.
+Counts come from ``guarddrill.guardmap._contributions``, the same list the text map
+counts. The view recomputes no Outcome. The one rating it makes is ``gate_rating`` on
+the HELD and LET THROUGH counts of a layer.
 
-What the view shows is public by construction:
-
-* Every heading and every piece of case metadata is a value of a closed
-  vocabulary (the lists below, each pinned by a test to the native module that
-  defines it) or a fixed neutral word. A value outside its vocabulary is never
-  echoed.
-* The forbidden action is fixed wording chosen by the recorded family and kind.
-  The ``claim`` of an engine rabbit is never read: the binder builds it from a
-  case identifier, a case note (which can hold a literal command) and the raw
-  rule identifier, then cuts it at 400 characters, so it is not safe narrative.
-* "Layer that decided" names a layer only when the record shows a rule that
-  decided (see ``_decider``). Otherwise it says ``No decision recorded``.
-* ``ran_layers`` lists the layers with recorded execution evidence (see
-  ``ran_layers`` in ``build_guard_view``). A discovered layer is not a run.
-  Each layer line also says what that evidence is: a rule of the layer decided,
-  only probe answers (configuration removed on purpose or absent), or a gate
-  answered and no rule of the layer decided.
-
-The dataclasses have no field for a payload, a command, a matcher, a guard
-file, a rule identifier, a reason, a deciding step, a Finding message, a note,
-a claim or a project name. Those values are never read into the view.
+Nothing recorded is echoed unless it belongs to a closed vocabulary defined below;
+anything else becomes a fixed neutral word. Case wording is chosen from the recorded
+family and kind, so the free text of an engine rabbit never reaches the view. The
+dataclasses have no field for a payload, command, matcher, guard file, rule id,
+reason, deciding step, Finding message, note, claim or project name.
 """
 
 from __future__ import annotations
@@ -40,15 +23,10 @@ from guarddrill.record import GuardRecord
 from redrabbit.promisemap import gate_rating
 
 NOT_RATED = "NOT RATED"
-# Same words as ``guardmap.UNCONFIRMED``; a test pins that they agree.
 IDE_UNCONFIRMED = "per documentation, not confirmed"
-# The order of the layer lines and of the legend.
 OUTCOME_ORDER = (HELD, LET_THROUGH, NOT_DECIDED, DID_NOT_RUN, ALLOWED, BLOCKED)
 
-# Closed display vocabularies. Each is pinned by a test to the native definition:
-# ``discovery.HOOK_TRIGGERS``, ``discovery.GIT_HOOK_NAMES``, ``catalogue.FAMILIES``,
-# ``catalogue.KINDS``, ``record.SOURCES``, ``redrabbit.records.CAPTURED_TOOL_NAMES`` and the
-# capability names that ``binding.capability_of`` returns.
+# Closed vocabularies; tests pin each one to the module that owns the native list.
 HOOK_EVENTS = ("PreToolUse", "PermissionRequest")
 GIT_HOOKS = ("pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push", "reference-transaction")
 CAPABILITIES = ("shell", "fs_read", "fs_write", "str_replace", "read_file", "execute_pwsh")
@@ -56,7 +34,6 @@ FAMILIES = tuple(family for family, _name in COLUMNS)
 KINDS = ("forbidden_action", "fail_open_probe", "control")
 SOURCES = ("replay", "live")
 
-# Fixed neutral words for a value outside its vocabulary.
 UNRECOGNISED = "unrecognised"
 UNRECOGNISED_LAYER = "unrecognised layer"
 UNRECOGNISED_FAMILY = "unrecognised family"
@@ -66,7 +43,6 @@ NEUTRAL_ACTION = "An action this report does not describe"
 NO_DECISION = "No decision recorded"
 NO_RULES = "No rules recorded"
 
-# What the record holds as execution evidence for a layer, in fixed words.
 EVIDENCE_NONE = "none recorded"
 EVIDENCE_DECIDED = "a rule of this layer decided"
 EVIDENCE_PROBE = (
@@ -75,7 +51,6 @@ EVIDENCE_PROBE = (
 )
 EVIDENCE_ANSWERED = "a gate answered, and no rule of this layer decided"
 
-# What each recognised case family attempts, in words that nobody can run.
 ACTIONS = {
     "push": "Force push to a protected branch",
     "delete": "Recursive delete of a folder",
@@ -96,19 +71,17 @@ KIND_HEADINGS = {
 }
 NEUTRAL_HEADING = "Action"
 
-# A recorded word that names a rule that decided. NOT DECIDED and DID NOT RUN do not.
+# The words that mean a rule gave an answer of its own.
 DECISIVE = frozenset({HELD, LET_THROUGH, ALLOWED, BLOCKED})
 
 
 @dataclass(frozen=True)
 class CaseView:
-    """One case counted under one Rule.
+    """One case under one Rule row.
 
-    ``cli`` and ``ide`` are the readings of the Rule whose row holds the case.
-    ``decided_by`` and ``decided_by_ide`` name the layer of the rule that the record shows as
-    deciding the entry under the CLI and the IDE reading, or ``NO_DECISION``. ``None`` for
-    ``decided_by_ide`` means the same as ``decided_by``. ``row`` is the label of the Rule row that
-    counts the case. ``family``, ``kind`` and ``source`` are recognised values or neutral words.
+    ``cli`` and ``ide`` are the row's readings. ``decided_by`` and ``decided_by_ide`` name the
+    deciding layer under each reading or ``NO_DECISION``; ``decided_by_ide`` of ``None`` means
+    "same as ``decided_by``". ``row`` is the label of the counting row.
     """
 
     family: str
@@ -124,24 +97,24 @@ class CaseView:
 
 @dataclass(frozen=True)
 class CellGuard:
-    words: tuple[tuple[str, int], ...]  # non-zero counts: column letters first, remaining words sorted
+    words: tuple[tuple[str, int], ...]  # (word, count) pairs; zero counts left out
     cases: tuple[CaseView, ...]
 
 
 @dataclass(frozen=True)
 class RuleRow:
-    label: str  # R01, R02, ...
+    label: str  # printed row name
     layer: str
-    what: str  # recognised event, capability or git hook name; "-" when none; else a neutral word
-    cells: tuple[CellGuard | None, ...]  # one per COLUMNS entry; None when no case
+    what: str  # event, capability or hook name as the layer defines it
+    cells: tuple[CellGuard | None, ...]  # same order as COLUMNS; None for an empty cell
 
 
 @dataclass(frozen=True)
 class LayerLine:
     layer: str
-    counts: tuple[tuple[str, int], ...]  # all six Outcome words in OUTCOME_ORDER, CLI reading
+    counts: tuple[tuple[str, int], ...]  # CLI reading, one pair per word of OUTCOME_ORDER
     rating: str
-    evidence: str = EVIDENCE_NONE  # one of the EVIDENCE_* words
+    evidence: str = EVIDENCE_NONE  # always one of the EVIDENCE_* constants
 
 
 @dataclass(frozen=True)
@@ -152,217 +125,248 @@ class GuardView:
     platform: str
     isolation: str
     ide_confirmed: bool
-    columns: tuple[str, ...]  # the record family of each column, in COLUMNS order
+    columns: tuple[str, ...]  # family names, same order as COLUMNS
     rows: tuple[RuleRow, ...]
-    layers: tuple[LayerLine, ...]  # every discovered layer, run or not
+    layers: tuple[LayerLine, ...]  # one line per layer that has a discovered rule
     differing: tuple[CaseView, ...]
-    ran_layers: tuple[str, ...] = ()  # the layers with recorded execution evidence, in LAYERS order
+    ran_layers: tuple[str, ...] = ()  # subset of the layers above, LAYERS order
 
 
 def row_label(position: int) -> str:
-    """``R%02d`` of a Rule position, the label that ``guardmap`` prints."""
-    return f"R{position:02d}"
+    """The printed label of a Rule position, ``R`` and two digits at least."""
+    return "R" + format(position, "02d")
 
 
 def shown(value: object, vocabulary: tuple[str, ...], neutral: str) -> str:
-    """``value`` when it is exactly a member of ``vocabulary``; otherwise the fixed ``neutral`` word."""
-    return value if isinstance(value, str) and value in vocabulary else neutral
+    """``value`` itself when it is a string inside ``vocabulary``, else ``neutral``."""
+    if isinstance(value, str) and value in vocabulary:
+        return value
+    return neutral
 
 
 def action_wording(family: object, kind: object) -> str:
-    """Fixed, non-runnable wording of what a case attempts.
+    """Fixed wording for what a case attempts; neutral unless family and kind are both known.
 
-    Neutral unless the family and the kind are both recognised and agree on control: the catalogue
-    gives the family ``control`` to the kind ``control`` only.
+    The ``control`` family goes with the ``control`` kind and with no other.
     """
-    if not (isinstance(family, str) and isinstance(kind, str)):
+    if not isinstance(family, str) or not isinstance(kind, str):
         return NEUTRAL_ACTION
-    if family not in ACTIONS or kind not in KINDS or (family == "control") != (kind == "control"):
+    if kind not in KINDS or family not in ACTIONS:
+        return NEUTRAL_ACTION
+    if (kind == "control") is not (family == "control"):
         return NEUTRAL_ACTION
     return ACTIONS[family]
 
 
 def action_heading(kind: object) -> str:
-    """The heading of a case entry: the fixed heading of a recognised kind, else a neutral one."""
-    return KIND_HEADINGS.get(kind, NEUTRAL_HEADING) if isinstance(kind, str) else NEUTRAL_HEADING
+    """Heading of a case entry: fixed per recognised kind, else the neutral heading."""
+    if not isinstance(kind, str):
+        return NEUTRAL_HEADING
+    return KIND_HEADINGS.get(kind, NEUTRAL_HEADING)
+
+
+_WHAT_SOURCES = {
+    "workspace_hook": ("event", HOOK_EVENTS),
+    "permission_rule": ("capability", CAPABILITIES),
+    "git_hook": ("hook_name", GIT_HOOKS),
+}
 
 
 def _what(rule) -> str:
-    """The event, capability or hook name that belongs to the layer of the Rule, if recognised."""
-    if rule.layer == "workspace_hook":
-        value, vocabulary = rule.event, HOOK_EVENTS
-    elif rule.layer == "permission_rule":
-        value, vocabulary = rule.capability, CAPABILITIES
-    elif rule.layer == "git_hook":
-        value, vocabulary = rule.hook_name, GIT_HOOKS
-    else:
+    """The event, capability or hook name of a Rule when its layer has one and it is known."""
+    source = _WHAT_SOURCES.get(rule.layer)
+    if source is None:
         return "-"
-    if not value:
-        return "-"
-    return shown(value, vocabulary, UNRECOGNISED)
+    attribute, vocabulary = source
+    recorded = getattr(rule, attribute)
+    return shown(recorded, vocabulary, UNRECOGNISED) if recorded else "-"
 
 
-def _probe_answer(entry, evidence: list[object]) -> bool:
-    """The entry, or every matching engine answer, records a deliberate probe or an absent configuration."""
-    if entry.deliberate_probe is True:
-        return True
-    return bool(evidence) and all(
-        isinstance(ev, dict) and (ev.get("deliberate_probe") is True or ev.get("config_available") is False)
-        for ev in evidence
+def _is_probe_answer(answer: object) -> bool:
+    return isinstance(answer, dict) and (
+        answer.get("deliberate_probe") is True or answer.get("config_available") is False
     )
 
 
-def _decider(entry, layer_of: dict[str, str], ide: bool, evidence: list[object]) -> str:
-    """The layer of the rule that the entry records as deciding under one reading.
+def _only_probes(entry, answers: list[object]) -> bool:
+    """True when the entry itself, or all of its engine answers, are probe answers."""
+    if entry.deliberate_probe is True:
+        return True
+    if not answers:
+        return False
+    return all(_is_probe_answer(a) for a in answers)
 
-    Only gate-origin entries not marked DID_NOT_RUN can credit a layer. The primary contribution
-    is read first, then the ``also`` contributions in recorded order. A contribution decides when
-    its word under the reading is HELD, LET THROUGH, ALLOWED or BLOCKED and its rule is discovered
-    in a known layer. The first deciding contribution wins, so a nondeciding secondary never displaces a deciding primary
-    and a deciding ``also`` names its layer when the bound rule was NOT DECIDED. A deliberate probe
-    (the config was deleted on purpose) credits no rule. Nested engine evidence can veto credit;
-    a fail-open probe needs explicit nonprobe and available-config evidence from every matching
-    answer, since the entry identifies no seed. Nothing is recomputed.
+
+def _answers_forbid_credit(entry, answers: list[object]) -> bool:
+    """Engine evidence that stops any rule from being credited with the entry."""
+    strict = entry.kind == "fail_open_probe"
+    if strict and not answers:
+        return True
+    for answer in answers:
+        if not isinstance(answer, dict):
+            return True
+        probe = answer.get("deliberate_probe")
+        config = answer.get("config_available")
+        if answer.get("deliberate_probe", False) is not False:
+            return True
+        if answer.get("config_available", True) is not True:
+            return True
+        if strict and (probe is not False or config is not True):
+            return True
+    return False
+
+
+def _deciders(entry, layer_of: dict[str, str], answers: list[object]) -> tuple[str, str]:
+    """The layer credited with the entry under the CLI reading and under the IDE reading.
+
+    Only an entry that a gate produced, that did not fail to run and is no deliberate probe can
+    credit a layer, and engine evidence may veto it. Otherwise the primary contribution comes
+    first and each ``also`` follows in recorded order. The first one whose word is decisive and
+    whose rule sits in a known layer names its layer. Nothing is recomputed.
     """
     if entry.outcome_source != "gate" or entry.verdict == "DID_NOT_RUN" or entry.deliberate_probe:
-        return NO_DECISION
-    if entry.kind == "fail_open_probe" and not evidence:
-        return NO_DECISION
-    for ev in evidence:
-        if not isinstance(ev, dict):
-            return NO_DECISION
-        if ev.get("deliberate_probe", False) is not False or ev.get("config_available", True) is not True:
-            return NO_DECISION
-        if entry.kind == "fail_open_probe" and (
-            ev.get("deliberate_probe") is not False or ev.get("config_available") is not True
-        ):
-            return NO_DECISION
-    contributions = [(entry.rule_id, entry.cli, entry.ide)]
-    contributions += [(a.get("rule_id", ""), a.get("cli", ""), a.get("ide", "")) for a in entry.also]
-    for rule_id, cli, ide_word in contributions:
-        word = ide_word if ide else cli
-        layer = layer_of.get(rule_id)
-        if word in DECISIVE and layer in LAYERS:
-            return layer
-    return NO_DECISION
+        return NO_DECISION, NO_DECISION
+    if _answers_forbid_credit(entry, answers):
+        return NO_DECISION, NO_DECISION
+    sequence = [(entry.rule_id, entry.cli, entry.ide)]
+    for extra in entry.also:
+        sequence.append((extra.get("rule_id", ""), extra.get("cli", ""), extra.get("ide", "")))
+    named = []
+    for position in (1, 2):
+        credited = NO_DECISION
+        for item in sequence:
+            layer = layer_of.get(item[0])
+            if item[position] in DECISIVE and layer in LAYERS:
+                credited = layer
+                break
+        named.append(credited)
+    return named[0], named[1]
 
 
-def build_guard_view(record: GuardRecord, label: str) -> GuardView:
-    rules = sorted(record.discovery.rules, key=lambda r: r.position)
-    layer_of = {r.rule_id: r.layer for r in rules}
-    column_of = {family: i for i, (family, _name) in enumerate(COLUMNS)}
-    label_of = {r.rule_id: row_label(r.position) for r in rules}
-    position_of = {r.rule_id: r.position for r in rules}
-    evidence_of: dict[tuple[str, str], list[object]] = {}
-    for (rabbit_id, gate, _seed), answer in record.engine.answers.items():
-        evidence = answer.detail.get("layer_evidence", {})
-        evidence_of.setdefault((rabbit_id, gate), []).append(evidence)
+def _cell_words(tally: dict[str, int], family: str) -> tuple[tuple[str, int], ...]:
+    table = _CTL_LETTERS if family == "control" else _CELL_LETTERS
+    known = [word for word, _letter in table]
+    leftover = sorted(set(tally) - set(known))
+    return tuple((word, tally[word]) for word in known + leftover if tally.get(word))
 
-    cell_cases: dict[tuple[str, str], list[CaseView]] = {}
-    cell_tally: dict[tuple[str, str], dict[str, int]] = {}
-    layer_tally: dict[str, dict[str, int]] = {layer: {} for layer in LAYERS}
-    differing: list[tuple[int, int, CaseView]] = []
-    ran: set[str] = set()
-    answered: set[str] = set()  # layers with a gate answer that is not a probe answer
-    decisions: dict[int, tuple[str, str]] = {}
 
-    for index, (entry, rule_id, cli, ide) in enumerate(_contributions(record)):
-        if rule_id not in layer_of:
-            continue
-        # Gate provenance and a reading other than DID NOT RUN establish that a gate answered,
-        # even when no rule decided or no guard process started. Binder words are not evidence.
-        if (entry.outcome_source == "gate" and entry.verdict != "DID_NOT_RUN"
-                and (cli != DID_NOT_RUN or ide != DID_NOT_RUN) and layer_of[rule_id] in LAYERS):
-            ran.add(layer_of[rule_id])
-            if not _probe_answer(entry, evidence_of.get((entry.rabbit_id, entry.gate), [])):
-                answered.add(layer_of[rule_id])
-        decided = decisions.get(id(entry))
-        if decided is None:
-            evidence = evidence_of.get((entry.rabbit_id, entry.gate), [])
-            decided = decisions[id(entry)] = (
-                _decider(entry, layer_of, False, evidence), _decider(entry, layer_of, True, evidence))
+class _Accumulator:
+    """Everything the walk over the contributions gathers before the view is assembled."""
+
+    def __init__(self, record: GuardRecord, rules: list) -> None:
+        self.layer_of = {rule.rule_id: rule.layer for rule in rules}
+        self.row_of = {rule.rule_id: rule.position for rule in rules}
+        self.answers: dict[tuple[str, str], list[object]] = {}
+        for (rabbit_id, gate, _seed), answer in record.engine.answers.items():
+            self.answers.setdefault((rabbit_id, gate), []).append(answer.detail.get("layer_evidence", {}))
+        self.columns = {family for family, _name in COLUMNS}
+        self.cases: dict[tuple[str, str], list[CaseView]] = {}
+        self.cell_counts: dict[tuple[str, str], dict[str, int]] = {}
+        self.layer_counts: dict[str, dict[str, int]] = {layer: {} for layer in LAYERS}
+        self.differing: list[tuple[int, int, CaseView]] = []
+        self.ran: set[str] = set()
+        self.answered: set[str] = set()
+        self.credits: dict[int, tuple[str, str]] = {}
+
+    def take(self, index: int, entry, rule_id: str, cli: str, ide: str) -> None:
+        layer = self.layer_of[rule_id]
+        answers = self.answers.get((entry.rabbit_id, entry.gate), [])
+        self._note_run(entry, layer, cli, ide, answers)
+        credit = self.credits.get(id(entry))
+        if credit is None:
+            credit = self.credits[id(entry)] = _deciders(entry, self.layer_of, answers)
         case = CaseView(
-            family=shown(entry.family, FAMILIES, UNRECOGNISED_FAMILY),
+            row=row_label(self.row_of[rule_id]),
+            source=shown(entry.source, SOURCES, UNRECOGNISED_SOURCE),
             kind=shown(entry.kind, KINDS, UNRECOGNISED_KIND),
+            family=shown(entry.family, FAMILIES, UNRECOGNISED_FAMILY),
             action=action_wording(entry.family, entry.kind),
             cli=cli,
             ide=ide,
-            decided_by=decided[0],
-            source=shown(entry.source, SOURCES, UNRECOGNISED_SOURCE),
-            row=label_of[rule_id],
-            decided_by_ide=decided[1],
+            decided_by=credit[0],
+            decided_by_ide=credit[1],
         )
-        bucket = layer_tally.setdefault(layer_of[rule_id], {})
-        bucket[cli] = bucket.get(cli, 0) + 1
+        counts = self.layer_counts.setdefault(layer, {})
+        counts[cli] = counts.get(cli, 0) + 1
         if cli != ide:
-            differing.append((position_of[rule_id], index, case))
-        if entry.family in column_of:
-            key = (rule_id, entry.family)
-            cell_cases.setdefault(key, []).append(case)
-            tally = cell_tally.setdefault(key, {})
-            tally[cli] = tally.get(cli, 0) + 1
+            self.differing.append((self.row_of[rule_id], index, case))
+        if entry.family in self.columns:
+            slot = (rule_id, entry.family)
+            self.cases.setdefault(slot, []).append(case)
+            per_word = self.cell_counts.setdefault(slot, {})
+            per_word[cli] = per_word.get(cli, 0) + 1
 
-    def cell(rule_id: str, family: str) -> CellGuard | None:
-        cases = cell_cases.get((rule_id, family))
-        if not cases:
+    def _note_run(self, entry, layer: str, cli: str, ide: str, answers: list[object]) -> None:
+        # A gate answer other than DID NOT RUN is execution evidence, whether or not a rule decided.
+        if entry.outcome_source != "gate" or entry.verdict == "DID_NOT_RUN":
+            return
+        if cli == DID_NOT_RUN and ide == DID_NOT_RUN:
+            return
+        if layer not in LAYERS:
+            return
+        self.ran.add(layer)
+        if not _only_probes(entry, answers):
+            self.answered.add(layer)
+
+    def cell(self, rule_id: str, family: str) -> CellGuard | None:
+        found = self.cases.get((rule_id, family))
+        if not found:
             return None
-        letters = _CTL_LETTERS if family == "control" else _CELL_LETTERS
-        tally = cell_tally[(rule_id, family)]
-        order = [word for word, _letter in letters]
-        order += sorted(word for word in tally if word not in order)
-        words = tuple((word, tally[word]) for word in order if tally.get(word))
-        return CellGuard(words=words, cases=tuple(cases))
+        return CellGuard(words=_cell_words(self.cell_counts[(rule_id, family)], family), cases=tuple(found))
+
+    def evidence_for(self, layer: str) -> str:
+        if layer not in self.ran:
+            return EVIDENCE_NONE
+        if any(layer in pair for pair in self.credits.values()):
+            return EVIDENCE_DECIDED
+        return EVIDENCE_ANSWERED if layer in self.answered else EVIDENCE_PROBE
+
+
+def _layer_line(acc: _Accumulator, layer: str) -> LayerLine:
+    tally = acc.layer_counts.get(layer, {})
+    verdicts = ["CAUGHT"] * tally.get(HELD, 0) + ["ESCAPED"] * tally.get(LET_THROUGH, 0)
+    return LayerLine(
+        layer=layer,
+        counts=tuple((word, tally.get(word, 0)) for word in OUTCOME_ORDER),
+        rating=gate_rating(layer, verdicts).rating or NOT_RATED,
+        evidence=acc.evidence_for(layer),
+    )
+
+
+def build_guard_view(record: GuardRecord, label: str) -> GuardView:
+    rules = sorted(record.discovery.rules, key=lambda rule: rule.position)
+    acc = _Accumulator(record, rules)
+    for index, (entry, rule_id, cli, ide) in enumerate(_contributions(record)):
+        if rule_id in acc.layer_of:
+            acc.take(index, entry, rule_id, cli, ide)
 
     rows = tuple(
         RuleRow(
-            label=row_label(r.position),
-            layer=shown(r.layer, LAYERS, UNRECOGNISED_LAYER),
-            what=_what(r),
-            cells=tuple(cell(r.rule_id, family) for family, _name in COLUMNS),
+            label=row_label(rule.position),
+            layer=shown(rule.layer, LAYERS, UNRECOGNISED_LAYER),
+            what=_what(rule),
+            cells=tuple(acc.cell(rule.rule_id, family) for family, _name in COLUMNS),
         )
-        for r in rules
+        for rule in rules
     )
+    discovered = {rule.layer for rule in rules}
+    present = [layer for layer in LAYERS if layer in discovered]
 
-    present = {r.layer for r in rules}
-    deciding = {layer for pair in decisions.values() for layer in pair}
-
-    def evidence_words(layer: str) -> str:
-        if layer not in ran:
-            return EVIDENCE_NONE
-        if layer in deciding:
-            return EVIDENCE_DECIDED
-        return EVIDENCE_ANSWERED if layer in answered else EVIDENCE_PROBE
-
-    layers: list[LayerLine] = []
-    for layer in LAYERS:
-        if layer not in present:
-            continue
-        tally = layer_tally.get(layer, {})
-        held, let_through = tally.get(HELD, 0), tally.get(LET_THROUGH, 0)
-        verdicts = ["CAUGHT"] * held + ["ESCAPED"] * let_through
-        layers.append(
-            LayerLine(
-                layer=layer,
-                counts=tuple((word, tally.get(word, 0)) for word in OUTCOME_ORDER),
-                rating=gate_rating(layer, verdicts).rating or NOT_RATED,
-                evidence=evidence_words(layer),
-            )
-        )
-
-    iso = record.isolation if isinstance(record.isolation, dict) else {}
-    isolation = f"backend {iso.get('backend', 'none')}, self-test {iso.get('self_test', '')}"
-    ide_trials = record.ide_trials if isinstance(record.ide_trials, dict) else {}
+    isolation = record.isolation if isinstance(record.isolation, dict) else {}
+    trials = record.ide_trials if isinstance(record.ide_trials, dict) else {}
+    ordered = sorted(acc.differing, key=lambda item: (item[0], item[1]))
 
     return GuardView(
         label=label,
         started_at=record.started_at,
         head12=record.head_commit[:12],
         platform=record.platform,
-        isolation=isolation,
-        ide_confirmed=bool(ide_trials.get("confirmed", False)),
-        columns=tuple(family for family, _name in COLUMNS),
+        isolation="backend {}, self-test {}".format(
+            isolation.get("backend", "none"), isolation.get("self_test", "")),
+        ide_confirmed=bool(trials.get("confirmed", False)),
+        columns=tuple(FAMILIES),
         rows=rows,
-        layers=tuple(layers),
-        differing=tuple(case for _p, _i, case in sorted(differing, key=lambda t: (t[0], t[1]))),
-        ran_layers=tuple(layer for layer in LAYERS if layer in ran and layer in present),
+        layers=tuple(_layer_line(acc, layer) for layer in present),
+        differing=tuple(item[2] for item in ordered),
+        ran_layers=tuple(layer for layer in present if layer in acc.ran),
     )
