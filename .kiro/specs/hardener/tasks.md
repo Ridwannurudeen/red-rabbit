@@ -469,6 +469,19 @@ Rules for every task:
   - `procguard.py`: a failed job query is unknown, not zero; `tree_confirmed` records per thread whether every contained run ended with a job confirmed empty. `isolation.py`: `release_grants` revokes only after `tree_confirmed`; the first release failure is kept; the budget range is checked on the decimal before the float. `gateruns.py`: `finish` and `release_grants` once on every path including an interrupt; fixed texts for start, gate, finish, export and cleanup failures.
   - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
 
+- [x] 7.16 Write the failing tests for the round 7 review (fakes and pure functions only)
+  - In `skeleton/tests/test_harden_win_boundary8.py`, with the existing files adjusted where a rule changed. No AppContainer profile, no `icacls`, no `RR_NATIVE_WINDOWS_ISOLATION`, no real boundary.
+  - Grants: a split interpreter root is `Unavailable` by default; the `BY_HANDLE_FILE_INFORMATION` layout read through a faked `kernel32` (and the 52-byte offsets); the ACE goes through `grant_held` on the held handle and never by pathname.
+  - Journal: cleanup cannot snapshot between `record_grant` and the mutation; a failed PID lookup is unknown liveness; the job record and version 2 are written before the launch; a legacy or unproven entry is retained; a missing job name proves nothing outside its session.
+  - Tree: a child that is not confirmed ended is not closed and `kill_tree` fails; an interrupt while binding the watcher still tears down; the launch is pending before the process starts; the last wait of the job container is bounded.
+  - Records: a failed worktree is `label/tree` and the whole serialized entry holds no account or TEMP path.
+  - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
+
+- [x] 7.17 Round 7 fixes: fail closed on split roots, ACE through the held handle, one lock for grant and cleanup, job generation in the journal, confirmed child exit, pending launches, opaque failed worktrees
+  - `isolation_windows.py`: `SPLIT_ROOTS` is False, so a root with a left-out folder raises `Unavailable` before any grant (a venv on a stock install is therefore `Unavailable` until the owner decides how to secure inheritance); `by_handle_structure` (three 8-byte `FILETIME`s as two `DWORD`s each); `hold` opens with read-control and write-DAC, `grant_held` writes the DACL with `SetSecurityInfo` on that handle; `run_sandboxed` holds the journal lock from `record_grant` through the mutation; `new_job` and the job record (name with a fresh generation, session) go into the journal in `open_run`; `JOURNAL_VERSION` is 2, version 1 entries load as legacy; `sweep` removes only an entry whose launcher is confirmed dead (`pid_alive` is `False`, never a failed lookup) and whose job record `tree_gone` confirms; `create_process` ends a child the job refused and waits, bounded, for its exit, and keeps its handle (`_stray`, checked by `kill_tree`) when that is not confirmed.
+  - `procguard.py`: `_begin_launch` marks each launch pending before the process starts; the watcher binding is inside the teardown; the last wait of `_WindowsContainer.kill` is bounded by the drain deadline. `gateruns.py`: a failed worktree is recorded as `<opaque label>/tree`.
+  - _Requirements: 23.7, 23.11, 23.12, 23.13, 23.14, 23.15_
+
 - [ ] 7.13 Driver task: the real Windows run
   - The Driver runs `test_harden_isolation_windows.py` with `RR_NATIVE_WINDOWS_ISOLATION=1`, the malicious tests and the real-boundary pipeline test on Windows, in the bounded run the owner approved, and counts the AppContainer profiles and the `S-1-15-2-` entries on the base Python and venv top folders before and after. No Kiro session runs this task.
   - _Requirements: 23.5, 23.6, 23.7, 23.9, 23.10, 23.11, 23.12, 23.13_
