@@ -25,6 +25,8 @@ The visitor never sends source code. Every byte of an edit is built by the serve
 
 ### Requirement 1: Offline context
 
+#### Acceptance Criteria
+
 1. THE committed `apps/livedrill/cachetools-context/manifest.json` SHALL bind the pin, its tree, the git blob id, size and SHA-256 of every upstream file, the spec and `pytest.ini` overlay with its bytes, the SHA-256 of the four diffs and of `rabbits.json`, the recorded failing ids, the roster count and fingerprint, and the four pinned functions.
 2. WHEN the Context_Dir is built, THE builder SHALL read the clone with `git ls-tree` and `git cat-file` only and SHALL refuse any file that differs from the manifest.
 3. THE context SHALL carry the upstream MIT licence byte for byte and an attribution notice, and a worker image recipe.
@@ -32,6 +34,8 @@ The visitor never sends source code. Every byte of an edit is built by the serve
 5. WHEN a recorded rabbit runs, EACH arm SHALL fail exactly the recorded ids, except the one id that the manifest marks optional because it depends on random eviction.
 
 ### Requirement 2: Mutation API
+
+#### Acceptance Criteria
 
 1. THE service SHALL list, for each promise, every `(line, rule, index)` of the grammar's behaviour rules that builds inside the body of the pinned function, with the arguments that fit.
 2. WHEN a request `{promise, line, rule, arg?, index?}` arrives, THE service SHALL build the edit with `build_edit` and its after-the-fact syntax-tree check, and SHALL refuse an edit that changes anything outside the function's body or more than one node of it.
@@ -42,11 +46,15 @@ The visitor never sends source code. Every byte of an edit is built by the serve
 
 ### Requirement 3: The page
 
+#### Acceptance Criteria
+
 1. THE page `cachetools-drill.html` SHALL hold one inline script: pick a promise, click a line, pick a rule (and argument), see the diff, Run, then see the gate rating.
 2. THE page SHALL work without the script as a description of the drill, and SHALL label a live answer "Live run, not a committed record".
 3. THE page builder SHALL live in the skeleton and SHALL NOT import from `apps/`; it reads the page data that the app writes.
 
 ### Requirement 4: Tests
+
+#### Acceptance Criteria
 
 1. THE tests SHALL include unit tests, a property test that every built mutant differs from the pin in exactly one node of the chosen function, and parity with the four records.
 2. Docker-backed acceptance tests SHALL skip without Docker.
