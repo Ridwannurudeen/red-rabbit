@@ -146,12 +146,13 @@ FILES = {
 
 def _tool_dirs() -> list[Path]:
     """The folders git and its hooks need: on Windows Git's cmd, usr/bin (which holds
-    sh.exe) and mingw64/bin; on POSIX /usr/bin and /bin."""
+    sh.exe) and mingw64/bin where they exist; on POSIX /usr/bin and /bin."""
     if os.name != "nt":
         return [Path("/usr/bin"), Path("/bin")]
     real = Path(shutil.which("git"))
     root = next(p for p in real.parents if (p / "usr" / "bin" / "sh.exe").is_file())
-    return [root / "cmd", root / "usr" / "bin", root / "mingw64" / "bin"]
+    folders = [root / "cmd", root / "usr" / "bin", root / "mingw64" / "bin"]
+    return [folder for folder in folders if folder.is_dir()]
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not on PATH")

@@ -99,6 +99,8 @@ if sys.platform == "win32":
     import _winapi
     image = _winapi.GetModuleFileName(0)
     libraries.append(_winapi.GetModuleFileName(sys.dllhandle))
+elif sys.platform == "darwin":
+    image = os.path.realpath(sys.executable)
 else:
     image = os.readlink("/proc/self/exe")
     with open("/proc/self/maps", encoding="utf-8", errors="replace") as maps:

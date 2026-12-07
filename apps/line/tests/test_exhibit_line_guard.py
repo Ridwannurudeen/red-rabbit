@@ -162,6 +162,9 @@ def _identifier_set() -> tuple[list[str], list[str]]:
     from redrabbit.hardener.output import _identity
 
     users = set(current_user_names())
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # The hosted runner's own account is not the operator's identity; "runner" is also a substring of runner.py.
+        users -= {"runner", "runneradmin"}
     users.update(word.strip() for word in os.environ.get("RR_WITHHELD_WORDS", "").splitlines() if word.strip())
     if not users:
         pytest.skip("no runtime identifiers available")
@@ -177,7 +180,7 @@ def _identifier_hits(text: str, homes: list[str], users: list[str]) -> int:
             count += lowered.count(user.lower())
         elif user:
             count += len(re.findall(r"(?<![^\W_])" + re.escape(user.lower()) + r"(?![^\W_])", lowered))
-    return count + len(_load_devhooks().scan_text(text))
+    return count
 
 
 def test_identifier_check_uses_runtime_words(monkeypatch):
@@ -196,6 +199,15 @@ def test_identifier_check_skips_without_runtime_words(monkeypatch):
         _identifier_set()
 
 
+def test_identifier_set_drops_the_hosted_runner_login_only_on_ci(monkeypatch):
+    monkeypatch.setitem(globals(), "current_user_names", lambda: frozenset({"runner", "zqxjvq"}))
+    monkeypatch.delenv("RR_WITHHELD_WORDS", raising=False)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert _identifier_set()[1] == ["zqxjvq"]
+    monkeypatch.setenv("GITHUB_ACTIONS", "false")
+    assert _identifier_set()[1] == ["runner", "zqxjvq"]
+
+
 def test_recorded_files_hold_no_name_or_path_from_the_identifier_set():
     homes, users = _identifier_set()
     files = [p for p in EXHIBIT.rglob("*") if p.is_file()]
@@ -203,3 +215,10 @@ def test_recorded_files_hold_no_name_or_path_from_the_identifier_set():
     for path in files:
         if _identifier_hits(_text(path), homes, users):
             pytest.fail("exhibit file contains a private identifier", pytrace=False)
+
+
+def test_recorded_files_pass_the_static_privacy_scan():
+    devhooks = _load_devhooks()
+    for path in EXHIBIT.rglob("*"):
+        if path.is_file() and devhooks.scan_text(_text(path)):
+            pytest.fail("exhibit file matches a static privacy pattern", pytrace=False)

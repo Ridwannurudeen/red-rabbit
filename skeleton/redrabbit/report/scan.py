@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from itertools import chain
+from urllib.parse import unquote
 
 from redrabbit.report import allow, logo, outdir, shell
 from redrabbit.report.allow import Privacy
@@ -218,12 +219,44 @@ def _holds_address(text: str) -> bool:
     return "@" in text and any(allow.has_address(chunk) for chunk in text.split() if "@" in chunk)
 
 
+# Characters that a browser deletes, or that stand for nothing visible: a drive path keeps its shape without them.
+_DELETED_IN_PATHS = frozenset("\t\n\r\x00\x0b\x0c\ufffd")
+
+
+def _drive_path(text: str) -> bool:
+    """Whether ``text`` holds a drive letter, a colon, then a backslash or a slash, as written or percent-decoded."""
+    for candidate in (text, unquote(text)):
+        raw = candidate.replace("{BKSL}", chr(92))
+        for colon, char in enumerate(raw):
+            if char != ":":
+                continue
+            letter_at = colon - 1
+            while letter_at >= 0 and raw[letter_at] in _DELETED_IN_PATHS:
+                letter_at -= 1
+            if letter_at < 0 or not (raw[letter_at].isascii() and raw[letter_at].isalpha()):
+                continue
+            before = raw[letter_at - 1] if letter_at >= 1 else ""
+            if before.isascii() and before.isalnum():
+                continue
+            after = colon + 1
+            while after < len(raw) and raw[after] in _DELETED_IN_PATHS:
+                after += 1
+            if after < len(raw) and raw[after] in chr(92) + "/":
+                return True
+    return False
+
+
 def _unlisted(text: str, privacy: Privacy) -> bool:
-    """Question (a): a stray character, an atom the record does not allow, or an e-mail address."""
+    """Question (a): a stray character, an atom the record does not allow, an e-mail address or a drive path."""
     stray = set(text).difference(
         allow.TEXT_CHARS, allow.WHITESPACE, allow.extra_characters(), privacy.fixed_characters
     )
-    return bool(stray) or not all(map(privacy.scan_allowed, _unwrapped_atoms(text))) or _holds_address(text)
+    return (
+        bool(stray)
+        or not all(map(privacy.scan_allowed, _unwrapped_atoms(text)))
+        or _holds_address(text)
+        or _drive_path(text)
+    )
 
 
 def _private_value(text: str, privacy: Privacy) -> bool:

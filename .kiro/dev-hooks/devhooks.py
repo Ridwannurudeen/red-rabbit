@@ -560,13 +560,13 @@ def main(argv: list[str]) -> int:
     if command not in COMMANDS:
         say("usage", "devhooks.py focused-tests | privacy [--stop-json] | spec-links")
         return 0
-    runners = {
+    handlers = {
         "focused-tests": focused_tests,
         "privacy": lambda: privacy("--stop-json" in argv[2:]),
         "spec-links": spec_links,
     }
     try:
-        runners[command]()
+        handlers[command]()
     except Exception as exc:  # a development hook never blocks: one line, then exit 0
         say(command, f"skipped, unexpected {type(exc).__name__}")
     return 0

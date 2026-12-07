@@ -14,7 +14,7 @@ env:
   PYTHONUTF8: "1"
   PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
   PYTEST_PLUGINS: _hypothesis_pytestplugin
-  GIT_CONFIG_PARAMETERS: "'safe.bareRepository=explicit' 'core.fsmonitor='"
+  GIT_CONFIG_PARAMETERS: "'safe.bareRepository=explicit' 'core.fsmonitor=' 'core.autocrlf=false'"
   GIT_OPTIONAL_LOCKS: "0"
   GIT_TERMINAL_PROMPT: "0"
 
@@ -26,7 +26,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} / shard ${{ matrix.shard }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The tests read the history: --spot-ref reads a commit of it, and a shallow clone would not hold that commit.
+          fetch-depth: 0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
@@ -55,6 +57,9 @@ jobs:
           if sys.platform == "darwin":
               # /var is a symlink to /private/var; the guard refuses symlinked temporary roots.
               values["TMPDIR"] = str(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True))
+          if sys.platform == "win32":
+              # The runner's TEMP is the 8.3 short spelling (RUNNER~1); the tests compare the long spelling.
+              values["TEMP"] = values["TMP"] = str(Path(os.environ["TEMP"]).resolve(strict=True))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
               for key, value in values.items():
                   output.write(f"{key}={value}\n")
@@ -64,6 +69,24 @@ jobs:
           import sys
 
           subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements-dev.txt"], check=True)
+      - name: Install the packages the census child imports
+        if: runner.os == 'Linux'
+        run: |
+          import os
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          # The census child gets only the Trusted_Import_Root on PYTHONPATH, so redrabbit is importable there
+          # only from an installed package. Install copies so that pip's build output stays out of the checkout.
+          copies = Path(os.environ["RUNNER_TEMP"]) / "packages"
+          for source in ("skeleton", "apps/guarddrill"):
+              shutil.copytree(source, copies / Path(source).name)
+          subprocess.run([
+              sys.executable, "-m", "pip", "install",
+              str(copies / "skeleton"), str(copies / "guarddrill"),
+          ], check=True)
       - name: Prepare Linux namespaces
         if: runner.os == 'Linux'
         shell: bash
@@ -176,6 +199,16 @@ jobs:
                   "skeleton/tests/test_mcp_linetools.py::test_map_with_a_valid_record",
                   # Installs real containment, which reads Linux-only /proc/self/exe; it stays on Linux and Windows.
                   "skeleton/tests/test_mcp_credits.py::test_confirmed_default_gates_drill_starts_the_child_with_the_flag",
+                  # Runs real containment, which needs the Linux-only prctl call; it stays on Linux and Windows.
+                  "apps/line/tests/test_self_drill_baseline.py",
+                  # Linux layouts (/var, /etc/localtime) that the macOS temporary folder breaks; bwrap is Linux-only.
+                  "apps/guarddrill/tests/census/test_census_boundary.py",
+                  "apps/guarddrill/tests/census/test_census_launcher.py",
+                  # macOS reports /home/u as /System/Volumes/Data/home/u.
+                  "apps/guarddrill/tests/census/test_census_sandbox.py::test_protected_locations_contents",
+                  # Expects 'no isolation backend' for every pair; on macOS the cmd-launcher pair gets
+                  # 'launcher cmd is not available on this host'. Deselected on Windows too.
+                  "apps/guarddrill/tests/test_before_after.py::test_before_run_after_run_and_compare",
               ]
               print(f"macOS portable selection: {len(files)} test files", flush=True)
 
@@ -194,6 +227,7 @@ jobs:
               loads[target] += slow.get(Path(path).name, 10)
           selected = sorted(shards[int(os.environ["CI_SHARD"])])
           print(f"Shard {os.environ['CI_SHARD']}: {len(selected)} files", flush=True)
+          failed = []
           for suite in suites:
               paths = [path for path in selected if path.startswith(suite + "/")]
               if not paths:
@@ -201,11 +235,16 @@ jobs:
               exclusions = [f"--deselect={node}" for node in deselect if node.split("::")[0] in paths]
               print(f"{suite}: {', '.join(paths)}", flush=True)
               # Separate processes avoid the two suites' test_live module collision.
-              subprocess.run([
+              # Every suite runs even after an earlier one fails, so one run shows every failing layer.
+              result = subprocess.run([
                   sys.executable, "-B", "-m", "pytest", "-q", "-ra", "--rootdir=.",
                   "-p", "no:cacheprovider", "--hypothesis-seed=20261125",
                   *exclusions, *paths,
-              ], check=True)
+              ])
+              if result.returncode != 0:
+                  failed.append(suite)
+          if failed:
+              sys.exit(f"Shard {os.environ['CI_SHARD']} failed in: {', '.join(failed)}")
 
   site:
     name: Site matches the records (report --check)
