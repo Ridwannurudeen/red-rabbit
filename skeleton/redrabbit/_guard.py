@@ -555,7 +555,7 @@ class _Scan:
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise ValueError(f"the checks before git ran past the {self.timeout} s timeout")
-        return left
+        return min(left, self.timeout)
 
     def charge_path(self, path: str) -> None:
         """Charge a walk of ``path`` one component at a time; ``ValueError`` past ``MAX_WALK_COMPONENTS`` or the deadline."""
