@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import posixpath
 import shutil
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -132,7 +133,7 @@ def _norm(path: object) -> str:
 
 def _real(path: object) -> str:
     text = str(path)
-    if os.name == "posix":
+    if sys.platform.startswith("linux"):
         try:
             text = os.path.realpath(text)
         except OSError:
