@@ -166,7 +166,7 @@ def test_self_test_uses_inherited_tmpdir_despite_cached_temp(tmp_path, monkeypat
     monkeypatch.setattr(tempfile, "tempdir", str(cached))
 
     def bounded(argv, cwd, timeout):
-        scratch, outside = Path(cwd), Path(argv[-3])
+        scratch, outside = Path(cwd), Path(argv[argv.index("canary.py") + 1])
         assert scratch.parent.parent == inherited
         assert outside.parent == scratch.parent and outside != scratch
         return GOOD, "", 0, False
