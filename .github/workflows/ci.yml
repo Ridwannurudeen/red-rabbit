@@ -69,6 +69,24 @@ jobs:
           import sys
 
           subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements-dev.txt"], check=True)
+      - name: Install the packages the census child imports
+        if: runner.os == 'Linux'
+        run: |
+          import os
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          # The census child gets only the Trusted_Import_Root on PYTHONPATH, so redrabbit is importable there
+          # only from an installed package. Install copies so that pip's build output stays out of the checkout.
+          copies = Path(os.environ["RUNNER_TEMP"]) / "packages"
+          for source in ("skeleton", "apps/guarddrill"):
+              shutil.copytree(source, copies / Path(source).name)
+          subprocess.run([
+              sys.executable, "-m", "pip", "install",
+              str(copies / "skeleton"), str(copies / "guarddrill"),
+          ], check=True)
       - name: Prepare Linux namespaces
         if: runner.os == 'Linux'
         shell: bash
