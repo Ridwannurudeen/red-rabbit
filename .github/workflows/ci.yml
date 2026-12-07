@@ -227,6 +227,7 @@ jobs:
               loads[target] += slow.get(Path(path).name, 10)
           selected = sorted(shards[int(os.environ["CI_SHARD"])])
           print(f"Shard {os.environ['CI_SHARD']}: {len(selected)} files", flush=True)
+          failed = []
           for suite in suites:
               paths = [path for path in selected if path.startswith(suite + "/")]
               if not paths:
@@ -234,11 +235,16 @@ jobs:
               exclusions = [f"--deselect={node}" for node in deselect if node.split("::")[0] in paths]
               print(f"{suite}: {', '.join(paths)}", flush=True)
               # Separate processes avoid the two suites' test_live module collision.
-              subprocess.run([
+              # Every suite runs even after an earlier one fails, so one run shows every failing layer.
+              result = subprocess.run([
                   sys.executable, "-B", "-m", "pytest", "-q", "-ra", "--rootdir=.",
                   "-p", "no:cacheprovider", "--hypothesis-seed=20261125",
                   *exclusions, *paths,
-              ], check=True)
+              ])
+              if result.returncode != 0:
+                  failed.append(suite)
+          if failed:
+              sys.exit(f"Shard {os.environ['CI_SHARD']} failed in: {', '.join(failed)}")
 
   site:
     name: Site matches the records (report --check)
