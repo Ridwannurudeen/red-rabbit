@@ -101,9 +101,12 @@ def test_git_repo_has_containment(git_repo):
 
 
 @pytest.mark.parametrize("explicit_home", [False, True], ids=["inherited", "explicit"])
-def test_child_installs_keep_integrity_records_in_scratch_home(tmp_folder, explicit_home):
+def test_child_installs_keep_integrity_records_in_scratch_home(
+    tmp_folder, _scratch_integrity_records, explicit_home
+):
     repo = _support.make_git_repo(tmp_folder, install_containment=False)
     home = Path(os.environ["HOME"])
+    assert home.is_relative_to(_scratch_integrity_records), home
     env = None
     if explicit_home:
         home = tmp_folder / "explicit-home"
