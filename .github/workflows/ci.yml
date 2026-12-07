@@ -183,6 +183,12 @@ jobs:
                   "skeleton/tests/test_mcp_credits.py::test_confirmed_default_gates_drill_starts_the_child_with_the_flag",
                   # Runs real containment, which needs the Linux-only prctl call; it stays on Linux and Windows.
                   "apps/line/tests/test_self_drill_baseline.py",
+                  # Linux layouts (/var, /etc/localtime) that the macOS temporary folder breaks; bwrap is Linux-only.
+                  "apps/guarddrill/tests/census/test_census_boundary.py",
+                  "apps/guarddrill/tests/census/test_census_launcher.py",
+                  "apps/guarddrill/tests/census/test_census_sandbox.py",
+                  # Expects the no-backend refusal for every pair; deselected on Windows too.
+                  "apps/guarddrill/tests/test_before_after.py::test_before_run_after_run_and_compare",
               ]
               print(f"macOS portable selection: {len(files)} test files", flush=True)
 
