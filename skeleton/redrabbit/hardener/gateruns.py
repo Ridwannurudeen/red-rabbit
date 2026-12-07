@@ -398,10 +398,11 @@ def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, see
     from redrabbit.gate import SeededPytestGate
 
     path = _opaque_tree(area)
-    iso = answer = None
+    answer = held = None
     stage = "start"
     try:
         iso = world.boundary.start(proof, area, hole if hole is not None else getattr(world, "hole", None))
+        held = iso
         stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(area.tree, arm, seed, GATE_TIMEOUT_SECONDS)
         stage = "finish"
@@ -412,7 +413,7 @@ def _gate_runs(world: Any, area: Any, prep: PrepFacts, label: str, arm: str, see
         return _discard(label, arm, seed, facts), ()
     finally:
         if stage != "done":
-            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
+            _close_after_error(held, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return _discard(label, arm, seed, facts), ()
     record = _record_of(label, arm, seed, answer, facts, iso.judge)
@@ -450,11 +451,12 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
     item = next((i for i in seal.items if i.node_id == node_id), None)
     if item is None:
         return no_evidence(f"{node_id} is not a sealed id", None)
-    iso = answer = None
+    answer = held = None
     stage = "start"
     try:
         sub = area.new_scratch()
         iso = world.boundary.start(proof, sub, hole if hole is not None else getattr(world, "hole", None))
+        held = iso
         stage = "gate"
         answer = SeededPytestGate(isolation=iso).run(sub.tree, arm, seed, GATE_TIMEOUT_SECONDS,
                                                      node_ids=(node_id,))
@@ -466,7 +468,7 @@ def _one_id_run(world: Any, area: Any, prep: PrepFacts, proof: str, role: str, h
         return no_evidence(f"proof isolation compromised: {_stage_failure(stage)}", facts)
     finally:
         if stage != "done":
-            _close_after_error(iso, answer, prep, arm, finish_tried=stage == "finish")
+            _close_after_error(held, answer, prep, arm, finish_tried=stage == "finish")
     if facts.result != "enforced":
         return no_evidence(f"proof isolation {facts.result}: {facts.reason}", facts,
                            _discard(run_label, arm, seed, facts))
@@ -581,10 +583,11 @@ def _collect_in_worktree(world: Any, handle: Any, label: str, listed: Sequence[o
 
 def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Sequence[object],
                   new_files: tuple[str, ...], hole: Any, gate_cls: Any, compare: Any) -> CollectRunRecord:
-    iso = answer = None
+    answer = held = None
     stage = "start"
     try:
         iso = world.boundary.start("base", area, hole if hole is not None else getattr(world, "hole", None))
+        held = iso
         stage = "gate"
         answer = gate_cls(isolation=iso).collect(area.tree, "full", 0, GATE_TIMEOUT_SECONDS)
         stage = "finish"
@@ -596,7 +599,7 @@ def _collect_runs(world: Any, area: Any, prep: PrepFacts, label: str, listed: Se
                                 None, _discard(label, "full", 0, facts), facts, prep)
     finally:
         if stage != "done":
-            _close_after_error(iso, answer, prep, "full", finish_tried=stage == "finish")
+            _close_after_error(held, answer, prep, "full", finish_tried=stage == "finish")
     if facts.result != "enforced":
         discarded = _discard(label, "full", 0, facts)
         return CollectRunRecord("isolation", discarded.reason, None, discarded, facts, prep)
