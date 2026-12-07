@@ -7,6 +7,7 @@ before-snapshot, so the headcount passes on the first run. The headcount itself 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -97,12 +98,26 @@ def _pycaches(repo: Path, module: str) -> list[str]:
     return sorted(found)
 
 
-def _drill(repo: Path, rabbits: Path, env: dict[str, str], module: str) -> subprocess.CompletedProcess:
+def _baseline_report(record: Path) -> str:
+    """Each clean baseline's exit code, reason and output from the drill record: a red baseline's cause."""
+    if not record.exists():
+        return ""
+    data = json.loads(record.read_text(encoding="utf-8"))
+    parts = []
+    for entry in data["baseline_answers"]:
+        answer = entry["answer"]
+        head = f"{entry['arm']} seed {entry['seed']}: exit {answer['exit_code']}, reason: {answer['reason']}"
+        parts.append(f"{head}\nstdout:\n{answer['stdout_excerpt']}\nstderr:\n{answer['stderr_excerpt']}")
+    return "\n\n".join(parts)
+
+
+def _drill(repo: Path, rabbits: Path, env: dict[str, str], module: str) -> tuple[subprocess.CompletedProcess, str]:
     out = make_tmp("line-nobc-out-")
     try:
-        return _run(repo, env, "-m", module, "drill", "--repo", str(repo), "--spec", "specs/s",
+        done = _run(repo, env, "-m", module, "drill", "--repo", str(repo), "--spec", "specs/s",
                     "--rabbits", str(rabbits), "--out", str(out / "o"), "--gates", "examples", "full",
                     bytecode=True)
+        return done, _baseline_report(out / "o" / "drill-record.json")
     finally:
         shutil.rmtree(out, ignore_errors=True)
 
@@ -111,8 +126,8 @@ def _drill(repo: Path, rabbits: Path, env: dict[str, str], module: str) -> subpr
 def test_drill_writes_no_pycache_and_the_headcount_passes(world, module) -> None:
     repo, rabbits, env = world
     assert not _pycaches(repo, module)
-    done = _drill(repo, rabbits, env, module)
-    assert done.returncode == 0, (done.stdout, done.stderr)
+    done, baselines = _drill(repo, rabbits, env, module)
+    assert done.returncode == 0, f"clean baselines:\n{baselines}\nstdout:\n{done.stdout}\nstderr:\n{done.stderr}"
     assert _pycaches(repo, module) == []
 
 
@@ -126,8 +141,8 @@ def test_a_real_stray_file_still_fails_the_headcount(world) -> None:
         encoding="utf-8", newline="\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "stray writer")
-    done = _drill(repo, rabbits, env, "line")
-    assert done.returncode == 1, (done.stdout, done.stderr)
+    done, baselines = _drill(repo, rabbits, env, "line")
+    assert done.returncode == 1, f"clean baselines:\n{baselines}\nstdout:\n{done.stdout}\nstderr:\n{done.stderr}"
     assert "files changed since the drill started" in done.stderr
     assert (repo / "stray.txt").exists()
     assert _pycaches(repo, "line") == []
