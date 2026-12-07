@@ -650,6 +650,8 @@ def test_repository_of_another_owner_is_refused_even_when_globally_trusted(repo,
     config.write_text(f"[safe]\n\tdirectory = {value}\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    # The runner images trust every path in the system config; mask it as the global entry is masked.
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     assert git(repo, "rev-parse", "--show-toplevel", env={"GIT_CONFIG_GLOBAL": os.devnull},
                check=False).returncode != 0
     folder = _hooks(repo)
